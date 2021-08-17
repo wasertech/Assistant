@@ -332,6 +332,7 @@ def main(ARGS):
                         conversation = []
                         save_conversation(conversation, history, is_created=False)
                         clear()
+                        print_banner()
                     elif query not in ['stop', 'exit', 'quit', 'q', 'Q', None]:
                         #user_say(query)
                         req = {
