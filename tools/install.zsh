@@ -80,7 +80,7 @@ ensure_pip() {
     clear
     print_banner
     echo -e "\nChecking for pip\n"
-    sudo pacman -Syyu python-pip
+    sudo pacman -Syyu --no-confirm python-pip
     sudo pip install -U pip
 }
 
@@ -107,7 +107,7 @@ StuffToDo=(
     "sleep 1 && echo 'Downloading Assistant'"
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
-    "sudo pip install -r /tmp/assistant/requirements.txt"
+    "pip install -r /tmp/assistant/requirements.txt"
 
     "echo 'Copying files'"
     "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
