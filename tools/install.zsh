@@ -131,10 +131,10 @@ done
 bar::stop
 
 echo 'Installing Speech Recognition Tools'
-d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/deepspeech.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'DeepSpeech has been installed'
+d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/deepspeech.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;sudo zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'DeepSpeech has been installed'
 
 echo 'Installing Text to Speech Engine'
-d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/say.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Say has been installed.'
+d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/say.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;sudo zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Say has been installed.'
 
 echo 'Installing Natural Language Understanding Toolkit'
-d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/answer.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Answer has been installed.'
+d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/answer.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;sudo zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Answer has been installed.'
