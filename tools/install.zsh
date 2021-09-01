@@ -80,7 +80,8 @@ ensure_pip_py38() {
     echo -e "\nChecking for pip\n"
     sudo pacman -S --noconfirm yay python-pip
     yay -S --noconfirm python38
-    pip install -U pip
+    python3.8 -m ensurepip --default-pip
+    pyton3.8 -m pip install -U pip
 }
 
 print_banner
