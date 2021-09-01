@@ -21,14 +21,6 @@ loc=${l10n[2]}
 # fr_CH.UTF-8 >> fr, CH
 # en_US.UTF-8 >> en, US
 
-if [ $lang = "fr" ]; then
-    GIT_MODEL="git@gitlab.com:waser-technologies/models/fr/nlu.git"
-    MODEL_LANGUAGE="french"
-else
-    GIT_MODEL="git@gitlab.com:waser-technologies/models/en/nlu.git"
-    MODEL_LANGUAGE="english"
-fi
-
 # prints centered: [ version number ]
 print_version() {
     printf "%*s\n" $(( (${#version} + 4 + ${COLUMNS}) / 2))  "[ $version ]"
