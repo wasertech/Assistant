@@ -99,12 +99,12 @@ bar::start
 StuffToDo=(
     "echo 'Preparing to install Assistant'"
     "sleep 2 && echo 'This process is going to take some time'"
-    "sleep 2 && echo 'Please be patient'"
-    "sleep 2 && echo 'I need to download and install everything'"
-    "sleep 2 && echo 'Starting the download now'"
-    "sleep 2 && echo 'Downloading files'"
+    "sleep 1 && echo 'Please be patient'"
+    "sleep 1 && echo 'I need to download and install everything'"
+    "sleep 1 && echo 'Starting the download now'"
+    "sleep 1 && echo 'Downloading files'"
 
-    "sleep 2 && echo 'Downloading Assistant'"
+    "sleep 1 && echo 'Downloading Assistant'"
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
     "sudo pip install -r /tmp/assistant/requirements.txt"
@@ -112,7 +112,7 @@ StuffToDo=(
     "echo 'Copying files'"
     "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
     "echo 'Removing old files'"
-    "sleep 2 && trash -rf /tmp/assistant/"
+    "sleep 1 && trash -rf /tmp/assistant/"
 
     "echo 'Installing sub-modules now'"
 )
