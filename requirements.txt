@@ -4,5 +4,5 @@
 #tqdm
 prompt-toolkit
 #psutils==5.8.0 # pip install --no-binary :all: psutil
-pydub
+pyaudio~=0.2.11
 halo
