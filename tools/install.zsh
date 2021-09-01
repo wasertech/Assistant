@@ -76,12 +76,19 @@ check_for_connectivity() {
     fi
 }
 
+# I know this is wierd
+# But rasa needs py38 for now so py39 and 38 share the same pip site packages
+# In practice this doesn't impact my workflow
+# Sure I don't like it but I like rasa so there is no choice here
+# If you find having Python 3.9 and 3.8 installed at the same time anoying or doesn't work for you
+# I recommend you wait for rasa to update before using Assistant
 ensure_pip_py38() {
     clear
     print_banner
     echo -e "\nChecking for pip\n"
-    sudo pacman -S --noconfirm python38 python-pip
-    pip install -U pip
+    sudo pacman -S --noconfirm yay python-pip
+    yay -S --noconfirm python38
+    python3.8 -m pip install -U pip
 }
 
 print_banner
@@ -108,7 +115,7 @@ StuffToDo=(
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
     "python3.8 -m pip install -r /tmp/assistant/requirements.txt"
-    "python3.8 -m pip install --no-binary :all: psutil"
+    "python3.8 -m pip install --no-binary :all: psutil" # with a python so out of date no wonder you have to build your packages yourself
 
     "echo 'Copying files'"
     "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
@@ -121,7 +128,7 @@ StuffToDo=(
 TotalSteps=${#StuffToDo[@]}
 
 for Stuff in ${StuffToDo[@]}; do
-    out=$(tail -c 47 <<< $(eval "${Stuff}" 2>/var/log/assistant))
+    out=$(tail -c 47 <<< $(eval "${Stuff}" 2>>/var/log/assistant))
     clear
     print_banner    
     printf "%*s\n" $(( (${#out} + ${COLUMNS}) / 2)) "$out"
