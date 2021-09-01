@@ -834,7 +834,7 @@ struct __pyx_defaults {
   PyObject *__pyx_arg_context;
 };
 
-/* "assistant.py":53
+/* "assistant.py":68
  * PWD = os.environ.get('PWD', HOME)
  * 
  * I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))             # <<<<<<<<<<<<<<
@@ -1048,31 +1048,11 @@ static CYTHON_INLINE PyObject* __Pyx_PyObject_CallNoArg(PyObject *func);
 #define __Pyx_PyObject_CallNoArg(func) __Pyx_PyObject_Call(func, __pyx_empty_tuple, NULL)
 #endif
 
-/* PyObjectLookupSpecial.proto */
-#if CYTHON_USE_PYTYPE_LOOKUP && CYTHON_USE_TYPE_SLOTS
-static CYTHON_INLINE PyObject* __Pyx_PyObject_LookupSpecial(PyObject* obj, PyObject* attr_name) {
-    PyObject *res;
-    PyTypeObject *tp = Py_TYPE(obj);
-#if PY_MAJOR_VERSION < 3
-    if (unlikely(PyInstance_Check(obj)))
-        return __Pyx_PyObject_GetAttrStr(obj, attr_name);
-#endif
-    res = _PyType_Lookup(tp, attr_name);
-    if (likely(res)) {
-        descrgetfunc f = Py_TYPE(res)->tp_descr_get;
-        if (!f) {
-            Py_INCREF(res);
-        } else {
-            res = f(res, obj, (PyObject *)tp);
-        }
-    } else {
-        PyErr_SetObject(PyExc_AttributeError, attr_name);
-    }
-    return res;
+/* PySequenceContains.proto */
+static CYTHON_INLINE int __Pyx_PySequence_ContainsTF(PyObject* item, PyObject* seq, int eq) {
+    int result = PySequence_Contains(seq, item);
+    return unlikely(result < 0) ? result : (result == (eq == Py_EQ));
 }
-#else
-#define __Pyx_PyObject_LookupSpecial(o,n) __Pyx_PyObject_GetAttrStr(o,n)
-#endif
 
 /* GetTopmostException.proto */
 #if CYTHON_USE_EXC_INFO_STACK
@@ -1101,14 +1081,6 @@ static CYTHON_INLINE void __Pyx__ExceptionReset(PyThreadState *tstate, PyObject 
 #define __Pyx_ExceptionReset(type, value, tb)  PyErr_SetExcInfo(type, value, tb)
 #endif
 
-/* GetException.proto */
-#if CYTHON_FAST_THREAD_STATE
-#define __Pyx_GetException(type, value, tb)  __Pyx__GetException(__pyx_tstate, type, value, tb)
-static int __Pyx__GetException(PyThreadState *tstate, PyObject **type, PyObject **value, PyObject **tb);
-#else
-static int __Pyx_GetException(PyObject **type, PyObject **value, PyObject **tb);
-#endif
-
 /* PyErrFetchRestore.proto */
 #if CYTHON_FAST_THREAD_STATE
 #define __Pyx_PyErr_Clear() __Pyx_ErrRestore(NULL, NULL, NULL)
@@ -1132,6 +1104,53 @@ static CYTHON_INLINE void __Pyx_ErrFetchInState(PyThreadState *tstate, PyObject 
 #define __Pyx_ErrFetchInState(tstate, type, value, tb)  PyErr_Fetch(type, value, tb)
 #define __Pyx_ErrRestore(type, value, tb)  PyErr_Restore(type, value, tb)
 #define __Pyx_ErrFetch(type, value, tb)  PyErr_Fetch(type, value, tb)
+#endif
+
+/* FastTypeChecks.proto */
+#if CYTHON_COMPILING_IN_CPYTHON
+#define __Pyx_TypeCheck(obj, type) __Pyx_IsSubtype(Py_TYPE(obj), (PyTypeObject *)type)
+static CYTHON_INLINE int __Pyx_IsSubtype(PyTypeObject *a, PyTypeObject *b);
+static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches(PyObject *err, PyObject *type);
+static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches2(PyObject *err, PyObject *type1, PyObject *type2);
+#else
+#define __Pyx_TypeCheck(obj, type) PyObject_TypeCheck(obj, (PyTypeObject *)type)
+#define __Pyx_PyErr_GivenExceptionMatches(err, type) PyErr_GivenExceptionMatches(err, type)
+#define __Pyx_PyErr_GivenExceptionMatches2(err, type1, type2) (PyErr_GivenExceptionMatches(err, type1) || PyErr_GivenExceptionMatches(err, type2))
+#endif
+#define __Pyx_PyException_Check(obj) __Pyx_TypeCheck(obj, PyExc_Exception)
+
+/* PyObjectLookupSpecial.proto */
+#if CYTHON_USE_PYTYPE_LOOKUP && CYTHON_USE_TYPE_SLOTS
+static CYTHON_INLINE PyObject* __Pyx_PyObject_LookupSpecial(PyObject* obj, PyObject* attr_name) {
+    PyObject *res;
+    PyTypeObject *tp = Py_TYPE(obj);
+#if PY_MAJOR_VERSION < 3
+    if (unlikely(PyInstance_Check(obj)))
+        return __Pyx_PyObject_GetAttrStr(obj, attr_name);
+#endif
+    res = _PyType_Lookup(tp, attr_name);
+    if (likely(res)) {
+        descrgetfunc f = Py_TYPE(res)->tp_descr_get;
+        if (!f) {
+            Py_INCREF(res);
+        } else {
+            res = f(res, obj, (PyObject *)tp);
+        }
+    } else {
+        PyErr_SetObject(PyExc_AttributeError, attr_name);
+    }
+    return res;
+}
+#else
+#define __Pyx_PyObject_LookupSpecial(o,n) __Pyx_PyObject_GetAttrStr(o,n)
+#endif
+
+/* GetException.proto */
+#if CYTHON_FAST_THREAD_STATE
+#define __Pyx_GetException(type, value, tb)  __Pyx__GetException(__pyx_tstate, type, value, tb)
+static int __Pyx__GetException(PyThreadState *tstate, PyObject **type, PyObject **value, PyObject **tb);
+#else
+static int __Pyx_GetException(PyObject **type, PyObject **value, PyObject **tb);
 #endif
 
 /* PyErrExceptionMatches.proto */
@@ -1218,8 +1237,16 @@ static CYTHON_INLINE int __Pyx_IterFinish(void);
 /* UnpackItemEndCheck.proto */
 static int __Pyx_IternextUnpackEndCheck(PyObject *retval, Py_ssize_t expected);
 
+/* PyObjectFormatAndDecref.proto */
+static CYTHON_INLINE PyObject* __Pyx_PyObject_FormatSimpleAndDecref(PyObject* s, PyObject* f);
+static CYTHON_INLINE PyObject* __Pyx_PyObject_FormatAndDecref(PyObject* s, PyObject* f);
+
 /* IncludeStringH.proto */
 #include <string.h>
+
+/* JoinPyUnicode.proto */
+static PyObject* __Pyx_PyUnicode_Join(PyObject* value_tuple, Py_ssize_t value_count, Py_ssize_t result_ulength,
+                                      Py_UCS4 max_char);
 
 /* BytesEquals.proto */
 static CYTHON_INLINE int __Pyx_PyBytes_Equals(PyObject* s1, PyObject* s2, int equals);
@@ -1233,6 +1260,19 @@ static void __Pyx_Raise(PyObject *type, PyObject *value, PyObject *tb, PyObject 
 /* None.proto */
 static CYTHON_INLINE void __Pyx_RaiseUnboundLocalError(const char *varname);
 
+/* pyobject_as_double.proto */
+static double __Pyx__PyObject_AsDouble(PyObject* obj);
+#if CYTHON_COMPILING_IN_PYPY
+#define __Pyx_PyObject_AsDouble(obj)\
+(likely(PyFloat_CheckExact(obj)) ? PyFloat_AS_DOUBLE(obj) :\
+ likely(PyInt_CheckExact(obj)) ?\
+ PyFloat_AsDouble(obj) : __Pyx__PyObject_AsDouble(obj))
+#else
+#define __Pyx_PyObject_AsDouble(obj)\
+((likely(PyFloat_CheckExact(obj))) ?\
+ PyFloat_AS_DOUBLE(obj) : __Pyx__PyObject_AsDouble(obj))
+#endif
+
 /* PyObject_GenericGetAttrNoDict.proto */
 #if CYTHON_USE_TYPE_SLOTS && CYTHON_USE_PYTYPE_LOOKUP && PY_VERSION_HEX < 0x03070000
 static CYTHON_INLINE PyObject* __Pyx_PyObject_GenericGetAttrNoDict(PyObject* obj, PyObject* attr_name);
@@ -1245,6 +1285,15 @@ static PyObject *__Pyx_Import(PyObject *name, PyObject *from_list, int level);
 
 /* ImportFrom.proto */
 static PyObject* __Pyx_ImportFrom(PyObject* module, PyObject* name);
+
+/* PyObjectSetAttrStr.proto */
+#if CYTHON_USE_TYPE_SLOTS
+#define __Pyx_PyObject_DelAttrStr(o,n) __Pyx_PyObject_SetAttrStr(o, n, NULL)
+static CYTHON_INLINE int __Pyx_PyObject_SetAttrStr(PyObject* obj, PyObject* attr_name, PyObject* value);
+#else
+#define __Pyx_PyObject_DelAttrStr(o,n)   PyObject_DelAttr(o,n)
+#define __Pyx_PyObject_SetAttrStr(o,n,v) PyObject_SetAttr(o,n,v)
+#endif
 
 /* FetchCommonType.proto */
 static PyTypeObject* __Pyx_FetchCommonType(PyTypeObject* type);
@@ -1349,19 +1398,6 @@ static CYTHON_INLINE long __Pyx_PyInt_As_long(PyObject *);
 /* CIntFromPy.proto */
 static CYTHON_INLINE int __Pyx_PyInt_As_int(PyObject *);
 
-/* FastTypeChecks.proto */
-#if CYTHON_COMPILING_IN_CPYTHON
-#define __Pyx_TypeCheck(obj, type) __Pyx_IsSubtype(Py_TYPE(obj), (PyTypeObject *)type)
-static CYTHON_INLINE int __Pyx_IsSubtype(PyTypeObject *a, PyTypeObject *b);
-static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches(PyObject *err, PyObject *type);
-static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches2(PyObject *err, PyObject *type1, PyObject *type2);
-#else
-#define __Pyx_TypeCheck(obj, type) PyObject_TypeCheck(obj, (PyTypeObject *)type)
-#define __Pyx_PyErr_GivenExceptionMatches(err, type) PyErr_GivenExceptionMatches(err, type)
-#define __Pyx_PyErr_GivenExceptionMatches2(err, type1, type2) (PyErr_GivenExceptionMatches(err, type1) || PyErr_GivenExceptionMatches(err, type2))
-#endif
-#define __Pyx_PyException_Check(obj) __Pyx_TypeCheck(obj, PyExc_Exception)
-
 /* CoroutineBase.proto */
 typedef PyObject *(*__pyx_coroutine_body_t)(PyObject *, PyThreadState *, PyObject *);
 #if CYTHON_USE_EXC_INFO_STACK
@@ -1452,13 +1488,18 @@ extern int __pyx_module_is_main_assistant;
 int __pyx_module_is_main_assistant = 0;
 
 /* Implementation of 'assistant' */
+static PyObject *__pyx_builtin_OSError;
 static PyObject *__pyx_builtin_KeyboardInterrupt;
 static PyObject *__pyx_builtin_exit;
 static PyObject *__pyx_builtin_open;
 static PyObject *__pyx_builtin_print;
 static PyObject *__pyx_builtin_sum;
+static PyObject *__pyx_builtin_AssertionError;
+static const char __pyx_k_A[] = "-A";
 static const char __pyx_k_H[] = "-H";
+static const char __pyx_k_L[] = "L";
 static const char __pyx_k_Q[] = "Q";
+static const char __pyx_k_S[] = "S";
 static const char __pyx_k_c[] = "-c";
 static const char __pyx_k_e[] = "e";
 static const char __pyx_k_f[] = "f";
@@ -1472,33 +1513,42 @@ static const char __pyx_k_s[] = "\t%s";
 static const char __pyx_k_t[] = "_t";
 static const char __pyx_k_u[] = "u";
 static const char __pyx_k_v[] = "-v";
-static const char __pyx_k_Hi[] = "Hi!";
 static const char __pyx_k__2[] = ".";
 static const char __pyx_k__3[] = "_";
 static const char __pyx_k__6[] = "";
 static const char __pyx_k__7[] = "\n";
+static const char __pyx_k_ae[] = "ae";
 static const char __pyx_k_en[] = "en";
 static const char __pyx_k_os[] = "os";
 static const char __pyx_k_rb[] = "rb";
 static const char __pyx_k_wb[] = "wb";
+static const char __pyx_k_wq[] = ":wq";
 static const char __pyx_k_PWD[] = "PWD";
-static const char __pyx_k__10[] = "\n\n \t";
-static const char __pyx_k__11[] = "\357\241\254";
-static const char __pyx_k__12[] = "\357\200\225 ";
-static const char __pyx_k__13[] = " ";
-static const char __pyx_k__14[] = "        ";
-static const char __pyx_k__22[] = "\n\n\n    ___              _      __              __ \n   /   |  __________(_)____/ /_____ _____  / /_\n  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \\/ __/\n / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  \n/_/  |_/____/____/_/____/\\__/\\__,_/_/ /_/\\__/  \n";
-static const char __pyx_k__68[] = "*";
+static const char __pyx_k_S_2[] = "-S";
+static const char __pyx_k__10[] = "\t";
+static const char __pyx_k__11[] = "\n\n \t";
+static const char __pyx_k__13[] = "        ";
+static const char __pyx_k__14[] = "\357\241\254";
+static const char __pyx_k__15[] = "\357\260\235";
+static const char __pyx_k__16[] = "\357\200\225 ";
+static const char __pyx_k__17[] = " ";
+static const char __pyx_k__31[] = "\n\n\n    ___              _      __              __ \n   /   |  __________(_)____/ /_____ _____  / /_\n  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \\/ __/\n / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  \n/_/  |_/____/____/_/____/\\__/\\__,_/_/ /_/\\__/  \n";
+static const char __pyx_k__86[] = "*";
 static const char __pyx_k_cls[] = "cls";
+static const char __pyx_k_ear[] = "ear";
 static const char __pyx_k_end[] = "end";
 static const char __pyx_k_err[] = "err";
 static const char __pyx_k_get[] = "get";
 static const char __pyx_k_now[] = "now";
+static const char __pyx_k_ose[] = "ose";
+static const char __pyx_k_q_2[] = ":q";
+static const char __pyx_k_q_3[] = "/q";
 static const char __pyx_k_req[] = "req";
-static const char __pyx_k_s_2[] = "\t%s\n";
-static const char __pyx_k_s_3[] = "s";
-static const char __pyx_k_s_4[] = "-s";
+static const char __pyx_k_s_2[] = "s";
+static const char __pyx_k_s_3[] = "-s";
+static const char __pyx_k_say[] = "say";
 static const char __pyx_k_sum[] = "sum";
+static const char __pyx_k_wav[] = "_wav";
 static const char __pyx_k_wxh[] = "wxh";
 static const char __pyx_k_0_00[] = "0.00";
 static const char __pyx_k_ARGS[] = "ARGS";
@@ -1506,32 +1556,39 @@ static const char __pyx_k_CONV[] = "CONV";
 static const char __pyx_k_HOME[] = "HOME";
 static const char __pyx_k_HOST[] = "HOST";
 static const char __pyx_k_HTML[] = "HTML";
+static const char __pyx_k_Halo[] = "Halo";
 static const char __pyx_k_I18N[] = "I18N";
 static const char __pyx_k_L10N[] = "L10N";
 static const char __pyx_k_LANG[] = "LANG";
 static const char __pyx_k_PORT[] = "PORT";
 static const char __pyx_k_args[] = "args";
+static const char __pyx_k_dots[] = "dots";
 static const char __pyx_k_dump[] = "dump";
 static const char __pyx_k_exit[] = "exit";
+static const char __pyx_k_file[] = "file";
 static const char __pyx_k_grey[] = "<grey>";
+static const char __pyx_k_halo[] = "halo";
 static const char __pyx_k_help[] = "help";
 static const char __pyx_k_host[] = "host";
 static const char __pyx_k_json[] = "json";
 static const char __pyx_k_lang[] = "lang";
 static const char __pyx_k_load[] = "load";
 static const char __pyx_k_main[] = "__main__";
-static const char __pyx_k_name[] = "__name__";
+static const char __pyx_k_name[] = "name";
 static const char __pyx_k_open[] = "open";
 static const char __pyx_k_path[] = "path";
+static const char __pyx_k_play[] = "play";
 static const char __pyx_k_port[] = "port";
+static const char __pyx_k_proc[] = "proc";
 static const char __pyx_k_quit[] = "quit";
 static const char __pyx_k_recv[] = "recv";
 static const char __pyx_k_send[] = "send";
 static const char __pyx_k_stop[] = "stop";
 static const char __pyx_k_test[] = "__test__";
-static const char __pyx_k_text[] = "_text";
+static const char __pyx_k_text[] = "text";
 static const char __pyx_k_time[] = "time";
 static const char __pyx_k_tqdm[] = "tqdm";
+static const char __pyx_k_true[] = "true";
 static const char __pyx_k_type[] = "type";
 static const char __pyx_k_STYLE[] = "STYLE";
 static const char __pyx_k_Style[] = "Style";
@@ -1540,15 +1597,20 @@ static const char __pyx_k_clear[] = "clear";
 static const char __pyx_k_close[] = "close";
 static const char __pyx_k_dumps[] = "dumps";
 static const char __pyx_k_enter[] = "__enter__";
+static const char __pyx_k_false[] = "false";
 static const char __pyx_k_lines[] = "lines";
 static const char __pyx_k_loads[] = "loads";
+static const char __pyx_k_lower[] = "lower";
 static const char __pyx_k_nargs[] = "nargs";
 static const char __pyx_k_print[] = "print";
+static const char __pyx_k_pydub[] = "pydub";
 static const char __pyx_k_query[] = "query";
 static const char __pyx_k_req_b[] = "req_b";
 static const char __pyx_k_rjust[] = "rjust";
 static const char __pyx_k_split[] = "split";
+static const char __pyx_k_start[] = "start";
 static const char __pyx_k_style[] = "style";
+static const char __pyx_k_think[] = "think";
 static const char __pyx_k_throw[] = "throw";
 static const char __pyx_k_utf_8[] = "utf-8";
 static const char __pyx_k_0476D0[] = "#0476D0";
@@ -1558,6 +1620,7 @@ static const char __pyx_k_answer[] = "answer";
 static const char __pyx_k_anymus[] = "anymus";
 static const char __pyx_k_append[] = "append";
 static const char __pyx_k_center[] = "center";
+static const char __pyx_k_decode[] = "decode";
 static const char __pyx_k_encode[] = "encode";
 static const char __pyx_k_exit_2[] = "__exit__";
 static const char __pyx_k_grey_2[] = "</grey>";
@@ -1565,22 +1628,26 @@ static const char __pyx_k_home_s[] = "/home/%s";
 static const char __pyx_k_host_2[] = "--host";
 static const char __pyx_k_ignore[] = "ignore";
 static const char __pyx_k_import[] = "__import__";
-static const char __pyx_k_keybar[] = "keybar";
 static const char __pyx_k_main_2[] = "main";
+static const char __pyx_k_margin[] = "margin";
+static const char __pyx_k_name_2[] = "__name__";
 static const char __pyx_k_orange[] = "<orange>";
 static const char __pyx_k_parser[] = "parser";
 static const char __pyx_k_pickle[] = "pickle";
 static const char __pyx_k_port_2[] = "--port";
 static const char __pyx_k_prompt[] = "prompt";
+static const char __pyx_k_psutil[] = "psutil";
 static const char __pyx_k_random[] = "random";
+static const char __pyx_k_remove[] = "remove";
 static const char __pyx_k_return[] = "return";
 static const char __pyx_k_socket[] = "socket";
 static const char __pyx_k_spoken[] = "spoken";
+static const char __pyx_k_text_2[] = "_text";
 static const char __pyx_k_wallet[] = "wallet";
 static const char __pyx_k_AF_INET[] = "AF_INET";
 static const char __pyx_k_LOGNAME[] = "LOGNAME";
+static const char __pyx_k_OSError[] = "OSError";
 static const char __pyx_k_Unknown[] = "Unknown";
-static const char __pyx_k_anymous[] = "anymous";
 static const char __pyx_k_columns[] = "columns";
 static const char __pyx_k_command[] = "command";
 static const char __pyx_k_confirm[] = "confirm";
@@ -1595,17 +1662,25 @@ static const char __pyx_k_logging[] = "logging";
 static const char __pyx_k_padding[] = "padding";
 static const char __pyx_k_replace[] = "replace";
 static const char __pyx_k_session[] = "session";
+static const char __pyx_k_spinner[] = "spinner";
 static const char __pyx_k_unicode[] = "unicode";
 static const char __pyx_k_version[] = "version";
 static const char __pyx_k_HEADLINE[] = "HEADLINE";
 static const char __pyx_k_USERNAME[] = "USERNAME";
 static const char __pyx_k_argparse[] = "argparse";
 static const char __pyx_k_centered[] = "centered";
+static const char __pyx_k_darkgrey[] = "<darkgrey>";
 static const char __pyx_k_datetime[] = "datetime";
 static const char __pyx_k_filename[] = "filename";
+static const char __pyx_k_from_wav[] = "from_wav";
+static const char __pyx_k_language[] = "language";
+static const char __pyx_k_margin_2[] = "_margin";
 static const char __pyx_k_orange_2[] = "</orange>";
 static const char __pyx_k_response[] = "response";
+static const char __pyx_k_spoken_2[] = "--spoken";
 static const char __pyx_k_to_print[] = "to_print";
+static const char __pyx_k_tool_tip[] = "tool_tip";
+static const char __pyx_k_type_now[] = "type_now";
 static const char __pyx_k_user_say[] = "user_say";
 static const char __pyx_k_username[] = "username";
 static const char __pyx_k_Assistant[] = "Assistant";
@@ -1617,6 +1692,7 @@ static const char __pyx_k_clear_all[] = "clear all";
 static const char __pyx_k_command_2[] = "--command";
 static const char __pyx_k_completer[] = "completer";
 static const char __pyx_k_from_dict[] = "from_dict";
+static const char __pyx_k_functools[] = "functools";
 static const char __pyx_k_history_2[] = "/.history";
 static const char __pyx_k_left_part[] = "left_part";
 static const char __pyx_k_localhost[] = "localhost";
@@ -1628,7 +1704,9 @@ static const char __pyx_k_utterance[] = "utterance";
 static const char __pyx_k_version_2[] = "__version__";
 static const char __pyx_k_version_3[] = "--version";
 static const char __pyx_k_AGENT_NAME[] = "AGENT_NAME";
+static const char __pyx_k_confidence[] = "confidence";
 static const char __pyx_k_credential[] = "credential";
+static const char __pyx_k_darkgrey_2[] = "</darkgrey>";
 static const char __pyx_k_get_prompt[] = "get_prompt";
 static const char __pyx_k_intent_map[] = "intent_map";
 static const char __pyx_k_is_created[] = "is_created";
@@ -1646,42 +1724,56 @@ static const char __pyx_k_description[] = "description";
 static const char __pyx_k_en_EN_UTF_8[] = "en_EN.UTF-8";
 static const char __pyx_k_ffffff_bold[] = "#ffffff bold";
 static const char __pyx_k_interactive[] = "interactive";
+static const char __pyx_k_processName[] = "processName";
 static const char __pyx_k_script2exec[] = "script2exec";
 static const char __pyx_k_total_width[] = "total_width";
+static const char __pyx_k_AccessDenied[] = "AccessDenied";
+static const char __pyx_k_AudioSegment[] = "AudioSegment";
 static const char __pyx_k_add_argument[] = "add_argument";
 static const char __pyx_k_assistant_py[] = "assistant.py";
 static const char __pyx_k_auto_suggest[] = "auto_suggest";
 static const char __pyx_k_clear_screen[] = "clear screen";
 static const char __pyx_k_conversation[] = "conversation";
+static const char __pyx_k_current_conv[] = "current_conv";
 static const char __pyx_k_dump_history[] = "dump_history";
 static const char __pyx_k_load_history[] = "load_history";
 static const char __pyx_k_padding_size[] = "padding_size";
 static const char __pyx_k_print_banner[] = "print_banner";
+static const char __pyx_k_process_iter[] = "process_iter";
 static const char __pyx_k_show_version[] = "_show_version";
 static const char __pyx_k_string_lines[] = "string_lines";
 static const char __pyx_k_CompleteStyle[] = "CompleteStyle";
 static const char __pyx_k_Error_in_main[] = "Error in main";
+static const char __pyx_k_NoSuchProcess[] = "NoSuchProcess";
 static const char __pyx_k_PromptSession[] = "PromptSession";
 static const char __pyx_k_READLINE_LIKE[] = "READLINE_LIKE";
+static const char __pyx_k_ZombieProcess[] = "ZombieProcess";
 static const char __pyx_k_interactive_2[] = "_interactive";
 static const char __pyx_k_interactive_3[] = "--interactive";
 static const char __pyx_k_journal_entry[] = "journal_entry";
+static const char __pyx_k_orange_orange[] = "<orange>\357\241\254</orange>";
 static const char __pyx_k_print_history[] = "print_history";
 static const char __pyx_k_right_aligned[] = "right_aligned";
 static const char __pyx_k_total_seconds[] = "total_seconds";
 static const char __pyx_k_ArgumentParser[] = "ArgumentParser";
+static const char __pyx_k_AssertionError[] = "AssertionError";
+static const char __pyx_k_bottom_toolbar[] = "<bottom_toolbar>";
 static const char __pyx_k_complete_style[] = "complete_style";
 static const char __pyx_k_completer_list[] = "completer_list";
 static const char __pyx_k_last_timestamp[] = "last_timestamp";
 static const char __pyx_k_last_utterance[] = "last_utterance";
 static const char __pyx_k_prompt_toolkit[] = "prompt_toolkit";
+static const char __pyx_k_pydub_playback[] = "pydub.playback";
 static const char __pyx_k_standard_input[] = "standard_input";
-static const char __pyx_k_Exception_code_1[] = "/!\\ Exception code : 1";
-static const char __pyx_k_Exception_code_2[] = "/!\\ Exception code : 2";
+static const char __pyx_k_autorize_speech[] = "autorize_speech";
+static const char __pyx_k_orange_orange_2[] = "<orange>\357\260\235</orange>";
 static const char __pyx_k_HISTORY_FILEPATH[] = "HISTORY_FILEPATH";
+static const char __pyx_k_bottom_toolbar_2[] = "</bottom_toolbar>";
+static const char __pyx_k_bottom_toolbar_3[] = "bottom_toolbar";
 static const char __pyx_k_refresh_interval[] = "refresh_interval";
 static const char __pyx_k_standard_input_2[] = "--standard-input";
 static const char __pyx_k_KeyboardInterrupt[] = "KeyboardInterrupt";
+static const char __pyx_k_autorize_speech_2[] = "--autorize_speech";
 static const char __pyx_k_get_terminal_size[] = "get_terminal_size";
 static const char __pyx_k_padding_s_padding[] = "<padding>%s</padding>";
 static const char __pyx_k_save_conversation[] = "save_conversation";
@@ -1693,6 +1785,9 @@ static const char __pyx_k_last_converstation[] = "last_converstation";
 static const char __pyx_k_Error_in_journalize[] = "Error in journalize";
 static const char __pyx_k_completer_meta_dict[] = "completer_meta_dict";
 static const char __pyx_k_fragment_list_width[] = "fragment_list_width";
+static const char __pyx_k_is_speech_autorized[] = "is_speech_autorized";
+static const char __pyx_k_is_terminal_simated[] = "is_terminal_simated";
+static const char __pyx_k_response_confidence[] = "response_confidence";
 static const char __pyx_k_current_conversation[] = "current_conversation";
 static const char __pyx_k_enable_system_prompt[] = "enable_system_prompt";
 static const char __pyx_k_merge_formatted_text[] = "merge_formatted_text";
@@ -1700,9 +1795,11 @@ static const char __pyx_k_print_formatted_text[] = "print_formatted_text";
 static const char __pyx_k_Answer_server_address[] = "Answer server address";
 static const char __pyx_k_assistant_history_pkl[] = "/.assistant/history.pkl";
 static const char __pyx_k_centered_string_lines[] = "centered_string_lines";
+static const char __pyx_k_checkIfProcessRunning[] = "checkIfProcessRunning";
 static const char __pyx_k_enable_history_search[] = "enable_history_search";
 static const char __pyx_k_enable_interpretation[] = "_enable_interpretation";
 static const char __pyx_k_prompt_toolkit_styles[] = "prompt_toolkit.styles";
+static const char __pyx_k_set_exception_handler[] = "set_exception_handler";
 static const char __pyx_k_AutoSuggestFromHistory[] = "AutoSuggestFromHistory";
 static const char __pyx_k_Bash_Never_eared_of_it[] = "Bash? Never eared of it.";
 static const char __pyx_k_disable_interpretation[] = "_disable_interpretation";
@@ -1711,41 +1808,62 @@ static const char __pyx_k_fetch_conv_from_history[] = "fetch_conv_from_history";
 static const char __pyx_k_get_last_timestamp_from[] = "get_last_timestamp_from";
 static const char __pyx_k_Give_assistant_a_command[] = "Give assistant a command";
 static const char __pyx_k_prompt_toolkit_shortcuts[] = "prompt_toolkit.shortcuts";
+static const char __pyx_k_noreverse_black_bg_orange[] = "noreverse black bg:orange";
 static const char __pyx_k_prompt_toolkit_completion[] = "prompt_toolkit.completion";
+static const char __pyx_k_You_can_now_type_something[] = "You can now type something";
 static const char __pyx_k_prompt_toolkit_application[] = "prompt_toolkit.application";
+static const char __pyx_k_ASSISTANT_ALLOWED_LISTENING[] = "ASSISTANT_ALLOWED_LISTENING";
 static const char __pyx_k_prompt_toolkit_auto_suggest[] = "prompt_toolkit.auto_suggest";
 static const char __pyx_k_no_current_conversation_from[] = "no_current_conversation_from";
 static const char __pyx_k_get_current_conversation_from[] = "get_current_conversation_from";
+static const char __pyx_k_is_speech_recognition_enabled[] = "is_speech_recognition_enabled";
 static const char __pyx_k_prompt_toolkit_formatted_text[] = "prompt_toolkit.formatted_text";
+static const char __pyx_k_e_g_assistant_c_Thanks_for_the[] = "(e.g):\tassistant -c 'Thanks for the tip.'";
+static const char __pyx_k_Assistant_Either_you_don_t_know[] = "Assistant: Either you don't know what you are doing.";
+static const char __pyx_k_Bonjour_Ravis_de_vous_revoir_si[] = "Bonjour! Ravis de vous revoir si vite.";
 static const char __pyx_k_Error_while_interactive_session[] = "Error while interactive session";
+static const char __pyx_k_Q_uit_Toogle_S_peech_Services_T[] = "[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode";
+static const char __pyx_k_This_helps_Assistant_to_know_if[] = "This helps Assistant to know if he's allowed to say the response out loud.";
 static const char __pyx_k_Vous_utilisez_Assistant_version[] = "Vous utilisez Assistant version ";
-static const char __pyx_k_darkgrey_Q_uit_You_can_now_type[] = "<darkgrey>        [Q]uit | You can now type something</darkgrey>";
-static const char __pyx_k_left_part_env_s_env_path_s_path[] = "<left-part><env>        \357\204\234  %s</env> <path>%s</path></left-part>";
+static const char __pyx_k_left_part_env_orange_orange_s_s[] = "<left-part><env>        <orange>\357\204\234</orange>  %s %s</env> <path>%s</path></left-part>";
 static const char __pyx_k_right_part_wallet_s_wallet_user[] = "<right-part>  <wallet>\357\210\231  %s</wallet>  <username>%s        </username> </right-part>";
+static const char __pyx_k_Assistant_Interactive_session_ha[] = "Assistant: Interactive session has been disabled since terminal emulator is simulated.";
+static const char __pyx_k_Assistant_Or_you_know_exactly_wh[] = "Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.";
 static const char __pyx_k_Force_assistant_to_read_commands[] = "Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute";
+static const char __pyx_k_If_this_is_your_case_try_using_t[] = "If this is your case; try using the --command (-c) flag instead of interactive mode.";
+static const char __pyx_k_In_which_case_I_recommend_you_op[] = "In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.";
+static const char __pyx_k_OSError_Errno_25_Inappropriate_i[] = "OSError: [Errno 25] Inappropriate ioctl for device";
+static const char __pyx_k_Output_version_information_and_e[] = "Output version information and exit";
 static const char __pyx_k_Standard_input_is_not_yet_accept[] = "Standard input is not yet accepted";
 static const char __pyx_k_Start_an_interactive_assistant_s[] = "Start an interactive assistant session";
 static const char __pyx_k_Tell_assistant_to_run_a_script_w[] = "Tell assistant to run a script with arguments, if first parameter is not a valid script execute as command with arguments";
+static const char __pyx_k_This_helps_Assistant_to_know_tha[] = "This helps Assistant to know that you said any given command rather than typed it.";
 static const char __pyx_k_number_of_minutes_afterwhich_the[] = "number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore";
-static const char __pyx_k_output_version_information_and_e[] = "output version information and exit";
 static PyObject *__pyx_kp_u_0476D0;
 static PyObject *__pyx_kp_u_0_00;
+static PyObject *__pyx_kp_u_A;
 static PyObject *__pyx_n_s_AF_INET;
 static PyObject *__pyx_n_s_AGENT_NAME;
 static PyObject *__pyx_n_s_ARGS;
+static PyObject *__pyx_n_u_ASSISTANT_ALLOWED_LISTENING;
+static PyObject *__pyx_n_s_AccessDenied;
 static PyObject *__pyx_kp_u_Answer_server_address;
 static PyObject *__pyx_kp_u_Answer_server_port;
 static PyObject *__pyx_n_s_ArgumentParser;
+static PyObject *__pyx_n_s_AssertionError;
 static PyObject *__pyx_n_u_Assistant;
+static PyObject *__pyx_kp_u_Assistant_Either_you_don_t_know;
+static PyObject *__pyx_kp_u_Assistant_Interactive_session_ha;
+static PyObject *__pyx_kp_u_Assistant_Or_you_know_exactly_wh;
+static PyObject *__pyx_n_s_AudioSegment;
 static PyObject *__pyx_n_s_AutoSuggestFromHistory;
 static PyObject *__pyx_kp_u_Bash_Never_eared_of_it;
+static PyObject *__pyx_kp_u_Bonjour_Ravis_de_vous_revoir_si;
 static PyObject *__pyx_n_s_CONV;
 static PyObject *__pyx_n_s_CompleteStyle;
 static PyObject *__pyx_kp_u_Error_in_journalize;
 static PyObject *__pyx_kp_u_Error_in_main;
 static PyObject *__pyx_kp_u_Error_while_interactive_session;
-static PyObject *__pyx_kp_u_Exception_code_1;
-static PyObject *__pyx_kp_u_Exception_code_2;
 static PyObject *__pyx_n_s_FileHistory;
 static PyObject *__pyx_kp_u_Force_assistant_to_read_commands;
 static PyObject *__pyx_n_s_FuzzyWordCompleter;
@@ -1758,47 +1876,63 @@ static PyObject *__pyx_n_s_HISTORY_FILEPATH;
 static PyObject *__pyx_n_s_HOME;
 static PyObject *__pyx_n_s_HOST;
 static PyObject *__pyx_n_s_HTML;
-static PyObject *__pyx_kp_u_Hi;
+static PyObject *__pyx_n_s_Halo;
 static PyObject *__pyx_n_s_I18N;
+static PyObject *__pyx_kp_u_If_this_is_your_case_try_using_t;
+static PyObject *__pyx_kp_u_In_which_case_I_recommend_you_op;
 static PyObject *__pyx_n_s_KeyboardInterrupt;
+static PyObject *__pyx_n_u_L;
 static PyObject *__pyx_n_s_L10N;
 static PyObject *__pyx_n_u_LANG;
 static PyObject *__pyx_n_s_LOGNAME;
 static PyObject *__pyx_n_u_LOGNAME;
+static PyObject *__pyx_n_s_NoSuchProcess;
+static PyObject *__pyx_n_s_OSError;
+static PyObject *__pyx_kp_u_OSError_Errno_25_Inappropriate_i;
+static PyObject *__pyx_kp_u_Output_version_information_and_e;
 static PyObject *__pyx_n_s_PORT;
 static PyObject *__pyx_n_s_PWD;
 static PyObject *__pyx_n_u_PWD;
 static PyObject *__pyx_n_s_PromptSession;
 static PyObject *__pyx_n_u_Q;
+static PyObject *__pyx_kp_u_Q_uit_Toogle_S_peech_Services_T;
 static PyObject *__pyx_n_s_READLINE_LIKE;
+static PyObject *__pyx_n_u_S;
 static PyObject *__pyx_n_s_SOCK_STREAM;
 static PyObject *__pyx_n_s_STYLE;
+static PyObject *__pyx_kp_u_S_2;
 static PyObject *__pyx_kp_u_Standard_input_is_not_yet_accept;
 static PyObject *__pyx_kp_u_Start_an_interactive_assistant_s;
 static PyObject *__pyx_n_s_Style;
 static PyObject *__pyx_kp_u_Tell_assistant_to_run_a_script_w;
+static PyObject *__pyx_kp_u_This_helps_Assistant_to_know_if;
+static PyObject *__pyx_kp_u_This_helps_Assistant_to_know_tha;
 static PyObject *__pyx_n_s_USERNAME;
 static PyObject *__pyx_n_u_USERNAME;
 static PyObject *__pyx_n_u_Unknown;
 static PyObject *__pyx_kp_u_Vous_utilisez_Assistant_version;
 static PyObject *__pyx_n_s_WIDTH;
+static PyObject *__pyx_kp_u_You_can_now_type_something;
+static PyObject *__pyx_n_s_ZombieProcess;
 static PyObject *__pyx_kp_u__10;
 static PyObject *__pyx_kp_u__11;
-static PyObject *__pyx_kp_u__12;
 static PyObject *__pyx_kp_u__13;
 static PyObject *__pyx_kp_u__14;
+static PyObject *__pyx_n_u__15;
+static PyObject *__pyx_kp_u__16;
+static PyObject *__pyx_kp_u__17;
 static PyObject *__pyx_kp_u__2;
-static PyObject *__pyx_kp_u__22;
 static PyObject *__pyx_n_u__3;
+static PyObject *__pyx_kp_u__31;
 static PyObject *__pyx_kp_u__6;
-static PyObject *__pyx_kp_u__68;
 static PyObject *__pyx_kp_u__7;
+static PyObject *__pyx_kp_u__86;
 static PyObject *__pyx_kp_u_aaaaaa_bold;
 static PyObject *__pyx_n_s_action;
 static PyObject *__pyx_n_s_add_argument;
+static PyObject *__pyx_n_s_ae;
 static PyObject *__pyx_n_s_agent_say;
 static PyObject *__pyx_n_u_answer;
-static PyObject *__pyx_n_u_anymous;
 static PyObject *__pyx_n_u_anymus;
 static PyObject *__pyx_n_s_append;
 static PyObject *__pyx_n_s_argparse;
@@ -1808,12 +1942,19 @@ static PyObject *__pyx_n_u_assistant;
 static PyObject *__pyx_kp_u_assistant_history_pkl;
 static PyObject *__pyx_kp_s_assistant_py;
 static PyObject *__pyx_n_s_auto_suggest;
+static PyObject *__pyx_n_s_autorize_speech;
+static PyObject *__pyx_kp_u_autorize_speech_2;
+static PyObject *__pyx_kp_u_bottom_toolbar;
+static PyObject *__pyx_kp_u_bottom_toolbar_2;
+static PyObject *__pyx_n_s_bottom_toolbar_3;
+static PyObject *__pyx_n_u_bottom_toolbar_3;
 static PyObject *__pyx_kp_u_c;
 static PyObject *__pyx_n_s_center;
 static PyObject *__pyx_n_s_centered;
 static PyObject *__pyx_n_s_centered_string_lines;
 static PyObject *__pyx_n_s_character;
 static PyObject *__pyx_n_u_character;
+static PyObject *__pyx_n_s_checkIfProcessRunning;
 static PyObject *__pyx_n_s_clear;
 static PyObject *__pyx_n_u_clear;
 static PyObject *__pyx_kp_u_clear_all;
@@ -1828,22 +1969,29 @@ static PyObject *__pyx_n_s_complete_style;
 static PyObject *__pyx_n_s_completer;
 static PyObject *__pyx_n_s_completer_list;
 static PyObject *__pyx_n_s_completer_meta_dict;
+static PyObject *__pyx_n_u_confidence;
 static PyObject *__pyx_n_s_confirm;
 static PyObject *__pyx_n_s_connect;
 static PyObject *__pyx_n_s_context;
 static PyObject *__pyx_n_u_context;
 static PyObject *__pyx_n_s_conversation;
 static PyObject *__pyx_n_u_credential;
+static PyObject *__pyx_n_s_current_conv;
 static PyObject *__pyx_n_s_current_conversation;
-static PyObject *__pyx_kp_u_darkgrey_Q_uit_You_can_now_type;
+static PyObject *__pyx_kp_u_darkgrey;
+static PyObject *__pyx_kp_u_darkgrey_2;
 static PyObject *__pyx_n_s_datetime;
+static PyObject *__pyx_n_s_decode;
 static PyObject *__pyx_n_s_default;
 static PyObject *__pyx_n_s_description;
 static PyObject *__pyx_n_s_disable_interpretation;
+static PyObject *__pyx_n_u_dots;
 static PyObject *__pyx_n_s_dump;
 static PyObject *__pyx_n_s_dump_history;
 static PyObject *__pyx_n_s_dumps;
 static PyObject *__pyx_n_s_e;
+static PyObject *__pyx_kp_u_e_g_assistant_c_Thanks_for_the;
+static PyObject *__pyx_n_u_ear;
 static PyObject *__pyx_n_u_en;
 static PyObject *__pyx_kp_u_en_EN_UTF_8;
 static PyObject *__pyx_n_s_enable_history_search;
@@ -1858,11 +2006,15 @@ static PyObject *__pyx_n_s_exit;
 static PyObject *__pyx_n_u_exit;
 static PyObject *__pyx_n_s_exit_2;
 static PyObject *__pyx_n_s_f;
+static PyObject *__pyx_n_u_false;
 static PyObject *__pyx_n_s_fetch_conv_from_history;
 static PyObject *__pyx_kp_u_ffffff_bold;
+static PyObject *__pyx_n_s_file;
 static PyObject *__pyx_n_s_filename;
 static PyObject *__pyx_n_s_fragment_list_width;
 static PyObject *__pyx_n_s_from_dict;
+static PyObject *__pyx_n_s_from_wav;
+static PyObject *__pyx_n_s_functools;
 static PyObject *__pyx_n_s_genexpr;
 static PyObject *__pyx_n_s_get;
 static PyObject *__pyx_n_s_get_app;
@@ -1872,6 +2024,7 @@ static PyObject *__pyx_n_s_get_prompt;
 static PyObject *__pyx_n_s_get_terminal_size;
 static PyObject *__pyx_kp_u_grey;
 static PyObject *__pyx_kp_u_grey_2;
+static PyObject *__pyx_n_s_halo;
 static PyObject *__pyx_n_s_help;
 static PyObject *__pyx_n_s_history;
 static PyObject *__pyx_kp_u_history_2;
@@ -1886,40 +2039,51 @@ static PyObject *__pyx_n_s_interactive;
 static PyObject *__pyx_n_s_interactive_2;
 static PyObject *__pyx_kp_u_interactive_3;
 static PyObject *__pyx_n_s_is_created;
+static PyObject *__pyx_n_s_is_speech_autorized;
+static PyObject *__pyx_n_s_is_speech_recognition_enabled;
+static PyObject *__pyx_n_s_is_terminal_simated;
 static PyObject *__pyx_n_s_journal_entry;
 static PyObject *__pyx_n_s_journalize;
 static PyObject *__pyx_n_s_json;
-static PyObject *__pyx_n_s_keybar;
 static PyObject *__pyx_n_s_l;
+static PyObject *__pyx_n_u_l;
 static PyObject *__pyx_n_u_lang;
+static PyObject *__pyx_n_s_language;
 static PyObject *__pyx_n_s_last_converstation;
 static PyObject *__pyx_n_s_last_timestamp;
 static PyObject *__pyx_n_s_last_utterance;
 static PyObject *__pyx_n_s_left_part;
-static PyObject *__pyx_kp_u_left_part_env_s_env_path_s_path;
+static PyObject *__pyx_kp_u_left_part_env_orange_orange_s_s;
 static PyObject *__pyx_n_s_lines;
 static PyObject *__pyx_n_s_load;
 static PyObject *__pyx_n_s_load_history;
 static PyObject *__pyx_n_s_loads;
 static PyObject *__pyx_n_u_localhost;
 static PyObject *__pyx_n_s_logging;
+static PyObject *__pyx_n_s_lower;
 static PyObject *__pyx_n_s_main;
 static PyObject *__pyx_n_u_main;
 static PyObject *__pyx_n_s_main_2;
+static PyObject *__pyx_n_s_margin;
+static PyObject *__pyx_n_s_margin_2;
 static PyObject *__pyx_n_s_merge_formatted_text;
 static PyObject *__pyx_n_s_meta_dict;
 static PyObject *__pyx_n_s_n;
 static PyObject *__pyx_n_s_name;
+static PyObject *__pyx_n_s_name_2;
 static PyObject *__pyx_n_s_nargs;
 static PyObject *__pyx_n_s_no_current_conversation_from;
 static PyObject *__pyx_n_s_no_newline;
+static PyObject *__pyx_kp_u_noreverse_black_bg_orange;
 static PyObject *__pyx_n_s_now;
 static PyObject *__pyx_n_s_number_of_minutes_afterwhich_the;
 static PyObject *__pyx_n_s_open;
 static PyObject *__pyx_kp_u_orange;
 static PyObject *__pyx_kp_u_orange_2;
+static PyObject *__pyx_kp_u_orange_orange;
+static PyObject *__pyx_kp_u_orange_orange_2;
 static PyObject *__pyx_n_s_os;
-static PyObject *__pyx_kp_u_output_version_information_and_e;
+static PyObject *__pyx_n_s_ose;
 static PyObject *__pyx_kp_u_p;
 static PyObject *__pyx_n_s_padding;
 static PyObject *__pyx_kp_u_padding_s_padding;
@@ -1928,12 +2092,16 @@ static PyObject *__pyx_n_s_parse_args;
 static PyObject *__pyx_n_s_parser;
 static PyObject *__pyx_n_u_path;
 static PyObject *__pyx_n_s_pickle;
+static PyObject *__pyx_n_s_play;
 static PyObject *__pyx_n_s_port;
 static PyObject *__pyx_kp_u_port_2;
 static PyObject *__pyx_n_s_print;
 static PyObject *__pyx_n_s_print_banner;
 static PyObject *__pyx_n_s_print_formatted_text;
 static PyObject *__pyx_n_s_print_history;
+static PyObject *__pyx_n_s_proc;
+static PyObject *__pyx_n_s_processName;
+static PyObject *__pyx_n_s_process_iter;
 static PyObject *__pyx_n_s_prompt;
 static PyObject *__pyx_n_s_prompt_toolkit;
 static PyObject *__pyx_n_s_prompt_toolkit_application;
@@ -1943,8 +2111,13 @@ static PyObject *__pyx_n_s_prompt_toolkit_formatted_text;
 static PyObject *__pyx_n_s_prompt_toolkit_history;
 static PyObject *__pyx_n_s_prompt_toolkit_shortcuts;
 static PyObject *__pyx_n_s_prompt_toolkit_styles;
+static PyObject *__pyx_n_s_psutil;
+static PyObject *__pyx_n_s_pydub;
+static PyObject *__pyx_n_s_pydub_playback;
 static PyObject *__pyx_n_s_q;
 static PyObject *__pyx_n_u_q;
+static PyObject *__pyx_kp_u_q_2;
+static PyObject *__pyx_kp_u_q_3;
 static PyObject *__pyx_n_s_query;
 static PyObject *__pyx_n_u_query;
 static PyObject *__pyx_n_u_quit;
@@ -1953,31 +2126,40 @@ static PyObject *__pyx_n_s_random;
 static PyObject *__pyx_n_u_rb;
 static PyObject *__pyx_n_s_recv;
 static PyObject *__pyx_n_s_refresh_interval;
+static PyObject *__pyx_n_s_remove;
 static PyObject *__pyx_n_s_replace;
 static PyObject *__pyx_n_s_req;
 static PyObject *__pyx_n_s_req_b;
 static PyObject *__pyx_n_s_response;
+static PyObject *__pyx_n_s_response_confidence;
 static PyObject *__pyx_n_s_return;
 static PyObject *__pyx_n_s_right_aligned;
 static PyObject *__pyx_n_s_right_part;
 static PyObject *__pyx_kp_u_right_part_wallet_s_wallet_user;
 static PyObject *__pyx_n_s_rjust;
 static PyObject *__pyx_kp_u_s;
-static PyObject *__pyx_kp_u_s_2;
-static PyObject *__pyx_n_s_s_3;
-static PyObject *__pyx_kp_u_s_4;
+static PyObject *__pyx_n_s_s_2;
+static PyObject *__pyx_n_u_s_2;
+static PyObject *__pyx_kp_u_s_3;
 static PyObject *__pyx_n_s_save_conversation;
+static PyObject *__pyx_n_s_say;
 static PyObject *__pyx_n_s_script2exec;
 static PyObject *__pyx_n_u_script2exec;
 static PyObject *__pyx_n_s_send;
 static PyObject *__pyx_n_s_session;
+static PyObject *__pyx_n_s_set_exception_handler;
 static PyObject *__pyx_n_s_set_title;
 static PyObject *__pyx_n_s_show_version;
 static PyObject *__pyx_n_s_socket;
+static PyObject *__pyx_n_s_spinner;
 static PyObject *__pyx_n_s_split;
+static PyObject *__pyx_n_s_spoken;
 static PyObject *__pyx_n_u_spoken;
+static PyObject *__pyx_kp_u_spoken_2;
 static PyObject *__pyx_n_s_standard_input;
 static PyObject *__pyx_kp_u_standard_input_2;
+static PyObject *__pyx_n_s_start;
+static PyObject *__pyx_n_s_stop;
 static PyObject *__pyx_n_u_stop;
 static PyObject *__pyx_n_u_store_true;
 static PyObject *__pyx_n_s_string_lines;
@@ -1986,6 +2168,9 @@ static PyObject *__pyx_n_s_sum;
 static PyObject *__pyx_n_s_t;
 static PyObject *__pyx_n_s_test;
 static PyObject *__pyx_n_s_text;
+static PyObject *__pyx_n_u_text;
+static PyObject *__pyx_n_s_text_2;
+static PyObject *__pyx_n_u_think;
 static PyObject *__pyx_n_s_threading;
 static PyObject *__pyx_n_s_throw;
 static PyObject *__pyx_n_s_time;
@@ -1993,10 +2178,13 @@ static PyObject *__pyx_n_s_timestamp;
 static PyObject *__pyx_n_u_timestamp;
 static PyObject *__pyx_n_s_to_formatted_text;
 static PyObject *__pyx_n_s_to_print;
+static PyObject *__pyx_n_s_tool_tip;
 static PyObject *__pyx_n_s_total_seconds;
 static PyObject *__pyx_n_s_total_width;
 static PyObject *__pyx_n_s_tqdm;
+static PyObject *__pyx_n_u_true;
 static PyObject *__pyx_n_s_type;
+static PyObject *__pyx_n_s_type_now;
 static PyObject *__pyx_n_s_u;
 static PyObject *__pyx_n_u_unicode;
 static PyObject *__pyx_n_s_used_width;
@@ -2011,95 +2199,119 @@ static PyObject *__pyx_n_s_version;
 static PyObject *__pyx_n_s_version_2;
 static PyObject *__pyx_kp_u_version_3;
 static PyObject *__pyx_n_u_wallet;
+static PyObject *__pyx_n_s_wav;
 static PyObject *__pyx_n_u_wb;
+static PyObject *__pyx_kp_u_wq;
 static PyObject *__pyx_n_s_wxh;
-static PyObject *__pyx_pf_9assistant_36genexpr(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_now(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
-static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
-static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
-static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
-static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_conversation, PyObject *__pyx_v_history, PyObject *__pyx_v_is_created); /* proto */
-static PyObject *__pyx_pf_9assistant_39__defaults__(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance, PyObject *__pyx_v_timestamp, PyObject *__pyx_v_character, PyObject *__pyx_v_context); /* proto */
-static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /* proto */
-static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /* proto */
-static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_24user_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance); /* proto */
-static PyObject *__pyx_pf_9assistant_26agent_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance); /* proto */
-static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
-static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_ARGS); /* proto */
+static PyObject *__pyx_pf_9assistant_42genexpr(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_checkIfProcessRunning(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_processName); /* proto */
+static PyObject *__pyx_pf_9assistant_2now(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_4load_history(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_6dump_history(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
+static PyObject *__pyx_pf_9assistant_8get_last_timestamp_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
+static PyObject *__pyx_pf_9assistant_10no_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
+static PyObject *__pyx_pf_9assistant_12get_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history); /* proto */
+static PyObject *__pyx_pf_9assistant_14save_conversation(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_conversation, PyObject *__pyx_v_history, PyObject *__pyx_v_is_created); /* proto */
+static PyObject *__pyx_pf_9assistant_45__defaults__(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_16journalize(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance, PyObject *__pyx_v_timestamp, PyObject *__pyx_v_character, PyObject *__pyx_v_context); /* proto */
+static PyObject *__pyx_pf_9assistant_18fetch_conv_from_history(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_20centered(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /* proto */
+static PyObject *__pyx_pf_9assistant_22right_aligned(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /* proto */
+static PyObject *__pyx_pf_9assistant_24print_banner(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_26user_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance); /* proto */
+static PyObject *__pyx_pf_9assistant_28agent_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance, PyObject *__pyx_v_margin); /* proto */
+static PyObject *__pyx_pf_9assistant_30print_history(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_32bottom_toolbar(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_34get_prompt(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_36prompt(CYTHON_UNUSED PyObject *__pyx_self); /* proto */
+static PyObject *__pyx_pf_9assistant_38say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_text, PyObject *__pyx_v_language, PyObject *__pyx_v_host, PyObject *__pyx_v_port); /* proto */
+static PyObject *__pyx_pf_9assistant_40main(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_ARGS); /* proto */
 static PyObject *__pyx_tp_new_9assistant___pyx_scope_struct__genexpr(PyTypeObject *t, PyObject *a, PyObject *k); /*proto*/
+static PyObject *__pyx_float_0_;
 static PyObject *__pyx_float_1_6;
 static PyObject *__pyx_float_60_0;
-static PyObject *__pyx_int_2;
+static PyObject *__pyx_int_0;
+static PyObject *__pyx_int_1;
 static PyObject *__pyx_int_1024;
+static PyObject *__pyx_int_15553;
 static PyObject *__pyx_int_15555;
 static PyObject *__pyx_tuple_;
 static PyObject *__pyx_tuple__4;
 static PyObject *__pyx_tuple__5;
 static PyObject *__pyx_tuple__8;
 static PyObject *__pyx_tuple__9;
-static PyObject *__pyx_tuple__15;
-static PyObject *__pyx_tuple__16;
-static PyObject *__pyx_tuple__17;
+static PyObject *__pyx_tuple__12;
 static PyObject *__pyx_tuple__18;
 static PyObject *__pyx_tuple__19;
 static PyObject *__pyx_tuple__20;
 static PyObject *__pyx_tuple__21;
+static PyObject *__pyx_tuple__22;
 static PyObject *__pyx_tuple__23;
 static PyObject *__pyx_tuple__24;
+static PyObject *__pyx_tuple__25;
 static PyObject *__pyx_tuple__26;
+static PyObject *__pyx_tuple__27;
 static PyObject *__pyx_tuple__28;
+static PyObject *__pyx_tuple__29;
 static PyObject *__pyx_tuple__30;
 static PyObject *__pyx_tuple__32;
+static PyObject *__pyx_tuple__33;
 static PyObject *__pyx_tuple__34;
-static PyObject *__pyx_tuple__36;
-static PyObject *__pyx_tuple__38;
+static PyObject *__pyx_tuple__37;
 static PyObject *__pyx_tuple__39;
 static PyObject *__pyx_tuple__41;
 static PyObject *__pyx_tuple__43;
 static PyObject *__pyx_tuple__45;
 static PyObject *__pyx_tuple__47;
 static PyObject *__pyx_tuple__49;
-static PyObject *__pyx_tuple__51;
-static PyObject *__pyx_tuple__53;
-static PyObject *__pyx_tuple__55;
-static PyObject *__pyx_tuple__57;
-static PyObject *__pyx_tuple__59;
-static PyObject *__pyx_tuple__61;
+static PyObject *__pyx_tuple__50;
+static PyObject *__pyx_tuple__52;
+static PyObject *__pyx_tuple__54;
+static PyObject *__pyx_tuple__56;
+static PyObject *__pyx_tuple__58;
+static PyObject *__pyx_tuple__60;
 static PyObject *__pyx_tuple__62;
-static PyObject *__pyx_tuple__63;
 static PyObject *__pyx_tuple__64;
 static PyObject *__pyx_tuple__65;
-static PyObject *__pyx_tuple__66;
-static PyObject *__pyx_tuple__67;
-static PyObject *__pyx_codeobj__25;
-static PyObject *__pyx_codeobj__27;
-static PyObject *__pyx_codeobj__29;
-static PyObject *__pyx_codeobj__31;
-static PyObject *__pyx_codeobj__33;
+static PyObject *__pyx_tuple__68;
+static PyObject *__pyx_tuple__70;
+static PyObject *__pyx_tuple__72;
+static PyObject *__pyx_tuple__74;
+static PyObject *__pyx_tuple__75;
+static PyObject *__pyx_tuple__77;
+static PyObject *__pyx_tuple__78;
+static PyObject *__pyx_tuple__79;
+static PyObject *__pyx_tuple__80;
+static PyObject *__pyx_tuple__81;
+static PyObject *__pyx_tuple__82;
+static PyObject *__pyx_tuple__83;
+static PyObject *__pyx_tuple__84;
+static PyObject *__pyx_tuple__85;
 static PyObject *__pyx_codeobj__35;
-static PyObject *__pyx_codeobj__37;
+static PyObject *__pyx_codeobj__36;
+static PyObject *__pyx_codeobj__38;
 static PyObject *__pyx_codeobj__40;
 static PyObject *__pyx_codeobj__42;
 static PyObject *__pyx_codeobj__44;
 static PyObject *__pyx_codeobj__46;
 static PyObject *__pyx_codeobj__48;
-static PyObject *__pyx_codeobj__50;
-static PyObject *__pyx_codeobj__52;
-static PyObject *__pyx_codeobj__54;
-static PyObject *__pyx_codeobj__56;
-static PyObject *__pyx_codeobj__58;
-static PyObject *__pyx_codeobj__60;
+static PyObject *__pyx_codeobj__51;
+static PyObject *__pyx_codeobj__53;
+static PyObject *__pyx_codeobj__55;
+static PyObject *__pyx_codeobj__57;
+static PyObject *__pyx_codeobj__59;
+static PyObject *__pyx_codeobj__61;
+static PyObject *__pyx_codeobj__63;
+static PyObject *__pyx_codeobj__66;
+static PyObject *__pyx_codeobj__67;
+static PyObject *__pyx_codeobj__69;
+static PyObject *__pyx_codeobj__71;
+static PyObject *__pyx_codeobj__73;
+static PyObject *__pyx_codeobj__76;
 /* Late includes */
-static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_generator, CYTHON_UNUSED PyThreadState *__pyx_tstate, PyObject *__pyx_sent_value); /* proto */
+static PyObject *__pyx_gb_9assistant_44generator(__pyx_CoroutineObject *__pyx_generator, CYTHON_UNUSED PyThreadState *__pyx_tstate, PyObject *__pyx_sent_value); /* proto */
 
-/* "assistant.py":53
+/* "assistant.py":68
  * PWD = os.environ.get('PWD', HOME)
  * 
  * I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))             # <<<<<<<<<<<<<<
@@ -2107,7 +2319,7 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
  * HISTORY_FILEPATH = HOME + "/.history"
  */
 
-static PyObject *__pyx_pf_9assistant_36genexpr(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_42genexpr(CYTHON_UNUSED PyObject *__pyx_self) {
   struct __pyx_obj_9assistant___pyx_scope_struct__genexpr *__pyx_cur_scope;
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
@@ -2119,12 +2331,12 @@ static PyObject *__pyx_pf_9assistant_36genexpr(CYTHON_UNUSED PyObject *__pyx_sel
   if (unlikely(!__pyx_cur_scope)) {
     __pyx_cur_scope = ((struct __pyx_obj_9assistant___pyx_scope_struct__genexpr *)Py_None);
     __Pyx_INCREF(Py_None);
-    __PYX_ERR(0, 53, __pyx_L1_error)
+    __PYX_ERR(0, 68, __pyx_L1_error)
   } else {
     __Pyx_GOTREF(__pyx_cur_scope);
   }
   {
-    __pyx_CoroutineObject *gen = __Pyx_Generator_New((__pyx_coroutine_body_t) __pyx_gb_9assistant_38generator, NULL, (PyObject *) __pyx_cur_scope, __pyx_n_s_genexpr, __pyx_n_s_genexpr, __pyx_n_s_assistant); if (unlikely(!gen)) __PYX_ERR(0, 53, __pyx_L1_error)
+    __pyx_CoroutineObject *gen = __Pyx_Generator_New((__pyx_coroutine_body_t) __pyx_gb_9assistant_44generator, NULL, (PyObject *) __pyx_cur_scope, __pyx_n_s_genexpr, __pyx_n_s_genexpr, __pyx_n_s_assistant); if (unlikely(!gen)) __PYX_ERR(0, 68, __pyx_L1_error)
     __Pyx_DECREF(__pyx_cur_scope);
     __Pyx_RefNannyFinishContext();
     return (PyObject *) gen;
@@ -2140,7 +2352,7 @@ static PyObject *__pyx_pf_9assistant_36genexpr(CYTHON_UNUSED PyObject *__pyx_sel
   return __pyx_r;
 }
 
-static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_generator, CYTHON_UNUSED PyThreadState *__pyx_tstate, PyObject *__pyx_sent_value) /* generator body */
+static PyObject *__pyx_gb_9assistant_44generator(__pyx_CoroutineObject *__pyx_generator, CYTHON_UNUSED PyThreadState *__pyx_tstate, PyObject *__pyx_sent_value) /* generator body */
 {
   struct __pyx_obj_9assistant___pyx_scope_struct__genexpr *__pyx_cur_scope = ((struct __pyx_obj_9assistant___pyx_scope_struct__genexpr *)__pyx_generator->closure);
   PyObject *__pyx_r = NULL;
@@ -2163,19 +2375,19 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
     return NULL;
   }
   __pyx_L3_first_run:;
-  if (unlikely(!__pyx_sent_value)) __PYX_ERR(0, 53, __pyx_L1_error)
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_os); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 53, __pyx_L1_error)
+  if (unlikely(!__pyx_sent_value)) __PYX_ERR(0, 68, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_os); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_environ); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_environ); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_tuple_, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_tuple_, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_split); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_split); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
   __pyx_t_4 = NULL;
@@ -2190,13 +2402,13 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
   }
   __pyx_t_2 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_4, __pyx_kp_u__2) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_kp_u__2);
   __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-  if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 53, __pyx_L1_error)
+  if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = __Pyx_GetItemInt(__pyx_t_2, 0, long, 1, __Pyx_PyInt_From_long, 0, 0, 1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_GetItemInt(__pyx_t_2, 0, long, 1, __Pyx_PyInt_From_long, 0, 0, 1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_t_3 = NULL;
@@ -2211,16 +2423,16 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_n_u__3) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_n_u__3);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 53, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   if (likely(PyList_CheckExact(__pyx_t_1)) || PyTuple_CheckExact(__pyx_t_1)) {
     __pyx_t_2 = __pyx_t_1; __Pyx_INCREF(__pyx_t_2); __pyx_t_5 = 0;
     __pyx_t_6 = NULL;
   } else {
-    __pyx_t_5 = -1; __pyx_t_2 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 53, __pyx_L1_error)
+    __pyx_t_5 = -1; __pyx_t_2 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 68, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_6 = Py_TYPE(__pyx_t_2)->tp_iternext; if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 53, __pyx_L1_error)
+    __pyx_t_6 = Py_TYPE(__pyx_t_2)->tp_iternext; if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 68, __pyx_L1_error)
   }
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   for (;;) {
@@ -2228,17 +2440,17 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
       if (likely(PyList_CheckExact(__pyx_t_2))) {
         if (__pyx_t_5 >= PyList_GET_SIZE(__pyx_t_2)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_2, __pyx_t_5); __Pyx_INCREF(__pyx_t_1); __pyx_t_5++; if (unlikely(0 < 0)) __PYX_ERR(0, 53, __pyx_L1_error)
+        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_2, __pyx_t_5); __Pyx_INCREF(__pyx_t_1); __pyx_t_5++; if (unlikely(0 < 0)) __PYX_ERR(0, 68, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_5); __pyx_t_5++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 53, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_5); __pyx_t_5++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 68, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       } else {
         if (__pyx_t_5 >= PyTuple_GET_SIZE(__pyx_t_2)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_2, __pyx_t_5); __Pyx_INCREF(__pyx_t_1); __pyx_t_5++; if (unlikely(0 < 0)) __PYX_ERR(0, 53, __pyx_L1_error)
+        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_2, __pyx_t_5); __Pyx_INCREF(__pyx_t_1); __pyx_t_5++; if (unlikely(0 < 0)) __PYX_ERR(0, 68, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_5); __pyx_t_5++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 53, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_5); __pyx_t_5++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 68, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       }
@@ -2248,7 +2460,7 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
         PyObject* exc_type = PyErr_Occurred();
         if (exc_type) {
           if (likely(__Pyx_PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration))) PyErr_Clear();
-          else __PYX_ERR(0, 53, __pyx_L1_error)
+          else __PYX_ERR(0, 68, __pyx_L1_error)
         }
         break;
       }
@@ -2276,7 +2488,7 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
     __Pyx_XGOTREF(__pyx_t_2);
     __pyx_t_5 = __pyx_cur_scope->__pyx_t_1;
     __pyx_t_6 = __pyx_cur_scope->__pyx_t_2;
-    if (unlikely(!__pyx_sent_value)) __PYX_ERR(0, 53, __pyx_L1_error)
+    if (unlikely(!__pyx_sent_value)) __PYX_ERR(0, 68, __pyx_L1_error)
   }
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   CYTHON_MAYBE_UNUSED_VAR(__pyx_cur_scope);
@@ -2301,50 +2513,64 @@ static PyObject *__pyx_gb_9assistant_38generator(__pyx_CoroutineObject *__pyx_ge
   return __pyx_r;
 }
 
-/* "assistant.py":71
+/* "assistant.py":87
  * )
  * 
- * def now():             # <<<<<<<<<<<<<<
- *     return datetime.now()
- * 
+ * def checkIfProcessRunning(processName):             # <<<<<<<<<<<<<<
+ *     '''
+ *     Check if there is any running process that contains the given name processName.
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_1now(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_1now = {"now", (PyCFunction)__pyx_pw_9assistant_1now, METH_NOARGS, 0};
-static PyObject *__pyx_pw_9assistant_1now(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_1checkIfProcessRunning(PyObject *__pyx_self, PyObject *__pyx_v_processName); /*proto*/
+static char __pyx_doc_9assistant_checkIfProcessRunning[] = "\n    Check if there is any running process that contains the given name processName.\n    ";
+static PyMethodDef __pyx_mdef_9assistant_1checkIfProcessRunning = {"checkIfProcessRunning", (PyCFunction)__pyx_pw_9assistant_1checkIfProcessRunning, METH_O, __pyx_doc_9assistant_checkIfProcessRunning};
+static PyObject *__pyx_pw_9assistant_1checkIfProcessRunning(PyObject *__pyx_self, PyObject *__pyx_v_processName) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
-  __Pyx_RefNannySetupContext("now (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_now(__pyx_self);
+  __Pyx_RefNannySetupContext("checkIfProcessRunning (wrapper)", 0);
+  __pyx_r = __pyx_pf_9assistant_checkIfProcessRunning(__pyx_self, ((PyObject *)__pyx_v_processName));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_now(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_checkIfProcessRunning(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_processName) {
+  PyObject *__pyx_v_proc = NULL;
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
   PyObject *__pyx_t_1 = NULL;
   PyObject *__pyx_t_2 = NULL;
   PyObject *__pyx_t_3 = NULL;
+  Py_ssize_t __pyx_t_4;
+  PyObject *(*__pyx_t_5)(PyObject *);
+  PyObject *__pyx_t_6 = NULL;
+  PyObject *__pyx_t_7 = NULL;
+  PyObject *__pyx_t_8 = NULL;
+  PyObject *__pyx_t_9 = NULL;
+  PyObject *__pyx_t_10 = NULL;
+  PyObject *__pyx_t_11 = NULL;
+  int __pyx_t_12;
+  int __pyx_t_13;
+  PyObject *__pyx_t_14 = NULL;
+  PyObject *__pyx_t_15 = NULL;
+  int __pyx_t_16;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
-  __Pyx_RefNannySetupContext("now", 0);
+  __Pyx_RefNannySetupContext("checkIfProcessRunning", 0);
 
-  /* "assistant.py":72
- * 
- * def now():
- *     return datetime.now()             # <<<<<<<<<<<<<<
- * 
- * def load_history():
+  /* "assistant.py":92
+ *     '''
+ *     #Iterate over the all the running process
+ *     for proc in psutil.process_iter():             # <<<<<<<<<<<<<<
+ *         try:
+ *             # Check if process name contains the given name string.
  */
-  __Pyx_XDECREF(__pyx_r);
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_datetime); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 72, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_psutil); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 92, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_now); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 72, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_process_iter); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 92, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __pyx_t_2 = NULL;
@@ -2359,15 +2585,352 @@ static PyObject *__pyx_pf_9assistant_now(CYTHON_UNUSED PyObject *__pyx_self) {
   }
   __pyx_t_1 = (__pyx_t_2) ? __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_2) : __Pyx_PyObject_CallNoArg(__pyx_t_3);
   __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 72, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 92, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (likely(PyList_CheckExact(__pyx_t_1)) || PyTuple_CheckExact(__pyx_t_1)) {
+    __pyx_t_3 = __pyx_t_1; __Pyx_INCREF(__pyx_t_3); __pyx_t_4 = 0;
+    __pyx_t_5 = NULL;
+  } else {
+    __pyx_t_4 = -1; __pyx_t_3 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 92, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_3);
+    __pyx_t_5 = Py_TYPE(__pyx_t_3)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 92, __pyx_L1_error)
+  }
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  for (;;) {
+    if (likely(!__pyx_t_5)) {
+      if (likely(PyList_CheckExact(__pyx_t_3))) {
+        if (__pyx_t_4 >= PyList_GET_SIZE(__pyx_t_3)) break;
+        #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
+        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_3, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 92, __pyx_L1_error)
+        #else
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_3, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 92, __pyx_L1_error)
+        __Pyx_GOTREF(__pyx_t_1);
+        #endif
+      } else {
+        if (__pyx_t_4 >= PyTuple_GET_SIZE(__pyx_t_3)) break;
+        #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
+        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_3, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 92, __pyx_L1_error)
+        #else
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_3, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 92, __pyx_L1_error)
+        __Pyx_GOTREF(__pyx_t_1);
+        #endif
+      }
+    } else {
+      __pyx_t_1 = __pyx_t_5(__pyx_t_3);
+      if (unlikely(!__pyx_t_1)) {
+        PyObject* exc_type = PyErr_Occurred();
+        if (exc_type) {
+          if (likely(__Pyx_PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration))) PyErr_Clear();
+          else __PYX_ERR(0, 92, __pyx_L1_error)
+        }
+        break;
+      }
+      __Pyx_GOTREF(__pyx_t_1);
+    }
+    __Pyx_XDECREF_SET(__pyx_v_proc, __pyx_t_1);
+    __pyx_t_1 = 0;
+
+    /* "assistant.py":93
+ *     #Iterate over the all the running process
+ *     for proc in psutil.process_iter():
+ *         try:             # <<<<<<<<<<<<<<
+ *             # Check if process name contains the given name string.
+ *             if processName.lower() in proc.name().lower():
+ */
+    {
+      __Pyx_PyThreadState_declare
+      __Pyx_PyThreadState_assign
+      __Pyx_ExceptionSave(&__pyx_t_6, &__pyx_t_7, &__pyx_t_8);
+      __Pyx_XGOTREF(__pyx_t_6);
+      __Pyx_XGOTREF(__pyx_t_7);
+      __Pyx_XGOTREF(__pyx_t_8);
+      /*try:*/ {
+
+        /* "assistant.py":95
+ *         try:
+ *             # Check if process name contains the given name string.
+ *             if processName.lower() in proc.name().lower():             # <<<<<<<<<<<<<<
+ *                 return True
+ *         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+ */
+        __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_processName, __pyx_n_s_lower); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_GOTREF(__pyx_t_2);
+        __pyx_t_9 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_2))) {
+          __pyx_t_9 = PyMethod_GET_SELF(__pyx_t_2);
+          if (likely(__pyx_t_9)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
+            __Pyx_INCREF(__pyx_t_9);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_2, function);
+          }
+        }
+        __pyx_t_1 = (__pyx_t_9) ? __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_9) : __Pyx_PyObject_CallNoArg(__pyx_t_2);
+        __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
+        if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_GOTREF(__pyx_t_1);
+        __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+        __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_v_proc, __pyx_n_s_name); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __pyx_t_11 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_10))) {
+          __pyx_t_11 = PyMethod_GET_SELF(__pyx_t_10);
+          if (likely(__pyx_t_11)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_10);
+            __Pyx_INCREF(__pyx_t_11);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_10, function);
+          }
+        }
+        __pyx_t_9 = (__pyx_t_11) ? __Pyx_PyObject_CallOneArg(__pyx_t_10, __pyx_t_11) : __Pyx_PyObject_CallNoArg(__pyx_t_10);
+        __Pyx_XDECREF(__pyx_t_11); __pyx_t_11 = 0;
+        if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_GOTREF(__pyx_t_9);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_t_9, __pyx_n_s_lower); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+        __pyx_t_9 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_10))) {
+          __pyx_t_9 = PyMethod_GET_SELF(__pyx_t_10);
+          if (likely(__pyx_t_9)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_10);
+            __Pyx_INCREF(__pyx_t_9);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_10, function);
+          }
+        }
+        __pyx_t_2 = (__pyx_t_9) ? __Pyx_PyObject_CallOneArg(__pyx_t_10, __pyx_t_9) : __Pyx_PyObject_CallNoArg(__pyx_t_10);
+        __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
+        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_GOTREF(__pyx_t_2);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_t_12 = (__Pyx_PySequence_ContainsTF(__pyx_t_1, __pyx_t_2, Py_EQ)); if (unlikely(__pyx_t_12 < 0)) __PYX_ERR(0, 95, __pyx_L5_error)
+        __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+        __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+        __pyx_t_13 = (__pyx_t_12 != 0);
+        if (__pyx_t_13) {
+
+          /* "assistant.py":96
+ *             # Check if process name contains the given name string.
+ *             if processName.lower() in proc.name().lower():
+ *                 return True             # <<<<<<<<<<<<<<
+ *         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+ *             pass
+ */
+          __Pyx_XDECREF(__pyx_r);
+          __Pyx_INCREF(Py_True);
+          __pyx_r = Py_True;
+          __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+          goto __pyx_L9_try_return;
+
+          /* "assistant.py":95
+ *         try:
+ *             # Check if process name contains the given name string.
+ *             if processName.lower() in proc.name().lower():             # <<<<<<<<<<<<<<
+ *                 return True
+ *         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+ */
+        }
+
+        /* "assistant.py":93
+ *     #Iterate over the all the running process
+ *     for proc in psutil.process_iter():
+ *         try:             # <<<<<<<<<<<<<<
+ *             # Check if process name contains the given name string.
+ *             if processName.lower() in proc.name().lower():
+ */
+      }
+      __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+      __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+      __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+      goto __pyx_L12_try_end;
+      __pyx_L5_error:;
+      __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
+      __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+      __Pyx_XDECREF(__pyx_t_11); __pyx_t_11 = 0;
+      __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+      __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
+
+      /* "assistant.py":97
+ *             if processName.lower() in proc.name().lower():
+ *                 return True
+ *         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):             # <<<<<<<<<<<<<<
+ *             pass
+ *     return False
+ */
+      __Pyx_ErrFetch(&__pyx_t_2, &__pyx_t_1, &__pyx_t_10);
+      __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_psutil); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 97, __pyx_L7_except_error)
+      __Pyx_GOTREF(__pyx_t_9);
+      __pyx_t_11 = __Pyx_PyObject_GetAttrStr(__pyx_t_9, __pyx_n_s_NoSuchProcess); if (unlikely(!__pyx_t_11)) __PYX_ERR(0, 97, __pyx_L7_except_error)
+      __Pyx_GOTREF(__pyx_t_11);
+      __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+      __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_psutil); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 97, __pyx_L7_except_error)
+      __Pyx_GOTREF(__pyx_t_9);
+      __pyx_t_14 = __Pyx_PyObject_GetAttrStr(__pyx_t_9, __pyx_n_s_AccessDenied); if (unlikely(!__pyx_t_14)) __PYX_ERR(0, 97, __pyx_L7_except_error)
+      __Pyx_GOTREF(__pyx_t_14);
+      __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+      __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_psutil); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 97, __pyx_L7_except_error)
+      __Pyx_GOTREF(__pyx_t_9);
+      __pyx_t_15 = __Pyx_PyObject_GetAttrStr(__pyx_t_9, __pyx_n_s_ZombieProcess); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 97, __pyx_L7_except_error)
+      __Pyx_GOTREF(__pyx_t_15);
+      __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+      __pyx_t_16 = __Pyx_PyErr_GivenExceptionMatches(__pyx_t_2, __pyx_t_11) || __Pyx_PyErr_GivenExceptionMatches(__pyx_t_2, __pyx_t_14) || __Pyx_PyErr_GivenExceptionMatches(__pyx_t_2, __pyx_t_15);
+      __Pyx_DECREF(__pyx_t_11); __pyx_t_11 = 0;
+      __Pyx_DECREF(__pyx_t_14); __pyx_t_14 = 0;
+      __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
+      __Pyx_ErrRestore(__pyx_t_2, __pyx_t_1, __pyx_t_10);
+      __pyx_t_2 = 0; __pyx_t_1 = 0; __pyx_t_10 = 0;
+      if (__pyx_t_16) {
+        __Pyx_ErrRestore(0,0,0);
+        goto __pyx_L6_exception_handled;
+      }
+      goto __pyx_L7_except_error;
+      __pyx_L7_except_error:;
+
+      /* "assistant.py":93
+ *     #Iterate over the all the running process
+ *     for proc in psutil.process_iter():
+ *         try:             # <<<<<<<<<<<<<<
+ *             # Check if process name contains the given name string.
+ *             if processName.lower() in proc.name().lower():
+ */
+      __Pyx_XGIVEREF(__pyx_t_6);
+      __Pyx_XGIVEREF(__pyx_t_7);
+      __Pyx_XGIVEREF(__pyx_t_8);
+      __Pyx_ExceptionReset(__pyx_t_6, __pyx_t_7, __pyx_t_8);
+      goto __pyx_L1_error;
+      __pyx_L9_try_return:;
+      __Pyx_XGIVEREF(__pyx_t_6);
+      __Pyx_XGIVEREF(__pyx_t_7);
+      __Pyx_XGIVEREF(__pyx_t_8);
+      __Pyx_ExceptionReset(__pyx_t_6, __pyx_t_7, __pyx_t_8);
+      goto __pyx_L0;
+      __pyx_L6_exception_handled:;
+      __Pyx_XGIVEREF(__pyx_t_6);
+      __Pyx_XGIVEREF(__pyx_t_7);
+      __Pyx_XGIVEREF(__pyx_t_8);
+      __Pyx_ExceptionReset(__pyx_t_6, __pyx_t_7, __pyx_t_8);
+      __pyx_L12_try_end:;
+    }
+
+    /* "assistant.py":92
+ *     '''
+ *     #Iterate over the all the running process
+ *     for proc in psutil.process_iter():             # <<<<<<<<<<<<<<
+ *         try:
+ *             # Check if process name contains the given name string.
+ */
+  }
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+
+  /* "assistant.py":99
+ *         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+ *             pass
+ *     return False             # <<<<<<<<<<<<<<
+ * 
+ * def now():
+ */
+  __Pyx_XDECREF(__pyx_r);
+  __Pyx_INCREF(Py_False);
+  __pyx_r = Py_False;
+  goto __pyx_L0;
+
+  /* "assistant.py":87
+ * )
+ * 
+ * def checkIfProcessRunning(processName):             # <<<<<<<<<<<<<<
+ *     '''
+ *     Check if there is any running process that contains the given name processName.
+ */
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_2);
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_9);
+  __Pyx_XDECREF(__pyx_t_10);
+  __Pyx_XDECREF(__pyx_t_11);
+  __Pyx_XDECREF(__pyx_t_14);
+  __Pyx_XDECREF(__pyx_t_15);
+  __Pyx_AddTraceback("assistant.checkIfProcessRunning", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XDECREF(__pyx_v_proc);
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "assistant.py":101
+ *     return False
+ * 
+ * def now():             # <<<<<<<<<<<<<<
+ *     return datetime.now()
+ * 
+ */
+
+/* Python wrapper */
+static PyObject *__pyx_pw_9assistant_3now(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_3now = {"now", (PyCFunction)__pyx_pw_9assistant_3now, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_3now(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("now (wrapper)", 0);
+  __pyx_r = __pyx_pf_9assistant_2now(__pyx_self);
+
+  /* function exit code */
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_9assistant_2now(CYTHON_UNUSED PyObject *__pyx_self) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  PyObject *__pyx_t_2 = NULL;
+  PyObject *__pyx_t_3 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("now", 0);
+
+  /* "assistant.py":102
+ * 
+ * def now():
+ *     return datetime.now()             # <<<<<<<<<<<<<<
+ * 
+ * def load_history():
+ */
+  __Pyx_XDECREF(__pyx_r);
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_datetime); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 102, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_now); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 102, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __pyx_t_2 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_3))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_3);
+    if (likely(__pyx_t_2)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_3);
+      __Pyx_INCREF(__pyx_t_2);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_3, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_2) ? __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_2) : __Pyx_PyObject_CallNoArg(__pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 102, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_r = __pyx_t_1;
   __pyx_t_1 = 0;
   goto __pyx_L0;
 
-  /* "assistant.py":71
- * )
+  /* "assistant.py":101
+ *     return False
  * 
  * def now():             # <<<<<<<<<<<<<<
  *     return datetime.now()
@@ -2387,7 +2950,7 @@ static PyObject *__pyx_pf_9assistant_now(CYTHON_UNUSED PyObject *__pyx_self) {
   return __pyx_r;
 }
 
-/* "assistant.py":74
+/* "assistant.py":104
  *     return datetime.now()
  * 
  * def load_history():             # <<<<<<<<<<<<<<
@@ -2396,20 +2959,20 @@ static PyObject *__pyx_pf_9assistant_now(CYTHON_UNUSED PyObject *__pyx_self) {
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_3load_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_3load_history = {"load_history", (PyCFunction)__pyx_pw_9assistant_3load_history, METH_NOARGS, 0};
-static PyObject *__pyx_pw_9assistant_3load_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_5load_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_5load_history = {"load_history", (PyCFunction)__pyx_pw_9assistant_5load_history, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_5load_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("load_history (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_2load_history(__pyx_self);
+  __pyx_r = __pyx_pf_9assistant_4load_history(__pyx_self);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_4load_history(CYTHON_UNUSED PyObject *__pyx_self) {
   PyObject *__pyx_v_f = NULL;
   PyObject *__pyx_v_history = NULL;
   CYTHON_UNUSED PyObject *__pyx_v_e = NULL;
@@ -2438,7 +3001,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("load_history", 0);
 
-  /* "assistant.py":75
+  /* "assistant.py":105
  * 
  * def load_history():
  *     try:             # <<<<<<<<<<<<<<
@@ -2454,7 +3017,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
     __Pyx_XGOTREF(__pyx_t_3);
     /*try:*/ {
 
-      /* "assistant.py":76
+      /* "assistant.py":106
  * def load_history():
  *     try:
  *         with open(HISTORY_FILEPATH, 'rb') as f:             # <<<<<<<<<<<<<<
@@ -2462,9 +3025,9 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
  *             f.close()
  */
       /*with:*/ {
-        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_HISTORY_FILEPATH); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 76, __pyx_L3_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_HISTORY_FILEPATH); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 106, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
-        __pyx_t_5 = PyTuple_New(2); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 76, __pyx_L3_error)
+        __pyx_t_5 = PyTuple_New(2); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 106, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_5);
         __Pyx_GIVEREF(__pyx_t_4);
         PyTuple_SET_ITEM(__pyx_t_5, 0, __pyx_t_4);
@@ -2472,12 +3035,12 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
         __Pyx_GIVEREF(__pyx_n_u_rb);
         PyTuple_SET_ITEM(__pyx_t_5, 1, __pyx_n_u_rb);
         __pyx_t_4 = 0;
-        __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_open, __pyx_t_5, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 76, __pyx_L3_error)
+        __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_open, __pyx_t_5, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 106, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-        __pyx_t_6 = __Pyx_PyObject_LookupSpecial(__pyx_t_4, __pyx_n_s_exit_2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 76, __pyx_L3_error)
+        __pyx_t_6 = __Pyx_PyObject_LookupSpecial(__pyx_t_4, __pyx_n_s_exit_2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 106, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_6);
-        __pyx_t_7 = __Pyx_PyObject_LookupSpecial(__pyx_t_4, __pyx_n_s_enter); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 76, __pyx_L9_error)
+        __pyx_t_7 = __Pyx_PyObject_LookupSpecial(__pyx_t_4, __pyx_n_s_enter); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 106, __pyx_L9_error)
         __Pyx_GOTREF(__pyx_t_7);
         __pyx_t_8 = NULL;
         if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_7))) {
@@ -2491,7 +3054,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
         }
         __pyx_t_5 = (__pyx_t_8) ? __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_8) : __Pyx_PyObject_CallNoArg(__pyx_t_7);
         __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-        if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 76, __pyx_L9_error)
+        if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 106, __pyx_L9_error)
         __Pyx_GOTREF(__pyx_t_5);
         __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
         __pyx_t_7 = __pyx_t_5;
@@ -2509,16 +3072,16 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
               __pyx_v_f = __pyx_t_7;
               __pyx_t_7 = 0;
 
-              /* "assistant.py":77
+              /* "assistant.py":107
  *     try:
  *         with open(HISTORY_FILEPATH, 'rb') as f:
  *             history = pickle.load(f)             # <<<<<<<<<<<<<<
  *             f.close()
  *             return history
  */
-              __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_pickle); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 77, __pyx_L13_error)
+              __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_pickle); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 107, __pyx_L13_error)
               __Pyx_GOTREF(__pyx_t_4);
-              __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_load); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 77, __pyx_L13_error)
+              __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_load); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 107, __pyx_L13_error)
               __Pyx_GOTREF(__pyx_t_5);
               __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
               __pyx_t_4 = NULL;
@@ -2533,20 +3096,20 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
               }
               __pyx_t_7 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_5, __pyx_t_4, __pyx_v_f) : __Pyx_PyObject_CallOneArg(__pyx_t_5, __pyx_v_f);
               __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-              if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 77, __pyx_L13_error)
+              if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 107, __pyx_L13_error)
               __Pyx_GOTREF(__pyx_t_7);
               __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
               __pyx_v_history = __pyx_t_7;
               __pyx_t_7 = 0;
 
-              /* "assistant.py":78
+              /* "assistant.py":108
  *         with open(HISTORY_FILEPATH, 'rb') as f:
  *             history = pickle.load(f)
  *             f.close()             # <<<<<<<<<<<<<<
  *             return history
  *     except Exception as e:
  */
-              __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_v_f, __pyx_n_s_close); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 78, __pyx_L13_error)
+              __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_v_f, __pyx_n_s_close); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 108, __pyx_L13_error)
               __Pyx_GOTREF(__pyx_t_5);
               __pyx_t_4 = NULL;
               if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_5))) {
@@ -2560,12 +3123,12 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
               }
               __pyx_t_7 = (__pyx_t_4) ? __Pyx_PyObject_CallOneArg(__pyx_t_5, __pyx_t_4) : __Pyx_PyObject_CallNoArg(__pyx_t_5);
               __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-              if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 78, __pyx_L13_error)
+              if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 108, __pyx_L13_error)
               __Pyx_GOTREF(__pyx_t_7);
               __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
               __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-              /* "assistant.py":79
+              /* "assistant.py":109
  *             history = pickle.load(f)
  *             f.close()
  *             return history             # <<<<<<<<<<<<<<
@@ -2577,7 +3140,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
               __pyx_r = __pyx_v_history;
               goto __pyx_L17_try_return;
 
-              /* "assistant.py":76
+              /* "assistant.py":106
  * def load_history():
  *     try:
  *         with open(HISTORY_FILEPATH, 'rb') as f:             # <<<<<<<<<<<<<<
@@ -2592,20 +3155,20 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
             __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
             /*except:*/ {
               __Pyx_AddTraceback("assistant.load_history", __pyx_clineno, __pyx_lineno, __pyx_filename);
-              if (__Pyx_GetException(&__pyx_t_7, &__pyx_t_5, &__pyx_t_4) < 0) __PYX_ERR(0, 76, __pyx_L15_except_error)
+              if (__Pyx_GetException(&__pyx_t_7, &__pyx_t_5, &__pyx_t_4) < 0) __PYX_ERR(0, 106, __pyx_L15_except_error)
               __Pyx_GOTREF(__pyx_t_7);
               __Pyx_GOTREF(__pyx_t_5);
               __Pyx_GOTREF(__pyx_t_4);
-              __pyx_t_8 = PyTuple_Pack(3, __pyx_t_7, __pyx_t_5, __pyx_t_4); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 76, __pyx_L15_except_error)
+              __pyx_t_8 = PyTuple_Pack(3, __pyx_t_7, __pyx_t_5, __pyx_t_4); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 106, __pyx_L15_except_error)
               __Pyx_GOTREF(__pyx_t_8);
               __pyx_t_12 = __Pyx_PyObject_Call(__pyx_t_6, __pyx_t_8, NULL);
               __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
               __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-              if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 76, __pyx_L15_except_error)
+              if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 106, __pyx_L15_except_error)
               __Pyx_GOTREF(__pyx_t_12);
               __pyx_t_13 = __Pyx_PyObject_IsTrue(__pyx_t_12);
               __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
-              if (__pyx_t_13 < 0) __PYX_ERR(0, 76, __pyx_L15_except_error)
+              if (__pyx_t_13 < 0) __PYX_ERR(0, 106, __pyx_L15_except_error)
               __pyx_t_14 = ((!(__pyx_t_13 != 0)) != 0);
               if (__pyx_t_14) {
                 __Pyx_GIVEREF(__pyx_t_7);
@@ -2613,7 +3176,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
                 __Pyx_XGIVEREF(__pyx_t_4);
                 __Pyx_ErrRestoreWithState(__pyx_t_7, __pyx_t_5, __pyx_t_4);
                 __pyx_t_7 = 0; __pyx_t_5 = 0; __pyx_t_4 = 0; 
-                __PYX_ERR(0, 76, __pyx_L15_except_error)
+                __PYX_ERR(0, 106, __pyx_L15_except_error)
               }
               __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
               __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
@@ -2644,7 +3207,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
             if (__pyx_t_6) {
               __pyx_t_11 = __Pyx_PyObject_Call(__pyx_t_6, __pyx_tuple__4, NULL);
               __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-              if (unlikely(!__pyx_t_11)) __PYX_ERR(0, 76, __pyx_L3_error)
+              if (unlikely(!__pyx_t_11)) __PYX_ERR(0, 106, __pyx_L3_error)
               __Pyx_GOTREF(__pyx_t_11);
               __Pyx_DECREF(__pyx_t_11); __pyx_t_11 = 0;
             }
@@ -2656,7 +3219,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
             if (__pyx_t_6) {
               __pyx_t_10 = __Pyx_PyObject_Call(__pyx_t_6, __pyx_tuple__4, NULL);
               __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-              if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 76, __pyx_L3_error)
+              if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 106, __pyx_L3_error)
               __Pyx_GOTREF(__pyx_t_10);
               __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
             }
@@ -2673,7 +3236,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
         __pyx_L22:;
       }
 
-      /* "assistant.py":75
+      /* "assistant.py":105
  * 
  * def load_history():
  *     try:             # <<<<<<<<<<<<<<
@@ -2691,7 +3254,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
     __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
 
-    /* "assistant.py":80
+    /* "assistant.py":110
  *             f.close()
  *             return history
  *     except Exception as e:             # <<<<<<<<<<<<<<
@@ -2701,7 +3264,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
     __pyx_t_15 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
     if (__pyx_t_15) {
       __Pyx_AddTraceback("assistant.load_history", __pyx_clineno, __pyx_lineno, __pyx_filename);
-      if (__Pyx_GetException(&__pyx_t_4, &__pyx_t_5, &__pyx_t_7) < 0) __PYX_ERR(0, 80, __pyx_L5_except_error)
+      if (__Pyx_GetException(&__pyx_t_4, &__pyx_t_5, &__pyx_t_7) < 0) __PYX_ERR(0, 110, __pyx_L5_except_error)
       __Pyx_GOTREF(__pyx_t_4);
       __Pyx_GOTREF(__pyx_t_5);
       __Pyx_GOTREF(__pyx_t_7);
@@ -2709,7 +3272,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
       __pyx_v_e = __pyx_t_5;
       /*try:*/ {
 
-        /* "assistant.py":81
+        /* "assistant.py":111
  *             return history
  *     except Exception as e:
  *         return []             # <<<<<<<<<<<<<<
@@ -2717,7 +3280,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
  * def dump_history(history):
  */
         __Pyx_XDECREF(__pyx_r);
-        __pyx_t_8 = PyList_New(0); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 81, __pyx_L28_error)
+        __pyx_t_8 = PyList_New(0); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 111, __pyx_L28_error)
         __Pyx_GOTREF(__pyx_t_8);
         __pyx_r = __pyx_t_8;
         __pyx_t_8 = 0;
@@ -2727,7 +3290,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
         goto __pyx_L27_return;
       }
 
-      /* "assistant.py":80
+      /* "assistant.py":110
  *             f.close()
  *             return history
  *     except Exception as e:             # <<<<<<<<<<<<<<
@@ -2782,7 +3345,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
     goto __pyx_L5_except_error;
     __pyx_L5_except_error:;
 
-    /* "assistant.py":75
+    /* "assistant.py":105
  * 
  * def load_history():
  *     try:             # <<<<<<<<<<<<<<
@@ -2809,7 +3372,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
     __pyx_L8_try_end:;
   }
 
-  /* "assistant.py":74
+  /* "assistant.py":104
  *     return datetime.now()
  * 
  * def load_history():             # <<<<<<<<<<<<<<
@@ -2836,7 +3399,7 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
   return __pyx_r;
 }
 
-/* "assistant.py":83
+/* "assistant.py":113
  *         return []
  * 
  * def dump_history(history):             # <<<<<<<<<<<<<<
@@ -2845,20 +3408,20 @@ static PyObject *__pyx_pf_9assistant_2load_history(CYTHON_UNUSED PyObject *__pyx
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_5dump_history(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_5dump_history = {"dump_history", (PyCFunction)__pyx_pw_9assistant_5dump_history, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_5dump_history(PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pw_9assistant_7dump_history(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_7dump_history = {"dump_history", (PyCFunction)__pyx_pw_9assistant_7dump_history, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_7dump_history(PyObject *__pyx_self, PyObject *__pyx_v_history) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("dump_history (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_4dump_history(__pyx_self, ((PyObject *)__pyx_v_history));
+  __pyx_r = __pyx_pf_9assistant_6dump_history(__pyx_self, ((PyObject *)__pyx_v_history));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pf_9assistant_6dump_history(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
   PyObject *__pyx_v_f = NULL;
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
@@ -2879,7 +3442,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("dump_history", 0);
 
-  /* "assistant.py":84
+  /* "assistant.py":114
  * 
  * def dump_history(history):
  *     with open(HISTORY_FILEPATH, 'wb') as f:             # <<<<<<<<<<<<<<
@@ -2887,9 +3450,9 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
  *         f.close()
  */
   /*with:*/ {
-    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_HISTORY_FILEPATH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 84, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_HISTORY_FILEPATH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 114, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
-    __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 84, __pyx_L1_error)
+    __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 114, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
     __Pyx_GIVEREF(__pyx_t_1);
     PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_1);
@@ -2897,12 +3460,12 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
     __Pyx_GIVEREF(__pyx_n_u_wb);
     PyTuple_SET_ITEM(__pyx_t_2, 1, __pyx_n_u_wb);
     __pyx_t_1 = 0;
-    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_builtin_open, __pyx_t_2, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 84, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_builtin_open, __pyx_t_2, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 114, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __pyx_t_3 = __Pyx_PyObject_LookupSpecial(__pyx_t_1, __pyx_n_s_exit_2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 84, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyObject_LookupSpecial(__pyx_t_1, __pyx_n_s_exit_2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 114, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_4 = __Pyx_PyObject_LookupSpecial(__pyx_t_1, __pyx_n_s_enter); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 84, __pyx_L3_error)
+    __pyx_t_4 = __Pyx_PyObject_LookupSpecial(__pyx_t_1, __pyx_n_s_enter); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 114, __pyx_L3_error)
     __Pyx_GOTREF(__pyx_t_4);
     __pyx_t_5 = NULL;
     if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_4))) {
@@ -2916,7 +3479,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
     }
     __pyx_t_2 = (__pyx_t_5) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_5) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
     __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-    if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 84, __pyx_L3_error)
+    if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 114, __pyx_L3_error)
     __Pyx_GOTREF(__pyx_t_2);
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
     __pyx_t_4 = __pyx_t_2;
@@ -2934,16 +3497,16 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
           __pyx_v_f = __pyx_t_4;
           __pyx_t_4 = 0;
 
-          /* "assistant.py":85
+          /* "assistant.py":115
  * def dump_history(history):
  *     with open(HISTORY_FILEPATH, 'wb') as f:
  *         pickle.dump(history, f)             # <<<<<<<<<<<<<<
  *         f.close()
  * 
  */
-          __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_pickle); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 85, __pyx_L7_error)
+          __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_pickle); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 115, __pyx_L7_error)
           __Pyx_GOTREF(__pyx_t_1);
-          __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_dump); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 85, __pyx_L7_error)
+          __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_dump); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 115, __pyx_L7_error)
           __Pyx_GOTREF(__pyx_t_2);
           __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
           __pyx_t_1 = NULL;
@@ -2961,7 +3524,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
           #if CYTHON_FAST_PYCALL
           if (PyFunction_Check(__pyx_t_2)) {
             PyObject *__pyx_temp[3] = {__pyx_t_1, __pyx_v_history, __pyx_v_f};
-            __pyx_t_4 = __Pyx_PyFunction_FastCall(__pyx_t_2, __pyx_temp+1-__pyx_t_9, 2+__pyx_t_9); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 85, __pyx_L7_error)
+            __pyx_t_4 = __Pyx_PyFunction_FastCall(__pyx_t_2, __pyx_temp+1-__pyx_t_9, 2+__pyx_t_9); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 115, __pyx_L7_error)
             __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
             __Pyx_GOTREF(__pyx_t_4);
           } else
@@ -2969,13 +3532,13 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
           #if CYTHON_FAST_PYCCALL
           if (__Pyx_PyFastCFunction_Check(__pyx_t_2)) {
             PyObject *__pyx_temp[3] = {__pyx_t_1, __pyx_v_history, __pyx_v_f};
-            __pyx_t_4 = __Pyx_PyCFunction_FastCall(__pyx_t_2, __pyx_temp+1-__pyx_t_9, 2+__pyx_t_9); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 85, __pyx_L7_error)
+            __pyx_t_4 = __Pyx_PyCFunction_FastCall(__pyx_t_2, __pyx_temp+1-__pyx_t_9, 2+__pyx_t_9); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 115, __pyx_L7_error)
             __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
             __Pyx_GOTREF(__pyx_t_4);
           } else
           #endif
           {
-            __pyx_t_5 = PyTuple_New(2+__pyx_t_9); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 85, __pyx_L7_error)
+            __pyx_t_5 = PyTuple_New(2+__pyx_t_9); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 115, __pyx_L7_error)
             __Pyx_GOTREF(__pyx_t_5);
             if (__pyx_t_1) {
               __Pyx_GIVEREF(__pyx_t_1); PyTuple_SET_ITEM(__pyx_t_5, 0, __pyx_t_1); __pyx_t_1 = NULL;
@@ -2986,21 +3549,21 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
             __Pyx_INCREF(__pyx_v_f);
             __Pyx_GIVEREF(__pyx_v_f);
             PyTuple_SET_ITEM(__pyx_t_5, 1+__pyx_t_9, __pyx_v_f);
-            __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_t_5, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 85, __pyx_L7_error)
+            __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_t_5, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 115, __pyx_L7_error)
             __Pyx_GOTREF(__pyx_t_4);
             __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
           }
           __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
           __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-          /* "assistant.py":86
+          /* "assistant.py":116
  *     with open(HISTORY_FILEPATH, 'wb') as f:
  *         pickle.dump(history, f)
  *         f.close()             # <<<<<<<<<<<<<<
  * 
  * def get_last_timestamp_from(history):
  */
-          __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_f, __pyx_n_s_close); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 86, __pyx_L7_error)
+          __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_f, __pyx_n_s_close); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 116, __pyx_L7_error)
           __Pyx_GOTREF(__pyx_t_2);
           __pyx_t_5 = NULL;
           if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_2))) {
@@ -3014,12 +3577,12 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
           }
           __pyx_t_4 = (__pyx_t_5) ? __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_5) : __Pyx_PyObject_CallNoArg(__pyx_t_2);
           __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-          if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 86, __pyx_L7_error)
+          if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 116, __pyx_L7_error)
           __Pyx_GOTREF(__pyx_t_4);
           __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
           __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-          /* "assistant.py":84
+          /* "assistant.py":114
  * 
  * def dump_history(history):
  *     with open(HISTORY_FILEPATH, 'wb') as f:             # <<<<<<<<<<<<<<
@@ -3038,20 +3601,20 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
         __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
         /*except:*/ {
           __Pyx_AddTraceback("assistant.dump_history", __pyx_clineno, __pyx_lineno, __pyx_filename);
-          if (__Pyx_GetException(&__pyx_t_4, &__pyx_t_2, &__pyx_t_5) < 0) __PYX_ERR(0, 84, __pyx_L9_except_error)
+          if (__Pyx_GetException(&__pyx_t_4, &__pyx_t_2, &__pyx_t_5) < 0) __PYX_ERR(0, 114, __pyx_L9_except_error)
           __Pyx_GOTREF(__pyx_t_4);
           __Pyx_GOTREF(__pyx_t_2);
           __Pyx_GOTREF(__pyx_t_5);
-          __pyx_t_1 = PyTuple_Pack(3, __pyx_t_4, __pyx_t_2, __pyx_t_5); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 84, __pyx_L9_except_error)
+          __pyx_t_1 = PyTuple_Pack(3, __pyx_t_4, __pyx_t_2, __pyx_t_5); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 114, __pyx_L9_except_error)
           __Pyx_GOTREF(__pyx_t_1);
           __pyx_t_10 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_t_1, NULL);
           __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
           __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-          if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 84, __pyx_L9_except_error)
+          if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 114, __pyx_L9_except_error)
           __Pyx_GOTREF(__pyx_t_10);
           __pyx_t_11 = __Pyx_PyObject_IsTrue(__pyx_t_10);
           __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
-          if (__pyx_t_11 < 0) __PYX_ERR(0, 84, __pyx_L9_except_error)
+          if (__pyx_t_11 < 0) __PYX_ERR(0, 114, __pyx_L9_except_error)
           __pyx_t_12 = ((!(__pyx_t_11 != 0)) != 0);
           if (__pyx_t_12) {
             __Pyx_GIVEREF(__pyx_t_4);
@@ -3059,7 +3622,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
             __Pyx_XGIVEREF(__pyx_t_5);
             __Pyx_ErrRestoreWithState(__pyx_t_4, __pyx_t_2, __pyx_t_5);
             __pyx_t_4 = 0; __pyx_t_2 = 0; __pyx_t_5 = 0; 
-            __PYX_ERR(0, 84, __pyx_L9_except_error)
+            __PYX_ERR(0, 114, __pyx_L9_except_error)
           }
           __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
           __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
@@ -3085,7 +3648,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
         if (__pyx_t_3) {
           __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_tuple__4, NULL);
           __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-          if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 84, __pyx_L1_error)
+          if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 114, __pyx_L1_error)
           __Pyx_GOTREF(__pyx_t_8);
           __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
         }
@@ -3100,7 +3663,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
     __pyx_L16:;
   }
 
-  /* "assistant.py":83
+  /* "assistant.py":113
  *         return []
  * 
  * def dump_history(history):             # <<<<<<<<<<<<<<
@@ -3125,7 +3688,7 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
   return __pyx_r;
 }
 
-/* "assistant.py":88
+/* "assistant.py":118
  *         f.close()
  * 
  * def get_last_timestamp_from(history):             # <<<<<<<<<<<<<<
@@ -3134,20 +3697,20 @@ static PyObject *__pyx_pf_9assistant_4dump_history(CYTHON_UNUSED PyObject *__pyx
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_7get_last_timestamp_from(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_7get_last_timestamp_from = {"get_last_timestamp_from", (PyCFunction)__pyx_pw_9assistant_7get_last_timestamp_from, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_7get_last_timestamp_from(PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pw_9assistant_9get_last_timestamp_from(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_9get_last_timestamp_from = {"get_last_timestamp_from", (PyCFunction)__pyx_pw_9assistant_9get_last_timestamp_from, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_9get_last_timestamp_from(PyObject *__pyx_self, PyObject *__pyx_v_history) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("get_last_timestamp_from (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_6get_last_timestamp_from(__pyx_self, ((PyObject *)__pyx_v_history));
+  __pyx_r = __pyx_pf_9assistant_8get_last_timestamp_from(__pyx_self, ((PyObject *)__pyx_v_history));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pf_9assistant_8get_last_timestamp_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
   PyObject *__pyx_v_last_converstation = NULL;
   PyObject *__pyx_v_last_utterance = NULL;
   PyObject *__pyx_v_last_timestamp = NULL;
@@ -3162,73 +3725,73 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("get_last_timestamp_from", 0);
 
-  /* "assistant.py":89
+  /* "assistant.py":119
  * 
  * def get_last_timestamp_from(history):
  *     if history != []:             # <<<<<<<<<<<<<<
  *         last_converstation = history[-1]
  *         if last_converstation:
  */
-  __pyx_t_1 = PyList_New(0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 89, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 119, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = PyObject_RichCompare(__pyx_v_history, __pyx_t_1, Py_NE); __Pyx_XGOTREF(__pyx_t_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 89, __pyx_L1_error)
+  __pyx_t_2 = PyObject_RichCompare(__pyx_v_history, __pyx_t_1, Py_NE); __Pyx_XGOTREF(__pyx_t_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 119, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_3 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_3 < 0)) __PYX_ERR(0, 89, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_3 < 0)) __PYX_ERR(0, 119, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   if (__pyx_t_3) {
 
-    /* "assistant.py":90
+    /* "assistant.py":120
  * def get_last_timestamp_from(history):
  *     if history != []:
  *         last_converstation = history[-1]             # <<<<<<<<<<<<<<
  *         if last_converstation:
  *             last_utterance = last_converstation[-1]
  */
-    __pyx_t_2 = __Pyx_GetItemInt(__pyx_v_history, -1L, long, 1, __Pyx_PyInt_From_long, 0, 1, 1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 90, __pyx_L1_error)
+    __pyx_t_2 = __Pyx_GetItemInt(__pyx_v_history, -1L, long, 1, __Pyx_PyInt_From_long, 0, 1, 1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 120, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
     __pyx_v_last_converstation = __pyx_t_2;
     __pyx_t_2 = 0;
 
-    /* "assistant.py":91
+    /* "assistant.py":121
  *     if history != []:
  *         last_converstation = history[-1]
  *         if last_converstation:             # <<<<<<<<<<<<<<
  *             last_utterance = last_converstation[-1]
  *             if last_utterance:
  */
-    __pyx_t_3 = __Pyx_PyObject_IsTrue(__pyx_v_last_converstation); if (unlikely(__pyx_t_3 < 0)) __PYX_ERR(0, 91, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyObject_IsTrue(__pyx_v_last_converstation); if (unlikely(__pyx_t_3 < 0)) __PYX_ERR(0, 121, __pyx_L1_error)
     if (__pyx_t_3) {
 
-      /* "assistant.py":92
+      /* "assistant.py":122
  *         last_converstation = history[-1]
  *         if last_converstation:
  *             last_utterance = last_converstation[-1]             # <<<<<<<<<<<<<<
  *             if last_utterance:
  *                 last_timestamp = last_utterance.get('timestamp')
  */
-      __pyx_t_2 = __Pyx_GetItemInt(__pyx_v_last_converstation, -1L, long, 1, __Pyx_PyInt_From_long, 0, 1, 1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 92, __pyx_L1_error)
+      __pyx_t_2 = __Pyx_GetItemInt(__pyx_v_last_converstation, -1L, long, 1, __Pyx_PyInt_From_long, 0, 1, 1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 122, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_2);
       __pyx_v_last_utterance = __pyx_t_2;
       __pyx_t_2 = 0;
 
-      /* "assistant.py":93
+      /* "assistant.py":123
  *         if last_converstation:
  *             last_utterance = last_converstation[-1]
  *             if last_utterance:             # <<<<<<<<<<<<<<
  *                 last_timestamp = last_utterance.get('timestamp')
  *                 return last_timestamp
  */
-      __pyx_t_3 = __Pyx_PyObject_IsTrue(__pyx_v_last_utterance); if (unlikely(__pyx_t_3 < 0)) __PYX_ERR(0, 93, __pyx_L1_error)
+      __pyx_t_3 = __Pyx_PyObject_IsTrue(__pyx_v_last_utterance); if (unlikely(__pyx_t_3 < 0)) __PYX_ERR(0, 123, __pyx_L1_error)
       if (__pyx_t_3) {
 
-        /* "assistant.py":94
+        /* "assistant.py":124
  *             last_utterance = last_converstation[-1]
  *             if last_utterance:
  *                 last_timestamp = last_utterance.get('timestamp')             # <<<<<<<<<<<<<<
  *                 return last_timestamp
  * 
  */
-        __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_v_last_utterance, __pyx_n_s_get); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 94, __pyx_L1_error)
+        __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_v_last_utterance, __pyx_n_s_get); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 124, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         __pyx_t_4 = NULL;
         if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_1))) {
@@ -3242,13 +3805,13 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
         }
         __pyx_t_2 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_1, __pyx_t_4, __pyx_n_u_timestamp) : __Pyx_PyObject_CallOneArg(__pyx_t_1, __pyx_n_u_timestamp);
         __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 94, __pyx_L1_error)
+        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 124, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_2);
         __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
         __pyx_v_last_timestamp = __pyx_t_2;
         __pyx_t_2 = 0;
 
-        /* "assistant.py":95
+        /* "assistant.py":125
  *             if last_utterance:
  *                 last_timestamp = last_utterance.get('timestamp')
  *                 return last_timestamp             # <<<<<<<<<<<<<<
@@ -3260,7 +3823,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
         __pyx_r = __pyx_v_last_timestamp;
         goto __pyx_L0;
 
-        /* "assistant.py":93
+        /* "assistant.py":123
  *         if last_converstation:
  *             last_utterance = last_converstation[-1]
  *             if last_utterance:             # <<<<<<<<<<<<<<
@@ -3269,7 +3832,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
  */
       }
 
-      /* "assistant.py":91
+      /* "assistant.py":121
  *     if history != []:
  *         last_converstation = history[-1]
  *         if last_converstation:             # <<<<<<<<<<<<<<
@@ -3278,7 +3841,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
  */
     }
 
-    /* "assistant.py":89
+    /* "assistant.py":119
  * 
  * def get_last_timestamp_from(history):
  *     if history != []:             # <<<<<<<<<<<<<<
@@ -3287,7 +3850,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
  */
   }
 
-  /* "assistant.py":97
+  /* "assistant.py":127
  *                 return last_timestamp
  * 
  *     last_timestamp = None             # <<<<<<<<<<<<<<
@@ -3297,7 +3860,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
   __Pyx_INCREF(Py_None);
   __pyx_v_last_timestamp = Py_None;
 
-  /* "assistant.py":98
+  /* "assistant.py":128
  * 
  *     last_timestamp = None
  *     return last_timestamp             # <<<<<<<<<<<<<<
@@ -3309,7 +3872,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
   __pyx_r = __pyx_v_last_timestamp;
   goto __pyx_L0;
 
-  /* "assistant.py":88
+  /* "assistant.py":118
  *         f.close()
  * 
  * def get_last_timestamp_from(history):             # <<<<<<<<<<<<<<
@@ -3333,7 +3896,7 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
   return __pyx_r;
 }
 
-/* "assistant.py":100
+/* "assistant.py":130
  *     return last_timestamp
  * 
  * def no_current_conversation_from(history):             # <<<<<<<<<<<<<<
@@ -3342,20 +3905,20 @@ static PyObject *__pyx_pf_9assistant_6get_last_timestamp_from(CYTHON_UNUSED PyOb
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_9no_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_9no_current_conversation_from = {"no_current_conversation_from", (PyCFunction)__pyx_pw_9assistant_9no_current_conversation_from, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_9no_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pw_9assistant_11no_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_11no_current_conversation_from = {"no_current_conversation_from", (PyCFunction)__pyx_pw_9assistant_11no_current_conversation_from, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_11no_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("no_current_conversation_from (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_8no_current_conversation_from(__pyx_self, ((PyObject *)__pyx_v_history));
+  __pyx_r = __pyx_pf_9assistant_10no_current_conversation_from(__pyx_self, ((PyObject *)__pyx_v_history));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pf_9assistant_10no_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
   long __pyx_v_number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore;
   PyObject *__pyx_v_last_timestamp = NULL;
   PyObject *__pyx_v_n = NULL;
@@ -3370,7 +3933,7 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("no_current_conversation_from", 0);
 
-  /* "assistant.py":101
+  /* "assistant.py":131
  * 
  * def no_current_conversation_from(history):
  *     number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3             # <<<<<<<<<<<<<<
@@ -3379,14 +3942,14 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
  */
   __pyx_v_number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3;
 
-  /* "assistant.py":102
+  /* "assistant.py":132
  * def no_current_conversation_from(history):
  *     number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
  *     last_timestamp = get_last_timestamp_from(history)             # <<<<<<<<<<<<<<
  *     if last_timestamp != None:
  *         n = now()
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_last_timestamp_from); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 102, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_last_timestamp_from); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 132, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
@@ -3400,32 +3963,32 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_v_history) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_v_history);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 102, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 132, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __pyx_v_last_timestamp = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":103
+  /* "assistant.py":133
  *     number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
  *     last_timestamp = get_last_timestamp_from(history)
  *     if last_timestamp != None:             # <<<<<<<<<<<<<<
  *         n = now()
  *         if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:
  */
-  __pyx_t_1 = PyObject_RichCompare(__pyx_v_last_timestamp, Py_None, Py_NE); __Pyx_XGOTREF(__pyx_t_1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 103, __pyx_L1_error)
-  __pyx_t_4 = __Pyx_PyObject_IsTrue(__pyx_t_1); if (unlikely(__pyx_t_4 < 0)) __PYX_ERR(0, 103, __pyx_L1_error)
+  __pyx_t_1 = PyObject_RichCompare(__pyx_v_last_timestamp, Py_None, Py_NE); __Pyx_XGOTREF(__pyx_t_1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 133, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_IsTrue(__pyx_t_1); if (unlikely(__pyx_t_4 < 0)) __PYX_ERR(0, 133, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   if (__pyx_t_4) {
 
-    /* "assistant.py":104
+    /* "assistant.py":134
  *     last_timestamp = get_last_timestamp_from(history)
  *     if last_timestamp != None:
  *         n = now()             # <<<<<<<<<<<<<<
  *         if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:
  *             return False
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_now); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 104, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_now); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 134, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
     __pyx_t_3 = NULL;
     if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
@@ -3439,22 +4002,22 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
     }
     __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3) : __Pyx_PyObject_CallNoArg(__pyx_t_2);
     __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 104, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 134, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     __pyx_v_n = __pyx_t_1;
     __pyx_t_1 = 0;
 
-    /* "assistant.py":105
+    /* "assistant.py":135
  *     if last_timestamp != None:
  *         n = now()
  *         if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:             # <<<<<<<<<<<<<<
  *             return False
  *     return True
  */
-    __pyx_t_2 = PyNumber_Subtract(__pyx_v_n, __pyx_v_last_timestamp); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 105, __pyx_L1_error)
+    __pyx_t_2 = PyNumber_Subtract(__pyx_v_n, __pyx_v_last_timestamp); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_total_seconds); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 105, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_total_seconds); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     __pyx_t_2 = NULL;
@@ -3469,22 +4032,22 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
     }
     __pyx_t_1 = (__pyx_t_2) ? __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_2) : __Pyx_PyObject_CallNoArg(__pyx_t_3);
     __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 105, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_3 = __Pyx_PyFloat_TrueDivideObjC(__pyx_t_1, __pyx_float_60_0, 60.0, 0, 0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 105, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyFloat_TrueDivideObjC(__pyx_t_1, __pyx_float_60_0, 60.0, 0, 0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_1 = __Pyx_PyInt_From_long(__pyx_v_number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 105, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyInt_From_long(__pyx_v_number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
-    __pyx_t_2 = PyObject_RichCompare(__pyx_t_3, __pyx_t_1, Py_LT); __Pyx_XGOTREF(__pyx_t_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 105, __pyx_L1_error)
+    __pyx_t_2 = PyObject_RichCompare(__pyx_t_3, __pyx_t_1, Py_LT); __Pyx_XGOTREF(__pyx_t_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_4 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_4 < 0)) __PYX_ERR(0, 105, __pyx_L1_error)
+    __pyx_t_4 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_4 < 0)) __PYX_ERR(0, 135, __pyx_L1_error)
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     if (__pyx_t_4) {
 
-      /* "assistant.py":106
+      /* "assistant.py":136
  *         n = now()
  *         if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:
  *             return False             # <<<<<<<<<<<<<<
@@ -3496,7 +4059,7 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
       __pyx_r = Py_False;
       goto __pyx_L0;
 
-      /* "assistant.py":105
+      /* "assistant.py":135
  *     if last_timestamp != None:
  *         n = now()
  *         if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:             # <<<<<<<<<<<<<<
@@ -3505,7 +4068,7 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
  */
     }
 
-    /* "assistant.py":103
+    /* "assistant.py":133
  *     number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
  *     last_timestamp = get_last_timestamp_from(history)
  *     if last_timestamp != None:             # <<<<<<<<<<<<<<
@@ -3514,7 +4077,7 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
  */
   }
 
-  /* "assistant.py":107
+  /* "assistant.py":137
  *         if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:
  *             return False
  *     return True             # <<<<<<<<<<<<<<
@@ -3526,7 +4089,7 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
   __pyx_r = Py_True;
   goto __pyx_L0;
 
-  /* "assistant.py":100
+  /* "assistant.py":130
  *     return last_timestamp
  * 
  * def no_current_conversation_from(history):             # <<<<<<<<<<<<<<
@@ -3549,7 +4112,7 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
   return __pyx_r;
 }
 
-/* "assistant.py":109
+/* "assistant.py":139
  *     return True
  * 
  * def get_current_conversation_from(history):             # <<<<<<<<<<<<<<
@@ -3558,20 +4121,20 @@ static PyObject *__pyx_pf_9assistant_8no_current_conversation_from(CYTHON_UNUSED
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_11get_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_11get_current_conversation_from = {"get_current_conversation_from", (PyCFunction)__pyx_pw_9assistant_11get_current_conversation_from, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_11get_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pw_9assistant_13get_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_13get_current_conversation_from = {"get_current_conversation_from", (PyCFunction)__pyx_pw_9assistant_13get_current_conversation_from, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_13get_current_conversation_from(PyObject *__pyx_self, PyObject *__pyx_v_history) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("get_current_conversation_from (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_10get_current_conversation_from(__pyx_self, ((PyObject *)__pyx_v_history));
+  __pyx_r = __pyx_pf_9assistant_12get_current_conversation_from(__pyx_self, ((PyObject *)__pyx_v_history));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
+static PyObject *__pyx_pf_9assistant_12get_current_conversation_from(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_history) {
   int __pyx_v_is_created;
   PyObject *__pyx_v_current_conversation = NULL;
   PyObject *__pyx_r = NULL;
@@ -3585,14 +4148,14 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("get_current_conversation_from", 0);
 
-  /* "assistant.py":110
+  /* "assistant.py":140
  * 
  * def get_current_conversation_from(history):
  *     if no_current_conversation_from(history):             # <<<<<<<<<<<<<<
  *         is_created = True
  *         current_conversation = []
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_no_current_conversation_from); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 110, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_no_current_conversation_from); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 140, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
@@ -3606,14 +4169,14 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_v_history) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_v_history);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 110, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 140, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_4 = __Pyx_PyObject_IsTrue(__pyx_t_1); if (unlikely(__pyx_t_4 < 0)) __PYX_ERR(0, 110, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyObject_IsTrue(__pyx_t_1); if (unlikely(__pyx_t_4 < 0)) __PYX_ERR(0, 140, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   if (__pyx_t_4) {
 
-    /* "assistant.py":111
+    /* "assistant.py":141
  * def get_current_conversation_from(history):
  *     if no_current_conversation_from(history):
  *         is_created = True             # <<<<<<<<<<<<<<
@@ -3622,19 +4185,19 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
  */
     __pyx_v_is_created = 1;
 
-    /* "assistant.py":112
+    /* "assistant.py":142
  *     if no_current_conversation_from(history):
  *         is_created = True
  *         current_conversation = []             # <<<<<<<<<<<<<<
  *     else:
  *         is_created = False
  */
-    __pyx_t_1 = PyList_New(0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 112, __pyx_L1_error)
+    __pyx_t_1 = PyList_New(0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 142, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __pyx_v_current_conversation = __pyx_t_1;
     __pyx_t_1 = 0;
 
-    /* "assistant.py":110
+    /* "assistant.py":140
  * 
  * def get_current_conversation_from(history):
  *     if no_current_conversation_from(history):             # <<<<<<<<<<<<<<
@@ -3644,7 +4207,7 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
     goto __pyx_L3;
   }
 
-  /* "assistant.py":114
+  /* "assistant.py":144
  *         current_conversation = []
  *     else:
  *         is_created = False             # <<<<<<<<<<<<<<
@@ -3654,21 +4217,21 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
   /*else*/ {
     __pyx_v_is_created = 0;
 
-    /* "assistant.py":115
+    /* "assistant.py":145
  *     else:
  *         is_created = False
  *         current_conversation = history[-1]             # <<<<<<<<<<<<<<
  *     return current_conversation, is_created
  * 
  */
-    __pyx_t_1 = __Pyx_GetItemInt(__pyx_v_history, -1L, long, 1, __Pyx_PyInt_From_long, 0, 1, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 115, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_GetItemInt(__pyx_v_history, -1L, long, 1, __Pyx_PyInt_From_long, 0, 1, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 145, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __pyx_v_current_conversation = __pyx_t_1;
     __pyx_t_1 = 0;
   }
   __pyx_L3:;
 
-  /* "assistant.py":116
+  /* "assistant.py":146
  *         is_created = False
  *         current_conversation = history[-1]
  *     return current_conversation, is_created             # <<<<<<<<<<<<<<
@@ -3676,9 +4239,9 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
  * def save_conversation(conversation, history, is_created=True):
  */
   __Pyx_XDECREF(__pyx_r);
-  __pyx_t_1 = __Pyx_PyBool_FromLong(__pyx_v_is_created); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 116, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyBool_FromLong(__pyx_v_is_created); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 116, __pyx_L1_error)
+  __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_v_current_conversation);
   __Pyx_GIVEREF(__pyx_v_current_conversation);
@@ -3690,7 +4253,7 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
   __pyx_t_2 = 0;
   goto __pyx_L0;
 
-  /* "assistant.py":109
+  /* "assistant.py":139
  *     return True
  * 
  * def get_current_conversation_from(history):             # <<<<<<<<<<<<<<
@@ -3712,7 +4275,7 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
   return __pyx_r;
 }
 
-/* "assistant.py":118
+/* "assistant.py":148
  *     return current_conversation, is_created
  * 
  * def save_conversation(conversation, history, is_created=True):             # <<<<<<<<<<<<<<
@@ -3721,9 +4284,9 @@ static PyObject *__pyx_pf_9assistant_10get_current_conversation_from(CYTHON_UNUS
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_13save_conversation(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_13save_conversation = {"save_conversation", (PyCFunction)(void*)(PyCFunctionWithKeywords)__pyx_pw_9assistant_13save_conversation, METH_VARARGS|METH_KEYWORDS, 0};
-static PyObject *__pyx_pw_9assistant_13save_conversation(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds) {
+static PyObject *__pyx_pw_9assistant_15save_conversation(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_15save_conversation = {"save_conversation", (PyCFunction)(void*)(PyCFunctionWithKeywords)__pyx_pw_9assistant_15save_conversation, METH_VARARGS|METH_KEYWORDS, 0};
+static PyObject *__pyx_pw_9assistant_15save_conversation(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds) {
   PyObject *__pyx_v_conversation = 0;
   PyObject *__pyx_v_history = 0;
   PyObject *__pyx_v_is_created = 0;
@@ -3759,7 +4322,7 @@ static PyObject *__pyx_pw_9assistant_13save_conversation(PyObject *__pyx_self, P
         case  1:
         if (likely((values[1] = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_history)) != 0)) kw_args--;
         else {
-          __Pyx_RaiseArgtupleInvalid("save_conversation", 0, 2, 3, 1); __PYX_ERR(0, 118, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("save_conversation", 0, 2, 3, 1); __PYX_ERR(0, 148, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  2:
@@ -3769,7 +4332,7 @@ static PyObject *__pyx_pw_9assistant_13save_conversation(PyObject *__pyx_self, P
         }
       }
       if (unlikely(kw_args > 0)) {
-        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_pyargnames, 0, values, pos_args, "save_conversation") < 0)) __PYX_ERR(0, 118, __pyx_L3_error)
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_pyargnames, 0, values, pos_args, "save_conversation") < 0)) __PYX_ERR(0, 148, __pyx_L3_error)
       }
     } else {
       switch (PyTuple_GET_SIZE(__pyx_args)) {
@@ -3787,20 +4350,20 @@ static PyObject *__pyx_pw_9assistant_13save_conversation(PyObject *__pyx_self, P
   }
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("save_conversation", 0, 2, 3, PyTuple_GET_SIZE(__pyx_args)); __PYX_ERR(0, 118, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("save_conversation", 0, 2, 3, PyTuple_GET_SIZE(__pyx_args)); __PYX_ERR(0, 148, __pyx_L3_error)
   __pyx_L3_error:;
   __Pyx_AddTraceback("assistant.save_conversation", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  __pyx_r = __pyx_pf_9assistant_12save_conversation(__pyx_self, __pyx_v_conversation, __pyx_v_history, __pyx_v_is_created);
+  __pyx_r = __pyx_pf_9assistant_14save_conversation(__pyx_self, __pyx_v_conversation, __pyx_v_history, __pyx_v_is_created);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_conversation, PyObject *__pyx_v_history, PyObject *__pyx_v_is_created) {
+static PyObject *__pyx_pf_9assistant_14save_conversation(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_conversation, PyObject *__pyx_v_history, PyObject *__pyx_v_is_created) {
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
   int __pyx_t_1;
@@ -3813,26 +4376,26 @@ static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject 
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("save_conversation", 0);
 
-  /* "assistant.py":119
+  /* "assistant.py":149
  * 
  * def save_conversation(conversation, history, is_created=True):
  *     if is_created:             # <<<<<<<<<<<<<<
  *         history.append(conversation)
  *     else:
  */
-  __pyx_t_1 = __Pyx_PyObject_IsTrue(__pyx_v_is_created); if (unlikely(__pyx_t_1 < 0)) __PYX_ERR(0, 119, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyObject_IsTrue(__pyx_v_is_created); if (unlikely(__pyx_t_1 < 0)) __PYX_ERR(0, 149, __pyx_L1_error)
   if (__pyx_t_1) {
 
-    /* "assistant.py":120
+    /* "assistant.py":150
  * def save_conversation(conversation, history, is_created=True):
  *     if is_created:
  *         history.append(conversation)             # <<<<<<<<<<<<<<
  *     else:
  *         history[-1] = conversation
  */
-    __pyx_t_2 = __Pyx_PyObject_Append(__pyx_v_history, __pyx_v_conversation); if (unlikely(__pyx_t_2 == ((int)-1))) __PYX_ERR(0, 120, __pyx_L1_error)
+    __pyx_t_2 = __Pyx_PyObject_Append(__pyx_v_history, __pyx_v_conversation); if (unlikely(__pyx_t_2 == ((int)-1))) __PYX_ERR(0, 150, __pyx_L1_error)
 
-    /* "assistant.py":119
+    /* "assistant.py":149
  * 
  * def save_conversation(conversation, history, is_created=True):
  *     if is_created:             # <<<<<<<<<<<<<<
@@ -3842,7 +4405,7 @@ static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject 
     goto __pyx_L3;
   }
 
-  /* "assistant.py":122
+  /* "assistant.py":152
  *         history.append(conversation)
  *     else:
  *         history[-1] = conversation             # <<<<<<<<<<<<<<
@@ -3850,18 +4413,18 @@ static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject 
  * 
  */
   /*else*/ {
-    if (unlikely(__Pyx_SetItemInt(__pyx_v_history, -1L, __pyx_v_conversation, long, 1, __Pyx_PyInt_From_long, 0, 1, 1) < 0)) __PYX_ERR(0, 122, __pyx_L1_error)
+    if (unlikely(__Pyx_SetItemInt(__pyx_v_history, -1L, __pyx_v_conversation, long, 1, __Pyx_PyInt_From_long, 0, 1, 1) < 0)) __PYX_ERR(0, 152, __pyx_L1_error)
   }
   __pyx_L3:;
 
-  /* "assistant.py":123
+  /* "assistant.py":153
  *     else:
  *         history[-1] = conversation
  *     dump_history(history)             # <<<<<<<<<<<<<<
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_dump_history); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 123, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_dump_history); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 153, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __pyx_t_5 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
@@ -3875,12 +4438,12 @@ static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject 
   }
   __pyx_t_3 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_5, __pyx_v_history) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_v_history);
   __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 123, __pyx_L1_error)
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 153, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "assistant.py":118
+  /* "assistant.py":148
  *     return current_conversation, is_created
  * 
  * def save_conversation(conversation, history, is_created=True):             # <<<<<<<<<<<<<<
@@ -3903,7 +4466,7 @@ static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject 
   return __pyx_r;
 }
 
-/* "assistant.py":125
+/* "assistant.py":155
  *     dump_history(history)
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):             # <<<<<<<<<<<<<<
@@ -3911,7 +4474,7 @@ static PyObject *__pyx_pf_9assistant_12save_conversation(CYTHON_UNUSED PyObject 
  *         if timestamp == None:
  */
 
-static PyObject *__pyx_pf_9assistant_39__defaults__(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_45__defaults__(CYTHON_UNUSED PyObject *__pyx_self) {
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
   PyObject *__pyx_t_1 = NULL;
@@ -3921,7 +4484,7 @@ static PyObject *__pyx_pf_9assistant_39__defaults__(CYTHON_UNUSED PyObject *__py
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("__defaults__", 0);
   __Pyx_XDECREF(__pyx_r);
-  __pyx_t_1 = PyTuple_New(3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 125, __pyx_L1_error)
+  __pyx_t_1 = PyTuple_New(3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 155, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(((PyObject *)Py_None));
   __Pyx_GIVEREF(((PyObject *)Py_None));
@@ -3932,7 +4495,7 @@ static PyObject *__pyx_pf_9assistant_39__defaults__(CYTHON_UNUSED PyObject *__py
   __Pyx_INCREF(__Pyx_CyFunction_Defaults(__pyx_defaults, __pyx_self)->__pyx_arg_context);
   __Pyx_GIVEREF(__Pyx_CyFunction_Defaults(__pyx_defaults, __pyx_self)->__pyx_arg_context);
   PyTuple_SET_ITEM(__pyx_t_1, 2, __Pyx_CyFunction_Defaults(__pyx_defaults, __pyx_self)->__pyx_arg_context);
-  __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 125, __pyx_L1_error)
+  __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 155, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_GIVEREF(__pyx_t_1);
   PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_1);
@@ -3957,9 +4520,9 @@ static PyObject *__pyx_pf_9assistant_39__defaults__(CYTHON_UNUSED PyObject *__py
 }
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_15journalize(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_15journalize = {"journalize", (PyCFunction)(void*)(PyCFunctionWithKeywords)__pyx_pw_9assistant_15journalize, METH_VARARGS|METH_KEYWORDS, 0};
-static PyObject *__pyx_pw_9assistant_15journalize(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds) {
+static PyObject *__pyx_pw_9assistant_17journalize(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_17journalize = {"journalize", (PyCFunction)(void*)(PyCFunctionWithKeywords)__pyx_pw_9assistant_17journalize, METH_VARARGS|METH_KEYWORDS, 0};
+static PyObject *__pyx_pw_9assistant_17journalize(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds) {
   PyObject *__pyx_v_utterance = 0;
   PyObject *__pyx_v_timestamp = 0;
   PyObject *__pyx_v_character = 0;
@@ -4017,7 +4580,7 @@ static PyObject *__pyx_pw_9assistant_15journalize(PyObject *__pyx_self, PyObject
         }
       }
       if (unlikely(kw_args > 0)) {
-        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_pyargnames, 0, values, pos_args, "journalize") < 0)) __PYX_ERR(0, 125, __pyx_L3_error)
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_pyargnames, 0, values, pos_args, "journalize") < 0)) __PYX_ERR(0, 155, __pyx_L3_error)
       }
     } else {
       switch (PyTuple_GET_SIZE(__pyx_args)) {
@@ -4039,20 +4602,20 @@ static PyObject *__pyx_pw_9assistant_15journalize(PyObject *__pyx_self, PyObject
   }
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("journalize", 0, 1, 4, PyTuple_GET_SIZE(__pyx_args)); __PYX_ERR(0, 125, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("journalize", 0, 1, 4, PyTuple_GET_SIZE(__pyx_args)); __PYX_ERR(0, 155, __pyx_L3_error)
   __pyx_L3_error:;
   __Pyx_AddTraceback("assistant.journalize", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  __pyx_r = __pyx_pf_9assistant_14journalize(__pyx_self, __pyx_v_utterance, __pyx_v_timestamp, __pyx_v_character, __pyx_v_context);
+  __pyx_r = __pyx_pf_9assistant_16journalize(__pyx_self, __pyx_v_utterance, __pyx_v_timestamp, __pyx_v_character, __pyx_v_context);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance, PyObject *__pyx_v_timestamp, PyObject *__pyx_v_character, PyObject *__pyx_v_context) {
+static PyObject *__pyx_pf_9assistant_16journalize(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance, PyObject *__pyx_v_timestamp, PyObject *__pyx_v_character, PyObject *__pyx_v_context) {
   PyObject *__pyx_v_journal_entry = NULL;
   PyObject *__pyx_v_history = NULL;
   PyObject *__pyx_v_current_conversation = NULL;
@@ -4085,7 +4648,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
   __Pyx_RefNannySetupContext("journalize", 0);
   __Pyx_INCREF(__pyx_v_timestamp);
 
-  /* "assistant.py":126
+  /* "assistant.py":156
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
  *     try:             # <<<<<<<<<<<<<<
@@ -4101,26 +4664,26 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
     __Pyx_XGOTREF(__pyx_t_3);
     /*try:*/ {
 
-      /* "assistant.py":127
+      /* "assistant.py":157
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
  *     try:
  *         if timestamp == None:             # <<<<<<<<<<<<<<
  *             timestamp = now()
  * 
  */
-      __pyx_t_4 = PyObject_RichCompare(__pyx_v_timestamp, Py_None, Py_EQ); __Pyx_XGOTREF(__pyx_t_4); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 127, __pyx_L3_error)
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 127, __pyx_L3_error)
+      __pyx_t_4 = PyObject_RichCompare(__pyx_v_timestamp, Py_None, Py_EQ); __Pyx_XGOTREF(__pyx_t_4); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 157, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 157, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":128
+        /* "assistant.py":158
  *     try:
  *         if timestamp == None:
  *             timestamp = now()             # <<<<<<<<<<<<<<
  * 
  *         journal_entry = {
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_now); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 128, __pyx_L3_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_now); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 158, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_6);
         __pyx_t_7 = NULL;
         if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
@@ -4134,13 +4697,13 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
         }
         __pyx_t_4 = (__pyx_t_7) ? __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_t_7) : __Pyx_PyObject_CallNoArg(__pyx_t_6);
         __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
-        if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 128, __pyx_L3_error)
+        if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 158, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
         __Pyx_DECREF_SET(__pyx_v_timestamp, __pyx_t_4);
         __pyx_t_4 = 0;
 
-        /* "assistant.py":127
+        /* "assistant.py":157
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
  *     try:
  *         if timestamp == None:             # <<<<<<<<<<<<<<
@@ -4149,54 +4712,54 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
  */
       }
 
-      /* "assistant.py":131
+      /* "assistant.py":161
  * 
  *         journal_entry = {
  *             'timestamp': timestamp,             # <<<<<<<<<<<<<<
  *             'utterance': utterance,
  *             'character': character,
  */
-      __pyx_t_4 = __Pyx_PyDict_NewPresized(4); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 131, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyDict_NewPresized(4); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 161, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_timestamp, __pyx_v_timestamp) < 0) __PYX_ERR(0, 131, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_timestamp, __pyx_v_timestamp) < 0) __PYX_ERR(0, 161, __pyx_L3_error)
 
-      /* "assistant.py":132
+      /* "assistant.py":162
  *         journal_entry = {
  *             'timestamp': timestamp,
  *             'utterance': utterance,             # <<<<<<<<<<<<<<
  *             'character': character,
  *             'context': context
  */
-      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_utterance, __pyx_v_utterance) < 0) __PYX_ERR(0, 131, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_utterance, __pyx_v_utterance) < 0) __PYX_ERR(0, 161, __pyx_L3_error)
 
-      /* "assistant.py":133
+      /* "assistant.py":163
  *             'timestamp': timestamp,
  *             'utterance': utterance,
  *             'character': character,             # <<<<<<<<<<<<<<
  *             'context': context
  *         }
  */
-      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_character, __pyx_v_character) < 0) __PYX_ERR(0, 131, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_character, __pyx_v_character) < 0) __PYX_ERR(0, 161, __pyx_L3_error)
 
-      /* "assistant.py":134
+      /* "assistant.py":164
  *             'utterance': utterance,
  *             'character': character,
  *             'context': context             # <<<<<<<<<<<<<<
  *         }
  *         history = load_history() # [ #this is a list of all conversations
  */
-      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_context, __pyx_v_context) < 0) __PYX_ERR(0, 131, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_4, __pyx_n_u_context, __pyx_v_context) < 0) __PYX_ERR(0, 161, __pyx_L3_error)
       __pyx_v_journal_entry = ((PyObject*)__pyx_t_4);
       __pyx_t_4 = 0;
 
-      /* "assistant.py":136
+      /* "assistant.py":166
  *             'context': context
  *         }
  *         history = load_history() # [ #this is a list of all conversations             # <<<<<<<<<<<<<<
  *         current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  *         current_conversation.append(journal_entry)
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_load_history); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 136, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_load_history); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 166, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
       __pyx_t_7 = NULL;
       if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
@@ -4210,20 +4773,20 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
       }
       __pyx_t_4 = (__pyx_t_7) ? __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_t_7) : __Pyx_PyObject_CallNoArg(__pyx_t_6);
       __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
-      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 136, __pyx_L3_error)
+      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 166, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
       __pyx_v_history = __pyx_t_4;
       __pyx_t_4 = 0;
 
-      /* "assistant.py":137
+      /* "assistant.py":167
  *         }
  *         history = load_history() # [ #this is a list of all conversations
  *         current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation             # <<<<<<<<<<<<<<
  *         current_conversation.append(journal_entry)
  *         CONV.append(journal_entry)
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_get_current_conversation_from); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 137, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_get_current_conversation_from); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 167, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
       __pyx_t_7 = NULL;
       if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
@@ -4237,7 +4800,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
       }
       __pyx_t_4 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_6, __pyx_t_7, __pyx_v_history) : __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_v_history);
       __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
-      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 137, __pyx_L3_error)
+      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 167, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
       if ((likely(PyTuple_CheckExact(__pyx_t_4))) || (PyList_CheckExact(__pyx_t_4))) {
@@ -4246,7 +4809,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
         if (unlikely(size != 2)) {
           if (size > 2) __Pyx_RaiseTooManyValuesError(2);
           else if (size >= 0) __Pyx_RaiseNeedMoreValuesError(size);
-          __PYX_ERR(0, 137, __pyx_L3_error)
+          __PYX_ERR(0, 167, __pyx_L3_error)
         }
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
         if (likely(PyTuple_CheckExact(sequence))) {
@@ -4259,15 +4822,15 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
         __Pyx_INCREF(__pyx_t_6);
         __Pyx_INCREF(__pyx_t_7);
         #else
-        __pyx_t_6 = PySequence_ITEM(sequence, 0); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 137, __pyx_L3_error)
+        __pyx_t_6 = PySequence_ITEM(sequence, 0); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 167, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_6);
-        __pyx_t_7 = PySequence_ITEM(sequence, 1); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 137, __pyx_L3_error)
+        __pyx_t_7 = PySequence_ITEM(sequence, 1); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 167, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_7);
         #endif
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       } else {
         Py_ssize_t index = -1;
-        __pyx_t_8 = PyObject_GetIter(__pyx_t_4); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 137, __pyx_L3_error)
+        __pyx_t_8 = PyObject_GetIter(__pyx_t_4); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 167, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_8);
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
         __pyx_t_9 = Py_TYPE(__pyx_t_8)->tp_iternext;
@@ -4275,7 +4838,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
         __Pyx_GOTREF(__pyx_t_6);
         index = 1; __pyx_t_7 = __pyx_t_9(__pyx_t_8); if (unlikely(!__pyx_t_7)) goto __pyx_L10_unpacking_failed;
         __Pyx_GOTREF(__pyx_t_7);
-        if (__Pyx_IternextUnpackEndCheck(__pyx_t_9(__pyx_t_8), 2) < 0) __PYX_ERR(0, 137, __pyx_L3_error)
+        if (__Pyx_IternextUnpackEndCheck(__pyx_t_9(__pyx_t_8), 2) < 0) __PYX_ERR(0, 167, __pyx_L3_error)
         __pyx_t_9 = NULL;
         __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
         goto __pyx_L11_unpacking_done;
@@ -4283,7 +4846,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
         __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
         __pyx_t_9 = NULL;
         if (__Pyx_IterFinish() == 0) __Pyx_RaiseNeedMoreValuesError(index);
-        __PYX_ERR(0, 137, __pyx_L3_error)
+        __PYX_ERR(0, 167, __pyx_L3_error)
         __pyx_L11_unpacking_done:;
       }
       __pyx_v_current_conversation = __pyx_t_6;
@@ -4291,37 +4854,37 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
       __pyx_v_is_created = __pyx_t_7;
       __pyx_t_7 = 0;
 
-      /* "assistant.py":138
+      /* "assistant.py":168
  *         history = load_history() # [ #this is a list of all conversations
  *         current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  *         current_conversation.append(journal_entry)             # <<<<<<<<<<<<<<
  *         CONV.append(journal_entry)
  *         save_conversation(current_conversation, history, is_created=is_created)
  */
-      __pyx_t_10 = __Pyx_PyObject_Append(__pyx_v_current_conversation, __pyx_v_journal_entry); if (unlikely(__pyx_t_10 == ((int)-1))) __PYX_ERR(0, 138, __pyx_L3_error)
+      __pyx_t_10 = __Pyx_PyObject_Append(__pyx_v_current_conversation, __pyx_v_journal_entry); if (unlikely(__pyx_t_10 == ((int)-1))) __PYX_ERR(0, 168, __pyx_L3_error)
 
-      /* "assistant.py":139
+      /* "assistant.py":169
  *         current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  *         current_conversation.append(journal_entry)
  *         CONV.append(journal_entry)             # <<<<<<<<<<<<<<
  *         save_conversation(current_conversation, history, is_created=is_created)
  *     except Exception as e:
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_CONV); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 139, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_CONV); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 169, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_10 = __Pyx_PyObject_Append(__pyx_t_4, __pyx_v_journal_entry); if (unlikely(__pyx_t_10 == ((int)-1))) __PYX_ERR(0, 139, __pyx_L3_error)
+      __pyx_t_10 = __Pyx_PyObject_Append(__pyx_t_4, __pyx_v_journal_entry); if (unlikely(__pyx_t_10 == ((int)-1))) __PYX_ERR(0, 169, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-      /* "assistant.py":140
+      /* "assistant.py":170
  *         current_conversation.append(journal_entry)
  *         CONV.append(journal_entry)
  *         save_conversation(current_conversation, history, is_created=is_created)             # <<<<<<<<<<<<<<
  *     except Exception as e:
  *         print("Error in journalize")
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_save_conversation); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 140, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_save_conversation); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 170, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_7 = PyTuple_New(2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 140, __pyx_L3_error)
+      __pyx_t_7 = PyTuple_New(2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 170, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_7);
       __Pyx_INCREF(__pyx_v_current_conversation);
       __Pyx_GIVEREF(__pyx_v_current_conversation);
@@ -4329,17 +4892,17 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
       __Pyx_INCREF(__pyx_v_history);
       __Pyx_GIVEREF(__pyx_v_history);
       PyTuple_SET_ITEM(__pyx_t_7, 1, __pyx_v_history);
-      __pyx_t_6 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 140, __pyx_L3_error)
+      __pyx_t_6 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 170, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
-      if (PyDict_SetItem(__pyx_t_6, __pyx_n_s_is_created, __pyx_v_is_created) < 0) __PYX_ERR(0, 140, __pyx_L3_error)
-      __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_7, __pyx_t_6); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 140, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_6, __pyx_n_s_is_created, __pyx_v_is_created) < 0) __PYX_ERR(0, 170, __pyx_L3_error)
+      __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_7, __pyx_t_6); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 170, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_8);
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
       __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
       __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
 
-      /* "assistant.py":126
+      /* "assistant.py":156
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
  *     try:             # <<<<<<<<<<<<<<
@@ -4357,7 +4920,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
     __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
 
-    /* "assistant.py":141
+    /* "assistant.py":171
  *         CONV.append(journal_entry)
  *         save_conversation(current_conversation, history, is_created=is_created)
  *     except Exception as e:             # <<<<<<<<<<<<<<
@@ -4367,7 +4930,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
     __pyx_t_11 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
     if (__pyx_t_11) {
       __Pyx_AddTraceback("assistant.journalize", __pyx_clineno, __pyx_lineno, __pyx_filename);
-      if (__Pyx_GetException(&__pyx_t_8, &__pyx_t_6, &__pyx_t_7) < 0) __PYX_ERR(0, 141, __pyx_L5_except_error)
+      if (__Pyx_GetException(&__pyx_t_8, &__pyx_t_6, &__pyx_t_7) < 0) __PYX_ERR(0, 171, __pyx_L5_except_error)
       __Pyx_GOTREF(__pyx_t_8);
       __Pyx_GOTREF(__pyx_t_6);
       __Pyx_GOTREF(__pyx_t_7);
@@ -4375,30 +4938,30 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
       __pyx_v_e = __pyx_t_6;
       /*try:*/ {
 
-        /* "assistant.py":142
+        /* "assistant.py":172
  *         save_conversation(current_conversation, history, is_created=is_created)
  *     except Exception as e:
  *         print("Error in journalize")             # <<<<<<<<<<<<<<
  *         print(e)
  * 
  */
-        __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__5, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 142, __pyx_L17_error)
+        __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__5, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 172, __pyx_L17_error)
         __Pyx_GOTREF(__pyx_t_4);
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-        /* "assistant.py":143
+        /* "assistant.py":173
  *     except Exception as e:
  *         print("Error in journalize")
  *         print(e)             # <<<<<<<<<<<<<<
  * 
  * def fetch_conv_from_history():
  */
-        __pyx_t_4 = __Pyx_PyObject_CallOneArg(__pyx_builtin_print, __pyx_v_e); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 143, __pyx_L17_error)
+        __pyx_t_4 = __Pyx_PyObject_CallOneArg(__pyx_builtin_print, __pyx_v_e); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 173, __pyx_L17_error)
         __Pyx_GOTREF(__pyx_t_4);
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       }
 
-      /* "assistant.py":141
+      /* "assistant.py":171
  *         CONV.append(journal_entry)
  *         save_conversation(current_conversation, history, is_created=is_created)
  *     except Exception as e:             # <<<<<<<<<<<<<<
@@ -4454,7 +5017,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
     goto __pyx_L5_except_error;
     __pyx_L5_except_error:;
 
-    /* "assistant.py":126
+    /* "assistant.py":156
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
  *     try:             # <<<<<<<<<<<<<<
@@ -4474,7 +5037,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
     __pyx_L8_try_end:;
   }
 
-  /* "assistant.py":125
+  /* "assistant.py":155
  *     dump_history(history)
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):             # <<<<<<<<<<<<<<
@@ -4504,7 +5067,7 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
   return __pyx_r;
 }
 
-/* "assistant.py":145
+/* "assistant.py":175
  *         print(e)
  * 
  * def fetch_conv_from_history():             # <<<<<<<<<<<<<<
@@ -4513,20 +5076,20 @@ static PyObject *__pyx_pf_9assistant_14journalize(CYTHON_UNUSED PyObject *__pyx_
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_17fetch_conv_from_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_17fetch_conv_from_history = {"fetch_conv_from_history", (PyCFunction)__pyx_pw_9assistant_17fetch_conv_from_history, METH_NOARGS, 0};
-static PyObject *__pyx_pw_9assistant_17fetch_conv_from_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_19fetch_conv_from_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_19fetch_conv_from_history = {"fetch_conv_from_history", (PyCFunction)__pyx_pw_9assistant_19fetch_conv_from_history, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_19fetch_conv_from_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("fetch_conv_from_history (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_16fetch_conv_from_history(__pyx_self);
+  __pyx_r = __pyx_pf_9assistant_18fetch_conv_from_history(__pyx_self);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_18fetch_conv_from_history(CYTHON_UNUSED PyObject *__pyx_self) {
   PyObject *__pyx_v_history = NULL;
   PyObject *__pyx_v_current_conversation = NULL;
   CYTHON_UNUSED PyObject *__pyx_v_is_created = NULL;
@@ -4542,14 +5105,14 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("fetch_conv_from_history", 0);
 
-  /* "assistant.py":146
+  /* "assistant.py":176
  * 
  * def fetch_conv_from_history():
  *     history = load_history() # [ #this is a list of all conversations             # <<<<<<<<<<<<<<
  *     current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  *     return current_conversation
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_load_history); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 146, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_load_history); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 176, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
@@ -4563,20 +5126,20 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3) : __Pyx_PyObject_CallNoArg(__pyx_t_2);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 146, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 176, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __pyx_v_history = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":147
+  /* "assistant.py":177
  * def fetch_conv_from_history():
  *     history = load_history() # [ #this is a list of all conversations
  *     current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation             # <<<<<<<<<<<<<<
  *     return current_conversation
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_current_conversation_from); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 147, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_current_conversation_from); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 177, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
@@ -4590,7 +5153,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_v_history) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_v_history);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 147, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 177, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   if ((likely(PyTuple_CheckExact(__pyx_t_1))) || (PyList_CheckExact(__pyx_t_1))) {
@@ -4599,7 +5162,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
     if (unlikely(size != 2)) {
       if (size > 2) __Pyx_RaiseTooManyValuesError(2);
       else if (size >= 0) __Pyx_RaiseNeedMoreValuesError(size);
-      __PYX_ERR(0, 147, __pyx_L1_error)
+      __PYX_ERR(0, 177, __pyx_L1_error)
     }
     #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
     if (likely(PyTuple_CheckExact(sequence))) {
@@ -4612,15 +5175,15 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
     __Pyx_INCREF(__pyx_t_2);
     __Pyx_INCREF(__pyx_t_3);
     #else
-    __pyx_t_2 = PySequence_ITEM(sequence, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 147, __pyx_L1_error)
+    __pyx_t_2 = PySequence_ITEM(sequence, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 177, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_3 = PySequence_ITEM(sequence, 1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 147, __pyx_L1_error)
+    __pyx_t_3 = PySequence_ITEM(sequence, 1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 177, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     #endif
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   } else {
     Py_ssize_t index = -1;
-    __pyx_t_4 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 147, __pyx_L1_error)
+    __pyx_t_4 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 177, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_4);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
     __pyx_t_5 = Py_TYPE(__pyx_t_4)->tp_iternext;
@@ -4628,7 +5191,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
     __Pyx_GOTREF(__pyx_t_2);
     index = 1; __pyx_t_3 = __pyx_t_5(__pyx_t_4); if (unlikely(!__pyx_t_3)) goto __pyx_L3_unpacking_failed;
     __Pyx_GOTREF(__pyx_t_3);
-    if (__Pyx_IternextUnpackEndCheck(__pyx_t_5(__pyx_t_4), 2) < 0) __PYX_ERR(0, 147, __pyx_L1_error)
+    if (__Pyx_IternextUnpackEndCheck(__pyx_t_5(__pyx_t_4), 2) < 0) __PYX_ERR(0, 177, __pyx_L1_error)
     __pyx_t_5 = NULL;
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
     goto __pyx_L4_unpacking_done;
@@ -4636,7 +5199,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
     __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
     __pyx_t_5 = NULL;
     if (__Pyx_IterFinish() == 0) __Pyx_RaiseNeedMoreValuesError(index);
-    __PYX_ERR(0, 147, __pyx_L1_error)
+    __PYX_ERR(0, 177, __pyx_L1_error)
     __pyx_L4_unpacking_done:;
   }
   __pyx_v_current_conversation = __pyx_t_2;
@@ -4644,7 +5207,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
   __pyx_v_is_created = __pyx_t_3;
   __pyx_t_3 = 0;
 
-  /* "assistant.py":148
+  /* "assistant.py":178
  *     history = load_history() # [ #this is a list of all conversations
  *     current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  *     return current_conversation             # <<<<<<<<<<<<<<
@@ -4656,7 +5219,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
   __pyx_r = __pyx_v_current_conversation;
   goto __pyx_L0;
 
-  /* "assistant.py":145
+  /* "assistant.py":175
  *         print(e)
  * 
  * def fetch_conv_from_history():             # <<<<<<<<<<<<<<
@@ -4681,7 +5244,7 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
   return __pyx_r;
 }
 
-/* "assistant.py":150
+/* "assistant.py":180
  *     return current_conversation
  * 
  * def centered(string_lines):             # <<<<<<<<<<<<<<
@@ -4690,20 +5253,20 @@ static PyObject *__pyx_pf_9assistant_16fetch_conv_from_history(CYTHON_UNUSED PyO
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_19centered(PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_19centered = {"centered", (PyCFunction)__pyx_pw_9assistant_19centered, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_19centered(PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
+static PyObject *__pyx_pw_9assistant_21centered(PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_21centered = {"centered", (PyCFunction)__pyx_pw_9assistant_21centered, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_21centered(PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("centered (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_18centered(__pyx_self, ((PyObject *)__pyx_v_string_lines));
+  __pyx_r = __pyx_pf_9assistant_20centered(__pyx_self, ((PyObject *)__pyx_v_string_lines));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
+static PyObject *__pyx_pf_9assistant_20centered(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
   PyObject *__pyx_v_total_width = NULL;
   PyObject *__pyx_v_centered_string_lines = NULL;
   PyObject *__pyx_v_l = NULL;
@@ -4720,19 +5283,19 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("centered", 0);
 
-  /* "assistant.py":151
+  /* "assistant.py":181
  * 
  * def centered(string_lines):
  *     total_width = WIDTH #get_app().output.get_size().columns             # <<<<<<<<<<<<<<
  *     centered_string_lines = ""
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_WIDTH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 151, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_WIDTH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 181, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __pyx_v_total_width = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":152
+  /* "assistant.py":182
  * def centered(string_lines):
  *     total_width = WIDTH #get_app().output.get_size().columns
  *     centered_string_lines = ""             # <<<<<<<<<<<<<<
@@ -4742,14 +5305,14 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
   __Pyx_INCREF(__pyx_kp_u__6);
   __pyx_v_centered_string_lines = __pyx_kp_u__6;
 
-  /* "assistant.py":154
+  /* "assistant.py":184
  *     centered_string_lines = ""
  * 
  *     for l in string_lines.split("\n"):             # <<<<<<<<<<<<<<
  *         centered_string_lines += l.center(total_width) + "\n"
  * 
  */
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_string_lines, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 154, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_string_lines, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 184, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_2))) {
@@ -4763,16 +5326,16 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_kp_u__7) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u__7);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 154, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 184, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   if (likely(PyList_CheckExact(__pyx_t_1)) || PyTuple_CheckExact(__pyx_t_1)) {
     __pyx_t_2 = __pyx_t_1; __Pyx_INCREF(__pyx_t_2); __pyx_t_4 = 0;
     __pyx_t_5 = NULL;
   } else {
-    __pyx_t_4 = -1; __pyx_t_2 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 154, __pyx_L1_error)
+    __pyx_t_4 = -1; __pyx_t_2 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 184, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_5 = Py_TYPE(__pyx_t_2)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 154, __pyx_L1_error)
+    __pyx_t_5 = Py_TYPE(__pyx_t_2)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 184, __pyx_L1_error)
   }
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   for (;;) {
@@ -4780,17 +5343,17 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
       if (likely(PyList_CheckExact(__pyx_t_2))) {
         if (__pyx_t_4 >= PyList_GET_SIZE(__pyx_t_2)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 154, __pyx_L1_error)
+        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 184, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 154, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 184, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       } else {
         if (__pyx_t_4 >= PyTuple_GET_SIZE(__pyx_t_2)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 154, __pyx_L1_error)
+        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 184, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 154, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 184, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       }
@@ -4800,7 +5363,7 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
         PyObject* exc_type = PyErr_Occurred();
         if (exc_type) {
           if (likely(__Pyx_PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration))) PyErr_Clear();
-          else __PYX_ERR(0, 154, __pyx_L1_error)
+          else __PYX_ERR(0, 184, __pyx_L1_error)
         }
         break;
       }
@@ -4809,14 +5372,14 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
     __Pyx_XDECREF_SET(__pyx_v_l, __pyx_t_1);
     __pyx_t_1 = 0;
 
-    /* "assistant.py":155
+    /* "assistant.py":185
  * 
  *     for l in string_lines.split("\n"):
  *         centered_string_lines += l.center(total_width) + "\n"             # <<<<<<<<<<<<<<
  * 
  *     return centered_string_lines
  */
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_l, __pyx_n_s_center); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 155, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_l, __pyx_n_s_center); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 185, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     __pyx_t_6 = NULL;
     if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_3))) {
@@ -4830,19 +5393,19 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
     }
     __pyx_t_1 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_6, __pyx_v_total_width) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_v_total_width);
     __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 155, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 185, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_3 = PyNumber_Add(__pyx_t_1, __pyx_kp_u__7); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 155, __pyx_L1_error)
+    __pyx_t_3 = PyNumber_Add(__pyx_t_1, __pyx_kp_u__7); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 185, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_1 = PyNumber_InPlaceAdd(__pyx_v_centered_string_lines, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 155, __pyx_L1_error)
+    __pyx_t_1 = PyNumber_InPlaceAdd(__pyx_v_centered_string_lines, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 185, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
     __Pyx_DECREF_SET(__pyx_v_centered_string_lines, __pyx_t_1);
     __pyx_t_1 = 0;
 
-    /* "assistant.py":154
+    /* "assistant.py":184
  *     centered_string_lines = ""
  * 
  *     for l in string_lines.split("\n"):             # <<<<<<<<<<<<<<
@@ -4852,7 +5415,7 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
   }
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":157
+  /* "assistant.py":187
  *         centered_string_lines += l.center(total_width) + "\n"
  * 
  *     return centered_string_lines             # <<<<<<<<<<<<<<
@@ -4864,7 +5427,7 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
   __pyx_r = __pyx_v_centered_string_lines;
   goto __pyx_L0;
 
-  /* "assistant.py":150
+  /* "assistant.py":180
  *     return current_conversation
  * 
  * def centered(string_lines):             # <<<<<<<<<<<<<<
@@ -4889,7 +5452,7 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
   return __pyx_r;
 }
 
-/* "assistant.py":159
+/* "assistant.py":189
  *     return centered_string_lines
  * 
  * def right_aligned(string_lines):             # <<<<<<<<<<<<<<
@@ -4898,20 +5461,20 @@ static PyObject *__pyx_pf_9assistant_18centered(CYTHON_UNUSED PyObject *__pyx_se
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_21right_aligned(PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_21right_aligned = {"right_aligned", (PyCFunction)__pyx_pw_9assistant_21right_aligned, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_21right_aligned(PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
+static PyObject *__pyx_pw_9assistant_23right_aligned(PyObject *__pyx_self, PyObject *__pyx_v_string_lines); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_23right_aligned = {"right_aligned", (PyCFunction)__pyx_pw_9assistant_23right_aligned, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_23right_aligned(PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("right_aligned (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_20right_aligned(__pyx_self, ((PyObject *)__pyx_v_string_lines));
+  __pyx_r = __pyx_pf_9assistant_22right_aligned(__pyx_self, ((PyObject *)__pyx_v_string_lines));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
+static PyObject *__pyx_pf_9assistant_22right_aligned(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_string_lines) {
   PyObject *__pyx_v_total_width = NULL;
   PyObject *__pyx_v_centered_string_lines = NULL;
   PyObject *__pyx_v_l = NULL;
@@ -4929,19 +5492,19 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("right_aligned", 0);
 
-  /* "assistant.py":160
+  /* "assistant.py":190
  * 
  * def right_aligned(string_lines):
  *     total_width = WIDTH #get_app().output.get_size().columns             # <<<<<<<<<<<<<<
  *     centered_string_lines = ""
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_WIDTH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 160, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_WIDTH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 190, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __pyx_v_total_width = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":161
+  /* "assistant.py":191
  * def right_aligned(string_lines):
  *     total_width = WIDTH #get_app().output.get_size().columns
  *     centered_string_lines = ""             # <<<<<<<<<<<<<<
@@ -4951,14 +5514,14 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
   __Pyx_INCREF(__pyx_kp_u__6);
   __pyx_v_centered_string_lines = __pyx_kp_u__6;
 
-  /* "assistant.py":163
+  /* "assistant.py":193
  *     centered_string_lines = ""
  * 
  *     for l in string_lines.split("\n"):             # <<<<<<<<<<<<<<
  *         centered_string_lines += l.rjust(int(total_width)) + "\n"
  * 
  */
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_string_lines, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 163, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_string_lines, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 193, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_2))) {
@@ -4972,16 +5535,16 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_kp_u__7) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u__7);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 163, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 193, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   if (likely(PyList_CheckExact(__pyx_t_1)) || PyTuple_CheckExact(__pyx_t_1)) {
     __pyx_t_2 = __pyx_t_1; __Pyx_INCREF(__pyx_t_2); __pyx_t_4 = 0;
     __pyx_t_5 = NULL;
   } else {
-    __pyx_t_4 = -1; __pyx_t_2 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 163, __pyx_L1_error)
+    __pyx_t_4 = -1; __pyx_t_2 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 193, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_5 = Py_TYPE(__pyx_t_2)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 163, __pyx_L1_error)
+    __pyx_t_5 = Py_TYPE(__pyx_t_2)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 193, __pyx_L1_error)
   }
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   for (;;) {
@@ -4989,17 +5552,17 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
       if (likely(PyList_CheckExact(__pyx_t_2))) {
         if (__pyx_t_4 >= PyList_GET_SIZE(__pyx_t_2)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 163, __pyx_L1_error)
+        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 193, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 163, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 193, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       } else {
         if (__pyx_t_4 >= PyTuple_GET_SIZE(__pyx_t_2)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 163, __pyx_L1_error)
+        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_2, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 193, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 163, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_2, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 193, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       }
@@ -5009,7 +5572,7 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
         PyObject* exc_type = PyErr_Occurred();
         if (exc_type) {
           if (likely(__Pyx_PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration))) PyErr_Clear();
-          else __PYX_ERR(0, 163, __pyx_L1_error)
+          else __PYX_ERR(0, 193, __pyx_L1_error)
         }
         break;
       }
@@ -5018,16 +5581,16 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
     __Pyx_XDECREF_SET(__pyx_v_l, __pyx_t_1);
     __pyx_t_1 = 0;
 
-    /* "assistant.py":164
+    /* "assistant.py":194
  * 
  *     for l in string_lines.split("\n"):
  *         centered_string_lines += l.rjust(int(total_width)) + "\n"             # <<<<<<<<<<<<<<
  * 
  *     return centered_string_lines
  */
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_l, __pyx_n_s_rjust); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 164, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_l, __pyx_n_s_rjust); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 194, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_6 = __Pyx_PyNumber_Int(__pyx_v_total_width); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 164, __pyx_L1_error)
+    __pyx_t_6 = __Pyx_PyNumber_Int(__pyx_v_total_width); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 194, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_6);
     __pyx_t_7 = NULL;
     if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_3))) {
@@ -5042,19 +5605,19 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
     __pyx_t_1 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_7, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_6);
     __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 164, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 194, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_3 = PyNumber_Add(__pyx_t_1, __pyx_kp_u__7); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 164, __pyx_L1_error)
+    __pyx_t_3 = PyNumber_Add(__pyx_t_1, __pyx_kp_u__7); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 194, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_1 = PyNumber_InPlaceAdd(__pyx_v_centered_string_lines, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 164, __pyx_L1_error)
+    __pyx_t_1 = PyNumber_InPlaceAdd(__pyx_v_centered_string_lines, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 194, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
     __Pyx_DECREF_SET(__pyx_v_centered_string_lines, __pyx_t_1);
     __pyx_t_1 = 0;
 
-    /* "assistant.py":163
+    /* "assistant.py":193
  *     centered_string_lines = ""
  * 
  *     for l in string_lines.split("\n"):             # <<<<<<<<<<<<<<
@@ -5064,7 +5627,7 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
   }
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":166
+  /* "assistant.py":196
  *         centered_string_lines += l.rjust(int(total_width)) + "\n"
  * 
  *     return centered_string_lines             # <<<<<<<<<<<<<<
@@ -5076,7 +5639,7 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
   __pyx_r = __pyx_v_centered_string_lines;
   goto __pyx_L0;
 
-  /* "assistant.py":159
+  /* "assistant.py":189
  *     return centered_string_lines
  * 
  * def right_aligned(string_lines):             # <<<<<<<<<<<<<<
@@ -5102,7 +5665,7 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
   return __pyx_r;
 }
 
-/* "assistant.py":168
+/* "assistant.py":198
  *     return centered_string_lines
  * 
  * def print_banner():             # <<<<<<<<<<<<<<
@@ -5111,20 +5674,20 @@ static PyObject *__pyx_pf_9assistant_20right_aligned(CYTHON_UNUSED PyObject *__p
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_23print_banner(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_23print_banner = {"print_banner", (PyCFunction)__pyx_pw_9assistant_23print_banner, METH_NOARGS, 0};
-static PyObject *__pyx_pw_9assistant_23print_banner(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_25print_banner(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_25print_banner = {"print_banner", (PyCFunction)__pyx_pw_9assistant_25print_banner, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_25print_banner(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("print_banner (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_22print_banner(__pyx_self);
+  __pyx_r = __pyx_pf_9assistant_24print_banner(__pyx_self);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_24print_banner(CYTHON_UNUSED PyObject *__pyx_self) {
   PyObject *__pyx_v_l = NULL;
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
@@ -5134,32 +5697,35 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
   Py_ssize_t __pyx_t_4;
   PyObject *(*__pyx_t_5)(PyObject *);
   PyObject *__pyx_t_6 = NULL;
+  PyObject *__pyx_t_7 = NULL;
+  PyObject *__pyx_t_8 = NULL;
+  PyObject *__pyx_t_9 = NULL;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("print_banner", 0);
 
-  /* "assistant.py":169
+  /* "assistant.py":199
  * 
  * def print_banner():
  *     clear             # <<<<<<<<<<<<<<
  *     for l in HEADLINE.split("\n"):
- *         print(centered(l), end="")
+ *         print_formatted_text(HTML('<orange>'+ centered(l) + '</orange>'), end="")
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_clear); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 169, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_clear); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 199, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":170
+  /* "assistant.py":200
  * def print_banner():
  *     clear
  *     for l in HEADLINE.split("\n"):             # <<<<<<<<<<<<<<
- *         print(centered(l), end="")
+ *         print_formatted_text(HTML('<orange>'+ centered(l) + '</orange>'), end="")
  *     print("\n")
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HEADLINE); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 170, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HEADLINE); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_split); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 170, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_split); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __pyx_t_2 = NULL;
@@ -5174,16 +5740,16 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
   }
   __pyx_t_1 = (__pyx_t_2) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_2, __pyx_kp_u__7) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_kp_u__7);
   __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 170, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   if (likely(PyList_CheckExact(__pyx_t_1)) || PyTuple_CheckExact(__pyx_t_1)) {
     __pyx_t_3 = __pyx_t_1; __Pyx_INCREF(__pyx_t_3); __pyx_t_4 = 0;
     __pyx_t_5 = NULL;
   } else {
-    __pyx_t_4 = -1; __pyx_t_3 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 170, __pyx_L1_error)
+    __pyx_t_4 = -1; __pyx_t_3 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 200, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_5 = Py_TYPE(__pyx_t_3)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 170, __pyx_L1_error)
+    __pyx_t_5 = Py_TYPE(__pyx_t_3)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 200, __pyx_L1_error)
   }
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   for (;;) {
@@ -5191,17 +5757,17 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
       if (likely(PyList_CheckExact(__pyx_t_3))) {
         if (__pyx_t_4 >= PyList_GET_SIZE(__pyx_t_3)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_3, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 170, __pyx_L1_error)
+        __pyx_t_1 = PyList_GET_ITEM(__pyx_t_3, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 200, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_3, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 170, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_3, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 200, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       } else {
         if (__pyx_t_4 >= PyTuple_GET_SIZE(__pyx_t_3)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_3, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 170, __pyx_L1_error)
+        __pyx_t_1 = PyTuple_GET_ITEM(__pyx_t_3, __pyx_t_4); __Pyx_INCREF(__pyx_t_1); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 200, __pyx_L1_error)
         #else
-        __pyx_t_1 = PySequence_ITEM(__pyx_t_3, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 170, __pyx_L1_error)
+        __pyx_t_1 = PySequence_ITEM(__pyx_t_3, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 200, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         #endif
       }
@@ -5211,7 +5777,7 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
         PyObject* exc_type = PyErr_Occurred();
         if (exc_type) {
           if (likely(__Pyx_PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration))) PyErr_Clear();
-          else __PYX_ERR(0, 170, __pyx_L1_error)
+          else __PYX_ERR(0, 200, __pyx_L1_error)
         }
         break;
       }
@@ -5220,66 +5786,93 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
     __Pyx_XDECREF_SET(__pyx_v_l, __pyx_t_1);
     __pyx_t_1 = 0;
 
-    /* "assistant.py":171
+    /* "assistant.py":201
  *     clear
  *     for l in HEADLINE.split("\n"):
- *         print(centered(l), end="")             # <<<<<<<<<<<<<<
+ *         print_formatted_text(HTML('<orange>'+ centered(l) + '</orange>'), end="")             # <<<<<<<<<<<<<<
  *     print("\n")
  * 
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_centered); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 171, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_6 = NULL;
-    if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
-      __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_2);
-      if (likely(__pyx_t_6)) {
-        PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-        __Pyx_INCREF(__pyx_t_6);
+    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_HTML); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_6);
+    __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_centered); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_8);
+    __pyx_t_9 = NULL;
+    if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_8))) {
+      __pyx_t_9 = PyMethod_GET_SELF(__pyx_t_8);
+      if (likely(__pyx_t_9)) {
+        PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
+        __Pyx_INCREF(__pyx_t_9);
         __Pyx_INCREF(function);
-        __Pyx_DECREF_SET(__pyx_t_2, function);
+        __Pyx_DECREF_SET(__pyx_t_8, function);
       }
     }
-    __pyx_t_1 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_6, __pyx_v_l) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_v_l);
-    __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 171, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __pyx_t_2 = PyTuple_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 171, __pyx_L1_error)
+    __pyx_t_7 = (__pyx_t_9) ? __Pyx_PyObject_Call2Args(__pyx_t_8, __pyx_t_9, __pyx_v_l) : __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_v_l);
+    __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
+    if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+    __pyx_t_8 = PyNumber_Add(__pyx_kp_u_orange, __pyx_t_7); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_8);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __pyx_t_7 = PyNumber_Add(__pyx_t_8, __pyx_kp_u_orange_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+    __pyx_t_8 = NULL;
+    if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
+      __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_6);
+      if (likely(__pyx_t_8)) {
+        PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_6);
+        __Pyx_INCREF(__pyx_t_8);
+        __Pyx_INCREF(function);
+        __Pyx_DECREF_SET(__pyx_t_6, function);
+      }
+    }
+    __pyx_t_2 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_6, __pyx_t_8, __pyx_t_7) : __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_t_7);
+    __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 201, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_GIVEREF(__pyx_t_1);
-    PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_1);
-    __pyx_t_1 = 0;
-    __pyx_t_1 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 171, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_end, __pyx_kp_u__6) < 0) __PYX_ERR(0, 171, __pyx_L1_error)
-    __pyx_t_6 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_t_2, __pyx_t_1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 171, __pyx_L1_error)
+    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __pyx_t_6 = PyTuple_New(1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 201, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_6);
-    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_GIVEREF(__pyx_t_2);
+    PyTuple_SET_ITEM(__pyx_t_6, 0, __pyx_t_2);
+    __pyx_t_2 = 0;
+    __pyx_t_2 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_end, __pyx_kp_u__6) < 0) __PYX_ERR(0, 201, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_t_6, __pyx_t_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 201, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
     __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-    /* "assistant.py":170
+    /* "assistant.py":200
  * def print_banner():
  *     clear
  *     for l in HEADLINE.split("\n"):             # <<<<<<<<<<<<<<
- *         print(centered(l), end="")
+ *         print_formatted_text(HTML('<orange>'+ centered(l) + '</orange>'), end="")
  *     print("\n")
  */
   }
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "assistant.py":172
+  /* "assistant.py":202
  *     for l in HEADLINE.split("\n"):
- *         print(centered(l), end="")
+ *         print_formatted_text(HTML('<orange>'+ centered(l) + '</orange>'), end="")
  *     print("\n")             # <<<<<<<<<<<<<<
  * 
  * def user_say(utterance):
  */
-  __pyx_t_3 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__8, NULL); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 172, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__8, NULL); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 202, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "assistant.py":168
+  /* "assistant.py":198
  *     return centered_string_lines
  * 
  * def print_banner():             # <<<<<<<<<<<<<<
@@ -5295,6 +5888,9 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
   __Pyx_XDECREF(__pyx_t_2);
   __Pyx_XDECREF(__pyx_t_3);
   __Pyx_XDECREF(__pyx_t_6);
+  __Pyx_XDECREF(__pyx_t_7);
+  __Pyx_XDECREF(__pyx_t_8);
+  __Pyx_XDECREF(__pyx_t_9);
   __Pyx_AddTraceback("assistant.print_banner", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __pyx_r = NULL;
   __pyx_L0:;
@@ -5304,7 +5900,7 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
   return __pyx_r;
 }
 
-/* "assistant.py":174
+/* "assistant.py":204
  *     print("\n")
  * 
  * def user_say(utterance):             # <<<<<<<<<<<<<<
@@ -5313,20 +5909,20 @@ static PyObject *__pyx_pf_9assistant_22print_banner(CYTHON_UNUSED PyObject *__py
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_25user_say(PyObject *__pyx_self, PyObject *__pyx_v_utterance); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_25user_say = {"user_say", (PyCFunction)__pyx_pw_9assistant_25user_say, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_25user_say(PyObject *__pyx_self, PyObject *__pyx_v_utterance) {
+static PyObject *__pyx_pw_9assistant_27user_say(PyObject *__pyx_self, PyObject *__pyx_v_utterance); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_27user_say = {"user_say", (PyCFunction)__pyx_pw_9assistant_27user_say, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_27user_say(PyObject *__pyx_self, PyObject *__pyx_v_utterance) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("user_say (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_24user_say(__pyx_self, ((PyObject *)__pyx_v_utterance));
+  __pyx_r = __pyx_pf_9assistant_26user_say(__pyx_self, ((PyObject *)__pyx_v_utterance));
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_24user_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance) {
+static PyObject *__pyx_pf_9assistant_26user_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance) {
   PyObject *__pyx_v_to_print = NULL;
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
@@ -5342,43 +5938,43 @@ static PyObject *__pyx_pf_9assistant_24user_say(CYTHON_UNUSED PyObject *__pyx_se
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("user_say", 0);
 
-  /* "assistant.py":175
+  /* "assistant.py":205
  * 
  * def user_say(utterance):
  *     to_print = "\t%s" % utterance             # <<<<<<<<<<<<<<
  *     print("")
  *     print_formatted_text(HTML('<grey>'+ to_print + '</grey>'))
  */
-  __pyx_t_1 = __Pyx_PyUnicode_FormatSafe(__pyx_kp_u_s, __pyx_v_utterance); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 175, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyUnicode_FormatSafe(__pyx_kp_u_s, __pyx_v_utterance); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 205, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __pyx_v_to_print = ((PyObject*)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "assistant.py":176
+  /* "assistant.py":206
  * def user_say(utterance):
  *     to_print = "\t%s" % utterance
  *     print("")             # <<<<<<<<<<<<<<
  *     print_formatted_text(HTML('<grey>'+ to_print + '</grey>'))
  *     CONV.append(to_print)
  */
-  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__9, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 176, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__9, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 206, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":177
+  /* "assistant.py":207
  *     to_print = "\t%s" % utterance
  *     print("")
  *     print_formatted_text(HTML('<grey>'+ to_print + '</grey>'))             # <<<<<<<<<<<<<<
  *     CONV.append(to_print)
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 177, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 207, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_HTML); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 177, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_HTML); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 207, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_5 = __Pyx_PyUnicode_Concat(__pyx_kp_u_grey, __pyx_v_to_print); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 177, __pyx_L1_error)
+  __pyx_t_5 = __Pyx_PyUnicode_Concat(__pyx_kp_u_grey, __pyx_v_to_print); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 207, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_6 = __Pyx_PyUnicode_Concat(__pyx_t_5, __pyx_kp_u_grey_2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 177, __pyx_L1_error)
+  __pyx_t_6 = __Pyx_PyUnicode_Concat(__pyx_t_5, __pyx_kp_u_grey_2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 207, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
   __pyx_t_5 = NULL;
@@ -5394,7 +5990,7 @@ static PyObject *__pyx_pf_9assistant_24user_say(CYTHON_UNUSED PyObject *__pyx_se
   __pyx_t_3 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_5, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_6);
   __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
   __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 177, __pyx_L1_error)
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 207, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
   __pyx_t_4 = NULL;
@@ -5410,24 +6006,24 @@ static PyObject *__pyx_pf_9assistant_24user_say(CYTHON_UNUSED PyObject *__pyx_se
   __pyx_t_1 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_4, __pyx_t_3) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3);
   __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 177, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 207, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":178
+  /* "assistant.py":208
  *     print("")
  *     print_formatted_text(HTML('<grey>'+ to_print + '</grey>'))
  *     CONV.append(to_print)             # <<<<<<<<<<<<<<
  * 
- * def agent_say(utterance):
+ * def agent_say(utterance, margin="\t"):
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_CONV); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 178, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_CONV); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 208, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_7 = __Pyx_PyObject_Append(__pyx_t_1, __pyx_v_to_print); if (unlikely(__pyx_t_7 == ((int)-1))) __PYX_ERR(0, 178, __pyx_L1_error)
+  __pyx_t_7 = __Pyx_PyObject_Append(__pyx_t_1, __pyx_v_to_print); if (unlikely(__pyx_t_7 == ((int)-1))) __PYX_ERR(0, 208, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":174
+  /* "assistant.py":204
  *     print("\n")
  * 
  * def user_say(utterance):             # <<<<<<<<<<<<<<
@@ -5454,155 +6050,232 @@ static PyObject *__pyx_pf_9assistant_24user_say(CYTHON_UNUSED PyObject *__pyx_se
   return __pyx_r;
 }
 
-/* "assistant.py":180
+/* "assistant.py":210
  *     CONV.append(to_print)
  * 
- * def agent_say(utterance):             # <<<<<<<<<<<<<<
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))
+ * def agent_say(utterance, margin="\t"):             # <<<<<<<<<<<<<<
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))
  *     print("")
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_27agent_say(PyObject *__pyx_self, PyObject *__pyx_v_utterance); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_27agent_say = {"agent_say", (PyCFunction)__pyx_pw_9assistant_27agent_say, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_27agent_say(PyObject *__pyx_self, PyObject *__pyx_v_utterance) {
+static PyObject *__pyx_pw_9assistant_29agent_say(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_29agent_say = {"agent_say", (PyCFunction)(void*)(PyCFunctionWithKeywords)__pyx_pw_9assistant_29agent_say, METH_VARARGS|METH_KEYWORDS, 0};
+static PyObject *__pyx_pw_9assistant_29agent_say(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds) {
+  PyObject *__pyx_v_utterance = 0;
+  PyObject *__pyx_v_margin = 0;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("agent_say (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_26agent_say(__pyx_self, ((PyObject *)__pyx_v_utterance));
+  {
+    static PyObject **__pyx_pyargnames[] = {&__pyx_n_s_utterance,&__pyx_n_s_margin,0};
+    PyObject* values[2] = {0,0};
+    values[1] = ((PyObject *)((PyObject*)__pyx_kp_u__10));
+    if (unlikely(__pyx_kwds)) {
+      Py_ssize_t kw_args;
+      const Py_ssize_t pos_args = PyTuple_GET_SIZE(__pyx_args);
+      switch (pos_args) {
+        case  2: values[1] = PyTuple_GET_ITEM(__pyx_args, 1);
+        CYTHON_FALLTHROUGH;
+        case  1: values[0] = PyTuple_GET_ITEM(__pyx_args, 0);
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      kw_args = PyDict_Size(__pyx_kwds);
+      switch (pos_args) {
+        case  0:
+        if (likely((values[0] = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_utterance)) != 0)) kw_args--;
+        else goto __pyx_L5_argtuple_error;
+        CYTHON_FALLTHROUGH;
+        case  1:
+        if (kw_args > 0) {
+          PyObject* value = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_margin);
+          if (value) { values[1] = value; kw_args--; }
+        }
+      }
+      if (unlikely(kw_args > 0)) {
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_pyargnames, 0, values, pos_args, "agent_say") < 0)) __PYX_ERR(0, 210, __pyx_L3_error)
+      }
+    } else {
+      switch (PyTuple_GET_SIZE(__pyx_args)) {
+        case  2: values[1] = PyTuple_GET_ITEM(__pyx_args, 1);
+        CYTHON_FALLTHROUGH;
+        case  1: values[0] = PyTuple_GET_ITEM(__pyx_args, 0);
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+    }
+    __pyx_v_utterance = values[0];
+    __pyx_v_margin = values[1];
+  }
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("agent_say", 0, 1, 2, PyTuple_GET_SIZE(__pyx_args)); __PYX_ERR(0, 210, __pyx_L3_error)
+  __pyx_L3_error:;
+  __Pyx_AddTraceback("assistant.agent_say", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_9assistant_28agent_say(__pyx_self, __pyx_v_utterance, __pyx_v_margin);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_26agent_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance) {
+static PyObject *__pyx_pf_9assistant_28agent_say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_utterance, PyObject *__pyx_v_margin) {
   PyObject *__pyx_v_to_print = NULL;
   PyObject *__pyx_r = NULL;
   __Pyx_RefNannyDeclarations
   PyObject *__pyx_t_1 = NULL;
-  PyObject *__pyx_t_2 = NULL;
-  PyObject *__pyx_t_3 = NULL;
+  Py_ssize_t __pyx_t_2;
+  Py_UCS4 __pyx_t_3;
   PyObject *__pyx_t_4 = NULL;
   PyObject *__pyx_t_5 = NULL;
   PyObject *__pyx_t_6 = NULL;
-  int __pyx_t_7;
+  PyObject *__pyx_t_7 = NULL;
+  PyObject *__pyx_t_8 = NULL;
+  int __pyx_t_9;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("agent_say", 0);
 
-  /* "assistant.py":181
+  /* "assistant.py":211
  * 
- * def agent_say(utterance):
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))             # <<<<<<<<<<<<<<
+ * def agent_say(utterance, margin="\t"):
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))             # <<<<<<<<<<<<<<
  *     print("")
  *     print_formatted_text(HTML('<orange>'+ to_print + '</orange>'))
  */
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_v_utterance, __pyx_n_s_split); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 181, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = NULL;
-  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_2))) {
-    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_2);
-    if (likely(__pyx_t_3)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-      __Pyx_INCREF(__pyx_t_3);
+  __pyx_t_1 = PyTuple_New(3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 211, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __pyx_t_2 = 0;
+  __pyx_t_3 = 127;
+  __pyx_t_4 = __Pyx_PyObject_FormatSimpleAndDecref(PyObject_Unicode(__pyx_v_margin), __pyx_empty_unicode); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 211, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __pyx_t_3 = (__Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_t_4) > __pyx_t_3) ? __Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_t_4) : __pyx_t_3;
+  __pyx_t_2 += __Pyx_PyUnicode_GET_LENGTH(__pyx_t_4);
+  __Pyx_GIVEREF(__pyx_t_4);
+  PyTuple_SET_ITEM(__pyx_t_1, 0, __pyx_t_4);
+  __pyx_t_4 = 0;
+  __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_v_utterance, __pyx_n_s_split); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 211, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_6 = NULL;
+  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_5))) {
+    __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_5);
+    if (likely(__pyx_t_6)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_5);
+      __Pyx_INCREF(__pyx_t_6);
       __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_2, function);
+      __Pyx_DECREF_SET(__pyx_t_5, function);
     }
   }
-  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_kp_u__7) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u__7);
-  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 181, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = PyUnicode_Join(__pyx_kp_u__10, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 181, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_4 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_5, __pyx_t_6, __pyx_kp_u__7) : __Pyx_PyObject_CallOneArg(__pyx_t_5, __pyx_kp_u__7);
+  __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+  if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 211, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __pyx_t_5 = PyUnicode_Join(__pyx_kp_u__11, __pyx_t_4); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 211, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __pyx_t_3 = (__Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_t_5) > __pyx_t_3) ? __Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_t_5) : __pyx_t_3;
+  __pyx_t_2 += __Pyx_PyUnicode_GET_LENGTH(__pyx_t_5);
+  __Pyx_GIVEREF(__pyx_t_5);
+  PyTuple_SET_ITEM(__pyx_t_1, 1, __pyx_t_5);
+  __pyx_t_5 = 0;
+  __Pyx_INCREF(__pyx_kp_u__7);
+  __pyx_t_2 += 1;
+  __Pyx_GIVEREF(__pyx_kp_u__7);
+  PyTuple_SET_ITEM(__pyx_t_1, 2, __pyx_kp_u__7);
+  __pyx_t_5 = __Pyx_PyUnicode_Join(__pyx_t_1, 3, __pyx_t_2, __pyx_t_3); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 211, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = PyUnicode_Format(__pyx_kp_u_s_2, __pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 181, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_v_to_print = ((PyObject*)__pyx_t_1);
-  __pyx_t_1 = 0;
+  __pyx_v_to_print = ((PyObject*)__pyx_t_5);
+  __pyx_t_5 = 0;
 
-  /* "assistant.py":182
- * def agent_say(utterance):
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))
+  /* "assistant.py":212
+ * def agent_say(utterance, margin="\t"):
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))
  *     print("")             # <<<<<<<<<<<<<<
  *     print_formatted_text(HTML('<orange>'+ to_print + '</orange>'))
  *     CONV.append(to_print)
  */
-  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__9, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 182, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_5 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__9, NULL); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 212, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
 
-  /* "assistant.py":183
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))
+  /* "assistant.py":213
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))
  *     print("")
  *     print_formatted_text(HTML('<orange>'+ to_print + '</orange>'))             # <<<<<<<<<<<<<<
  *     CONV.append(to_print)
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 183, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_HTML); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 183, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_5 = __Pyx_PyUnicode_Concat(__pyx_kp_u_orange, __pyx_v_to_print); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 183, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_6 = __Pyx_PyUnicode_Concat(__pyx_t_5, __pyx_kp_u_orange_2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 183, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_6);
-  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __pyx_t_5 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
-    __pyx_t_5 = PyMethod_GET_SELF(__pyx_t_4);
-    if (likely(__pyx_t_5)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
-      __Pyx_INCREF(__pyx_t_5);
-      __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_4, function);
-    }
-  }
-  __pyx_t_3 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_5, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_6);
-  __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 183, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_t_4 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
-    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_2);
-    if (likely(__pyx_t_4)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-      __Pyx_INCREF(__pyx_t_4);
-      __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_2, function);
-    }
-  }
-  __pyx_t_1 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_4, __pyx_t_3) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3);
-  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 183, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 213, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_HTML); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __pyx_t_7 = __Pyx_PyUnicode_Concat(__pyx_kp_u_orange, __pyx_v_to_print); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_8 = __Pyx_PyUnicode_Concat(__pyx_t_7, __pyx_kp_u_orange_2); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_8);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_t_7 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
+    __pyx_t_7 = PyMethod_GET_SELF(__pyx_t_6);
+    if (likely(__pyx_t_7)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_6);
+      __Pyx_INCREF(__pyx_t_7);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_6, function);
+    }
+  }
+  __pyx_t_4 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_6, __pyx_t_7, __pyx_t_8) : __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_t_8);
+  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+  if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+  __pyx_t_6 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_1))) {
+    __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_1);
+    if (likely(__pyx_t_6)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_1);
+      __Pyx_INCREF(__pyx_t_6);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_1, function);
+    }
+  }
+  __pyx_t_5 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_1, __pyx_t_6, __pyx_t_4) : __Pyx_PyObject_CallOneArg(__pyx_t_1, __pyx_t_4);
+  __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 213, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
 
-  /* "assistant.py":184
+  /* "assistant.py":214
  *     print("")
  *     print_formatted_text(HTML('<orange>'+ to_print + '</orange>'))
  *     CONV.append(to_print)             # <<<<<<<<<<<<<<
  * 
  * def print_history():
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_CONV); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 184, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_7 = __Pyx_PyObject_Append(__pyx_t_1, __pyx_v_to_print); if (unlikely(__pyx_t_7 == ((int)-1))) __PYX_ERR(0, 184, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_n_s_CONV); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 214, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __pyx_t_9 = __Pyx_PyObject_Append(__pyx_t_5, __pyx_v_to_print); if (unlikely(__pyx_t_9 == ((int)-1))) __PYX_ERR(0, 214, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
 
-  /* "assistant.py":180
+  /* "assistant.py":210
  *     CONV.append(to_print)
  * 
- * def agent_say(utterance):             # <<<<<<<<<<<<<<
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))
+ * def agent_say(utterance, margin="\t"):             # <<<<<<<<<<<<<<
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))
  *     print("")
  */
 
@@ -5611,11 +6284,11 @@ static PyObject *__pyx_pf_9assistant_26agent_say(CYTHON_UNUSED PyObject *__pyx_s
   goto __pyx_L0;
   __pyx_L1_error:;
   __Pyx_XDECREF(__pyx_t_1);
-  __Pyx_XDECREF(__pyx_t_2);
-  __Pyx_XDECREF(__pyx_t_3);
   __Pyx_XDECREF(__pyx_t_4);
   __Pyx_XDECREF(__pyx_t_5);
   __Pyx_XDECREF(__pyx_t_6);
+  __Pyx_XDECREF(__pyx_t_7);
+  __Pyx_XDECREF(__pyx_t_8);
   __Pyx_AddTraceback("assistant.agent_say", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __pyx_r = NULL;
   __pyx_L0:;
@@ -5625,29 +6298,29 @@ static PyObject *__pyx_pf_9assistant_26agent_say(CYTHON_UNUSED PyObject *__pyx_s
   return __pyx_r;
 }
 
-/* "assistant.py":186
+/* "assistant.py":216
  *     CONV.append(to_print)
  * 
  * def print_history():             # <<<<<<<<<<<<<<
- *     print_banner()
  *     utterances = fetch_conv_from_history()
+ *     for u in utterances:
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_29print_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_29print_history = {"print_history", (PyCFunction)__pyx_pw_9assistant_29print_history, METH_NOARGS, 0};
-static PyObject *__pyx_pw_9assistant_29print_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_31print_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_31print_history = {"print_history", (PyCFunction)__pyx_pw_9assistant_31print_history, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_31print_history(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("print_history (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_28print_history(__pyx_self);
+  __pyx_r = __pyx_pf_9assistant_30print_history(__pyx_self);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_30print_history(CYTHON_UNUSED PyObject *__pyx_self) {
   PyObject *__pyx_v_utterances = NULL;
   PyObject *__pyx_v_u = NULL;
   PyObject *__pyx_r = NULL;
@@ -5666,40 +6339,14 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("print_history", 0);
 
-  /* "assistant.py":187
+  /* "assistant.py":217
  * 
  * def print_history():
- *     print_banner()             # <<<<<<<<<<<<<<
- *     utterances = fetch_conv_from_history()
- *     for u in utterances:
- */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_print_banner); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 187, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
-    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_2);
-    if (likely(__pyx_t_3)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-      __Pyx_INCREF(__pyx_t_3);
-      __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_2, function);
-    }
-  }
-  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3) : __Pyx_PyObject_CallNoArg(__pyx_t_2);
-  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 187, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-
-  /* "assistant.py":188
- * def print_history():
- *     print_banner()
  *     utterances = fetch_conv_from_history()             # <<<<<<<<<<<<<<
  *     for u in utterances:
  *         if u.get('character') == "assistant":
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_fetch_conv_from_history); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 188, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_fetch_conv_from_history); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 217, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
@@ -5713,14 +6360,14 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
   }
   __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3) : __Pyx_PyObject_CallNoArg(__pyx_t_2);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 188, __pyx_L1_error)
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 217, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __pyx_v_utterances = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":189
- *     print_banner()
+  /* "assistant.py":218
+ * def print_history():
  *     utterances = fetch_conv_from_history()
  *     for u in utterances:             # <<<<<<<<<<<<<<
  *         if u.get('character') == "assistant":
@@ -5730,26 +6377,26 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
     __pyx_t_1 = __pyx_v_utterances; __Pyx_INCREF(__pyx_t_1); __pyx_t_4 = 0;
     __pyx_t_5 = NULL;
   } else {
-    __pyx_t_4 = -1; __pyx_t_1 = PyObject_GetIter(__pyx_v_utterances); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 189, __pyx_L1_error)
+    __pyx_t_4 = -1; __pyx_t_1 = PyObject_GetIter(__pyx_v_utterances); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 218, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
-    __pyx_t_5 = Py_TYPE(__pyx_t_1)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 189, __pyx_L1_error)
+    __pyx_t_5 = Py_TYPE(__pyx_t_1)->tp_iternext; if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 218, __pyx_L1_error)
   }
   for (;;) {
     if (likely(!__pyx_t_5)) {
       if (likely(PyList_CheckExact(__pyx_t_1))) {
         if (__pyx_t_4 >= PyList_GET_SIZE(__pyx_t_1)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_2 = PyList_GET_ITEM(__pyx_t_1, __pyx_t_4); __Pyx_INCREF(__pyx_t_2); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 189, __pyx_L1_error)
+        __pyx_t_2 = PyList_GET_ITEM(__pyx_t_1, __pyx_t_4); __Pyx_INCREF(__pyx_t_2); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 218, __pyx_L1_error)
         #else
-        __pyx_t_2 = PySequence_ITEM(__pyx_t_1, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 189, __pyx_L1_error)
+        __pyx_t_2 = PySequence_ITEM(__pyx_t_1, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 218, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_2);
         #endif
       } else {
         if (__pyx_t_4 >= PyTuple_GET_SIZE(__pyx_t_1)) break;
         #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-        __pyx_t_2 = PyTuple_GET_ITEM(__pyx_t_1, __pyx_t_4); __Pyx_INCREF(__pyx_t_2); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 189, __pyx_L1_error)
+        __pyx_t_2 = PyTuple_GET_ITEM(__pyx_t_1, __pyx_t_4); __Pyx_INCREF(__pyx_t_2); __pyx_t_4++; if (unlikely(0 < 0)) __PYX_ERR(0, 218, __pyx_L1_error)
         #else
-        __pyx_t_2 = PySequence_ITEM(__pyx_t_1, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 189, __pyx_L1_error)
+        __pyx_t_2 = PySequence_ITEM(__pyx_t_1, __pyx_t_4); __pyx_t_4++; if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 218, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_2);
         #endif
       }
@@ -5759,7 +6406,7 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
         PyObject* exc_type = PyErr_Occurred();
         if (exc_type) {
           if (likely(__Pyx_PyErr_GivenExceptionMatches(exc_type, PyExc_StopIteration))) PyErr_Clear();
-          else __PYX_ERR(0, 189, __pyx_L1_error)
+          else __PYX_ERR(0, 218, __pyx_L1_error)
         }
         break;
       }
@@ -5768,14 +6415,14 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
     __Pyx_XDECREF_SET(__pyx_v_u, __pyx_t_2);
     __pyx_t_2 = 0;
 
-    /* "assistant.py":190
+    /* "assistant.py":219
  *     utterances = fetch_conv_from_history()
  *     for u in utterances:
  *         if u.get('character') == "assistant":             # <<<<<<<<<<<<<<
  *             if u.get('utterance'):
  *                 agent_say(u.get('utterance'))
  */
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 190, __pyx_L1_error)
+    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 219, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_3);
     __pyx_t_6 = NULL;
     if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_3))) {
@@ -5789,21 +6436,21 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
     }
     __pyx_t_2 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_6, __pyx_n_u_character) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_n_u_character);
     __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-    if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 190, __pyx_L1_error)
+    if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 219, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_7 = (__Pyx_PyUnicode_Equals(__pyx_t_2, __pyx_n_u_assistant, Py_EQ)); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 190, __pyx_L1_error)
+    __pyx_t_7 = (__Pyx_PyUnicode_Equals(__pyx_t_2, __pyx_n_u_assistant, Py_EQ)); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 219, __pyx_L1_error)
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
     if (__pyx_t_7) {
 
-      /* "assistant.py":191
+      /* "assistant.py":220
  *     for u in utterances:
  *         if u.get('character') == "assistant":
  *             if u.get('utterance'):             # <<<<<<<<<<<<<<
  *                 agent_say(u.get('utterance'))
  *         else:
  */
-      __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 191, __pyx_L1_error)
+      __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 220, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_3);
       __pyx_t_6 = NULL;
       if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_3))) {
@@ -5817,23 +6464,23 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
       }
       __pyx_t_2 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_6, __pyx_n_u_utterance) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_n_u_utterance);
       __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-      if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 191, __pyx_L1_error)
+      if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 220, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_2);
       __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-      __pyx_t_7 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 191, __pyx_L1_error)
+      __pyx_t_7 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 220, __pyx_L1_error)
       __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
       if (__pyx_t_7) {
 
-        /* "assistant.py":192
+        /* "assistant.py":221
  *         if u.get('character') == "assistant":
  *             if u.get('utterance'):
  *                 agent_say(u.get('utterance'))             # <<<<<<<<<<<<<<
  *         else:
  *             if u.get('utterance'):
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_agent_say); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 192, __pyx_L1_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_agent_say); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 221, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_3);
-        __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 192, __pyx_L1_error)
+        __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 221, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_8);
         __pyx_t_9 = NULL;
         if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_8))) {
@@ -5847,7 +6494,7 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
         }
         __pyx_t_6 = (__pyx_t_9) ? __Pyx_PyObject_Call2Args(__pyx_t_8, __pyx_t_9, __pyx_n_u_utterance) : __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_n_u_utterance);
         __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
-        if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 192, __pyx_L1_error)
+        if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 221, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_6);
         __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
         __pyx_t_8 = NULL;
@@ -5863,12 +6510,12 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
         __pyx_t_2 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_8, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_6);
         __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
         __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 192, __pyx_L1_error)
+        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 221, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_2);
         __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
         __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-        /* "assistant.py":191
+        /* "assistant.py":220
  *     for u in utterances:
  *         if u.get('character') == "assistant":
  *             if u.get('utterance'):             # <<<<<<<<<<<<<<
@@ -5877,7 +6524,7 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
  */
       }
 
-      /* "assistant.py":190
+      /* "assistant.py":219
  *     utterances = fetch_conv_from_history()
  *     for u in utterances:
  *         if u.get('character') == "assistant":             # <<<<<<<<<<<<<<
@@ -5887,7 +6534,7 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
       goto __pyx_L5;
     }
 
-    /* "assistant.py":194
+    /* "assistant.py":223
  *                 agent_say(u.get('utterance'))
  *         else:
  *             if u.get('utterance'):             # <<<<<<<<<<<<<<
@@ -5895,7 +6542,7 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
  * 
  */
     /*else*/ {
-      __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 194, __pyx_L1_error)
+      __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 223, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_3);
       __pyx_t_6 = NULL;
       if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_3))) {
@@ -5909,23 +6556,23 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
       }
       __pyx_t_2 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_6, __pyx_n_u_utterance) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_n_u_utterance);
       __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-      if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 194, __pyx_L1_error)
+      if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 223, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_2);
       __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-      __pyx_t_7 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 194, __pyx_L1_error)
+      __pyx_t_7 = __Pyx_PyObject_IsTrue(__pyx_t_2); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 223, __pyx_L1_error)
       __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
       if (__pyx_t_7) {
 
-        /* "assistant.py":195
+        /* "assistant.py":224
  *         else:
  *             if u.get('utterance'):
  *                 user_say(u.get('utterance'))             # <<<<<<<<<<<<<<
  * 
- * def get_prompt() -> HTML:
+ * 
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_user_say); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 195, __pyx_L1_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_user_say); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 224, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_3);
-        __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 195, __pyx_L1_error)
+        __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_u, __pyx_n_s_get); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 224, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_8);
         __pyx_t_9 = NULL;
         if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_8))) {
@@ -5939,7 +6586,7 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
         }
         __pyx_t_6 = (__pyx_t_9) ? __Pyx_PyObject_Call2Args(__pyx_t_8, __pyx_t_9, __pyx_n_u_utterance) : __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_n_u_utterance);
         __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
-        if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 195, __pyx_L1_error)
+        if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 224, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_6);
         __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
         __pyx_t_8 = NULL;
@@ -5955,12 +6602,12 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
         __pyx_t_2 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_8, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_6);
         __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
         __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 195, __pyx_L1_error)
+        if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 224, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_2);
         __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
         __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-        /* "assistant.py":194
+        /* "assistant.py":223
  *                 agent_say(u.get('utterance'))
  *         else:
  *             if u.get('utterance'):             # <<<<<<<<<<<<<<
@@ -5971,8 +6618,8 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
     }
     __pyx_L5:;
 
-    /* "assistant.py":189
- *     print_banner()
+    /* "assistant.py":218
+ * def print_history():
  *     utterances = fetch_conv_from_history()
  *     for u in utterances:             # <<<<<<<<<<<<<<
  *         if u.get('character') == "assistant":
@@ -5981,12 +6628,12 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
   }
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":186
+  /* "assistant.py":216
  *     CONV.append(to_print)
  * 
  * def print_history():             # <<<<<<<<<<<<<<
- *     print_banner()
  *     utterances = fetch_conv_from_history()
+ *     for u in utterances:
  */
 
   /* function exit code */
@@ -6009,8 +6656,133 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
   return __pyx_r;
 }
 
-/* "assistant.py":197
- *                 user_say(u.get('utterance'))
+/* "assistant.py":227
+ * 
+ * 
+ * def bottom_toolbar():             # <<<<<<<<<<<<<<
+ *     return HTML(
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"
+ */
+
+/* Python wrapper */
+static PyObject *__pyx_pw_9assistant_33bottom_toolbar(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_33bottom_toolbar = {"bottom_toolbar", (PyCFunction)__pyx_pw_9assistant_33bottom_toolbar, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_33bottom_toolbar(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("bottom_toolbar (wrapper)", 0);
+  __pyx_r = __pyx_pf_9assistant_32bottom_toolbar(__pyx_self);
+
+  /* function exit code */
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_9assistant_32bottom_toolbar(CYTHON_UNUSED PyObject *__pyx_self) {
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  PyObject *__pyx_t_2 = NULL;
+  PyObject *__pyx_t_3 = NULL;
+  PyObject *__pyx_t_4 = NULL;
+  PyObject *__pyx_t_5 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("bottom_toolbar", 0);
+
+  /* "assistant.py":228
+ * 
+ * def bottom_toolbar():
+ *     return HTML(             # <<<<<<<<<<<<<<
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"
+ *     )
+ */
+  __Pyx_XDECREF(__pyx_r);
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 228, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+
+  /* "assistant.py":229
+ * def bottom_toolbar():
+ *     return HTML(
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"             # <<<<<<<<<<<<<<
+ *     )
+ * 
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_centered); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __pyx_t_5 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+    __pyx_t_5 = PyMethod_GET_SELF(__pyx_t_4);
+    if (likely(__pyx_t_5)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+      __Pyx_INCREF(__pyx_t_5);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_4, function);
+    }
+  }
+  __pyx_t_3 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_5, __pyx_kp_u_Q_uit_Toogle_S_peech_Services_T) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_kp_u_Q_uit_Toogle_S_peech_Services_T);
+  __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_replace); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_tuple__12, NULL); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __pyx_t_4 = PyNumber_Add(__pyx_kp_u_bottom_toolbar, __pyx_t_3); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = PyNumber_Add(__pyx_t_4, __pyx_kp_u_bottom_toolbar_2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __pyx_t_4 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
+    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_2);
+    if (likely(__pyx_t_4)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
+      __Pyx_INCREF(__pyx_t_4);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_2, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_4, __pyx_t_3) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 228, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __pyx_r = __pyx_t_1;
+  __pyx_t_1 = 0;
+  goto __pyx_L0;
+
+  /* "assistant.py":227
+ * 
+ * 
+ * def bottom_toolbar():             # <<<<<<<<<<<<<<
+ *     return HTML(
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"
+ */
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_2);
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_4);
+  __Pyx_XDECREF(__pyx_t_5);
+  __Pyx_AddTraceback("assistant.bottom_toolbar", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "assistant.py":232
+ *     )
  * 
  * def get_prompt() -> HTML:             # <<<<<<<<<<<<<<
  *     """
@@ -6018,22 +6790,24 @@ static PyObject *__pyx_pf_9assistant_28print_history(CYTHON_UNUSED PyObject *__p
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_31get_prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static char __pyx_doc_9assistant_30get_prompt[] = "\n    Build the prompt dynamically every time its rendered.\n    ";
-static PyMethodDef __pyx_mdef_9assistant_31get_prompt = {"get_prompt", (PyCFunction)__pyx_pw_9assistant_31get_prompt, METH_NOARGS, __pyx_doc_9assistant_30get_prompt};
-static PyObject *__pyx_pw_9assistant_31get_prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_35get_prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static char __pyx_doc_9assistant_34get_prompt[] = "\n    Build the prompt dynamically every time its rendered.\n    ";
+static PyMethodDef __pyx_mdef_9assistant_35get_prompt = {"get_prompt", (PyCFunction)__pyx_pw_9assistant_35get_prompt, METH_NOARGS, __pyx_doc_9assistant_34get_prompt};
+static PyObject *__pyx_pw_9assistant_35get_prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("get_prompt (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_30get_prompt(__pyx_self);
+  __pyx_r = __pyx_pf_9assistant_34get_prompt(__pyx_self);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_self) {
-  PyObject *__pyx_v_keybar = NULL;
+static PyObject *__pyx_pf_9assistant_34get_prompt(CYTHON_UNUSED PyObject *__pyx_self) {
+  PyObject *__pyx_v__margin = NULL;
+  PyObject *__pyx_v_type_now = NULL;
+  PyObject *__pyx_v_tool_tip = NULL;
   PyObject *__pyx_v_left_part = NULL;
   PyObject *__pyx_v_right_part = NULL;
   PyObject *__pyx_v_used_width = NULL;
@@ -6045,24 +6819,74 @@ static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_
   PyObject *__pyx_t_1 = NULL;
   PyObject *__pyx_t_2 = NULL;
   PyObject *__pyx_t_3 = NULL;
-  PyObject *__pyx_t_4 = NULL;
-  PyObject *__pyx_t_5 = NULL;
-  int __pyx_t_6;
-  PyObject *__pyx_t_7 = NULL;
+  Py_ssize_t __pyx_t_4;
+  Py_UCS4 __pyx_t_5;
+  PyObject *__pyx_t_6 = NULL;
+  int __pyx_t_7;
+  PyObject *__pyx_t_8 = NULL;
+  PyObject *__pyx_t_9 = NULL;
+  PyObject *__pyx_t_10 = NULL;
+  int __pyx_t_11;
+  PyObject *__pyx_t_12 = NULL;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("get_prompt", 0);
 
-  /* "assistant.py":201
+  /* "assistant.py":236
  *     Build the prompt dynamically every time its rendered.
  *     """
- *     keybar = HTML(             # <<<<<<<<<<<<<<
- *         "<darkgrey>        [Q]uit | You can now type something</darkgrey>"
- *     )
+ *     _margin = "        "             # <<<<<<<<<<<<<<
+ *     type_now = "You can now type something"
+ *     tool_tip = HTML("<darkgrey>%s%s</darkgrey>" % (_margin, type_now))
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 201, __pyx_L1_error)
+  __Pyx_INCREF(__pyx_kp_u__13);
+  __pyx_v__margin = __pyx_kp_u__13;
+
+  /* "assistant.py":237
+ *     """
+ *     _margin = "        "
+ *     type_now = "You can now type something"             # <<<<<<<<<<<<<<
+ *     tool_tip = HTML("<darkgrey>%s%s</darkgrey>" % (_margin, type_now))
+ *     left_part = HTML(
+ */
+  __Pyx_INCREF(__pyx_kp_u_You_can_now_type_something);
+  __pyx_v_type_now = __pyx_kp_u_You_can_now_type_something;
+
+  /* "assistant.py":238
+ *     _margin = "        "
+ *     type_now = "You can now type something"
+ *     tool_tip = HTML("<darkgrey>%s%s</darkgrey>" % (_margin, type_now))             # <<<<<<<<<<<<<<
+ *     left_part = HTML(
+ *         "<left-part>"
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 238, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_3 = PyTuple_New(4); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 238, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_4 = 0;
+  __pyx_t_5 = 127;
+  __Pyx_INCREF(__pyx_kp_u_darkgrey);
+  __pyx_t_4 += 10;
+  __Pyx_GIVEREF(__pyx_kp_u_darkgrey);
+  PyTuple_SET_ITEM(__pyx_t_3, 0, __pyx_kp_u_darkgrey);
+  __Pyx_INCREF(__pyx_v__margin);
+  __pyx_t_5 = (__Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_v__margin) > __pyx_t_5) ? __Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_v__margin) : __pyx_t_5;
+  __pyx_t_4 += __Pyx_PyUnicode_GET_LENGTH(__pyx_v__margin);
+  __Pyx_GIVEREF(__pyx_v__margin);
+  PyTuple_SET_ITEM(__pyx_t_3, 1, __pyx_v__margin);
+  __Pyx_INCREF(__pyx_v_type_now);
+  __pyx_t_5 = (__Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_v_type_now) > __pyx_t_5) ? __Pyx_PyUnicode_MAX_CHAR_VALUE(__pyx_v_type_now) : __pyx_t_5;
+  __pyx_t_4 += __Pyx_PyUnicode_GET_LENGTH(__pyx_v_type_now);
+  __Pyx_GIVEREF(__pyx_v_type_now);
+  PyTuple_SET_ITEM(__pyx_t_3, 2, __pyx_v_type_now);
+  __Pyx_INCREF(__pyx_kp_u_darkgrey_2);
+  __pyx_t_4 += 11;
+  __Pyx_GIVEREF(__pyx_kp_u_darkgrey_2);
+  PyTuple_SET_ITEM(__pyx_t_3, 3, __pyx_kp_u_darkgrey_2);
+  __pyx_t_6 = __Pyx_PyUnicode_Join(__pyx_t_3, 4, __pyx_t_4, __pyx_t_5); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 238, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_t_3 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
     __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_2);
@@ -6073,359 +6897,385 @@ static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_
       __Pyx_DECREF_SET(__pyx_t_2, function);
     }
   }
-  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_kp_u_darkgrey_Q_uit_You_can_now_type) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u_darkgrey_Q_uit_You_can_now_type);
+  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_6);
   __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 201, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 238, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_v_keybar = __pyx_t_1;
+  __pyx_v_tool_tip = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":204
- *         "<darkgrey>        [Q]uit | You can now type something</darkgrey>"
- *     )
+  /* "assistant.py":239
+ *     type_now = "You can now type something"
+ *     tool_tip = HTML("<darkgrey>%s%s</darkgrey>" % (_margin, type_now))
  *     left_part = HTML(             # <<<<<<<<<<<<<<
  *         "<left-part>"
- *         "<env>          %s</env> "
+ *         "<env>        <orange></orange>  %s %s</env> "
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 204, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 239, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = NULL;
+  __pyx_t_6 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
-    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_2);
-    if (likely(__pyx_t_3)) {
+    __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_2);
+    if (likely(__pyx_t_6)) {
       PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-      __Pyx_INCREF(__pyx_t_3);
+      __Pyx_INCREF(__pyx_t_6);
       __Pyx_INCREF(function);
       __Pyx_DECREF_SET(__pyx_t_2, function);
     }
   }
-  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_3, __pyx_kp_u_left_part_env_s_env_path_s_path) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u_left_part_env_s_env_path_s_path);
-  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 204, __pyx_L1_error)
+  __pyx_t_1 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_6, __pyx_kp_u_left_part_env_orange_orange_s_s) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u_left_part_env_orange_orange_s_s);
+  __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 239, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":209
+  /* "assistant.py":244
  *         "<path>%s</path>"
  *         "</left-part>"
- *     ) % ("", PWD.replace("/home/%s" % USERNAME, " "),)             # <<<<<<<<<<<<<<
+ *     ) % ("" if not is_speech_recognition_enabled else "<orange></orange>", "" if not is_speech_autorized else "<orange></orange>", PWD.replace("/home/%s" % USERNAME, " "),)             # <<<<<<<<<<<<<<
  *     right_part = HTML(
  *         "<right-part> "
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_PWD); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 209, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_is_speech_recognition_enabled); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __pyx_t_7 = __Pyx_PyObject_IsTrue(__pyx_t_6); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+  if (((!__pyx_t_7) != 0)) {
+    __Pyx_INCREF(__pyx_kp_u__14);
+    __pyx_t_2 = __pyx_kp_u__14;
+  } else {
+    __Pyx_INCREF(__pyx_kp_u_orange_orange);
+    __pyx_t_2 = __pyx_kp_u_orange_orange;
+  }
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_is_speech_autorized); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 244, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_replace); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 209, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
+  __pyx_t_7 = __Pyx_PyObject_IsTrue(__pyx_t_3); if (unlikely(__pyx_t_7 < 0)) __PYX_ERR(0, 244, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 209, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_5 = __Pyx_PyUnicode_FormatSafe(__pyx_kp_u_home_s, __pyx_t_3); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 209, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_5);
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  __pyx_t_3 = NULL;
-  __pyx_t_6 = 0;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
-    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_4);
-    if (likely(__pyx_t_3)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
-      __Pyx_INCREF(__pyx_t_3);
+  if (((!__pyx_t_7) != 0)) {
+    __Pyx_INCREF(__pyx_n_u__15);
+    __pyx_t_6 = __pyx_n_u__15;
+  } else {
+    __Pyx_INCREF(__pyx_kp_u_orange_orange_2);
+    __pyx_t_6 = __pyx_kp_u_orange_orange_2;
+  }
+  __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_PWD); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_8);
+  __pyx_t_9 = __Pyx_PyObject_GetAttrStr(__pyx_t_8, __pyx_n_s_replace); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
+  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+  __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_8);
+  __pyx_t_10 = __Pyx_PyUnicode_FormatSafe(__pyx_kp_u_home_s, __pyx_t_8); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_10);
+  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+  __pyx_t_8 = NULL;
+  __pyx_t_11 = 0;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_9))) {
+    __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_9);
+    if (likely(__pyx_t_8)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_9);
+      __Pyx_INCREF(__pyx_t_8);
       __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_4, function);
-      __pyx_t_6 = 1;
+      __Pyx_DECREF_SET(__pyx_t_9, function);
+      __pyx_t_11 = 1;
     }
   }
   #if CYTHON_FAST_PYCALL
-  if (PyFunction_Check(__pyx_t_4)) {
-    PyObject *__pyx_temp[3] = {__pyx_t_3, __pyx_t_5, __pyx_kp_u__12};
-    __pyx_t_2 = __Pyx_PyFunction_FastCall(__pyx_t_4, __pyx_temp+1-__pyx_t_6, 2+__pyx_t_6); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 209, __pyx_L1_error)
-    __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  if (PyFunction_Check(__pyx_t_9)) {
+    PyObject *__pyx_temp[3] = {__pyx_t_8, __pyx_t_10, __pyx_kp_u__16};
+    __pyx_t_3 = __Pyx_PyFunction_FastCall(__pyx_t_9, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 244, __pyx_L1_error)
+    __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+    __Pyx_GOTREF(__pyx_t_3);
+    __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
   } else
   #endif
   #if CYTHON_FAST_PYCCALL
-  if (__Pyx_PyFastCFunction_Check(__pyx_t_4)) {
-    PyObject *__pyx_temp[3] = {__pyx_t_3, __pyx_t_5, __pyx_kp_u__12};
-    __pyx_t_2 = __Pyx_PyCFunction_FastCall(__pyx_t_4, __pyx_temp+1-__pyx_t_6, 2+__pyx_t_6); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 209, __pyx_L1_error)
-    __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  if (__Pyx_PyFastCFunction_Check(__pyx_t_9)) {
+    PyObject *__pyx_temp[3] = {__pyx_t_8, __pyx_t_10, __pyx_kp_u__16};
+    __pyx_t_3 = __Pyx_PyCFunction_FastCall(__pyx_t_9, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 244, __pyx_L1_error)
+    __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+    __Pyx_GOTREF(__pyx_t_3);
+    __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
   } else
   #endif
   {
-    __pyx_t_7 = PyTuple_New(2+__pyx_t_6); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 209, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_7);
-    if (__pyx_t_3) {
-      __Pyx_GIVEREF(__pyx_t_3); PyTuple_SET_ITEM(__pyx_t_7, 0, __pyx_t_3); __pyx_t_3 = NULL;
+    __pyx_t_12 = PyTuple_New(2+__pyx_t_11); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 244, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_12);
+    if (__pyx_t_8) {
+      __Pyx_GIVEREF(__pyx_t_8); PyTuple_SET_ITEM(__pyx_t_12, 0, __pyx_t_8); __pyx_t_8 = NULL;
     }
-    __Pyx_GIVEREF(__pyx_t_5);
-    PyTuple_SET_ITEM(__pyx_t_7, 0+__pyx_t_6, __pyx_t_5);
-    __Pyx_INCREF(__pyx_kp_u__12);
-    __Pyx_GIVEREF(__pyx_kp_u__12);
-    PyTuple_SET_ITEM(__pyx_t_7, 1+__pyx_t_6, __pyx_kp_u__12);
-    __pyx_t_5 = 0;
-    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_7, NULL); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 209, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __Pyx_GIVEREF(__pyx_t_10);
+    PyTuple_SET_ITEM(__pyx_t_12, 0+__pyx_t_11, __pyx_t_10);
+    __Pyx_INCREF(__pyx_kp_u__16);
+    __Pyx_GIVEREF(__pyx_kp_u__16);
+    PyTuple_SET_ITEM(__pyx_t_12, 1+__pyx_t_11, __pyx_kp_u__16);
+    __pyx_t_10 = 0;
+    __pyx_t_3 = __Pyx_PyObject_Call(__pyx_t_9, __pyx_t_12, NULL); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 244, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_3);
+    __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
   }
-  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_t_4 = PyTuple_New(2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 209, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
-  __Pyx_INCREF(__pyx_kp_u__11);
-  __Pyx_GIVEREF(__pyx_kp_u__11);
-  PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_kp_u__11);
+  __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+  __pyx_t_9 = PyTuple_New(3); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
   __Pyx_GIVEREF(__pyx_t_2);
-  PyTuple_SET_ITEM(__pyx_t_4, 1, __pyx_t_2);
+  PyTuple_SET_ITEM(__pyx_t_9, 0, __pyx_t_2);
+  __Pyx_GIVEREF(__pyx_t_6);
+  PyTuple_SET_ITEM(__pyx_t_9, 1, __pyx_t_6);
+  __Pyx_GIVEREF(__pyx_t_3);
+  PyTuple_SET_ITEM(__pyx_t_9, 2, __pyx_t_3);
   __pyx_t_2 = 0;
-  __pyx_t_2 = PyNumber_Remainder(__pyx_t_1, __pyx_t_4); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 209, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_6 = 0;
+  __pyx_t_3 = 0;
+  __pyx_t_3 = PyNumber_Remainder(__pyx_t_1, __pyx_t_9); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 244, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_v_left_part = __pyx_t_2;
-  __pyx_t_2 = 0;
+  __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+  __pyx_v_left_part = __pyx_t_3;
+  __pyx_t_3 = 0;
 
-  /* "assistant.py":210
+  /* "assistant.py":245
  *         "</left-part>"
- *     ) % ("", PWD.replace("/home/%s" % USERNAME, " "),)
+ *     ) % ("" if not is_speech_recognition_enabled else "<orange></orange>", "" if not is_speech_autorized else "<orange></orange>", PWD.replace("/home/%s" % USERNAME, " "),)
  *     right_part = HTML(             # <<<<<<<<<<<<<<
  *         "<right-part> "
  *         #"<branch> \uF489 <exclamation-mark>\uE20E</exclamation-mark> </branch> "
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_HTML); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 210, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_HTML); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 245, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
   __pyx_t_1 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
-    __pyx_t_1 = PyMethod_GET_SELF(__pyx_t_4);
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_9))) {
+    __pyx_t_1 = PyMethod_GET_SELF(__pyx_t_9);
     if (likely(__pyx_t_1)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_9);
       __Pyx_INCREF(__pyx_t_1);
       __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_4, function);
+      __Pyx_DECREF_SET(__pyx_t_9, function);
     }
   }
-  __pyx_t_2 = (__pyx_t_1) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_1, __pyx_kp_u_right_part_wallet_s_wallet_user) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_kp_u_right_part_wallet_s_wallet_user);
+  __pyx_t_3 = (__pyx_t_1) ? __Pyx_PyObject_Call2Args(__pyx_t_9, __pyx_t_1, __pyx_kp_u_right_part_wallet_s_wallet_user) : __Pyx_PyObject_CallOneArg(__pyx_t_9, __pyx_kp_u_right_part_wallet_s_wallet_user);
   __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
-  if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 210, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 245, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
 
-  /* "assistant.py":216
+  /* "assistant.py":251
  *         " <username>%s        </username> "
  *         "</right-part>"
  *     ) % ("0.00", USERNAME)             # <<<<<<<<<<<<<<
  * 
  *     used_width = sum(
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 216, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_1 = PyTuple_New(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 216, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 251, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
+  __pyx_t_1 = PyTuple_New(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 251, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(__pyx_kp_u_0_00);
   __Pyx_GIVEREF(__pyx_kp_u_0_00);
   PyTuple_SET_ITEM(__pyx_t_1, 0, __pyx_kp_u_0_00);
-  __Pyx_GIVEREF(__pyx_t_4);
-  PyTuple_SET_ITEM(__pyx_t_1, 1, __pyx_t_4);
-  __pyx_t_4 = 0;
-  __pyx_t_4 = PyNumber_Remainder(__pyx_t_2, __pyx_t_1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 216, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __Pyx_GIVEREF(__pyx_t_9);
+  PyTuple_SET_ITEM(__pyx_t_1, 1, __pyx_t_9);
+  __pyx_t_9 = 0;
+  __pyx_t_9 = PyNumber_Remainder(__pyx_t_3, __pyx_t_1); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 251, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_v_right_part = __pyx_t_4;
-  __pyx_t_4 = 0;
+  __pyx_v_right_part = __pyx_t_9;
+  __pyx_t_9 = 0;
 
-  /* "assistant.py":220
+  /* "assistant.py":255
  *     used_width = sum(
  *         [
  *             fragment_list_width(to_formatted_text(left_part)),             # <<<<<<<<<<<<<<
  *             fragment_list_width(to_formatted_text(right_part)),
  *         ]
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_fragment_list_width); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 220, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_fragment_list_width); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 255, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_to_formatted_text); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 220, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_7);
-  __pyx_t_5 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
-    __pyx_t_5 = PyMethod_GET_SELF(__pyx_t_7);
-    if (likely(__pyx_t_5)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
-      __Pyx_INCREF(__pyx_t_5);
+  __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_to_formatted_text); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 255, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
+  __pyx_t_2 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_6);
+    if (likely(__pyx_t_2)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_6);
+      __Pyx_INCREF(__pyx_t_2);
       __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_7, function);
+      __Pyx_DECREF_SET(__pyx_t_6, function);
     }
   }
-  __pyx_t_2 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_5, __pyx_v_left_part) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_v_left_part);
-  __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-  if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 220, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
-  __pyx_t_7 = NULL;
+  __pyx_t_3 = (__pyx_t_2) ? __Pyx_PyObject_Call2Args(__pyx_t_6, __pyx_t_2, __pyx_v_left_part) : __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_v_left_part);
+  __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 255, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+  __pyx_t_6 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_1))) {
-    __pyx_t_7 = PyMethod_GET_SELF(__pyx_t_1);
-    if (likely(__pyx_t_7)) {
+    __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_1);
+    if (likely(__pyx_t_6)) {
       PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_1);
-      __Pyx_INCREF(__pyx_t_7);
+      __Pyx_INCREF(__pyx_t_6);
       __Pyx_INCREF(function);
       __Pyx_DECREF_SET(__pyx_t_1, function);
     }
   }
-  __pyx_t_4 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_1, __pyx_t_7, __pyx_t_2) : __Pyx_PyObject_CallOneArg(__pyx_t_1, __pyx_t_2);
-  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 220, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
+  __pyx_t_9 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_1, __pyx_t_6, __pyx_t_3) : __Pyx_PyObject_CallOneArg(__pyx_t_1, __pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 255, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":221
+  /* "assistant.py":256
  *         [
  *             fragment_list_width(to_formatted_text(left_part)),
  *             fragment_list_width(to_formatted_text(right_part)),             # <<<<<<<<<<<<<<
  *         ]
  *     )
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_fragment_list_width); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 221, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_fragment_list_width); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 256, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_to_formatted_text); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 256, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_n_s_to_formatted_text); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 221, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_5);
-  __pyx_t_3 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_5))) {
-    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_5);
-    if (likely(__pyx_t_3)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_5);
-      __Pyx_INCREF(__pyx_t_3);
-      __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_5, function);
-    }
-  }
-  __pyx_t_7 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_5, __pyx_t_3, __pyx_v_right_part) : __Pyx_PyObject_CallOneArg(__pyx_t_5, __pyx_v_right_part);
-  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 221, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_7);
-  __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __pyx_t_5 = NULL;
+  __pyx_t_12 = NULL;
   if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
-    __pyx_t_5 = PyMethod_GET_SELF(__pyx_t_2);
-    if (likely(__pyx_t_5)) {
+    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_2);
+    if (likely(__pyx_t_12)) {
       PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-      __Pyx_INCREF(__pyx_t_5);
+      __Pyx_INCREF(__pyx_t_12);
       __Pyx_INCREF(function);
       __Pyx_DECREF_SET(__pyx_t_2, function);
     }
   }
-  __pyx_t_1 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_5, __pyx_t_7) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_7);
-  __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 221, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
+  __pyx_t_6 = (__pyx_t_12) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_12, __pyx_v_right_part) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_v_right_part);
+  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 256, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_6);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __pyx_t_2 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_3))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_3);
+    if (likely(__pyx_t_2)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_3);
+      __Pyx_INCREF(__pyx_t_2);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_3, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_2) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_2, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_6);
+  __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 256, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "assistant.py":219
+  /* "assistant.py":254
  * 
  *     used_width = sum(
  *         [             # <<<<<<<<<<<<<<
  *             fragment_list_width(to_formatted_text(left_part)),
  *             fragment_list_width(to_formatted_text(right_part)),
  */
-  __pyx_t_2 = PyList_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 219, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_GIVEREF(__pyx_t_4);
-  PyList_SET_ITEM(__pyx_t_2, 0, __pyx_t_4);
+  __pyx_t_3 = PyList_New(2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 254, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_GIVEREF(__pyx_t_9);
+  PyList_SET_ITEM(__pyx_t_3, 0, __pyx_t_9);
   __Pyx_GIVEREF(__pyx_t_1);
-  PyList_SET_ITEM(__pyx_t_2, 1, __pyx_t_1);
-  __pyx_t_4 = 0;
+  PyList_SET_ITEM(__pyx_t_3, 1, __pyx_t_1);
+  __pyx_t_9 = 0;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":218
+  /* "assistant.py":253
  *     ) % ("0.00", USERNAME)
  * 
  *     used_width = sum(             # <<<<<<<<<<<<<<
  *         [
  *             fragment_list_width(to_formatted_text(left_part)),
  */
-  __pyx_t_1 = __Pyx_PyObject_CallOneArg(__pyx_builtin_sum, __pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 218, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyObject_CallOneArg(__pyx_builtin_sum, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 253, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __pyx_v_used_width = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":225
+  /* "assistant.py":260
  *     )
  * 
  *     total_width = WIDTH             # <<<<<<<<<<<<<<
  *     padding_size = total_width - used_width
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_WIDTH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 225, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_WIDTH); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 260, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __pyx_v_total_width = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":226
+  /* "assistant.py":261
  * 
  *     total_width = WIDTH
  *     padding_size = total_width - used_width             # <<<<<<<<<<<<<<
  * 
  *     padding = HTML("<padding>%s</padding>") % (" " * padding_size,)
  */
-  __pyx_t_1 = PyNumber_Subtract(__pyx_v_total_width, __pyx_v_used_width); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 226, __pyx_L1_error)
+  __pyx_t_1 = PyNumber_Subtract(__pyx_v_total_width, __pyx_v_used_width); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 261, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __pyx_v_padding_size = __pyx_t_1;
   __pyx_t_1 = 0;
 
-  /* "assistant.py":228
+  /* "assistant.py":263
  *     padding_size = total_width - used_width
  * 
  *     padding = HTML("<padding>%s</padding>") % (" " * padding_size,)             # <<<<<<<<<<<<<<
  * 
- *     return merge_formatted_text([keybar, "\n", left_part, padding, right_part, "\n", "        "])
+ *     return merge_formatted_text([tool_tip, "\n", left_part, padding, right_part, "\n", "        "])
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 228, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_4 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_2))) {
-    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_2);
-    if (likely(__pyx_t_4)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_2);
-      __Pyx_INCREF(__pyx_t_4);
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_HTML); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_9 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_3))) {
+    __pyx_t_9 = PyMethod_GET_SELF(__pyx_t_3);
+    if (likely(__pyx_t_9)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_3);
+      __Pyx_INCREF(__pyx_t_9);
       __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_2, function);
+      __Pyx_DECREF_SET(__pyx_t_3, function);
     }
   }
-  __pyx_t_1 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_2, __pyx_t_4, __pyx_kp_u_padding_s_padding) : __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_kp_u_padding_s_padding);
-  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 228, __pyx_L1_error)
+  __pyx_t_1 = (__pyx_t_9) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_9, __pyx_kp_u_padding_s_padding) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_kp_u_padding_s_padding);
+  __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 263, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = PyNumber_Multiply(__pyx_kp_u__13, __pyx_v_padding_size); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 228, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_4 = PyTuple_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 228, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
-  __Pyx_GIVEREF(__pyx_t_2);
-  PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_t_2);
-  __pyx_t_2 = 0;
-  __pyx_t_2 = PyNumber_Remainder(__pyx_t_1, __pyx_t_4); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 228, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = PyNumber_Multiply(__pyx_kp_u__17, __pyx_v_padding_size); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_9 = PyTuple_New(1); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
+  __Pyx_GIVEREF(__pyx_t_3);
+  PyTuple_SET_ITEM(__pyx_t_9, 0, __pyx_t_3);
+  __pyx_t_3 = 0;
+  __pyx_t_3 = PyNumber_Remainder(__pyx_t_1, __pyx_t_9); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 263, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_v_padding = __pyx_t_2;
-  __pyx_t_2 = 0;
+  __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+  __pyx_v_padding = __pyx_t_3;
+  __pyx_t_3 = 0;
 
-  /* "assistant.py":230
+  /* "assistant.py":265
  *     padding = HTML("<padding>%s</padding>") % (" " * padding_size,)
  * 
- *     return merge_formatted_text([keybar, "\n", left_part, padding, right_part, "\n", "        "])             # <<<<<<<<<<<<<<
+ *     return merge_formatted_text([tool_tip, "\n", left_part, padding, right_part, "\n", "        "])             # <<<<<<<<<<<<<<
  * 
- * 
+ * def prompt() -> str:
  */
   __Pyx_XDECREF(__pyx_r);
-  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_merge_formatted_text); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 230, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_1 = PyList_New(7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 230, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_merge_formatted_text); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 265, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_9);
+  __pyx_t_1 = PyList_New(7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 265, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_INCREF(__pyx_v_keybar);
-  __Pyx_GIVEREF(__pyx_v_keybar);
-  PyList_SET_ITEM(__pyx_t_1, 0, __pyx_v_keybar);
+  __Pyx_INCREF(__pyx_v_tool_tip);
+  __Pyx_GIVEREF(__pyx_v_tool_tip);
+  PyList_SET_ITEM(__pyx_t_1, 0, __pyx_v_tool_tip);
   __Pyx_INCREF(__pyx_kp_u__7);
   __Pyx_GIVEREF(__pyx_kp_u__7);
   PyList_SET_ITEM(__pyx_t_1, 1, __pyx_kp_u__7);
@@ -6441,31 +7291,31 @@ static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_
   __Pyx_INCREF(__pyx_kp_u__7);
   __Pyx_GIVEREF(__pyx_kp_u__7);
   PyList_SET_ITEM(__pyx_t_1, 5, __pyx_kp_u__7);
-  __Pyx_INCREF(__pyx_kp_u__14);
-  __Pyx_GIVEREF(__pyx_kp_u__14);
-  PyList_SET_ITEM(__pyx_t_1, 6, __pyx_kp_u__14);
-  __pyx_t_7 = NULL;
-  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
-    __pyx_t_7 = PyMethod_GET_SELF(__pyx_t_4);
-    if (likely(__pyx_t_7)) {
-      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
-      __Pyx_INCREF(__pyx_t_7);
+  __Pyx_INCREF(__pyx_kp_u__13);
+  __Pyx_GIVEREF(__pyx_kp_u__13);
+  PyList_SET_ITEM(__pyx_t_1, 6, __pyx_kp_u__13);
+  __pyx_t_6 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_9))) {
+    __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_9);
+    if (likely(__pyx_t_6)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_9);
+      __Pyx_INCREF(__pyx_t_6);
       __Pyx_INCREF(function);
-      __Pyx_DECREF_SET(__pyx_t_4, function);
+      __Pyx_DECREF_SET(__pyx_t_9, function);
     }
   }
-  __pyx_t_2 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_7, __pyx_t_1) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_1);
-  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_t_3 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_9, __pyx_t_6, __pyx_t_1) : __Pyx_PyObject_CallOneArg(__pyx_t_9, __pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 230, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  __pyx_r = __pyx_t_2;
-  __pyx_t_2 = 0;
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 265, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+  __pyx_r = __pyx_t_3;
+  __pyx_t_3 = 0;
   goto __pyx_L0;
 
-  /* "assistant.py":197
- *                 user_say(u.get('utterance'))
+  /* "assistant.py":232
+ *     )
  * 
  * def get_prompt() -> HTML:             # <<<<<<<<<<<<<<
  *     """
@@ -6477,13 +7327,17 @@ static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_
   __Pyx_XDECREF(__pyx_t_1);
   __Pyx_XDECREF(__pyx_t_2);
   __Pyx_XDECREF(__pyx_t_3);
-  __Pyx_XDECREF(__pyx_t_4);
-  __Pyx_XDECREF(__pyx_t_5);
-  __Pyx_XDECREF(__pyx_t_7);
+  __Pyx_XDECREF(__pyx_t_6);
+  __Pyx_XDECREF(__pyx_t_8);
+  __Pyx_XDECREF(__pyx_t_9);
+  __Pyx_XDECREF(__pyx_t_10);
+  __Pyx_XDECREF(__pyx_t_12);
   __Pyx_AddTraceback("assistant.get_prompt", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __pyx_r = NULL;
   __pyx_L0:;
-  __Pyx_XDECREF(__pyx_v_keybar);
+  __Pyx_XDECREF(__pyx_v__margin);
+  __Pyx_XDECREF(__pyx_v_type_now);
+  __Pyx_XDECREF(__pyx_v_tool_tip);
   __Pyx_XDECREF(__pyx_v_left_part);
   __Pyx_XDECREF(__pyx_v_right_part);
   __Pyx_XDECREF(__pyx_v_used_width);
@@ -6495,8 +7349,8 @@ static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_
   return __pyx_r;
 }
 
-/* "assistant.py":233
- * 
+/* "assistant.py":267
+ *     return merge_formatted_text([tool_tip, "\n", left_part, padding, right_part, "\n", "        "])
  * 
  * def prompt() -> str:             # <<<<<<<<<<<<<<
  *     try:
@@ -6504,20 +7358,20 @@ static PyObject *__pyx_pf_9assistant_30get_prompt(CYTHON_UNUSED PyObject *__pyx_
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_33prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_33prompt = {"prompt", (PyCFunction)__pyx_pw_9assistant_33prompt, METH_NOARGS, 0};
-static PyObject *__pyx_pw_9assistant_33prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
+static PyObject *__pyx_pw_9assistant_37prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_37prompt = {"prompt", (PyCFunction)__pyx_pw_9assistant_37prompt, METH_NOARGS, 0};
+static PyObject *__pyx_pw_9assistant_37prompt(PyObject *__pyx_self, CYTHON_UNUSED PyObject *unused) {
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("prompt (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_32prompt(__pyx_self);
+  __pyx_r = __pyx_pf_9assistant_36prompt(__pyx_self);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self) {
+static PyObject *__pyx_pf_9assistant_36prompt(CYTHON_UNUSED PyObject *__pyx_self) {
   PyObject *__pyx_v_history = NULL;
   PyObject *__pyx_v_session = NULL;
   PyObject *__pyx_v_completer_list = NULL;
@@ -6544,13 +7398,12 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
   PyObject *__pyx_t_15 = NULL;
   PyObject *__pyx_t_16 = NULL;
   PyObject *__pyx_t_17 = NULL;
-  char const *__pyx_t_18;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("prompt", 0);
 
-  /* "assistant.py":234
+  /* "assistant.py":268
  * 
  * def prompt() -> str:
  *     try:             # <<<<<<<<<<<<<<
@@ -6566,16 +7419,16 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
     __Pyx_XGOTREF(__pyx_t_3);
     /*try:*/ {
 
-      /* "assistant.py":235
+      /* "assistant.py":269
  * def prompt() -> str:
  *     try:
  *         set_title(AGENT_NAME)             # <<<<<<<<<<<<<<
  * 
  *         history = FileHistory(filename=HOME+"/.assistant/history.pkl")
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_n_s_set_title); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 235, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_n_s_set_title); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 269, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_5);
-      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_AGENT_NAME); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 235, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_AGENT_NAME); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 269, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
       __pyx_t_7 = NULL;
       if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_5))) {
@@ -6590,65 +7443,65 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
       __pyx_t_4 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_5, __pyx_t_7, __pyx_t_6) : __Pyx_PyObject_CallOneArg(__pyx_t_5, __pyx_t_6);
       __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
       __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 235, __pyx_L3_error)
+      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 269, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-      /* "assistant.py":237
+      /* "assistant.py":271
  *         set_title(AGENT_NAME)
  * 
  *         history = FileHistory(filename=HOME+"/.assistant/history.pkl")             # <<<<<<<<<<<<<<
  * 
  *         session = PromptSession(
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_FileHistory); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 237, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_FileHistory); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 271, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_5 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 237, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 271, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_5);
-      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_HOME); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 237, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_HOME); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 271, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
-      __pyx_t_7 = PyNumber_Add(__pyx_t_6, __pyx_kp_u_assistant_history_pkl); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 237, __pyx_L3_error)
+      __pyx_t_7 = PyNumber_Add(__pyx_t_6, __pyx_kp_u_assistant_history_pkl); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 271, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_7);
       __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_filename, __pyx_t_7) < 0) __PYX_ERR(0, 237, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_filename, __pyx_t_7) < 0) __PYX_ERR(0, 271, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
-      __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_empty_tuple, __pyx_t_5); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 237, __pyx_L3_error)
+      __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_empty_tuple, __pyx_t_5); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 271, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_7);
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
       __pyx_v_history = __pyx_t_7;
       __pyx_t_7 = 0;
 
-      /* "assistant.py":239
+      /* "assistant.py":273
  *         history = FileHistory(filename=HOME+"/.assistant/history.pkl")
  * 
  *         session = PromptSession(             # <<<<<<<<<<<<<<
  *             history=history,
  *             auto_suggest=AutoSuggestFromHistory(),
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_PromptSession); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 239, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_PromptSession); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 273, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_7);
 
-      /* "assistant.py":240
+      /* "assistant.py":274
  * 
  *         session = PromptSession(
  *             history=history,             # <<<<<<<<<<<<<<
  *             auto_suggest=AutoSuggestFromHistory(),
  *             enable_history_search=True,
  */
-      __pyx_t_5 = __Pyx_PyDict_NewPresized(5); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 240, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyDict_NewPresized(5); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 274, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_5);
-      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_history, __pyx_v_history) < 0) __PYX_ERR(0, 240, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_history, __pyx_v_history) < 0) __PYX_ERR(0, 274, __pyx_L3_error)
 
-      /* "assistant.py":241
+      /* "assistant.py":275
  *         session = PromptSession(
  *             history=history,
  *             auto_suggest=AutoSuggestFromHistory(),             # <<<<<<<<<<<<<<
  *             enable_history_search=True,
  *             enable_system_prompt=True,
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_AutoSuggestFromHistory); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 241, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_AutoSuggestFromHistory); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 275, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
       __pyx_t_8 = NULL;
       if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
@@ -6662,134 +7515,134 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
       }
       __pyx_t_4 = (__pyx_t_8) ? __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_t_8) : __Pyx_PyObject_CallNoArg(__pyx_t_6);
       __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 241, __pyx_L3_error)
+      if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 275, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_auto_suggest, __pyx_t_4) < 0) __PYX_ERR(0, 240, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_auto_suggest, __pyx_t_4) < 0) __PYX_ERR(0, 274, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-      /* "assistant.py":242
+      /* "assistant.py":276
  *             history=history,
  *             auto_suggest=AutoSuggestFromHistory(),
  *             enable_history_search=True,             # <<<<<<<<<<<<<<
  *             enable_system_prompt=True,
  *             style=STYLE
  */
-      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_enable_history_search, Py_True) < 0) __PYX_ERR(0, 240, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_enable_history_search, Py_True) < 0) __PYX_ERR(0, 274, __pyx_L3_error)
 
-      /* "assistant.py":243
+      /* "assistant.py":277
  *             auto_suggest=AutoSuggestFromHistory(),
  *             enable_history_search=True,
  *             enable_system_prompt=True,             # <<<<<<<<<<<<<<
  *             style=STYLE
  *         )
  */
-      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_enable_system_prompt, Py_True) < 0) __PYX_ERR(0, 240, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_enable_system_prompt, Py_True) < 0) __PYX_ERR(0, 274, __pyx_L3_error)
 
-      /* "assistant.py":244
+      /* "assistant.py":278
  *             enable_history_search=True,
  *             enable_system_prompt=True,
  *             style=STYLE             # <<<<<<<<<<<<<<
  *         )
  * 
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_STYLE); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 244, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_STYLE); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 278, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_style, __pyx_t_4) < 0) __PYX_ERR(0, 240, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_5, __pyx_n_s_style, __pyx_t_4) < 0) __PYX_ERR(0, 274, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-      /* "assistant.py":239
+      /* "assistant.py":273
  *         history = FileHistory(filename=HOME+"/.assistant/history.pkl")
  * 
  *         session = PromptSession(             # <<<<<<<<<<<<<<
  *             history=history,
  *             auto_suggest=AutoSuggestFromHistory(),
  */
-      __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_empty_tuple, __pyx_t_5); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 239, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_empty_tuple, __pyx_t_5); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 273, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
       __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
       __pyx_v_session = __pyx_t_4;
       __pyx_t_4 = 0;
 
-      /* "assistant.py":247
+      /* "assistant.py":281
  *         )
  * 
  *         completer_list = []             # <<<<<<<<<<<<<<
  *         completer_meta_dict = {}
  *         intent_map = {}
  */
-      __pyx_t_4 = PyList_New(0); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 247, __pyx_L3_error)
+      __pyx_t_4 = PyList_New(0); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 281, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __pyx_v_completer_list = ((PyObject*)__pyx_t_4);
       __pyx_t_4 = 0;
 
-      /* "assistant.py":248
+      /* "assistant.py":282
  * 
  *         completer_list = []
  *         completer_meta_dict = {}             # <<<<<<<<<<<<<<
  *         intent_map = {}
  * 
  */
-      __pyx_t_4 = __Pyx_PyDict_NewPresized(0); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 248, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyDict_NewPresized(0); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 282, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __pyx_v_completer_meta_dict = ((PyObject*)__pyx_t_4);
       __pyx_t_4 = 0;
 
-      /* "assistant.py":249
+      /* "assistant.py":283
  *         completer_list = []
  *         completer_meta_dict = {}
  *         intent_map = {}             # <<<<<<<<<<<<<<
  * 
  * 
  */
-      __pyx_t_4 = __Pyx_PyDict_NewPresized(0); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 249, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyDict_NewPresized(0); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 283, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
       __pyx_v_intent_map = ((PyObject*)__pyx_t_4);
       __pyx_t_4 = 0;
 
-      /* "assistant.py":252
+      /* "assistant.py":286
  * 
  * 
  *         completer = FuzzyWordCompleter(             # <<<<<<<<<<<<<<
  *             completer_list,
  *             meta_dict=completer_meta_dict,
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_FuzzyWordCompleter); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 252, __pyx_L3_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_FuzzyWordCompleter); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 286, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
 
-      /* "assistant.py":253
+      /* "assistant.py":287
  * 
  *         completer = FuzzyWordCompleter(
  *             completer_list,             # <<<<<<<<<<<<<<
  *             meta_dict=completer_meta_dict,
  *             #ignore_case=True,
  */
-      __pyx_t_5 = PyTuple_New(1); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 252, __pyx_L3_error)
+      __pyx_t_5 = PyTuple_New(1); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 286, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_5);
       __Pyx_INCREF(__pyx_v_completer_list);
       __Pyx_GIVEREF(__pyx_v_completer_list);
       PyTuple_SET_ITEM(__pyx_t_5, 0, __pyx_v_completer_list);
 
-      /* "assistant.py":254
+      /* "assistant.py":288
  *         completer = FuzzyWordCompleter(
  *             completer_list,
  *             meta_dict=completer_meta_dict,             # <<<<<<<<<<<<<<
  *             #ignore_case=True,
  *         )
  */
-      __pyx_t_7 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 254, __pyx_L3_error)
+      __pyx_t_7 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 288, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_7);
-      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_meta_dict, __pyx_v_completer_meta_dict) < 0) __PYX_ERR(0, 254, __pyx_L3_error)
+      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_meta_dict, __pyx_v_completer_meta_dict) < 0) __PYX_ERR(0, 288, __pyx_L3_error)
 
-      /* "assistant.py":252
+      /* "assistant.py":286
  * 
  * 
  *         completer = FuzzyWordCompleter(             # <<<<<<<<<<<<<<
  *             completer_list,
  *             meta_dict=completer_meta_dict,
  */
-      __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_5, __pyx_t_7); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 252, __pyx_L3_error)
+      __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_5, __pyx_t_7); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 286, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_6);
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
@@ -6797,7 +7650,114 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
       __pyx_v_completer = __pyx_t_6;
       __pyx_t_6 = 0;
 
-      /* "assistant.py":234
+      /* "assistant.py":292
+ *         )
+ * 
+ *         return session.prompt(             # <<<<<<<<<<<<<<
+ *                 get_prompt,
+ *                 refresh_interval=1,
+ */
+      __Pyx_XDECREF(__pyx_r);
+      __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_v_session, __pyx_n_s_prompt); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 292, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_6);
+
+      /* "assistant.py":293
+ * 
+ *         return session.prompt(
+ *                 get_prompt,             # <<<<<<<<<<<<<<
+ *                 refresh_interval=1,
+ *                 set_exception_handler=False,
+ */
+      __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_get_prompt); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 293, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_7);
+
+      /* "assistant.py":292
+ *         )
+ * 
+ *         return session.prompt(             # <<<<<<<<<<<<<<
+ *                 get_prompt,
+ *                 refresh_interval=1,
+ */
+      __pyx_t_5 = PyTuple_New(1); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 292, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_5);
+      __Pyx_GIVEREF(__pyx_t_7);
+      PyTuple_SET_ITEM(__pyx_t_5, 0, __pyx_t_7);
+      __pyx_t_7 = 0;
+
+      /* "assistant.py":294
+ *         return session.prompt(
+ *                 get_prompt,
+ *                 refresh_interval=1,             # <<<<<<<<<<<<<<
+ *                 set_exception_handler=False,
+ *                 completer=completer,
+ */
+      __pyx_t_7 = __Pyx_PyDict_NewPresized(5); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 294, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_7);
+      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_refresh_interval, __pyx_int_1) < 0) __PYX_ERR(0, 294, __pyx_L3_error)
+
+      /* "assistant.py":295
+ *                 get_prompt,
+ *                 refresh_interval=1,
+ *                 set_exception_handler=False,             # <<<<<<<<<<<<<<
+ *                 completer=completer,
+ *                 complete_style=CompleteStyle.READLINE_LIKE,
+ */
+      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_set_exception_handler, Py_False) < 0) __PYX_ERR(0, 294, __pyx_L3_error)
+
+      /* "assistant.py":296
+ *                 refresh_interval=1,
+ *                 set_exception_handler=False,
+ *                 completer=completer,             # <<<<<<<<<<<<<<
+ *                 complete_style=CompleteStyle.READLINE_LIKE,
+ *                 bottom_toolbar=bottom_toolbar
+ */
+      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_completer, __pyx_v_completer) < 0) __PYX_ERR(0, 294, __pyx_L3_error)
+
+      /* "assistant.py":297
+ *                 set_exception_handler=False,
+ *                 completer=completer,
+ *                 complete_style=CompleteStyle.READLINE_LIKE,             # <<<<<<<<<<<<<<
+ *                 bottom_toolbar=bottom_toolbar
+ *             )
+ */
+      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_CompleteStyle); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 297, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_4);
+      __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_READLINE_LIKE); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 297, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_8);
+      __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_complete_style, __pyx_t_8) < 0) __PYX_ERR(0, 294, __pyx_L3_error)
+      __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+      /* "assistant.py":298
+ *                 completer=completer,
+ *                 complete_style=CompleteStyle.READLINE_LIKE,
+ *                 bottom_toolbar=bottom_toolbar             # <<<<<<<<<<<<<<
+ *             )
+ *     except KeyboardInterrupt:
+ */
+      __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_bottom_toolbar_3); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 298, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_8);
+      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_bottom_toolbar_3, __pyx_t_8) < 0) __PYX_ERR(0, 294, __pyx_L3_error)
+      __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+      /* "assistant.py":292
+ *         )
+ * 
+ *         return session.prompt(             # <<<<<<<<<<<<<<
+ *                 get_prompt,
+ *                 refresh_interval=1,
+ */
+      __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_6, __pyx_t_5, __pyx_t_7); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 292, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_8);
+      __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+      __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+      __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+      if (!(likely(PyUnicode_CheckExact(__pyx_t_8))||((__pyx_t_8) == Py_None)||(PyErr_Format(PyExc_TypeError, "Expected %.16s, got %.200s", "unicode", Py_TYPE(__pyx_t_8)->tp_name), 0))) __PYX_ERR(0, 292, __pyx_L3_error)
+      __pyx_r = ((PyObject*)__pyx_t_8);
+      __pyx_t_8 = 0;
+      goto __pyx_L7_try_return;
+
+      /* "assistant.py":268
  * 
  * def prompt() -> str:
  *     try:             # <<<<<<<<<<<<<<
@@ -6805,10 +7765,6 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
  * 
  */
     }
-    __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-    goto __pyx_L8_try_end;
     __pyx_L3_error:;
     __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
     __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
@@ -6816,61 +7772,80 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
     __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
 
-    /* "assistant.py":259
- * 
- * 
- *     except Exception as e:             # <<<<<<<<<<<<<<
- *         print("/!\ Exception code : 1")
+    /* "assistant.py":300
+ *                 bottom_toolbar=bottom_toolbar
+ *             )
+ *     except KeyboardInterrupt:             # <<<<<<<<<<<<<<
+ *         # Ctrl-C pressed.
+ *         return
+ */
+    __pyx_t_9 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_KeyboardInterrupt);
+    if (__pyx_t_9) {
+      __Pyx_AddTraceback("assistant.prompt", __pyx_clineno, __pyx_lineno, __pyx_filename);
+      if (__Pyx_GetException(&__pyx_t_8, &__pyx_t_7, &__pyx_t_5) < 0) __PYX_ERR(0, 300, __pyx_L5_except_error)
+      __Pyx_GOTREF(__pyx_t_8);
+      __Pyx_GOTREF(__pyx_t_7);
+      __Pyx_GOTREF(__pyx_t_5);
+
+      /* "assistant.py":302
+ *     except KeyboardInterrupt:
+ *         # Ctrl-C pressed.
+ *         return             # <<<<<<<<<<<<<<
+ *     except Exception as e:
  *         raise e
+ */
+      __Pyx_XDECREF(__pyx_r);
+      __pyx_r = ((PyObject*)Py_None); __Pyx_INCREF(Py_None);
+      __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+      __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+      __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+      goto __pyx_L6_except_return;
+    }
+
+    /* "assistant.py":303
+ *         # Ctrl-C pressed.
+ *         return
+ *     except Exception as e:             # <<<<<<<<<<<<<<
+ *         raise e
+ * 
  */
     __pyx_t_9 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
     if (__pyx_t_9) {
       __Pyx_AddTraceback("assistant.prompt", __pyx_clineno, __pyx_lineno, __pyx_filename);
-      if (__Pyx_GetException(&__pyx_t_6, &__pyx_t_7, &__pyx_t_5) < 0) __PYX_ERR(0, 259, __pyx_L5_except_error)
-      __Pyx_GOTREF(__pyx_t_6);
-      __Pyx_GOTREF(__pyx_t_7);
+      if (__Pyx_GetException(&__pyx_t_5, &__pyx_t_7, &__pyx_t_8) < 0) __PYX_ERR(0, 303, __pyx_L5_except_error)
       __Pyx_GOTREF(__pyx_t_5);
+      __Pyx_GOTREF(__pyx_t_7);
+      __Pyx_GOTREF(__pyx_t_8);
       __Pyx_INCREF(__pyx_t_7);
       __pyx_v_e = __pyx_t_7;
       /*try:*/ {
 
-        /* "assistant.py":260
- * 
+        /* "assistant.py":304
+ *         return
  *     except Exception as e:
- *         print("/!\ Exception code : 1")             # <<<<<<<<<<<<<<
- *         raise e
- * 
- */
-        __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__15, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 260, __pyx_L14_error)
-        __Pyx_GOTREF(__pyx_t_4);
-        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-
-        /* "assistant.py":261
- *     except Exception as e:
- *         print("/!\ Exception code : 1")
  *         raise e             # <<<<<<<<<<<<<<
  * 
- *     try:
+ * def say(text, language="en", host="localhost", port=15553):
  */
         __Pyx_Raise(__pyx_v_e, 0, 0, 0);
-        __PYX_ERR(0, 261, __pyx_L14_error)
+        __PYX_ERR(0, 304, __pyx_L16_error)
       }
 
-      /* "assistant.py":259
- * 
- * 
+      /* "assistant.py":303
+ *         # Ctrl-C pressed.
+ *         return
  *     except Exception as e:             # <<<<<<<<<<<<<<
- *         print("/!\ Exception code : 1")
  *         raise e
+ * 
  */
       /*finally:*/ {
-        __pyx_L14_error:;
+        __pyx_L16_error:;
         /*exception exit:*/{
           __Pyx_PyThreadState_declare
           __Pyx_PyThreadState_assign
           __pyx_t_12 = 0; __pyx_t_13 = 0; __pyx_t_14 = 0; __pyx_t_15 = 0; __pyx_t_16 = 0; __pyx_t_17 = 0;
           __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-          __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+          __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
           if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_15, &__pyx_t_16, &__pyx_t_17);
           if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_12, &__pyx_t_13, &__pyx_t_14) < 0)) __Pyx_ErrFetch(&__pyx_t_12, &__pyx_t_13, &__pyx_t_14);
           __Pyx_XGOTREF(__pyx_t_12);
@@ -6903,7 +7878,7 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
     goto __pyx_L5_except_error;
     __pyx_L5_except_error:;
 
-    /* "assistant.py":234
+    /* "assistant.py":268
  * 
  * def prompt() -> str:
  *     try:             # <<<<<<<<<<<<<<
@@ -6915,271 +7890,22 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
     __Pyx_XGIVEREF(__pyx_t_3);
     __Pyx_ExceptionReset(__pyx_t_1, __pyx_t_2, __pyx_t_3);
     goto __pyx_L1_error;
-    __pyx_L8_try_end:;
-  }
-
-  /* "assistant.py":263
- *         raise e
- * 
- *     try:             # <<<<<<<<<<<<<<
- *         return session.prompt(
- *                 get_prompt,
- */
-  {
-    __Pyx_PyThreadState_declare
-    __Pyx_PyThreadState_assign
-    __Pyx_ExceptionSave(&__pyx_t_3, &__pyx_t_2, &__pyx_t_1);
-    __Pyx_XGOTREF(__pyx_t_3);
-    __Pyx_XGOTREF(__pyx_t_2);
-    __Pyx_XGOTREF(__pyx_t_1);
-    /*try:*/ {
-
-      /* "assistant.py":264
- * 
- *     try:
- *         return session.prompt(             # <<<<<<<<<<<<<<
- *                 get_prompt,
- *                 refresh_interval=2,
- */
-      __Pyx_XDECREF(__pyx_r);
-      __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_v_session, __pyx_n_s_prompt); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 264, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_5);
-
-      /* "assistant.py":265
- *     try:
- *         return session.prompt(
- *                 get_prompt,             # <<<<<<<<<<<<<<
- *                 refresh_interval=2,
- *                 completer=completer,
- */
-      __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_get_prompt); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 265, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_7);
-
-      /* "assistant.py":264
- * 
- *     try:
- *         return session.prompt(             # <<<<<<<<<<<<<<
- *                 get_prompt,
- *                 refresh_interval=2,
- */
-      __pyx_t_6 = PyTuple_New(1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 264, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_6);
-      __Pyx_GIVEREF(__pyx_t_7);
-      PyTuple_SET_ITEM(__pyx_t_6, 0, __pyx_t_7);
-      __pyx_t_7 = 0;
-
-      /* "assistant.py":266
- *         return session.prompt(
- *                 get_prompt,
- *                 refresh_interval=2,             # <<<<<<<<<<<<<<
- *                 completer=completer,
- *                 complete_style=CompleteStyle.READLINE_LIKE
- */
-      __pyx_t_7 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 266, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_7);
-      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_refresh_interval, __pyx_int_2) < 0) __PYX_ERR(0, 266, __pyx_L20_error)
-
-      /* "assistant.py":267
- *                 get_prompt,
- *                 refresh_interval=2,
- *                 completer=completer,             # <<<<<<<<<<<<<<
- *                 complete_style=CompleteStyle.READLINE_LIKE
- *             )
- */
-      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_completer, __pyx_v_completer) < 0) __PYX_ERR(0, 266, __pyx_L20_error)
-
-      /* "assistant.py":268
- *                 refresh_interval=2,
- *                 completer=completer,
- *                 complete_style=CompleteStyle.READLINE_LIKE             # <<<<<<<<<<<<<<
- *             )
- *     except KeyboardInterrupt:
- */
-      __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_CompleteStyle); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 268, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_READLINE_LIKE); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 268, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_8);
-      __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-      if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_complete_style, __pyx_t_8) < 0) __PYX_ERR(0, 266, __pyx_L20_error)
-      __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-
-      /* "assistant.py":264
- * 
- *     try:
- *         return session.prompt(             # <<<<<<<<<<<<<<
- *                 get_prompt,
- *                 refresh_interval=2,
- */
-      __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_5, __pyx_t_6, __pyx_t_7); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 264, __pyx_L20_error)
-      __Pyx_GOTREF(__pyx_t_8);
-      __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-      __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-      __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
-      if (!(likely(PyUnicode_CheckExact(__pyx_t_8))||((__pyx_t_8) == Py_None)||(PyErr_Format(PyExc_TypeError, "Expected %.16s, got %.200s", "unicode", Py_TYPE(__pyx_t_8)->tp_name), 0))) __PYX_ERR(0, 264, __pyx_L20_error)
-      __pyx_r = ((PyObject*)__pyx_t_8);
-      __pyx_t_8 = 0;
-      goto __pyx_L24_try_return;
-
-      /* "assistant.py":263
- *         raise e
- * 
- *     try:             # <<<<<<<<<<<<<<
- *         return session.prompt(
- *                 get_prompt,
- */
-    }
-    __pyx_L20_error:;
-    __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-    __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-    __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-    __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
-    __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-
-    /* "assistant.py":270
- *                 complete_style=CompleteStyle.READLINE_LIKE
- *             )
- *     except KeyboardInterrupt:             # <<<<<<<<<<<<<<
- *         # Ctrl-C pressed. Try again.
- *         return
- */
-    __pyx_t_10 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_KeyboardInterrupt);
-    if (__pyx_t_10) {
-      __Pyx_AddTraceback("assistant.prompt", __pyx_clineno, __pyx_lineno, __pyx_filename);
-      if (__Pyx_GetException(&__pyx_t_8, &__pyx_t_7, &__pyx_t_6) < 0) __PYX_ERR(0, 270, __pyx_L22_except_error)
-      __Pyx_GOTREF(__pyx_t_8);
-      __Pyx_GOTREF(__pyx_t_7);
-      __Pyx_GOTREF(__pyx_t_6);
-
-      /* "assistant.py":272
- *     except KeyboardInterrupt:
- *         # Ctrl-C pressed. Try again.
- *         return             # <<<<<<<<<<<<<<
- * 
- *     except Exception as e:
- */
-      __Pyx_XDECREF(__pyx_r);
-      __pyx_r = ((PyObject*)Py_None); __Pyx_INCREF(Py_None);
-      __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-      __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
-      __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-      goto __pyx_L23_except_return;
-    }
-
-    /* "assistant.py":274
- *         return
- * 
- *     except Exception as e:             # <<<<<<<<<<<<<<
- *         print("/!\ Exception code : 2")
- *         raise e
- */
-    __pyx_t_10 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
-    if (__pyx_t_10) {
-      __Pyx_AddTraceback("assistant.prompt", __pyx_clineno, __pyx_lineno, __pyx_filename);
-      if (__Pyx_GetException(&__pyx_t_6, &__pyx_t_7, &__pyx_t_8) < 0) __PYX_ERR(0, 274, __pyx_L22_except_error)
-      __Pyx_GOTREF(__pyx_t_6);
-      __Pyx_GOTREF(__pyx_t_7);
-      __Pyx_GOTREF(__pyx_t_8);
-      __Pyx_INCREF(__pyx_t_7);
-      __pyx_v_e = __pyx_t_7;
-      /*try:*/ {
-
-        /* "assistant.py":275
- * 
- *     except Exception as e:
- *         print("/!\ Exception code : 2")             # <<<<<<<<<<<<<<
- *         raise e
- * 
- */
-        __pyx_t_5 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__16, NULL); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 275, __pyx_L33_error)
-        __Pyx_GOTREF(__pyx_t_5);
-        __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-
-        /* "assistant.py":276
- *     except Exception as e:
- *         print("/!\ Exception code : 2")
- *         raise e             # <<<<<<<<<<<<<<
- * 
- * def main(ARGS):
- */
-        __Pyx_Raise(__pyx_v_e, 0, 0, 0);
-        __PYX_ERR(0, 276, __pyx_L33_error)
-      }
-
-      /* "assistant.py":274
- *         return
- * 
- *     except Exception as e:             # <<<<<<<<<<<<<<
- *         print("/!\ Exception code : 2")
- *         raise e
- */
-      /*finally:*/ {
-        __pyx_L33_error:;
-        /*exception exit:*/{
-          __Pyx_PyThreadState_declare
-          __Pyx_PyThreadState_assign
-          __pyx_t_17 = 0; __pyx_t_16 = 0; __pyx_t_15 = 0; __pyx_t_14 = 0; __pyx_t_13 = 0; __pyx_t_12 = 0;
-          __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-          __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
-          if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_14, &__pyx_t_13, &__pyx_t_12);
-          if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_17, &__pyx_t_16, &__pyx_t_15) < 0)) __Pyx_ErrFetch(&__pyx_t_17, &__pyx_t_16, &__pyx_t_15);
-          __Pyx_XGOTREF(__pyx_t_17);
-          __Pyx_XGOTREF(__pyx_t_16);
-          __Pyx_XGOTREF(__pyx_t_15);
-          __Pyx_XGOTREF(__pyx_t_14);
-          __Pyx_XGOTREF(__pyx_t_13);
-          __Pyx_XGOTREF(__pyx_t_12);
-          __pyx_t_10 = __pyx_lineno; __pyx_t_9 = __pyx_clineno; __pyx_t_18 = __pyx_filename;
-          {
-            __Pyx_DECREF(__pyx_v_e);
-            __pyx_v_e = NULL;
-          }
-          if (PY_MAJOR_VERSION >= 3) {
-            __Pyx_XGIVEREF(__pyx_t_14);
-            __Pyx_XGIVEREF(__pyx_t_13);
-            __Pyx_XGIVEREF(__pyx_t_12);
-            __Pyx_ExceptionReset(__pyx_t_14, __pyx_t_13, __pyx_t_12);
-          }
-          __Pyx_XGIVEREF(__pyx_t_17);
-          __Pyx_XGIVEREF(__pyx_t_16);
-          __Pyx_XGIVEREF(__pyx_t_15);
-          __Pyx_ErrRestore(__pyx_t_17, __pyx_t_16, __pyx_t_15);
-          __pyx_t_17 = 0; __pyx_t_16 = 0; __pyx_t_15 = 0; __pyx_t_14 = 0; __pyx_t_13 = 0; __pyx_t_12 = 0;
-          __pyx_lineno = __pyx_t_10; __pyx_clineno = __pyx_t_9; __pyx_filename = __pyx_t_18;
-          goto __pyx_L22_except_error;
-        }
-      }
-    }
-    goto __pyx_L22_except_error;
-    __pyx_L22_except_error:;
-
-    /* "assistant.py":263
- *         raise e
- * 
- *     try:             # <<<<<<<<<<<<<<
- *         return session.prompt(
- *                 get_prompt,
- */
-    __Pyx_XGIVEREF(__pyx_t_3);
-    __Pyx_XGIVEREF(__pyx_t_2);
+    __pyx_L7_try_return:;
     __Pyx_XGIVEREF(__pyx_t_1);
-    __Pyx_ExceptionReset(__pyx_t_3, __pyx_t_2, __pyx_t_1);
-    goto __pyx_L1_error;
-    __pyx_L24_try_return:;
-    __Pyx_XGIVEREF(__pyx_t_3);
     __Pyx_XGIVEREF(__pyx_t_2);
-    __Pyx_XGIVEREF(__pyx_t_1);
-    __Pyx_ExceptionReset(__pyx_t_3, __pyx_t_2, __pyx_t_1);
+    __Pyx_XGIVEREF(__pyx_t_3);
+    __Pyx_ExceptionReset(__pyx_t_1, __pyx_t_2, __pyx_t_3);
     goto __pyx_L0;
-    __pyx_L23_except_return:;
-    __Pyx_XGIVEREF(__pyx_t_3);
-    __Pyx_XGIVEREF(__pyx_t_2);
+    __pyx_L6_except_return:;
     __Pyx_XGIVEREF(__pyx_t_1);
-    __Pyx_ExceptionReset(__pyx_t_3, __pyx_t_2, __pyx_t_1);
+    __Pyx_XGIVEREF(__pyx_t_2);
+    __Pyx_XGIVEREF(__pyx_t_3);
+    __Pyx_ExceptionReset(__pyx_t_1, __pyx_t_2, __pyx_t_3);
     goto __pyx_L0;
   }
 
-  /* "assistant.py":233
- * 
+  /* "assistant.py":267
+ *     return merge_formatted_text([tool_tip, "\n", left_part, padding, right_part, "\n", "        "])
  * 
  * def prompt() -> str:             # <<<<<<<<<<<<<<
  *     try:
@@ -7208,29 +7934,529 @@ static PyObject *__pyx_pf_9assistant_32prompt(CYTHON_UNUSED PyObject *__pyx_self
   return __pyx_r;
 }
 
-/* "assistant.py":278
+/* "assistant.py":306
  *         raise e
  * 
- * def main(ARGS):             # <<<<<<<<<<<<<<
- *     try:
- *         if ARGS.host:
+ * def say(text, language="en", host="localhost", port=15553):             # <<<<<<<<<<<<<<
+ *     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *     s.connect((host, port))
  */
 
 /* Python wrapper */
-static PyObject *__pyx_pw_9assistant_35main(PyObject *__pyx_self, PyObject *__pyx_v_ARGS); /*proto*/
-static PyMethodDef __pyx_mdef_9assistant_35main = {"main", (PyCFunction)__pyx_pw_9assistant_35main, METH_O, 0};
-static PyObject *__pyx_pw_9assistant_35main(PyObject *__pyx_self, PyObject *__pyx_v_ARGS) {
+static PyObject *__pyx_pw_9assistant_39say(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_39say = {"say", (PyCFunction)(void*)(PyCFunctionWithKeywords)__pyx_pw_9assistant_39say, METH_VARARGS|METH_KEYWORDS, 0};
+static PyObject *__pyx_pw_9assistant_39say(PyObject *__pyx_self, PyObject *__pyx_args, PyObject *__pyx_kwds) {
+  PyObject *__pyx_v_text = 0;
+  PyObject *__pyx_v_language = 0;
+  PyObject *__pyx_v_host = 0;
+  PyObject *__pyx_v_port = 0;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
   PyObject *__pyx_r = 0;
   __Pyx_RefNannyDeclarations
-  __Pyx_RefNannySetupContext("main (wrapper)", 0);
-  __pyx_r = __pyx_pf_9assistant_34main(__pyx_self, ((PyObject *)__pyx_v_ARGS));
+  __Pyx_RefNannySetupContext("say (wrapper)", 0);
+  {
+    static PyObject **__pyx_pyargnames[] = {&__pyx_n_s_text,&__pyx_n_s_language,&__pyx_n_s_host,&__pyx_n_s_port,0};
+    PyObject* values[4] = {0,0,0,0};
+    values[1] = ((PyObject *)((PyObject*)__pyx_n_u_en));
+    values[2] = ((PyObject *)((PyObject*)__pyx_n_u_localhost));
+    values[3] = ((PyObject *)((PyObject *)__pyx_int_15553));
+    if (unlikely(__pyx_kwds)) {
+      Py_ssize_t kw_args;
+      const Py_ssize_t pos_args = PyTuple_GET_SIZE(__pyx_args);
+      switch (pos_args) {
+        case  4: values[3] = PyTuple_GET_ITEM(__pyx_args, 3);
+        CYTHON_FALLTHROUGH;
+        case  3: values[2] = PyTuple_GET_ITEM(__pyx_args, 2);
+        CYTHON_FALLTHROUGH;
+        case  2: values[1] = PyTuple_GET_ITEM(__pyx_args, 1);
+        CYTHON_FALLTHROUGH;
+        case  1: values[0] = PyTuple_GET_ITEM(__pyx_args, 0);
+        CYTHON_FALLTHROUGH;
+        case  0: break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+      kw_args = PyDict_Size(__pyx_kwds);
+      switch (pos_args) {
+        case  0:
+        if (likely((values[0] = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_text)) != 0)) kw_args--;
+        else goto __pyx_L5_argtuple_error;
+        CYTHON_FALLTHROUGH;
+        case  1:
+        if (kw_args > 0) {
+          PyObject* value = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_language);
+          if (value) { values[1] = value; kw_args--; }
+        }
+        CYTHON_FALLTHROUGH;
+        case  2:
+        if (kw_args > 0) {
+          PyObject* value = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_host);
+          if (value) { values[2] = value; kw_args--; }
+        }
+        CYTHON_FALLTHROUGH;
+        case  3:
+        if (kw_args > 0) {
+          PyObject* value = __Pyx_PyDict_GetItemStr(__pyx_kwds, __pyx_n_s_port);
+          if (value) { values[3] = value; kw_args--; }
+        }
+      }
+      if (unlikely(kw_args > 0)) {
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_pyargnames, 0, values, pos_args, "say") < 0)) __PYX_ERR(0, 306, __pyx_L3_error)
+      }
+    } else {
+      switch (PyTuple_GET_SIZE(__pyx_args)) {
+        case  4: values[3] = PyTuple_GET_ITEM(__pyx_args, 3);
+        CYTHON_FALLTHROUGH;
+        case  3: values[2] = PyTuple_GET_ITEM(__pyx_args, 2);
+        CYTHON_FALLTHROUGH;
+        case  2: values[1] = PyTuple_GET_ITEM(__pyx_args, 1);
+        CYTHON_FALLTHROUGH;
+        case  1: values[0] = PyTuple_GET_ITEM(__pyx_args, 0);
+        break;
+        default: goto __pyx_L5_argtuple_error;
+      }
+    }
+    __pyx_v_text = values[0];
+    __pyx_v_language = values[1];
+    __pyx_v_host = values[2];
+    __pyx_v_port = values[3];
+  }
+  goto __pyx_L4_argument_unpacking_done;
+  __pyx_L5_argtuple_error:;
+  __Pyx_RaiseArgtupleInvalid("say", 0, 1, 4, PyTuple_GET_SIZE(__pyx_args)); __PYX_ERR(0, 306, __pyx_L3_error)
+  __pyx_L3_error:;
+  __Pyx_AddTraceback("assistant.say", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __Pyx_RefNannyFinishContext();
+  return NULL;
+  __pyx_L4_argument_unpacking_done:;
+  __pyx_r = __pyx_pf_9assistant_38say(__pyx_self, __pyx_v_text, __pyx_v_language, __pyx_v_host, __pyx_v_port);
 
   /* function exit code */
   __Pyx_RefNannyFinishContext();
   return __pyx_r;
 }
 
-static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_ARGS) {
+static PyObject *__pyx_pf_9assistant_38say(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_text, PyObject *__pyx_v_language, PyObject *__pyx_v_host, PyObject *__pyx_v_port) {
+  PyObject *__pyx_v_s = NULL;
+  PyObject *__pyx_v_req = NULL;
+  PyObject *__pyx_v_req_b = NULL;
+  PyObject *__pyx_v_r = NULL;
+  PyObject *__pyx_v__wav = NULL;
+  PyObject *__pyx_r = NULL;
+  __Pyx_RefNannyDeclarations
+  PyObject *__pyx_t_1 = NULL;
+  PyObject *__pyx_t_2 = NULL;
+  PyObject *__pyx_t_3 = NULL;
+  PyObject *__pyx_t_4 = NULL;
+  PyObject *__pyx_t_5 = NULL;
+  int __pyx_t_6;
+  PyObject *__pyx_t_7 = NULL;
+  int __pyx_lineno = 0;
+  const char *__pyx_filename = NULL;
+  int __pyx_clineno = 0;
+  __Pyx_RefNannySetupContext("say", 0);
+
+  /* "assistant.py":307
+ * 
+ * def say(text, language="en", host="localhost", port=15553):
+ *     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)             # <<<<<<<<<<<<<<
+ *     s.connect((host, port))
+ *     req = {
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_socket); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 307, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_socket); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 307, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_socket); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 307, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_AF_INET); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 307, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_4);
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_socket); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 307, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_5 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_SOCK_STREAM); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 307, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_5);
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __pyx_t_2 = NULL;
+  __pyx_t_6 = 0;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_3))) {
+    __pyx_t_2 = PyMethod_GET_SELF(__pyx_t_3);
+    if (likely(__pyx_t_2)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_3);
+      __Pyx_INCREF(__pyx_t_2);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_3, function);
+      __pyx_t_6 = 1;
+    }
+  }
+  #if CYTHON_FAST_PYCALL
+  if (PyFunction_Check(__pyx_t_3)) {
+    PyObject *__pyx_temp[3] = {__pyx_t_2, __pyx_t_4, __pyx_t_5};
+    __pyx_t_1 = __Pyx_PyFunction_FastCall(__pyx_t_3, __pyx_temp+1-__pyx_t_6, 2+__pyx_t_6); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 307, __pyx_L1_error)
+    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  } else
+  #endif
+  #if CYTHON_FAST_PYCCALL
+  if (__Pyx_PyFastCFunction_Check(__pyx_t_3)) {
+    PyObject *__pyx_temp[3] = {__pyx_t_2, __pyx_t_4, __pyx_t_5};
+    __pyx_t_1 = __Pyx_PyCFunction_FastCall(__pyx_t_3, __pyx_temp+1-__pyx_t_6, 2+__pyx_t_6); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 307, __pyx_L1_error)
+    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+    __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
+  } else
+  #endif
+  {
+    __pyx_t_7 = PyTuple_New(2+__pyx_t_6); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 307, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    if (__pyx_t_2) {
+      __Pyx_GIVEREF(__pyx_t_2); PyTuple_SET_ITEM(__pyx_t_7, 0, __pyx_t_2); __pyx_t_2 = NULL;
+    }
+    __Pyx_GIVEREF(__pyx_t_4);
+    PyTuple_SET_ITEM(__pyx_t_7, 0+__pyx_t_6, __pyx_t_4);
+    __Pyx_GIVEREF(__pyx_t_5);
+    PyTuple_SET_ITEM(__pyx_t_7, 1+__pyx_t_6, __pyx_t_5);
+    __pyx_t_4 = 0;
+    __pyx_t_5 = 0;
+    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_t_7, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 307, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  }
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_v_s = __pyx_t_1;
+  __pyx_t_1 = 0;
+
+  /* "assistant.py":308
+ * def say(text, language="en", host="localhost", port=15553):
+ *     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *     s.connect((host, port))             # <<<<<<<<<<<<<<
+ *     req = {
+ *         'text': str(text),
+ */
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_connect); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 308, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_7 = PyTuple_New(2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 308, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_INCREF(__pyx_v_host);
+  __Pyx_GIVEREF(__pyx_v_host);
+  PyTuple_SET_ITEM(__pyx_t_7, 0, __pyx_v_host);
+  __Pyx_INCREF(__pyx_v_port);
+  __Pyx_GIVEREF(__pyx_v_port);
+  PyTuple_SET_ITEM(__pyx_t_7, 1, __pyx_v_port);
+  __pyx_t_5 = NULL;
+  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_3))) {
+    __pyx_t_5 = PyMethod_GET_SELF(__pyx_t_3);
+    if (likely(__pyx_t_5)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_3);
+      __Pyx_INCREF(__pyx_t_5);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_3, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_5) ? __Pyx_PyObject_Call2Args(__pyx_t_3, __pyx_t_5, __pyx_t_7) : __Pyx_PyObject_CallOneArg(__pyx_t_3, __pyx_t_7);
+  __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 308, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+
+  /* "assistant.py":310
+ *     s.connect((host, port))
+ *     req = {
+ *         'text': str(text),             # <<<<<<<<<<<<<<
+ *         'lang': str(language)
+ *     }
+ */
+  __pyx_t_1 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 310, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __pyx_t_3 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_text); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 310, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_u_text, __pyx_t_3) < 0) __PYX_ERR(0, 310, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+
+  /* "assistant.py":311
+ *     req = {
+ *         'text': str(text),
+ *         'lang': str(language)             # <<<<<<<<<<<<<<
+ *     }
+ *     req_b = json.dumps(req).encode('utf-8', 'ignore')
+ */
+  __pyx_t_3 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_language); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 311, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_u_lang, __pyx_t_3) < 0) __PYX_ERR(0, 310, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_v_req = ((PyObject*)__pyx_t_1);
+  __pyx_t_1 = 0;
+
+  /* "assistant.py":313
+ *         'lang': str(language)
+ *     }
+ *     req_b = json.dumps(req).encode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
+ *     s.send(req_b)
+ *     r = s.recv(1024).decode('utf-8', 'ignore')
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_json); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 313, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_dumps); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 313, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_3 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_7);
+    if (likely(__pyx_t_3)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+      __Pyx_INCREF(__pyx_t_3);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_7, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_3, __pyx_v_req) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_v_req);
+  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 313, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_encode); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 313, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_tuple__18, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 313, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_v_req_b = __pyx_t_1;
+  __pyx_t_1 = 0;
+
+  /* "assistant.py":314
+ *     }
+ *     req_b = json.dumps(req).encode('utf-8', 'ignore')
+ *     s.send(req_b)             # <<<<<<<<<<<<<<
+ *     r = s.recv(1024).decode('utf-8', 'ignore')
+ *     s.close()
+ */
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_send); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 314, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_3 = NULL;
+  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_7))) {
+    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_7);
+    if (likely(__pyx_t_3)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+      __Pyx_INCREF(__pyx_t_3);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_7, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_3, __pyx_v_req_b) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_v_req_b);
+  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 314, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+
+  /* "assistant.py":315
+ *     req_b = json.dumps(req).encode('utf-8', 'ignore')
+ *     s.send(req_b)
+ *     r = s.recv(1024).decode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
+ *     s.close()
+ *     _wav = AudioSegment.from_wav(file=r)
+ */
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_recv); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 315, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_3 = NULL;
+  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_7))) {
+    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_7);
+    if (likely(__pyx_t_3)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+      __Pyx_INCREF(__pyx_t_3);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_7, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_3, __pyx_int_1024) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_int_1024);
+  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 315, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_decode); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 315, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_tuple__18, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 315, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_v_r = __pyx_t_1;
+  __pyx_t_1 = 0;
+
+  /* "assistant.py":316
+ *     s.send(req_b)
+ *     r = s.recv(1024).decode('utf-8', 'ignore')
+ *     s.close()             # <<<<<<<<<<<<<<
+ *     _wav = AudioSegment.from_wav(file=r)
+ *     play(_wav)
+ */
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_close); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 316, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_3 = NULL;
+  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_7))) {
+    __pyx_t_3 = PyMethod_GET_SELF(__pyx_t_7);
+    if (likely(__pyx_t_3)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+      __Pyx_INCREF(__pyx_t_3);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_7, function);
+    }
+  }
+  __pyx_t_1 = (__pyx_t_3) ? __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_3) : __Pyx_PyObject_CallNoArg(__pyx_t_7);
+  __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+  if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 316, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+
+  /* "assistant.py":317
+ *     r = s.recv(1024).decode('utf-8', 'ignore')
+ *     s.close()
+ *     _wav = AudioSegment.from_wav(file=r)             # <<<<<<<<<<<<<<
+ *     play(_wav)
+ *     os.remove(r)
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_AudioSegment); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 317, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_from_wav); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 317, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_1 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 317, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_file, __pyx_v_r) < 0) __PYX_ERR(0, 317, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_empty_tuple, __pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 317, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_v__wav = __pyx_t_3;
+  __pyx_t_3 = 0;
+
+  /* "assistant.py":318
+ *     s.close()
+ *     _wav = AudioSegment.from_wav(file=r)
+ *     play(_wav)             # <<<<<<<<<<<<<<
+ *     os.remove(r)
+ *     return text
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_play); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 318, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __pyx_t_7 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_1))) {
+    __pyx_t_7 = PyMethod_GET_SELF(__pyx_t_1);
+    if (likely(__pyx_t_7)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_1);
+      __Pyx_INCREF(__pyx_t_7);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_1, function);
+    }
+  }
+  __pyx_t_3 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_1, __pyx_t_7, __pyx_v__wav) : __Pyx_PyObject_CallOneArg(__pyx_t_1, __pyx_v__wav);
+  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 318, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+
+  /* "assistant.py":319
+ *     _wav = AudioSegment.from_wav(file=r)
+ *     play(_wav)
+ *     os.remove(r)             # <<<<<<<<<<<<<<
+ *     return text
+ * 
+ */
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_os); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 319, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_remove); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 319, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_1 = NULL;
+  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+    __pyx_t_1 = PyMethod_GET_SELF(__pyx_t_7);
+    if (likely(__pyx_t_1)) {
+      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+      __Pyx_INCREF(__pyx_t_1);
+      __Pyx_INCREF(function);
+      __Pyx_DECREF_SET(__pyx_t_7, function);
+    }
+  }
+  __pyx_t_3 = (__pyx_t_1) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_1, __pyx_v_r) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_v_r);
+  __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
+  if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 319, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+
+  /* "assistant.py":320
+ *     play(_wav)
+ *     os.remove(r)
+ *     return text             # <<<<<<<<<<<<<<
+ * 
+ * def main(ARGS):
+ */
+  __Pyx_XDECREF(__pyx_r);
+  __Pyx_INCREF(__pyx_v_text);
+  __pyx_r = __pyx_v_text;
+  goto __pyx_L0;
+
+  /* "assistant.py":306
+ *         raise e
+ * 
+ * def say(text, language="en", host="localhost", port=15553):             # <<<<<<<<<<<<<<
+ *     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *     s.connect((host, port))
+ */
+
+  /* function exit code */
+  __pyx_L1_error:;
+  __Pyx_XDECREF(__pyx_t_1);
+  __Pyx_XDECREF(__pyx_t_2);
+  __Pyx_XDECREF(__pyx_t_3);
+  __Pyx_XDECREF(__pyx_t_4);
+  __Pyx_XDECREF(__pyx_t_5);
+  __Pyx_XDECREF(__pyx_t_7);
+  __Pyx_AddTraceback("assistant.say", __pyx_clineno, __pyx_lineno, __pyx_filename);
+  __pyx_r = NULL;
+  __pyx_L0:;
+  __Pyx_XDECREF(__pyx_v_s);
+  __Pyx_XDECREF(__pyx_v_req);
+  __Pyx_XDECREF(__pyx_v_req_b);
+  __Pyx_XDECREF(__pyx_v_r);
+  __Pyx_XDECREF(__pyx_v__wav);
+  __Pyx_XGIVEREF(__pyx_r);
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+/* "assistant.py":322
+ *     return text
+ * 
+ * def main(ARGS):             # <<<<<<<<<<<<<<
+ *     try:
+ *         if ARGS.autorize_speech:
+ */
+
+/* Python wrapper */
+static PyObject *__pyx_pw_9assistant_41main(PyObject *__pyx_self, PyObject *__pyx_v_ARGS); /*proto*/
+static PyMethodDef __pyx_mdef_9assistant_41main = {"main", (PyCFunction)__pyx_pw_9assistant_41main, METH_O, 0};
+static PyObject *__pyx_pw_9assistant_41main(PyObject *__pyx_self, PyObject *__pyx_v_ARGS) {
+  PyObject *__pyx_r = 0;
+  __Pyx_RefNannyDeclarations
+  __Pyx_RefNannySetupContext("main (wrapper)", 0);
+  __pyx_r = __pyx_pf_9assistant_40main(__pyx_self, ((PyObject *)__pyx_v_ARGS));
+
+  /* function exit code */
+  __Pyx_RefNannyFinishContext();
+  return __pyx_r;
+}
+
+static PyObject *__pyx_pf_9assistant_40main(CYTHON_UNUSED PyObject *__pyx_self, PyObject *__pyx_v_ARGS) {
+  PyObject *__pyx_v_is_speech_autorized = NULL;
   PyObject *__pyx_v_HOST = NULL;
   PyObject *__pyx_v_PORT = NULL;
   CYTHON_UNUSED int __pyx_v__interactive;
@@ -7242,12 +8468,17 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
   PyObject *__pyx_v__t = NULL;
   PyObject *__pyx_v_s = NULL;
   PyObject *__pyx_v_query = NULL;
-  PyObject *__pyx_v_history = NULL;
-  PyObject *__pyx_v_conversation = NULL;
   PyObject *__pyx_v_req = NULL;
   PyObject *__pyx_v_req_b = NULL;
   PyObject *__pyx_v_r = NULL;
   PyObject *__pyx_v_response = NULL;
+  double __pyx_v_response_confidence;
+  PyObject *__pyx_v_spinner = NULL;
+  PyObject *__pyx_v_current_conv = NULL;
+  PyObject *__pyx_v_history = NULL;
+  PyObject *__pyx_v_conversation = NULL;
+  int __pyx_v_is_speech_recognition_enabled;
+  CYTHON_UNUSED PyObject *__pyx_v_ae = NULL;
   CYTHON_UNUSED PyObject *__pyx_v_q = NULL;
   PyObject *__pyx_v_e = NULL;
   PyObject *__pyx_v_err = NULL;
@@ -7259,36 +8490,41 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
   PyObject *__pyx_t_4 = NULL;
   int __pyx_t_5;
   PyObject *__pyx_t_6 = NULL;
-  Py_ssize_t __pyx_t_7;
+  PyObject *__pyx_t_7 = NULL;
   PyObject *__pyx_t_8 = NULL;
-  PyObject *__pyx_t_9 = NULL;
+  Py_ssize_t __pyx_t_9;
   PyObject *__pyx_t_10 = NULL;
-  PyObject *__pyx_t_11 = NULL;
+  int __pyx_t_11;
   PyObject *__pyx_t_12 = NULL;
-  PyObject *__pyx_t_13 = NULL;
+  double __pyx_t_13;
   int __pyx_t_14;
   PyObject *__pyx_t_15 = NULL;
-  int __pyx_t_16;
+  PyObject *__pyx_t_16 = NULL;
   PyObject *__pyx_t_17 = NULL;
-  int __pyx_t_18;
-  char const *__pyx_t_19;
+  PyObject *__pyx_t_18 = NULL;
+  PyObject *__pyx_t_19 = NULL;
   PyObject *__pyx_t_20 = NULL;
-  PyObject *__pyx_t_21 = NULL;
-  PyObject *__pyx_t_22 = NULL;
+  int __pyx_t_21;
+  char const *__pyx_t_22;
   PyObject *__pyx_t_23 = NULL;
   PyObject *__pyx_t_24 = NULL;
-  char const *__pyx_t_25;
+  PyObject *__pyx_t_25 = NULL;
+  PyObject *__pyx_t_26 = NULL;
+  PyObject *__pyx_t_27 = NULL;
+  PyObject *__pyx_t_28 = NULL;
+  char const *__pyx_t_29;
+  char const *__pyx_t_30;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("main", 0);
 
-  /* "assistant.py":279
+  /* "assistant.py":323
  * 
  * def main(ARGS):
  *     try:             # <<<<<<<<<<<<<<
- *         if ARGS.host:
- *             HOST = ARGS.host
+ *         if ARGS.autorize_speech:
+ *             is_speech_autorized = ARGS.autorize_speech
  */
   {
     __Pyx_PyThreadState_declare
@@ -7299,66 +8535,140 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
     __Pyx_XGOTREF(__pyx_t_3);
     /*try:*/ {
 
-      /* "assistant.py":280
+      /* "assistant.py":324
  * def main(ARGS):
  *     try:
+ *         if ARGS.autorize_speech:             # <<<<<<<<<<<<<<
+ *             is_speech_autorized = ARGS.autorize_speech
+ *         else:
+ */
+      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_autorize_speech); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 324, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_4);
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 324, __pyx_L3_error)
+      __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+      if (__pyx_t_5) {
+
+        /* "assistant.py":325
+ *     try:
+ *         if ARGS.autorize_speech:
+ *             is_speech_autorized = ARGS.autorize_speech             # <<<<<<<<<<<<<<
+ *         else:
+ *             is_speech_autorized = True if checkIfProcessRunning('think') else False
+ */
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_autorize_speech); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 325, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __pyx_v_is_speech_autorized = __pyx_t_4;
+        __pyx_t_4 = 0;
+
+        /* "assistant.py":324
+ * def main(ARGS):
+ *     try:
+ *         if ARGS.autorize_speech:             # <<<<<<<<<<<<<<
+ *             is_speech_autorized = ARGS.autorize_speech
+ *         else:
+ */
+        goto __pyx_L9;
+      }
+
+      /* "assistant.py":327
+ *             is_speech_autorized = ARGS.autorize_speech
+ *         else:
+ *             is_speech_autorized = True if checkIfProcessRunning('think') else False             # <<<<<<<<<<<<<<
+ *         if ARGS.host:
+ *             HOST = ARGS.host
+ */
+      /*else*/ {
+        __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_checkIfProcessRunning); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 327, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        __pyx_t_8 = NULL;
+        if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+          __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_7);
+          if (likely(__pyx_t_8)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+            __Pyx_INCREF(__pyx_t_8);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_7, function);
+          }
+        }
+        __pyx_t_6 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_8, __pyx_n_u_think) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_n_u_think);
+        __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+        if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 327, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_6);
+        __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+        __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_6); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 327, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+        if (__pyx_t_5) {
+          __Pyx_INCREF(Py_True);
+          __pyx_t_4 = Py_True;
+        } else {
+          __Pyx_INCREF(Py_False);
+          __pyx_t_4 = Py_False;
+        }
+        __pyx_v_is_speech_autorized = __pyx_t_4;
+        __pyx_t_4 = 0;
+      }
+      __pyx_L9:;
+
+      /* "assistant.py":328
+ *         else:
+ *             is_speech_autorized = True if checkIfProcessRunning('think') else False
  *         if ARGS.host:             # <<<<<<<<<<<<<<
  *             HOST = ARGS.host
  *         if ARGS.port:
  */
-      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_host); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 280, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_host); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 328, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 280, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 328, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":281
- *     try:
+        /* "assistant.py":329
+ *             is_speech_autorized = True if checkIfProcessRunning('think') else False
  *         if ARGS.host:
  *             HOST = ARGS.host             # <<<<<<<<<<<<<<
  *         if ARGS.port:
  *             PORT = ARGS.port
  */
-        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_host); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 281, __pyx_L3_error)
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_host); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 329, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __pyx_v_HOST = __pyx_t_4;
         __pyx_t_4 = 0;
 
-        /* "assistant.py":280
- * def main(ARGS):
- *     try:
+        /* "assistant.py":328
+ *         else:
+ *             is_speech_autorized = True if checkIfProcessRunning('think') else False
  *         if ARGS.host:             # <<<<<<<<<<<<<<
  *             HOST = ARGS.host
  *         if ARGS.port:
  */
       }
 
-      /* "assistant.py":282
+      /* "assistant.py":330
  *         if ARGS.host:
  *             HOST = ARGS.host
  *         if ARGS.port:             # <<<<<<<<<<<<<<
  *             PORT = ARGS.port
  *         if ARGS.interactive:
  */
-      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_port); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 282, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_port); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 330, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 282, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 330, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":283
+        /* "assistant.py":331
  *             HOST = ARGS.host
  *         if ARGS.port:
  *             PORT = ARGS.port             # <<<<<<<<<<<<<<
  *         if ARGS.interactive:
  *             # > assistant -i [ ]
  */
-        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_port); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 283, __pyx_L3_error)
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_port); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 331, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __pyx_v_PORT = __pyx_t_4;
         __pyx_t_4 = 0;
 
-        /* "assistant.py":282
+        /* "assistant.py":330
  *         if ARGS.host:
  *             HOST = ARGS.host
  *         if ARGS.port:             # <<<<<<<<<<<<<<
@@ -7367,20 +8677,20 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
       }
 
-      /* "assistant.py":284
+      /* "assistant.py":332
  *         if ARGS.port:
  *             PORT = ARGS.port
  *         if ARGS.interactive:             # <<<<<<<<<<<<<<
  *             # > assistant -i [ ]
  *             _interactive = True
  */
-      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_interactive); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 284, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_interactive); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 332, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 284, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 332, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":286
+        /* "assistant.py":334
  *         if ARGS.interactive:
  *             # > assistant -i [ ]
  *             _interactive = True             # <<<<<<<<<<<<<<
@@ -7389,17 +8699,17 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
         __pyx_v__interactive = 1;
 
-        /* "assistant.py":284
+        /* "assistant.py":332
  *         if ARGS.port:
  *             PORT = ARGS.port
  *         if ARGS.interactive:             # <<<<<<<<<<<<<<
  *             # > assistant -i [ ]
  *             _interactive = True
  */
-        goto __pyx_L11;
+        goto __pyx_L12;
       }
 
-      /* "assistant.py":288
+      /* "assistant.py":336
  *             _interactive = True
  *         else:
  *             _interactive = False             # <<<<<<<<<<<<<<
@@ -7409,48 +8719,48 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
       /*else*/ {
         __pyx_v__interactive = 0;
       }
-      __pyx_L11:;
+      __pyx_L12:;
 
-      /* "assistant.py":290
+      /* "assistant.py":338
  *             _interactive = False
  * 
  *         if ARGS.version:             # <<<<<<<<<<<<<<
  *             _text = [
  *                 "Vous utilisez Assistant version " + str(__version__) + ".",
  */
-      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_version); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 290, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_version); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 338, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 290, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 338, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":292
+        /* "assistant.py":340
  *         if ARGS.version:
  *             _text = [
  *                 "Vous utilisez Assistant version " + str(__version__) + ".",             # <<<<<<<<<<<<<<
  *             ]
  *             _show_version = True
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_version_2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 292, __pyx_L3_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_version_2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 340, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
-        __pyx_t_6 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_t_4); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 292, __pyx_L3_error)
+        __pyx_t_6 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_t_4); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 340, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_6);
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-        __pyx_t_4 = __Pyx_PyUnicode_Concat(__pyx_kp_u_Vous_utilisez_Assistant_version, __pyx_t_6); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 292, __pyx_L3_error)
+        __pyx_t_4 = __Pyx_PyUnicode_Concat(__pyx_kp_u_Vous_utilisez_Assistant_version, __pyx_t_6); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 340, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-        __pyx_t_6 = __Pyx_PyUnicode_Concat(__pyx_t_4, __pyx_kp_u__2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 292, __pyx_L3_error)
+        __pyx_t_6 = __Pyx_PyUnicode_Concat(__pyx_t_4, __pyx_kp_u__2); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 340, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_6);
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-        /* "assistant.py":291
+        /* "assistant.py":339
  * 
  *         if ARGS.version:
  *             _text = [             # <<<<<<<<<<<<<<
  *                 "Vous utilisez Assistant version " + str(__version__) + ".",
  *             ]
  */
-        __pyx_t_4 = PyList_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 291, __pyx_L3_error)
+        __pyx_t_4 = PyList_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 339, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __Pyx_GIVEREF(__pyx_t_6);
         PyList_SET_ITEM(__pyx_t_4, 0, __pyx_t_6);
@@ -7458,7 +8768,7 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
         __pyx_v__text = ((PyObject*)__pyx_t_4);
         __pyx_t_4 = 0;
 
-        /* "assistant.py":294
+        /* "assistant.py":342
  *                 "Vous utilisez Assistant version " + str(__version__) + ".",
  *             ]
  *             _show_version = True             # <<<<<<<<<<<<<<
@@ -7467,7 +8777,7 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
         __pyx_v__show_version = 1;
 
-        /* "assistant.py":295
+        /* "assistant.py":343
  *             ]
  *             _show_version = True
  *             _enable_interpretation = True             # <<<<<<<<<<<<<<
@@ -7476,7 +8786,7 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
         __pyx_v__enable_interpretation = 1;
 
-        /* "assistant.py":296
+        /* "assistant.py":344
  *             _show_version = True
  *             _enable_interpretation = True
  *             _disable_interpretation = False             # <<<<<<<<<<<<<<
@@ -7485,7 +8795,7 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
         __pyx_v__disable_interpretation = 0;
 
-        /* "assistant.py":297
+        /* "assistant.py":345
  *             _enable_interpretation = True
  *             _disable_interpretation = False
  *             _no_newline = False             # <<<<<<<<<<<<<<
@@ -7494,61 +8804,140 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
         __pyx_v__no_newline = 0;
 
-        /* "assistant.py":298
+        /* "assistant.py":346
  *             _disable_interpretation = False
  *             _no_newline = False
  *             for _t in _text:             # <<<<<<<<<<<<<<
  *                 print(_t)
- * 
+ *                 if is_speech_autorized:
  */
-        __pyx_t_4 = __pyx_v__text; __Pyx_INCREF(__pyx_t_4); __pyx_t_7 = 0;
+        __pyx_t_4 = __pyx_v__text; __Pyx_INCREF(__pyx_t_4); __pyx_t_9 = 0;
         for (;;) {
-          if (__pyx_t_7 >= PyList_GET_SIZE(__pyx_t_4)) break;
+          if (__pyx_t_9 >= PyList_GET_SIZE(__pyx_t_4)) break;
           #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
-          __pyx_t_6 = PyList_GET_ITEM(__pyx_t_4, __pyx_t_7); __Pyx_INCREF(__pyx_t_6); __pyx_t_7++; if (unlikely(0 < 0)) __PYX_ERR(0, 298, __pyx_L3_error)
+          __pyx_t_6 = PyList_GET_ITEM(__pyx_t_4, __pyx_t_9); __Pyx_INCREF(__pyx_t_6); __pyx_t_9++; if (unlikely(0 < 0)) __PYX_ERR(0, 346, __pyx_L3_error)
           #else
-          __pyx_t_6 = PySequence_ITEM(__pyx_t_4, __pyx_t_7); __pyx_t_7++; if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 298, __pyx_L3_error)
+          __pyx_t_6 = PySequence_ITEM(__pyx_t_4, __pyx_t_9); __pyx_t_9++; if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 346, __pyx_L3_error)
           __Pyx_GOTREF(__pyx_t_6);
           #endif
           __Pyx_XDECREF_SET(__pyx_v__t, __pyx_t_6);
           __pyx_t_6 = 0;
 
-          /* "assistant.py":299
+          /* "assistant.py":347
  *             _no_newline = False
  *             for _t in _text:
  *                 print(_t)             # <<<<<<<<<<<<<<
- * 
- *             return __version__
+ *                 if is_speech_autorized:
+ *                     say(_t, I18N)
  */
-          __pyx_t_6 = __Pyx_PyObject_CallOneArg(__pyx_builtin_print, __pyx_v__t); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 299, __pyx_L3_error)
+          __pyx_t_6 = __Pyx_PyObject_CallOneArg(__pyx_builtin_print, __pyx_v__t); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 347, __pyx_L3_error)
           __Pyx_GOTREF(__pyx_t_6);
           __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
 
-          /* "assistant.py":298
+          /* "assistant.py":348
+ *             for _t in _text:
+ *                 print(_t)
+ *                 if is_speech_autorized:             # <<<<<<<<<<<<<<
+ *                     say(_t, I18N)
+ *             return __version__
+ */
+          __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_v_is_speech_autorized); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 348, __pyx_L3_error)
+          if (__pyx_t_5) {
+
+            /* "assistant.py":349
+ *                 print(_t)
+ *                 if is_speech_autorized:
+ *                     say(_t, I18N)             # <<<<<<<<<<<<<<
+ *             return __version__
+ * 
+ */
+            __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_say); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 349, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_7);
+            __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_I18N); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 349, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_8);
+            __pyx_t_10 = NULL;
+            __pyx_t_11 = 0;
+            if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+              __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_7);
+              if (likely(__pyx_t_10)) {
+                PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                __Pyx_INCREF(__pyx_t_10);
+                __Pyx_INCREF(function);
+                __Pyx_DECREF_SET(__pyx_t_7, function);
+                __pyx_t_11 = 1;
+              }
+            }
+            #if CYTHON_FAST_PYCALL
+            if (PyFunction_Check(__pyx_t_7)) {
+              PyObject *__pyx_temp[3] = {__pyx_t_10, __pyx_v__t, __pyx_t_8};
+              __pyx_t_6 = __Pyx_PyFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 349, __pyx_L3_error)
+              __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+              __Pyx_GOTREF(__pyx_t_6);
+              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+            } else
+            #endif
+            #if CYTHON_FAST_PYCCALL
+            if (__Pyx_PyFastCFunction_Check(__pyx_t_7)) {
+              PyObject *__pyx_temp[3] = {__pyx_t_10, __pyx_v__t, __pyx_t_8};
+              __pyx_t_6 = __Pyx_PyCFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 349, __pyx_L3_error)
+              __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+              __Pyx_GOTREF(__pyx_t_6);
+              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+            } else
+            #endif
+            {
+              __pyx_t_12 = PyTuple_New(2+__pyx_t_11); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 349, __pyx_L3_error)
+              __Pyx_GOTREF(__pyx_t_12);
+              if (__pyx_t_10) {
+                __Pyx_GIVEREF(__pyx_t_10); PyTuple_SET_ITEM(__pyx_t_12, 0, __pyx_t_10); __pyx_t_10 = NULL;
+              }
+              __Pyx_INCREF(__pyx_v__t);
+              __Pyx_GIVEREF(__pyx_v__t);
+              PyTuple_SET_ITEM(__pyx_t_12, 0+__pyx_t_11, __pyx_v__t);
+              __Pyx_GIVEREF(__pyx_t_8);
+              PyTuple_SET_ITEM(__pyx_t_12, 1+__pyx_t_11, __pyx_t_8);
+              __pyx_t_8 = 0;
+              __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_t_12, NULL); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 349, __pyx_L3_error)
+              __Pyx_GOTREF(__pyx_t_6);
+              __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+            }
+            __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+            /* "assistant.py":348
+ *             for _t in _text:
+ *                 print(_t)
+ *                 if is_speech_autorized:             # <<<<<<<<<<<<<<
+ *                     say(_t, I18N)
+ *             return __version__
+ */
+          }
+
+          /* "assistant.py":346
  *             _disable_interpretation = False
  *             _no_newline = False
  *             for _t in _text:             # <<<<<<<<<<<<<<
  *                 print(_t)
- * 
+ *                 if is_speech_autorized:
  */
         }
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-        /* "assistant.py":301
- *                 print(_t)
- * 
+        /* "assistant.py":350
+ *                 if is_speech_autorized:
+ *                     say(_t, I18N)
  *             return __version__             # <<<<<<<<<<<<<<
  * 
  *         elif ARGS.command:
  */
         __Pyx_XDECREF(__pyx_r);
-        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_version_2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 301, __pyx_L3_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_version_2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 350, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_4);
         __pyx_r = __pyx_t_4;
         __pyx_t_4 = 0;
         goto __pyx_L7_try_return;
 
-        /* "assistant.py":290
+        /* "assistant.py":338
  *             _interactive = False
  * 
  *         if ARGS.version:             # <<<<<<<<<<<<<<
@@ -7557,1002 +8946,2687 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  */
       }
 
-      /* "assistant.py":303
+      /* "assistant.py":352
  *             return __version__
  * 
  *         elif ARGS.command:             # <<<<<<<<<<<<<<
  *             # > assistant [ -c 'command' ]
- *             # add command to history
+ *             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
  */
-      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_command); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 303, __pyx_L3_error)
+      __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_command); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 352, __pyx_L3_error)
       __Pyx_GOTREF(__pyx_t_4);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 303, __pyx_L3_error)
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 352, __pyx_L3_error)
       __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":306
+        /* "assistant.py":354
+ *         elif ARGS.command:
  *             # > assistant [ -c 'command' ]
- *             # add command to history
- *             journalize(ARGS.command, character=LOGNAME)             # <<<<<<<<<<<<<<
- *             # answer command
- * 
+ *             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)             # <<<<<<<<<<<<<<
+ *             s.connect((HOST, PORT))
+ *             query = str(ARGS.command)
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_journalize); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 306, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_4);
-        __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_command); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 306, __pyx_L3_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 354, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_6);
-        __pyx_t_8 = PyTuple_New(1); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 306, __pyx_L3_error)
+        __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 354, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+        __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 354, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_6);
+        __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_AF_INET); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 354, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_12);
+        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+        __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 354, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_6);
+        __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_SOCK_STREAM); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 354, __pyx_L3_error)
         __Pyx_GOTREF(__pyx_t_8);
-        __Pyx_GIVEREF(__pyx_t_6);
-        PyTuple_SET_ITEM(__pyx_t_8, 0, __pyx_t_6);
-        __pyx_t_6 = 0;
-        __pyx_t_6 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 306, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_6);
-        __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_LOGNAME); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 306, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_9);
-        if (PyDict_SetItem(__pyx_t_6, __pyx_n_s_character, __pyx_t_9) < 0) __PYX_ERR(0, 306, __pyx_L3_error)
-        __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-        __pyx_t_9 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_8, __pyx_t_6); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 306, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_9);
+        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+        __pyx_t_6 = NULL;
+        __pyx_t_11 = 0;
+        if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+          __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_7);
+          if (likely(__pyx_t_6)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+            __Pyx_INCREF(__pyx_t_6);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_7, function);
+            __pyx_t_11 = 1;
+          }
+        }
+        #if CYTHON_FAST_PYCALL
+        if (PyFunction_Check(__pyx_t_7)) {
+          PyObject *__pyx_temp[3] = {__pyx_t_6, __pyx_t_12, __pyx_t_8};
+          __pyx_t_4 = __Pyx_PyFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 354, __pyx_L3_error)
+          __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+          __Pyx_GOTREF(__pyx_t_4);
+          __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        } else
+        #endif
+        #if CYTHON_FAST_PYCCALL
+        if (__Pyx_PyFastCFunction_Check(__pyx_t_7)) {
+          PyObject *__pyx_temp[3] = {__pyx_t_6, __pyx_t_12, __pyx_t_8};
+          __pyx_t_4 = __Pyx_PyCFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 354, __pyx_L3_error)
+          __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+          __Pyx_GOTREF(__pyx_t_4);
+          __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        } else
+        #endif
+        {
+          __pyx_t_10 = PyTuple_New(2+__pyx_t_11); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 354, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_10);
+          if (__pyx_t_6) {
+            __Pyx_GIVEREF(__pyx_t_6); PyTuple_SET_ITEM(__pyx_t_10, 0, __pyx_t_6); __pyx_t_6 = NULL;
+          }
+          __Pyx_GIVEREF(__pyx_t_12);
+          PyTuple_SET_ITEM(__pyx_t_10, 0+__pyx_t_11, __pyx_t_12);
+          __Pyx_GIVEREF(__pyx_t_8);
+          PyTuple_SET_ITEM(__pyx_t_10, 1+__pyx_t_11, __pyx_t_8);
+          __pyx_t_12 = 0;
+          __pyx_t_8 = 0;
+          __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_t_10, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 354, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_4);
+          __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        }
+        __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+        __pyx_v_s = __pyx_t_4;
+        __pyx_t_4 = 0;
+
+        /* "assistant.py":355
+ *             # > assistant [ -c 'command' ]
+ *             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *             s.connect((HOST, PORT))             # <<<<<<<<<<<<<<
+ *             query = str(ARGS.command)
+ *             # add command to history
+ */
+        __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_connect); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 355, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        if (unlikely(!__pyx_v_HOST)) { __Pyx_RaiseUnboundLocalError("HOST"); __PYX_ERR(0, 355, __pyx_L3_error) }
+        if (unlikely(!__pyx_v_PORT)) { __Pyx_RaiseUnboundLocalError("PORT"); __PYX_ERR(0, 355, __pyx_L3_error) }
+        __pyx_t_10 = PyTuple_New(2); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 355, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __Pyx_INCREF(__pyx_v_HOST);
+        __Pyx_GIVEREF(__pyx_v_HOST);
+        PyTuple_SET_ITEM(__pyx_t_10, 0, __pyx_v_HOST);
+        __Pyx_INCREF(__pyx_v_PORT);
+        __Pyx_GIVEREF(__pyx_v_PORT);
+        PyTuple_SET_ITEM(__pyx_t_10, 1, __pyx_v_PORT);
+        __pyx_t_8 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_7))) {
+          __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_7);
+          if (likely(__pyx_t_8)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+            __Pyx_INCREF(__pyx_t_8);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_7, function);
+          }
+        }
+        __pyx_t_4 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_8, __pyx_t_10) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10);
+        __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 355, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+        /* "assistant.py":356
+ *             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *             s.connect((HOST, PORT))
+ *             query = str(ARGS.command)             # <<<<<<<<<<<<<<
+ *             # add command to history
+ *             journalize(query, character=LOGNAME)
+ */
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_command); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 356, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __pyx_t_7 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_t_4); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 356, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+        __pyx_v_query = __pyx_t_7;
+        __pyx_t_7 = 0;
+
+        /* "assistant.py":358
+ *             query = str(ARGS.command)
+ *             # add command to history
+ *             journalize(query, character=LOGNAME)             # <<<<<<<<<<<<<<
+ * 
+ *             # answer command
+ */
+        __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_journalize); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 358, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        __pyx_t_4 = PyTuple_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 358, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __Pyx_INCREF(__pyx_v_query);
+        __Pyx_GIVEREF(__pyx_v_query);
+        PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_v_query);
+        __pyx_t_10 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 358, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_LOGNAME); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 358, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        if (PyDict_SetItem(__pyx_t_10, __pyx_n_s_character, __pyx_t_8) < 0) __PYX_ERR(0, 358, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_t_4, __pyx_t_10); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 358, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+        /* "assistant.py":362
+ *             # answer command
+ *             req = {
+ *                 'query': query,             # <<<<<<<<<<<<<<
+ *                 'lang': I18N,
+ *                 'spoken': ARGS.spoken,
+ */
+        __pyx_t_8 = __Pyx_PyDict_NewPresized(4); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 362, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        if (PyDict_SetItem(__pyx_t_8, __pyx_n_u_query, __pyx_v_query) < 0) __PYX_ERR(0, 362, __pyx_L3_error)
+
+        /* "assistant.py":363
+ *             req = {
+ *                 'query': query,
+ *                 'lang': I18N,             # <<<<<<<<<<<<<<
+ *                 'spoken': ARGS.spoken,
+ *                 'credential': USERNAME
+ */
+        __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_I18N); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 363, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        if (PyDict_SetItem(__pyx_t_8, __pyx_n_u_lang, __pyx_t_10) < 0) __PYX_ERR(0, 362, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+
+        /* "assistant.py":364
+ *                 'query': query,
+ *                 'lang': I18N,
+ *                 'spoken': ARGS.spoken,             # <<<<<<<<<<<<<<
+ *                 'credential': USERNAME
+ *                 }
+ */
+        __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_spoken); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 364, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        if (PyDict_SetItem(__pyx_t_8, __pyx_n_u_spoken, __pyx_t_10) < 0) __PYX_ERR(0, 362, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+
+        /* "assistant.py":365
+ *                 'lang': I18N,
+ *                 'spoken': ARGS.spoken,
+ *                 'credential': USERNAME             # <<<<<<<<<<<<<<
+ *                 }
+ *             req_b = json.dumps(req).encode('utf-8', 'ignore')
+ */
+        __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 365, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        if (PyDict_SetItem(__pyx_t_8, __pyx_n_u_credential, __pyx_t_10) < 0) __PYX_ERR(0, 362, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_v_req = ((PyObject*)__pyx_t_8);
+        __pyx_t_8 = 0;
+
+        /* "assistant.py":367
+ *                 'credential': USERNAME
+ *                 }
+ *             req_b = json.dumps(req).encode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
+ *             s.send(req_b)
+ *             r = json.loads(s.recv(1024))
+ */
+        __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_json); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 367, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_10, __pyx_n_s_dumps); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 367, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_t_10 = NULL;
+        if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+          __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_4);
+          if (likely(__pyx_t_10)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+            __Pyx_INCREF(__pyx_t_10);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_4, function);
+          }
+        }
+        __pyx_t_8 = (__pyx_t_10) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_10, __pyx_v_req) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_v_req);
+        __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+        if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 367, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_8, __pyx_n_s_encode); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 367, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_tuple__18, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 367, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+        __pyx_v_req_b = __pyx_t_8;
+        __pyx_t_8 = 0;
+
+        /* "assistant.py":368
+ *                 }
+ *             req_b = json.dumps(req).encode('utf-8', 'ignore')
+ *             s.send(req_b)             # <<<<<<<<<<<<<<
+ *             r = json.loads(s.recv(1024))
+ *             s.close()
+ */
+        __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_send); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 368, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __pyx_t_10 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_4))) {
+          __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_4);
+          if (likely(__pyx_t_10)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+            __Pyx_INCREF(__pyx_t_10);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_4, function);
+          }
+        }
+        __pyx_t_8 = (__pyx_t_10) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_10, __pyx_v_req_b) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_v_req_b);
+        __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+        if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 368, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
         __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
         __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-        __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
 
-        /* "assistant.py":303
+        /* "assistant.py":369
+ *             req_b = json.dumps(req).encode('utf-8', 'ignore')
+ *             s.send(req_b)
+ *             r = json.loads(s.recv(1024))             # <<<<<<<<<<<<<<
+ *             s.close()
+ *             response = r.get('answer', None)
+ */
+        __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_json); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 369, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_loads); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 369, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+        __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_recv); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 369, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        __pyx_t_12 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_7))) {
+          __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_7);
+          if (likely(__pyx_t_12)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+            __Pyx_INCREF(__pyx_t_12);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_7, function);
+          }
+        }
+        __pyx_t_4 = (__pyx_t_12) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_12, __pyx_int_1024) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_int_1024);
+        __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+        if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 369, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+        __pyx_t_7 = NULL;
+        if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_10))) {
+          __pyx_t_7 = PyMethod_GET_SELF(__pyx_t_10);
+          if (likely(__pyx_t_7)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_10);
+            __Pyx_INCREF(__pyx_t_7);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_10, function);
+          }
+        }
+        __pyx_t_8 = (__pyx_t_7) ? __Pyx_PyObject_Call2Args(__pyx_t_10, __pyx_t_7, __pyx_t_4) : __Pyx_PyObject_CallOneArg(__pyx_t_10, __pyx_t_4);
+        __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+        if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 369, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_v_r = __pyx_t_8;
+        __pyx_t_8 = 0;
+
+        /* "assistant.py":370
+ *             s.send(req_b)
+ *             r = json.loads(s.recv(1024))
+ *             s.close()             # <<<<<<<<<<<<<<
+ *             response = r.get('answer', None)
+ *             response_confidence = float(r.get('confidence', 0.))
+ */
+        __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_close); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 370, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __pyx_t_4 = NULL;
+        if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_10))) {
+          __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_10);
+          if (likely(__pyx_t_4)) {
+            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_10);
+            __Pyx_INCREF(__pyx_t_4);
+            __Pyx_INCREF(function);
+            __Pyx_DECREF_SET(__pyx_t_10, function);
+          }
+        }
+        __pyx_t_8 = (__pyx_t_4) ? __Pyx_PyObject_CallOneArg(__pyx_t_10, __pyx_t_4) : __Pyx_PyObject_CallNoArg(__pyx_t_10);
+        __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+        if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 370, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+        /* "assistant.py":371
+ *             r = json.loads(s.recv(1024))
+ *             s.close()
+ *             response = r.get('answer', None)             # <<<<<<<<<<<<<<
+ *             response_confidence = float(r.get('confidence', 0.))
+ *             if response and response_confidence > 0.65:
+ */
+        __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_r, __pyx_n_s_get); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 371, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __pyx_t_10 = __Pyx_PyObject_Call(__pyx_t_8, __pyx_tuple__19, NULL); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 371, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        __pyx_v_response = __pyx_t_10;
+        __pyx_t_10 = 0;
+
+        /* "assistant.py":372
+ *             s.close()
+ *             response = r.get('answer', None)
+ *             response_confidence = float(r.get('confidence', 0.))             # <<<<<<<<<<<<<<
+ *             if response and response_confidence > 0.65:
+ *                 journalize(str(response), character="assistant")
+ */
+        __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_v_r, __pyx_n_s_get); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 372, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_10, __pyx_tuple__20, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 372, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_8);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_t_13 = __Pyx_PyObject_AsDouble(__pyx_t_8); if (unlikely(__pyx_t_13 == ((double)((double)-1)) && PyErr_Occurred())) __PYX_ERR(0, 372, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        __pyx_v_response_confidence = __pyx_t_13;
+
+        /* "assistant.py":373
+ *             response = r.get('answer', None)
+ *             response_confidence = float(r.get('confidence', 0.))
+ *             if response and response_confidence > 0.65:             # <<<<<<<<<<<<<<
+ *                 journalize(str(response), character="assistant")
+ *                 print(str(response))
+ */
+        __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_v_response); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 373, __pyx_L3_error)
+        if (__pyx_t_14) {
+        } else {
+          __pyx_t_5 = __pyx_t_14;
+          goto __pyx_L18_bool_binop_done;
+        }
+        __pyx_t_14 = ((__pyx_v_response_confidence > 0.65) != 0);
+        __pyx_t_5 = __pyx_t_14;
+        __pyx_L18_bool_binop_done:;
+        if (__pyx_t_5) {
+
+          /* "assistant.py":374
+ *             response_confidence = float(r.get('confidence', 0.))
+ *             if response and response_confidence > 0.65:
+ *                 journalize(str(response), character="assistant")             # <<<<<<<<<<<<<<
+ *                 print(str(response))
+ *                 if is_speech_autorized and checkIfProcessRunning('think'):
+ */
+          __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_journalize); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 374, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __pyx_t_10 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_response); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 374, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_10);
+          __pyx_t_4 = PyTuple_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 374, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_4);
+          __Pyx_GIVEREF(__pyx_t_10);
+          PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_t_10);
+          __pyx_t_10 = 0;
+          __pyx_t_10 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 374, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_10);
+          if (PyDict_SetItem(__pyx_t_10, __pyx_n_s_character, __pyx_n_u_assistant) < 0) __PYX_ERR(0, 374, __pyx_L3_error)
+          __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_8, __pyx_t_4, __pyx_t_10); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 374, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+          __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+          __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+
+          /* "assistant.py":375
+ *             if response and response_confidence > 0.65:
+ *                 journalize(str(response), character="assistant")
+ *                 print(str(response))             # <<<<<<<<<<<<<<
+ *                 if is_speech_autorized and checkIfProcessRunning('think'):
+ *                     say(str(response), I18N)
+ */
+          __pyx_t_7 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_response); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 375, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __pyx_t_10 = __Pyx_PyObject_CallOneArg(__pyx_builtin_print, __pyx_t_7); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 375, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_10);
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+
+          /* "assistant.py":376
+ *                 journalize(str(response), character="assistant")
+ *                 print(str(response))
+ *                 if is_speech_autorized and checkIfProcessRunning('think'):             # <<<<<<<<<<<<<<
+ *                     say(str(response), I18N)
+ *             return
+ */
+          __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_v_is_speech_autorized); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 376, __pyx_L3_error)
+          if (__pyx_t_14) {
+          } else {
+            __pyx_t_5 = __pyx_t_14;
+            goto __pyx_L21_bool_binop_done;
+          }
+          __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_checkIfProcessRunning); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 376, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __pyx_t_4 = NULL;
+          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+            __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_7);
+            if (likely(__pyx_t_4)) {
+              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+              __Pyx_INCREF(__pyx_t_4);
+              __Pyx_INCREF(function);
+              __Pyx_DECREF_SET(__pyx_t_7, function);
+            }
+          }
+          __pyx_t_10 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_4, __pyx_n_u_think) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_n_u_think);
+          __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+          if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 376, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_10);
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_t_10); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 376, __pyx_L3_error)
+          __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+          __pyx_t_5 = __pyx_t_14;
+          __pyx_L21_bool_binop_done:;
+          if (__pyx_t_5) {
+
+            /* "assistant.py":377
+ *                 print(str(response))
+ *                 if is_speech_autorized and checkIfProcessRunning('think'):
+ *                     say(str(response), I18N)             # <<<<<<<<<<<<<<
+ *             return
+ *         elif ARGS.standard_input:
+ */
+            __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_say); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 377, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_7);
+            __pyx_t_4 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_response); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 377, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_4);
+            __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_I18N); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 377, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_8);
+            __pyx_t_12 = NULL;
+            __pyx_t_11 = 0;
+            if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+              __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_7);
+              if (likely(__pyx_t_12)) {
+                PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                __Pyx_INCREF(__pyx_t_12);
+                __Pyx_INCREF(function);
+                __Pyx_DECREF_SET(__pyx_t_7, function);
+                __pyx_t_11 = 1;
+              }
+            }
+            #if CYTHON_FAST_PYCALL
+            if (PyFunction_Check(__pyx_t_7)) {
+              PyObject *__pyx_temp[3] = {__pyx_t_12, __pyx_t_4, __pyx_t_8};
+              __pyx_t_10 = __Pyx_PyFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 377, __pyx_L3_error)
+              __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+              __Pyx_GOTREF(__pyx_t_10);
+              __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+            } else
+            #endif
+            #if CYTHON_FAST_PYCCALL
+            if (__Pyx_PyFastCFunction_Check(__pyx_t_7)) {
+              PyObject *__pyx_temp[3] = {__pyx_t_12, __pyx_t_4, __pyx_t_8};
+              __pyx_t_10 = __Pyx_PyCFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 377, __pyx_L3_error)
+              __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+              __Pyx_GOTREF(__pyx_t_10);
+              __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+            } else
+            #endif
+            {
+              __pyx_t_6 = PyTuple_New(2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 377, __pyx_L3_error)
+              __Pyx_GOTREF(__pyx_t_6);
+              if (__pyx_t_12) {
+                __Pyx_GIVEREF(__pyx_t_12); PyTuple_SET_ITEM(__pyx_t_6, 0, __pyx_t_12); __pyx_t_12 = NULL;
+              }
+              __Pyx_GIVEREF(__pyx_t_4);
+              PyTuple_SET_ITEM(__pyx_t_6, 0+__pyx_t_11, __pyx_t_4);
+              __Pyx_GIVEREF(__pyx_t_8);
+              PyTuple_SET_ITEM(__pyx_t_6, 1+__pyx_t_11, __pyx_t_8);
+              __pyx_t_4 = 0;
+              __pyx_t_8 = 0;
+              __pyx_t_10 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_t_6, NULL); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 377, __pyx_L3_error)
+              __Pyx_GOTREF(__pyx_t_10);
+              __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+            }
+            __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+
+            /* "assistant.py":376
+ *                 journalize(str(response), character="assistant")
+ *                 print(str(response))
+ *                 if is_speech_autorized and checkIfProcessRunning('think'):             # <<<<<<<<<<<<<<
+ *                     say(str(response), I18N)
+ *             return
+ */
+          }
+
+          /* "assistant.py":373
+ *             response = r.get('answer', None)
+ *             response_confidence = float(r.get('confidence', 0.))
+ *             if response and response_confidence > 0.65:             # <<<<<<<<<<<<<<
+ *                 journalize(str(response), character="assistant")
+ *                 print(str(response))
+ */
+        }
+
+        /* "assistant.py":378
+ *                 if is_speech_autorized and checkIfProcessRunning('think'):
+ *                     say(str(response), I18N)
+ *             return             # <<<<<<<<<<<<<<
+ *         elif ARGS.standard_input:
+ *             # > echo "command" | assistant -s
+ */
+        __Pyx_XDECREF(__pyx_r);
+        __pyx_r = Py_None; __Pyx_INCREF(Py_None);
+        goto __pyx_L7_try_return;
+
+        /* "assistant.py":352
  *             return __version__
  * 
  *         elif ARGS.command:             # <<<<<<<<<<<<<<
  *             # > assistant [ -c 'command' ]
- *             # add command to history
+ *             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
  */
-        goto __pyx_L12;
       }
 
-      /* "assistant.py":309
- *             # answer command
- * 
+      /* "assistant.py":379
+ *                     say(str(response), I18N)
+ *             return
  *         elif ARGS.standard_input:             # <<<<<<<<<<<<<<
  *             # > echo "command" | assistant -s
  *             print("Standard input is not yet accepted")
  */
-      __pyx_t_9 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_standard_input); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 309, __pyx_L3_error)
-      __Pyx_GOTREF(__pyx_t_9);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_9); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 309, __pyx_L3_error)
-      __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+      __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_standard_input); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 379, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_10);
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_10); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 379, __pyx_L3_error)
+      __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
       if (__pyx_t_5) {
 
-        /* "assistant.py":311
+        /* "assistant.py":381
  *         elif ARGS.standard_input:
  *             # > echo "command" | assistant -s
  *             print("Standard input is not yet accepted")             # <<<<<<<<<<<<<<
  *         elif ARGS.script2exec:
  *             # > assistant ( [ script [ args ... ] ] | [ COMMAND [...] ] )
  */
-        __pyx_t_9 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__17, NULL); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 311, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_9);
-        __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+        __pyx_t_10 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__21, NULL); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 381, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
 
-        /* "assistant.py":309
- *             # answer command
- * 
+        /* "assistant.py":379
+ *                     say(str(response), I18N)
+ *             return
  *         elif ARGS.standard_input:             # <<<<<<<<<<<<<<
  *             # > echo "command" | assistant -s
  *             print("Standard input is not yet accepted")
  */
-        goto __pyx_L12;
+        goto __pyx_L13;
       }
 
-      /* "assistant.py":312
+      /* "assistant.py":382
  *             # > echo "command" | assistant -s
  *             print("Standard input is not yet accepted")
  *         elif ARGS.script2exec:             # <<<<<<<<<<<<<<
  *             # > assistant ( [ script [ args ... ] ] | [ COMMAND [...] ] )
  *             # if script is valid script?
  */
-      __pyx_t_9 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_script2exec); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 312, __pyx_L3_error)
-      __Pyx_GOTREF(__pyx_t_9);
-      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_9); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 312, __pyx_L3_error)
-      __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+      __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_script2exec); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 382, __pyx_L3_error)
+      __Pyx_GOTREF(__pyx_t_10);
+      __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_10); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 382, __pyx_L3_error)
+      __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
       if (__pyx_t_5) {
-        goto __pyx_L12;
+        goto __pyx_L13;
       }
 
-      /* "assistant.py":322
+      /* "assistant.py":392
  *             # > assistant
  *             # Start an interactive assistant session
- *             print_banner()             # <<<<<<<<<<<<<<
- *             #agent_say(GREETINGS)
- *             try:
+ *             if not is_terminal_simated:             # <<<<<<<<<<<<<<
+ *                 is_speech_autorized = True if checkIfProcessRunning('think') else False
+ *                 spinner = Halo(spinner='dots')
  */
       /*else*/ {
-        __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_print_banner); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 322, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_6);
-        __pyx_t_8 = NULL;
-        if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
-          __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_6);
-          if (likely(__pyx_t_8)) {
-            PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_6);
-            __Pyx_INCREF(__pyx_t_8);
-            __Pyx_INCREF(function);
-            __Pyx_DECREF_SET(__pyx_t_6, function);
+        __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_is_terminal_simated); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 392, __pyx_L3_error)
+        __Pyx_GOTREF(__pyx_t_10);
+        __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_10); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 392, __pyx_L3_error)
+        __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+        __pyx_t_14 = ((!__pyx_t_5) != 0);
+        if (__pyx_t_14) {
+
+          /* "assistant.py":393
+ *             # Start an interactive assistant session
+ *             if not is_terminal_simated:
+ *                 is_speech_autorized = True if checkIfProcessRunning('think') else False             # <<<<<<<<<<<<<<
+ *                 spinner = Halo(spinner='dots')
+ *                 clear()
+ */
+          __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_checkIfProcessRunning); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 393, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_6);
+          __pyx_t_8 = NULL;
+          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_6))) {
+            __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_6);
+            if (likely(__pyx_t_8)) {
+              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_6);
+              __Pyx_INCREF(__pyx_t_8);
+              __Pyx_INCREF(function);
+              __Pyx_DECREF_SET(__pyx_t_6, function);
+            }
           }
-        }
-        __pyx_t_9 = (__pyx_t_8) ? __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_t_8) : __Pyx_PyObject_CallNoArg(__pyx_t_6);
-        __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-        if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 322, __pyx_L3_error)
-        __Pyx_GOTREF(__pyx_t_9);
-        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-        __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+          __pyx_t_7 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_6, __pyx_t_8, __pyx_n_u_think) : __Pyx_PyObject_CallOneArg(__pyx_t_6, __pyx_n_u_think);
+          __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+          if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 393, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+          __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_t_7); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 393, __pyx_L3_error)
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          if (__pyx_t_14) {
+            __Pyx_INCREF(Py_True);
+            __pyx_t_10 = Py_True;
+          } else {
+            __Pyx_INCREF(Py_False);
+            __pyx_t_10 = Py_False;
+          }
+          __Pyx_DECREF_SET(__pyx_v_is_speech_autorized, __pyx_t_10);
+          __pyx_t_10 = 0;
 
-        /* "assistant.py":324
- *             print_banner()
- *             #agent_say(GREETINGS)
- *             try:             # <<<<<<<<<<<<<<
- *                 while True:
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          /* "assistant.py":394
+ *             if not is_terminal_simated:
+ *                 is_speech_autorized = True if checkIfProcessRunning('think') else False
+ *                 spinner = Halo(spinner='dots')             # <<<<<<<<<<<<<<
+ *                 clear()
+ *                 print_banner()
  */
-        {
-          __Pyx_PyThreadState_declare
-          __Pyx_PyThreadState_assign
-          __Pyx_ExceptionSave(&__pyx_t_10, &__pyx_t_11, &__pyx_t_12);
-          __Pyx_XGOTREF(__pyx_t_10);
-          __Pyx_XGOTREF(__pyx_t_11);
-          __Pyx_XGOTREF(__pyx_t_12);
-          /*try:*/ {
+          __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_Halo); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 394, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_10);
+          __pyx_t_7 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 394, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_spinner, __pyx_n_u_dots) < 0) __PYX_ERR(0, 394, __pyx_L3_error)
+          __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_10, __pyx_empty_tuple, __pyx_t_7); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 394, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_6);
+          __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          __pyx_v_spinner = __pyx_t_6;
+          __pyx_t_6 = 0;
 
-            /* "assistant.py":325
- *             #agent_say(GREETINGS)
- *             try:
- *                 while True:             # <<<<<<<<<<<<<<
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
- *                     s.connect((HOST, PORT))
+          /* "assistant.py":395
+ *                 is_speech_autorized = True if checkIfProcessRunning('think') else False
+ *                 spinner = Halo(spinner='dots')
+ *                 clear()             # <<<<<<<<<<<<<<
+ *                 print_banner()
+ *                 current_conv = fetch_conv_from_history()
  */
-            while (1) {
+          __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_clear); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 395, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __pyx_t_10 = NULL;
+          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+            __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_7);
+            if (likely(__pyx_t_10)) {
+              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+              __Pyx_INCREF(__pyx_t_10);
+              __Pyx_INCREF(function);
+              __Pyx_DECREF_SET(__pyx_t_7, function);
+            }
+          }
+          __pyx_t_6 = (__pyx_t_10) ? __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10) : __Pyx_PyObject_CallNoArg(__pyx_t_7);
+          __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+          if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 395, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_6);
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
 
-              /* "assistant.py":326
- *             try:
- *                 while True:
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)             # <<<<<<<<<<<<<<
- *                     s.connect((HOST, PORT))
- *                     query = prompt()
+          /* "assistant.py":396
+ *                 spinner = Halo(spinner='dots')
+ *                 clear()
+ *                 print_banner()             # <<<<<<<<<<<<<<
+ *                 current_conv = fetch_conv_from_history()
+ *                 if current_conv:
  */
-              __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 326, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_6);
-              __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 326, __pyx_L15_error)
+          __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_print_banner); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 396, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __pyx_t_10 = NULL;
+          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+            __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_7);
+            if (likely(__pyx_t_10)) {
+              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+              __Pyx_INCREF(__pyx_t_10);
+              __Pyx_INCREF(function);
+              __Pyx_DECREF_SET(__pyx_t_7, function);
+            }
+          }
+          __pyx_t_6 = (__pyx_t_10) ? __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10) : __Pyx_PyObject_CallNoArg(__pyx_t_7);
+          __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+          if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 396, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_6);
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+          /* "assistant.py":397
+ *                 clear()
+ *                 print_banner()
+ *                 current_conv = fetch_conv_from_history()             # <<<<<<<<<<<<<<
+ *                 if current_conv:
+ *                     print_history()
+ */
+          __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_fetch_conv_from_history); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 397, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_7);
+          __pyx_t_10 = NULL;
+          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+            __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_7);
+            if (likely(__pyx_t_10)) {
+              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+              __Pyx_INCREF(__pyx_t_10);
+              __Pyx_INCREF(function);
+              __Pyx_DECREF_SET(__pyx_t_7, function);
+            }
+          }
+          __pyx_t_6 = (__pyx_t_10) ? __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10) : __Pyx_PyObject_CallNoArg(__pyx_t_7);
+          __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+          if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 397, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_6);
+          __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+          __pyx_v_current_conv = __pyx_t_6;
+          __pyx_t_6 = 0;
+
+          /* "assistant.py":398
+ *                 print_banner()
+ *                 current_conv = fetch_conv_from_history()
+ *                 if current_conv:             # <<<<<<<<<<<<<<
+ *                     print_history()
+ *                 else:
+ */
+          __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_v_current_conv); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 398, __pyx_L3_error)
+          if (__pyx_t_14) {
+
+            /* "assistant.py":399
+ *                 current_conv = fetch_conv_from_history()
+ *                 if current_conv:
+ *                     print_history()             # <<<<<<<<<<<<<<
+ *                 else:
+ *                     agent_say(GREETINGS)
+ */
+            __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_print_history); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 399, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_7);
+            __pyx_t_10 = NULL;
+            if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+              __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_7);
+              if (likely(__pyx_t_10)) {
+                PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                __Pyx_INCREF(__pyx_t_10);
+                __Pyx_INCREF(function);
+                __Pyx_DECREF_SET(__pyx_t_7, function);
+              }
+            }
+            __pyx_t_6 = (__pyx_t_10) ? __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10) : __Pyx_PyObject_CallNoArg(__pyx_t_7);
+            __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+            if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 399, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_6);
+            __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+            /* "assistant.py":398
+ *                 print_banner()
+ *                 current_conv = fetch_conv_from_history()
+ *                 if current_conv:             # <<<<<<<<<<<<<<
+ *                     print_history()
+ *                 else:
+ */
+            goto __pyx_L24;
+          }
+
+          /* "assistant.py":401
+ *                     print_history()
+ *                 else:
+ *                     agent_say(GREETINGS)             # <<<<<<<<<<<<<<
+ *                     journalize(GREETINGS)
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):
+ */
+          /*else*/ {
+            __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_agent_say); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 401, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_7);
+            __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_GREETINGS); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 401, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_10);
+            __pyx_t_8 = NULL;
+            if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+              __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_7);
+              if (likely(__pyx_t_8)) {
+                PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                __Pyx_INCREF(__pyx_t_8);
+                __Pyx_INCREF(function);
+                __Pyx_DECREF_SET(__pyx_t_7, function);
+              }
+            }
+            __pyx_t_6 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_8, __pyx_t_10) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10);
+            __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+            __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+            if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 401, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_6);
+            __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+            /* "assistant.py":402
+ *                 else:
+ *                     agent_say(GREETINGS)
+ *                     journalize(GREETINGS)             # <<<<<<<<<<<<<<
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):
+ *                         say(GREETINGS, I18N)
+ */
+            __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_journalize); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 402, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_7);
+            __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_GREETINGS); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 402, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_10);
+            __pyx_t_8 = NULL;
+            if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+              __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_7);
+              if (likely(__pyx_t_8)) {
+                PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                __Pyx_INCREF(__pyx_t_8);
+                __Pyx_INCREF(function);
+                __Pyx_DECREF_SET(__pyx_t_7, function);
+              }
+            }
+            __pyx_t_6 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_8, __pyx_t_10) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_10);
+            __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+            __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+            if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 402, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_6);
+            __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+            /* "assistant.py":403
+ *                     agent_say(GREETINGS)
+ *                     journalize(GREETINGS)
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):             # <<<<<<<<<<<<<<
+ *                         say(GREETINGS, I18N)
+ *                 try:
+ */
+            __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_v_is_speech_autorized); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 403, __pyx_L3_error)
+            if (__pyx_t_5) {
+            } else {
+              __pyx_t_14 = __pyx_t_5;
+              goto __pyx_L26_bool_binop_done;
+            }
+            __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_checkIfProcessRunning); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 403, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_7);
+            __pyx_t_10 = NULL;
+            if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+              __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_7);
+              if (likely(__pyx_t_10)) {
+                PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                __Pyx_INCREF(__pyx_t_10);
+                __Pyx_INCREF(function);
+                __Pyx_DECREF_SET(__pyx_t_7, function);
+              }
+            }
+            __pyx_t_6 = (__pyx_t_10) ? __Pyx_PyObject_Call2Args(__pyx_t_7, __pyx_t_10, __pyx_n_u_think) : __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_n_u_think);
+            __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+            if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 403, __pyx_L3_error)
+            __Pyx_GOTREF(__pyx_t_6);
+            __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_6); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 403, __pyx_L3_error)
+            __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+            __pyx_t_14 = __pyx_t_5;
+            __pyx_L26_bool_binop_done:;
+            if (__pyx_t_14) {
+
+              /* "assistant.py":404
+ *                     journalize(GREETINGS)
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):
+ *                         say(GREETINGS, I18N)             # <<<<<<<<<<<<<<
+ *                 try:
+ *                     while True:
+ */
+              __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_say); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 404, __pyx_L3_error)
+              __Pyx_GOTREF(__pyx_t_7);
+              __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_GREETINGS); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 404, __pyx_L3_error)
+              __Pyx_GOTREF(__pyx_t_10);
+              __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_I18N); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 404, __pyx_L3_error)
               __Pyx_GOTREF(__pyx_t_8);
-              __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-              __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 326, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_6);
-              __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_AF_INET); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 326, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_4);
-              __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-              __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_socket); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 326, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_6);
-              __pyx_t_13 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_SOCK_STREAM); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 326, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_13);
-              __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
-              __pyx_t_6 = NULL;
-              __pyx_t_14 = 0;
-              if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_8))) {
-                __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_8);
-                if (likely(__pyx_t_6)) {
-                  PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                  __Pyx_INCREF(__pyx_t_6);
+              __pyx_t_4 = NULL;
+              __pyx_t_11 = 0;
+              if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_7))) {
+                __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_7);
+                if (likely(__pyx_t_4)) {
+                  PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_7);
+                  __Pyx_INCREF(__pyx_t_4);
                   __Pyx_INCREF(function);
-                  __Pyx_DECREF_SET(__pyx_t_8, function);
-                  __pyx_t_14 = 1;
+                  __Pyx_DECREF_SET(__pyx_t_7, function);
+                  __pyx_t_11 = 1;
                 }
               }
               #if CYTHON_FAST_PYCALL
-              if (PyFunction_Check(__pyx_t_8)) {
-                PyObject *__pyx_temp[3] = {__pyx_t_6, __pyx_t_4, __pyx_t_13};
-                __pyx_t_9 = __Pyx_PyFunction_FastCall(__pyx_t_8, __pyx_temp+1-__pyx_t_14, 2+__pyx_t_14); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 326, __pyx_L15_error)
-                __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-                __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
+              if (PyFunction_Check(__pyx_t_7)) {
+                PyObject *__pyx_temp[3] = {__pyx_t_4, __pyx_t_10, __pyx_t_8};
+                __pyx_t_6 = __Pyx_PyFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 404, __pyx_L3_error)
+                __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                __Pyx_GOTREF(__pyx_t_6);
+                __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
               } else
               #endif
               #if CYTHON_FAST_PYCCALL
-              if (__Pyx_PyFastCFunction_Check(__pyx_t_8)) {
-                PyObject *__pyx_temp[3] = {__pyx_t_6, __pyx_t_4, __pyx_t_13};
-                __pyx_t_9 = __Pyx_PyCFunction_FastCall(__pyx_t_8, __pyx_temp+1-__pyx_t_14, 2+__pyx_t_14); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 326, __pyx_L15_error)
-                __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-                __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
+              if (__Pyx_PyFastCFunction_Check(__pyx_t_7)) {
+                PyObject *__pyx_temp[3] = {__pyx_t_4, __pyx_t_10, __pyx_t_8};
+                __pyx_t_6 = __Pyx_PyCFunction_FastCall(__pyx_t_7, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 404, __pyx_L3_error)
+                __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                __Pyx_GOTREF(__pyx_t_6);
+                __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
               } else
               #endif
               {
-                __pyx_t_15 = PyTuple_New(2+__pyx_t_14); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 326, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                if (__pyx_t_6) {
-                  __Pyx_GIVEREF(__pyx_t_6); PyTuple_SET_ITEM(__pyx_t_15, 0, __pyx_t_6); __pyx_t_6 = NULL;
+                __pyx_t_12 = PyTuple_New(2+__pyx_t_11); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 404, __pyx_L3_error)
+                __Pyx_GOTREF(__pyx_t_12);
+                if (__pyx_t_4) {
+                  __Pyx_GIVEREF(__pyx_t_4); PyTuple_SET_ITEM(__pyx_t_12, 0, __pyx_t_4); __pyx_t_4 = NULL;
                 }
-                __Pyx_GIVEREF(__pyx_t_4);
-                PyTuple_SET_ITEM(__pyx_t_15, 0+__pyx_t_14, __pyx_t_4);
-                __Pyx_GIVEREF(__pyx_t_13);
-                PyTuple_SET_ITEM(__pyx_t_15, 1+__pyx_t_14, __pyx_t_13);
-                __pyx_t_4 = 0;
-                __pyx_t_13 = 0;
-                __pyx_t_9 = __Pyx_PyObject_Call(__pyx_t_8, __pyx_t_15, NULL); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 326, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
+                __Pyx_GIVEREF(__pyx_t_10);
+                PyTuple_SET_ITEM(__pyx_t_12, 0+__pyx_t_11, __pyx_t_10);
+                __Pyx_GIVEREF(__pyx_t_8);
+                PyTuple_SET_ITEM(__pyx_t_12, 1+__pyx_t_11, __pyx_t_8);
+                __pyx_t_10 = 0;
+                __pyx_t_8 = 0;
+                __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_t_12, NULL); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 404, __pyx_L3_error)
+                __Pyx_GOTREF(__pyx_t_6);
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
               }
-              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-              __Pyx_XDECREF_SET(__pyx_v_s, __pyx_t_9);
-              __pyx_t_9 = 0;
+              __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+              __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
 
-              /* "assistant.py":327
- *                 while True:
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
- *                     s.connect((HOST, PORT))             # <<<<<<<<<<<<<<
- *                     query = prompt()
- *                     journalize(query, character=USERNAME)
+              /* "assistant.py":403
+ *                     agent_say(GREETINGS)
+ *                     journalize(GREETINGS)
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):             # <<<<<<<<<<<<<<
+ *                         say(GREETINGS, I18N)
+ *                 try:
  */
-              __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_connect); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 327, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_8);
-              if (unlikely(!__pyx_v_HOST)) { __Pyx_RaiseUnboundLocalError("HOST"); __PYX_ERR(0, 327, __pyx_L15_error) }
-              if (unlikely(!__pyx_v_PORT)) { __Pyx_RaiseUnboundLocalError("PORT"); __PYX_ERR(0, 327, __pyx_L15_error) }
-              __pyx_t_15 = PyTuple_New(2); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 327, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_15);
-              __Pyx_INCREF(__pyx_v_HOST);
-              __Pyx_GIVEREF(__pyx_v_HOST);
-              PyTuple_SET_ITEM(__pyx_t_15, 0, __pyx_v_HOST);
-              __Pyx_INCREF(__pyx_v_PORT);
-              __Pyx_GIVEREF(__pyx_v_PORT);
-              PyTuple_SET_ITEM(__pyx_t_15, 1, __pyx_v_PORT);
-              __pyx_t_13 = NULL;
-              if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_8))) {
-                __pyx_t_13 = PyMethod_GET_SELF(__pyx_t_8);
-                if (likely(__pyx_t_13)) {
-                  PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                  __Pyx_INCREF(__pyx_t_13);
-                  __Pyx_INCREF(function);
-                  __Pyx_DECREF_SET(__pyx_t_8, function);
-                }
-              }
-              __pyx_t_9 = (__pyx_t_13) ? __Pyx_PyObject_Call2Args(__pyx_t_8, __pyx_t_13, __pyx_t_15) : __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_t_15);
-              __Pyx_XDECREF(__pyx_t_13); __pyx_t_13 = 0;
-              __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-              if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 327, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_9);
-              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-              __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+            }
+          }
+          __pyx_L24:;
 
-              /* "assistant.py":328
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
- *                     s.connect((HOST, PORT))
- *                     query = prompt()             # <<<<<<<<<<<<<<
- *                     journalize(query, character=USERNAME)
- *                     if query in ['clear', 'cls', 'clear all', 'clear screen']:
+          /* "assistant.py":405
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):
+ *                         say(GREETINGS, I18N)
+ *                 try:             # <<<<<<<<<<<<<<
+ *                     while True:
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
  */
-              __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_prompt); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 328, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_8);
-              __pyx_t_15 = NULL;
-              if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_8))) {
-                __pyx_t_15 = PyMethod_GET_SELF(__pyx_t_8);
-                if (likely(__pyx_t_15)) {
-                  PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                  __Pyx_INCREF(__pyx_t_15);
-                  __Pyx_INCREF(function);
-                  __Pyx_DECREF_SET(__pyx_t_8, function);
-                }
-              }
-              __pyx_t_9 = (__pyx_t_15) ? __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_t_15) : __Pyx_PyObject_CallNoArg(__pyx_t_8);
-              __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
-              if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 328, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_9);
-              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-              __Pyx_XDECREF_SET(__pyx_v_query, __pyx_t_9);
-              __pyx_t_9 = 0;
+          {
+            __Pyx_PyThreadState_declare
+            __Pyx_PyThreadState_assign
+            __Pyx_ExceptionSave(&__pyx_t_15, &__pyx_t_16, &__pyx_t_17);
+            __Pyx_XGOTREF(__pyx_t_15);
+            __Pyx_XGOTREF(__pyx_t_16);
+            __Pyx_XGOTREF(__pyx_t_17);
+            /*try:*/ {
 
-              /* "assistant.py":329
- *                     s.connect((HOST, PORT))
- *                     query = prompt()
- *                     journalize(query, character=USERNAME)             # <<<<<<<<<<<<<<
- *                     if query in ['clear', 'cls', 'clear all', 'clear screen']:
- *                         history = load_history()
+              /* "assistant.py":406
+ *                         say(GREETINGS, I18N)
+ *                 try:
+ *                     while True:             # <<<<<<<<<<<<<<
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *                         s.connect((HOST, PORT))
  */
-              __Pyx_GetModuleGlobalName(__pyx_t_9, __pyx_n_s_journalize); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 329, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_9);
-              __pyx_t_8 = PyTuple_New(1); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 329, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_8);
-              __Pyx_INCREF(__pyx_v_query);
-              __Pyx_GIVEREF(__pyx_v_query);
-              PyTuple_SET_ITEM(__pyx_t_8, 0, __pyx_v_query);
-              __pyx_t_15 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 329, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_15);
-              __Pyx_GetModuleGlobalName(__pyx_t_13, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 329, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_13);
-              if (PyDict_SetItem(__pyx_t_15, __pyx_n_s_character, __pyx_t_13) < 0) __PYX_ERR(0, 329, __pyx_L15_error)
-              __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
-              __pyx_t_13 = __Pyx_PyObject_Call(__pyx_t_9, __pyx_t_8, __pyx_t_15); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 329, __pyx_L15_error)
-              __Pyx_GOTREF(__pyx_t_13);
-              __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-              __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-              __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
+              while (1) {
 
-              /* "assistant.py":330
- *                     query = prompt()
- *                     journalize(query, character=USERNAME)
- *                     if query in ['clear', 'cls', 'clear all', 'clear screen']:             # <<<<<<<<<<<<<<
- *                         history = load_history()
- *                         conversation = []
+                /* "assistant.py":407
+ *                 try:
+ *                     while True:
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)             # <<<<<<<<<<<<<<
+ *                         s.connect((HOST, PORT))
+ *                         query = prompt()
  */
-              __Pyx_INCREF(__pyx_v_query);
-              __pyx_t_13 = __pyx_v_query;
-              __pyx_t_16 = (__Pyx_PyUnicode_Equals(__pyx_t_13, __pyx_n_u_clear, Py_EQ)); if (unlikely(__pyx_t_16 < 0)) __PYX_ERR(0, 330, __pyx_L15_error)
-              if (!__pyx_t_16) {
-              } else {
-                __pyx_t_5 = __pyx_t_16;
-                goto __pyx_L24_bool_binop_done;
-              }
-              __pyx_t_16 = (__Pyx_PyUnicode_Equals(__pyx_t_13, __pyx_n_u_cls, Py_EQ)); if (unlikely(__pyx_t_16 < 0)) __PYX_ERR(0, 330, __pyx_L15_error)
-              if (!__pyx_t_16) {
-              } else {
-                __pyx_t_5 = __pyx_t_16;
-                goto __pyx_L24_bool_binop_done;
-              }
-              __pyx_t_16 = (__Pyx_PyUnicode_Equals(__pyx_t_13, __pyx_kp_u_clear_all, Py_EQ)); if (unlikely(__pyx_t_16 < 0)) __PYX_ERR(0, 330, __pyx_L15_error)
-              if (!__pyx_t_16) {
-              } else {
-                __pyx_t_5 = __pyx_t_16;
-                goto __pyx_L24_bool_binop_done;
-              }
-              __pyx_t_16 = (__Pyx_PyUnicode_Equals(__pyx_t_13, __pyx_kp_u_clear_screen, Py_EQ)); if (unlikely(__pyx_t_16 < 0)) __PYX_ERR(0, 330, __pyx_L15_error)
-              __pyx_t_5 = __pyx_t_16;
-              __pyx_L24_bool_binop_done:;
-              __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
-              __pyx_t_16 = (__pyx_t_5 != 0);
-              if (__pyx_t_16) {
-
-                /* "assistant.py":331
- *                     journalize(query, character=USERNAME)
- *                     if query in ['clear', 'cls', 'clear all', 'clear screen']:
- *                         history = load_history()             # <<<<<<<<<<<<<<
- *                         conversation = []
- *                         save_conversation(conversation, history, is_created=False)
- */
-                __Pyx_GetModuleGlobalName(__pyx_t_15, __pyx_n_s_load_history); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 331, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __pyx_t_8 = NULL;
-                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_15))) {
-                  __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_15);
-                  if (likely(__pyx_t_8)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_15);
-                    __Pyx_INCREF(__pyx_t_8);
+                __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_socket); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 407, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_7);
+                __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_socket); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 407, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_12);
+                __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+                __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_socket); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 407, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_7);
+                __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_AF_INET); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 407, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_8);
+                __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+                __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_socket); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 407, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_7);
+                __pyx_t_10 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_SOCK_STREAM); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 407, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_10);
+                __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+                __pyx_t_7 = NULL;
+                __pyx_t_11 = 0;
+                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                  __pyx_t_7 = PyMethod_GET_SELF(__pyx_t_12);
+                  if (likely(__pyx_t_7)) {
+                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                    __Pyx_INCREF(__pyx_t_7);
                     __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_15, function);
+                    __Pyx_DECREF_SET(__pyx_t_12, function);
+                    __pyx_t_11 = 1;
                   }
                 }
-                __pyx_t_13 = (__pyx_t_8) ? __Pyx_PyObject_CallOneArg(__pyx_t_15, __pyx_t_8) : __Pyx_PyObject_CallNoArg(__pyx_t_15);
-                __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-                if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 331, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_13);
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                __Pyx_XDECREF_SET(__pyx_v_history, __pyx_t_13);
-                __pyx_t_13 = 0;
+                #if CYTHON_FAST_PYCALL
+                if (PyFunction_Check(__pyx_t_12)) {
+                  PyObject *__pyx_temp[3] = {__pyx_t_7, __pyx_t_8, __pyx_t_10};
+                  __pyx_t_6 = __Pyx_PyFunction_FastCall(__pyx_t_12, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 407, __pyx_L28_error)
+                  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+                  __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                } else
+                #endif
+                #if CYTHON_FAST_PYCCALL
+                if (__Pyx_PyFastCFunction_Check(__pyx_t_12)) {
+                  PyObject *__pyx_temp[3] = {__pyx_t_7, __pyx_t_8, __pyx_t_10};
+                  __pyx_t_6 = __Pyx_PyCFunction_FastCall(__pyx_t_12, __pyx_temp+1-__pyx_t_11, 2+__pyx_t_11); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 407, __pyx_L28_error)
+                  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+                  __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                } else
+                #endif
+                {
+                  __pyx_t_4 = PyTuple_New(2+__pyx_t_11); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 407, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  if (__pyx_t_7) {
+                    __Pyx_GIVEREF(__pyx_t_7); PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_t_7); __pyx_t_7 = NULL;
+                  }
+                  __Pyx_GIVEREF(__pyx_t_8);
+                  PyTuple_SET_ITEM(__pyx_t_4, 0+__pyx_t_11, __pyx_t_8);
+                  __Pyx_GIVEREF(__pyx_t_10);
+                  PyTuple_SET_ITEM(__pyx_t_4, 1+__pyx_t_11, __pyx_t_10);
+                  __pyx_t_8 = 0;
+                  __pyx_t_10 = 0;
+                  __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_12, __pyx_t_4, NULL); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 407, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                }
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                __Pyx_XDECREF_SET(__pyx_v_s, __pyx_t_6);
+                __pyx_t_6 = 0;
 
-                /* "assistant.py":332
- *                     if query in ['clear', 'cls', 'clear all', 'clear screen']:
- *                         history = load_history()
- *                         conversation = []             # <<<<<<<<<<<<<<
- *                         save_conversation(conversation, history, is_created=False)
- *                         clear()
+                /* "assistant.py":408
+ *                     while True:
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *                         s.connect((HOST, PORT))             # <<<<<<<<<<<<<<
+ *                         query = prompt()
+ *                         journalize(query, character=USERNAME)
  */
-                __pyx_t_13 = PyList_New(0); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 332, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_13);
-                __Pyx_XDECREF_SET(__pyx_v_conversation, ((PyObject*)__pyx_t_13));
-                __pyx_t_13 = 0;
-
-                /* "assistant.py":333
- *                         history = load_history()
- *                         conversation = []
- *                         save_conversation(conversation, history, is_created=False)             # <<<<<<<<<<<<<<
- *                         clear()
- *                         print_banner()
- */
-                __Pyx_GetModuleGlobalName(__pyx_t_13, __pyx_n_s_save_conversation); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 333, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_13);
-                __pyx_t_15 = PyTuple_New(2); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 333, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __Pyx_INCREF(__pyx_v_conversation);
-                __Pyx_GIVEREF(__pyx_v_conversation);
-                PyTuple_SET_ITEM(__pyx_t_15, 0, __pyx_v_conversation);
-                __Pyx_INCREF(__pyx_v_history);
-                __Pyx_GIVEREF(__pyx_v_history);
-                PyTuple_SET_ITEM(__pyx_t_15, 1, __pyx_v_history);
-                __pyx_t_8 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 333, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                if (PyDict_SetItem(__pyx_t_8, __pyx_n_s_is_created, Py_False) < 0) __PYX_ERR(0, 333, __pyx_L15_error)
-                __pyx_t_9 = __Pyx_PyObject_Call(__pyx_t_13, __pyx_t_15, __pyx_t_8); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 333, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-
-                /* "assistant.py":334
- *                         conversation = []
- *                         save_conversation(conversation, history, is_created=False)
- *                         clear()             # <<<<<<<<<<<<<<
- *                         print_banner()
- *                     elif query not in ['stop', 'exit', 'quit', 'q', 'Q', None]:
- */
-                __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_clear); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 334, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                __pyx_t_15 = NULL;
-                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_8))) {
-                  __pyx_t_15 = PyMethod_GET_SELF(__pyx_t_8);
-                  if (likely(__pyx_t_15)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                    __Pyx_INCREF(__pyx_t_15);
+                __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_connect); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 408, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_12);
+                if (unlikely(!__pyx_v_HOST)) { __Pyx_RaiseUnboundLocalError("HOST"); __PYX_ERR(0, 408, __pyx_L28_error) }
+                if (unlikely(!__pyx_v_PORT)) { __Pyx_RaiseUnboundLocalError("PORT"); __PYX_ERR(0, 408, __pyx_L28_error) }
+                __pyx_t_4 = PyTuple_New(2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 408, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_4);
+                __Pyx_INCREF(__pyx_v_HOST);
+                __Pyx_GIVEREF(__pyx_v_HOST);
+                PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_v_HOST);
+                __Pyx_INCREF(__pyx_v_PORT);
+                __Pyx_GIVEREF(__pyx_v_PORT);
+                PyTuple_SET_ITEM(__pyx_t_4, 1, __pyx_v_PORT);
+                __pyx_t_10 = NULL;
+                if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_12))) {
+                  __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_12);
+                  if (likely(__pyx_t_10)) {
+                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                    __Pyx_INCREF(__pyx_t_10);
                     __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_8, function);
+                    __Pyx_DECREF_SET(__pyx_t_12, function);
                   }
                 }
-                __pyx_t_9 = (__pyx_t_15) ? __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_t_15) : __Pyx_PyObject_CallNoArg(__pyx_t_8);
-                __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
-                if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 334, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
+                __pyx_t_6 = (__pyx_t_10) ? __Pyx_PyObject_Call2Args(__pyx_t_12, __pyx_t_10, __pyx_t_4) : __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_t_4);
+                __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+                __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 408, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_6);
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
 
-                /* "assistant.py":335
- *                         save_conversation(conversation, history, is_created=False)
- *                         clear()
- *                         print_banner()             # <<<<<<<<<<<<<<
- *                     elif query not in ['stop', 'exit', 'quit', 'q', 'Q', None]:
- *                         #user_say(query)
+                /* "assistant.py":409
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *                         s.connect((HOST, PORT))
+ *                         query = prompt()             # <<<<<<<<<<<<<<
+ *                         journalize(query, character=USERNAME)
+ *                         if query in ['clear', 'cls', 'clear all', 'clear screen']:
  */
-                __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_print_banner); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 335, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                __pyx_t_15 = NULL;
-                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_8))) {
-                  __pyx_t_15 = PyMethod_GET_SELF(__pyx_t_8);
-                  if (likely(__pyx_t_15)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                    __Pyx_INCREF(__pyx_t_15);
-                    __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_8, function);
-                  }
-                }
-                __pyx_t_9 = (__pyx_t_15) ? __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_t_15) : __Pyx_PyObject_CallNoArg(__pyx_t_8);
-                __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
-                if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 335, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-
-                /* "assistant.py":330
- *                     query = prompt()
- *                     journalize(query, character=USERNAME)
- *                     if query in ['clear', 'cls', 'clear all', 'clear screen']:             # <<<<<<<<<<<<<<
- *                         history = load_history()
- *                         conversation = []
- */
-                goto __pyx_L23;
-              }
-
-              /* "assistant.py":336
- *                         clear()
- *                         print_banner()
- *                     elif query not in ['stop', 'exit', 'quit', 'q', 'Q', None]:             # <<<<<<<<<<<<<<
- *                         #user_say(query)
- *                         req = {
- */
-              __Pyx_INCREF(__pyx_v_query);
-              __pyx_t_9 = __pyx_v_query;
-              __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_9, __pyx_n_u_stop, Py_NE)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 336, __pyx_L15_error)
-              if (__pyx_t_5) {
-              } else {
-                __pyx_t_16 = __pyx_t_5;
-                goto __pyx_L28_bool_binop_done;
-              }
-              __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_9, __pyx_n_u_exit, Py_NE)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 336, __pyx_L15_error)
-              if (__pyx_t_5) {
-              } else {
-                __pyx_t_16 = __pyx_t_5;
-                goto __pyx_L28_bool_binop_done;
-              }
-              __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_9, __pyx_n_u_quit, Py_NE)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 336, __pyx_L15_error)
-              if (__pyx_t_5) {
-              } else {
-                __pyx_t_16 = __pyx_t_5;
-                goto __pyx_L28_bool_binop_done;
-              }
-              __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_9, __pyx_n_u_q, Py_NE)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 336, __pyx_L15_error)
-              if (__pyx_t_5) {
-              } else {
-                __pyx_t_16 = __pyx_t_5;
-                goto __pyx_L28_bool_binop_done;
-              }
-              __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_9, __pyx_n_u_Q, Py_NE)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 336, __pyx_L15_error)
-              if (__pyx_t_5) {
-              } else {
-                __pyx_t_16 = __pyx_t_5;
-                goto __pyx_L28_bool_binop_done;
-              }
-              __pyx_t_8 = PyObject_RichCompare(__pyx_t_9, Py_None, Py_NE); __Pyx_XGOTREF(__pyx_t_8); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 336, __pyx_L15_error)
-              __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_8); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 336, __pyx_L15_error)
-              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-              __pyx_t_16 = __pyx_t_5;
-              __pyx_L28_bool_binop_done:;
-              __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-              __pyx_t_5 = (__pyx_t_16 != 0);
-              if (__pyx_t_5) {
-
-                /* "assistant.py":339
- *                         #user_say(query)
- *                         req = {
- *                             'query': str(query),             # <<<<<<<<<<<<<<
- *                             'lang':'en',
- *                             'spoken': False,
- */
-                __pyx_t_9 = __Pyx_PyDict_NewPresized(4); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 339, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __pyx_t_8 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_query); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 339, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                if (PyDict_SetItem(__pyx_t_9, __pyx_n_u_query, __pyx_t_8) < 0) __PYX_ERR(0, 339, __pyx_L15_error)
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                if (PyDict_SetItem(__pyx_t_9, __pyx_n_u_lang, __pyx_n_u_en) < 0) __PYX_ERR(0, 339, __pyx_L15_error)
-
-                /* "assistant.py":341
- *                             'query': str(query),
- *                             'lang':'en',
- *                             'spoken': False,             # <<<<<<<<<<<<<<
- *                             'credential': "anymous"
- *                             }
- */
-                if (PyDict_SetItem(__pyx_t_9, __pyx_n_u_spoken, Py_False) < 0) __PYX_ERR(0, 339, __pyx_L15_error)
-                if (PyDict_SetItem(__pyx_t_9, __pyx_n_u_credential, __pyx_n_u_anymous) < 0) __PYX_ERR(0, 339, __pyx_L15_error)
-                __Pyx_XDECREF_SET(__pyx_v_req, ((PyObject*)__pyx_t_9));
-                __pyx_t_9 = 0;
-
-                /* "assistant.py":344
- *                             'credential': "anymous"
- *                             }
- *                         req_b = json.dumps(req).encode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
- *                         s.send(req_b)
- *                         r = json.loads(s.recv(1024))
- */
-                __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_json); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 344, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                __pyx_t_15 = __Pyx_PyObject_GetAttrStr(__pyx_t_8, __pyx_n_s_dumps); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 344, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                __pyx_t_8 = NULL;
-                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_15))) {
-                  __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_15);
-                  if (likely(__pyx_t_8)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_15);
-                    __Pyx_INCREF(__pyx_t_8);
-                    __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_15, function);
-                  }
-                }
-                __pyx_t_9 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_15, __pyx_t_8, __pyx_v_req) : __Pyx_PyObject_CallOneArg(__pyx_t_15, __pyx_v_req);
-                __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-                if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 344, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                __pyx_t_15 = __Pyx_PyObject_GetAttrStr(__pyx_t_9, __pyx_n_s_encode); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 344, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-                __pyx_t_9 = __Pyx_PyObject_Call(__pyx_t_15, __pyx_tuple__18, NULL); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 344, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                __Pyx_XDECREF_SET(__pyx_v_req_b, __pyx_t_9);
-                __pyx_t_9 = 0;
-
-                /* "assistant.py":345
- *                             }
- *                         req_b = json.dumps(req).encode('utf-8', 'ignore')
- *                         s.send(req_b)             # <<<<<<<<<<<<<<
- *                         r = json.loads(s.recv(1024))
- *                         s.close()
- */
-                __pyx_t_15 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_send); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 345, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __pyx_t_8 = NULL;
-                if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_15))) {
-                  __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_15);
-                  if (likely(__pyx_t_8)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_15);
-                    __Pyx_INCREF(__pyx_t_8);
-                    __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_15, function);
-                  }
-                }
-                __pyx_t_9 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_15, __pyx_t_8, __pyx_v_req_b) : __Pyx_PyObject_CallOneArg(__pyx_t_15, __pyx_v_req_b);
-                __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-                if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 345, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-
-                /* "assistant.py":346
- *                         req_b = json.dumps(req).encode('utf-8', 'ignore')
- *                         s.send(req_b)
- *                         r = json.loads(s.recv(1024))             # <<<<<<<<<<<<<<
- *                         s.close()
- *                         response = r.get('answer', None)
- */
-                __Pyx_GetModuleGlobalName(__pyx_t_15, __pyx_n_s_json); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 346, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_15, __pyx_n_s_loads); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 346, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                __pyx_t_13 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_recv); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 346, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_13);
+                __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_prompt); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 409, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_12);
                 __pyx_t_4 = NULL;
-                if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_13))) {
-                  __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_13);
+                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                  __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_12);
                   if (likely(__pyx_t_4)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_13);
+                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
                     __Pyx_INCREF(__pyx_t_4);
                     __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_13, function);
+                    __Pyx_DECREF_SET(__pyx_t_12, function);
                   }
                 }
-                __pyx_t_15 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_13, __pyx_t_4, __pyx_int_1024) : __Pyx_PyObject_CallOneArg(__pyx_t_13, __pyx_int_1024);
+                __pyx_t_6 = (__pyx_t_4) ? __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_t_4) : __Pyx_PyObject_CallNoArg(__pyx_t_12);
                 __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-                if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 346, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_15);
-                __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
-                __pyx_t_13 = NULL;
-                if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_8))) {
-                  __pyx_t_13 = PyMethod_GET_SELF(__pyx_t_8);
-                  if (likely(__pyx_t_13)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                    __Pyx_INCREF(__pyx_t_13);
-                    __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_8, function);
-                  }
+                if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 409, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_6);
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                __Pyx_XDECREF_SET(__pyx_v_query, __pyx_t_6);
+                __pyx_t_6 = 0;
+
+                /* "assistant.py":410
+ *                         s.connect((HOST, PORT))
+ *                         query = prompt()
+ *                         journalize(query, character=USERNAME)             # <<<<<<<<<<<<<<
+ *                         if query in ['clear', 'cls', 'clear all', 'clear screen']:
+ *                             history = load_history()
+ */
+                __Pyx_GetModuleGlobalName(__pyx_t_6, __pyx_n_s_journalize); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 410, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_6);
+                __pyx_t_12 = PyTuple_New(1); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 410, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_12);
+                __Pyx_INCREF(__pyx_v_query);
+                __Pyx_GIVEREF(__pyx_v_query);
+                PyTuple_SET_ITEM(__pyx_t_12, 0, __pyx_v_query);
+                __pyx_t_4 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 410, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_4);
+                __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 410, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_10);
+                if (PyDict_SetItem(__pyx_t_4, __pyx_n_s_character, __pyx_t_10) < 0) __PYX_ERR(0, 410, __pyx_L28_error)
+                __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                __pyx_t_10 = __Pyx_PyObject_Call(__pyx_t_6, __pyx_t_12, __pyx_t_4); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 410, __pyx_L28_error)
+                __Pyx_GOTREF(__pyx_t_10);
+                __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+
+                /* "assistant.py":411
+ *                         query = prompt()
+ *                         journalize(query, character=USERNAME)
+ *                         if query in ['clear', 'cls', 'clear all', 'clear screen']:             # <<<<<<<<<<<<<<
+ *                             history = load_history()
+ *                             conversation = []
+ */
+                __Pyx_INCREF(__pyx_v_query);
+                __pyx_t_10 = __pyx_v_query;
+                __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_10, __pyx_n_u_clear, Py_EQ)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 411, __pyx_L28_error)
+                if (!__pyx_t_5) {
+                } else {
+                  __pyx_t_14 = __pyx_t_5;
+                  goto __pyx_L37_bool_binop_done;
                 }
-                __pyx_t_9 = (__pyx_t_13) ? __Pyx_PyObject_Call2Args(__pyx_t_8, __pyx_t_13, __pyx_t_15) : __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_t_15);
-                __Pyx_XDECREF(__pyx_t_13); __pyx_t_13 = 0;
-                __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 346, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                __Pyx_XDECREF_SET(__pyx_v_r, __pyx_t_9);
-                __pyx_t_9 = 0;
-
-                /* "assistant.py":347
- *                         s.send(req_b)
- *                         r = json.loads(s.recv(1024))
- *                         s.close()             # <<<<<<<<<<<<<<
- *                         response = r.get('answer', None)
- *                         if response:
- */
-                __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_close); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 347, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                __pyx_t_15 = NULL;
-                if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_8))) {
-                  __pyx_t_15 = PyMethod_GET_SELF(__pyx_t_8);
-                  if (likely(__pyx_t_15)) {
-                    PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
-                    __Pyx_INCREF(__pyx_t_15);
-                    __Pyx_INCREF(function);
-                    __Pyx_DECREF_SET(__pyx_t_8, function);
-                  }
+                __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_10, __pyx_n_u_cls, Py_EQ)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 411, __pyx_L28_error)
+                if (!__pyx_t_5) {
+                } else {
+                  __pyx_t_14 = __pyx_t_5;
+                  goto __pyx_L37_bool_binop_done;
                 }
-                __pyx_t_9 = (__pyx_t_15) ? __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_t_15) : __Pyx_PyObject_CallNoArg(__pyx_t_8);
-                __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
-                if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 347, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-
-                /* "assistant.py":348
- *                         r = json.loads(s.recv(1024))
- *                         s.close()
- *                         response = r.get('answer', None)             # <<<<<<<<<<<<<<
- *                         if response:
- *                             journalize(response, character="assistant")
- */
-                __pyx_t_9 = __Pyx_PyObject_GetAttrStr(__pyx_v_r, __pyx_n_s_get); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 348, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_9);
-                __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_9, __pyx_tuple__19, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 348, __pyx_L15_error)
-                __Pyx_GOTREF(__pyx_t_8);
-                __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-                __Pyx_XDECREF_SET(__pyx_v_response, __pyx_t_8);
-                __pyx_t_8 = 0;
-
-                /* "assistant.py":349
- *                         s.close()
- *                         response = r.get('answer', None)
- *                         if response:             # <<<<<<<<<<<<<<
- *                             journalize(response, character="assistant")
- *                             agent_say(response)
- */
-                __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_v_response); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 349, __pyx_L15_error)
+                __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_10, __pyx_kp_u_clear_all, Py_EQ)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 411, __pyx_L28_error)
+                if (!__pyx_t_5) {
+                } else {
+                  __pyx_t_14 = __pyx_t_5;
+                  goto __pyx_L37_bool_binop_done;
+                }
+                __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_10, __pyx_kp_u_clear_screen, Py_EQ)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 411, __pyx_L28_error)
+                __pyx_t_14 = __pyx_t_5;
+                __pyx_L37_bool_binop_done:;
+                __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                __pyx_t_5 = (__pyx_t_14 != 0);
                 if (__pyx_t_5) {
 
-                  /* "assistant.py":350
- *                         response = r.get('answer', None)
- *                         if response:
- *                             journalize(response, character="assistant")             # <<<<<<<<<<<<<<
- *                             agent_say(response)
- *                     else:
+                  /* "assistant.py":412
+ *                         journalize(query, character=USERNAME)
+ *                         if query in ['clear', 'cls', 'clear all', 'clear screen']:
+ *                             history = load_history()             # <<<<<<<<<<<<<<
+ *                             conversation = []
+ *                             save_conversation(conversation, history, is_created=False)
  */
-                  __Pyx_GetModuleGlobalName(__pyx_t_8, __pyx_n_s_journalize); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 350, __pyx_L15_error)
-                  __Pyx_GOTREF(__pyx_t_8);
-                  __pyx_t_9 = PyTuple_New(1); if (unlikely(!__pyx_t_9)) __PYX_ERR(0, 350, __pyx_L15_error)
-                  __Pyx_GOTREF(__pyx_t_9);
-                  __Pyx_INCREF(__pyx_v_response);
-                  __Pyx_GIVEREF(__pyx_v_response);
-                  PyTuple_SET_ITEM(__pyx_t_9, 0, __pyx_v_response);
-                  __pyx_t_15 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 350, __pyx_L15_error)
-                  __Pyx_GOTREF(__pyx_t_15);
-                  if (PyDict_SetItem(__pyx_t_15, __pyx_n_s_character, __pyx_n_u_assistant) < 0) __PYX_ERR(0, 350, __pyx_L15_error)
-                  __pyx_t_13 = __Pyx_PyObject_Call(__pyx_t_8, __pyx_t_9, __pyx_t_15); if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 350, __pyx_L15_error)
-                  __Pyx_GOTREF(__pyx_t_13);
-                  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
-                  __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-                  __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                  __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
-
-                  /* "assistant.py":351
- *                         if response:
- *                             journalize(response, character="assistant")
- *                             agent_say(response)             # <<<<<<<<<<<<<<
- *                     else:
- *                         return
- */
-                  __Pyx_GetModuleGlobalName(__pyx_t_15, __pyx_n_s_agent_say); if (unlikely(!__pyx_t_15)) __PYX_ERR(0, 351, __pyx_L15_error)
-                  __Pyx_GOTREF(__pyx_t_15);
-                  __pyx_t_9 = NULL;
-                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_15))) {
-                    __pyx_t_9 = PyMethod_GET_SELF(__pyx_t_15);
-                    if (likely(__pyx_t_9)) {
-                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_15);
-                      __Pyx_INCREF(__pyx_t_9);
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_load_history); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 412, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_12)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_12);
                       __Pyx_INCREF(function);
-                      __Pyx_DECREF_SET(__pyx_t_15, function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
                     }
                   }
-                  __pyx_t_13 = (__pyx_t_9) ? __Pyx_PyObject_Call2Args(__pyx_t_15, __pyx_t_9, __pyx_v_response) : __Pyx_PyObject_CallOneArg(__pyx_t_15, __pyx_v_response);
-                  __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
-                  if (unlikely(!__pyx_t_13)) __PYX_ERR(0, 351, __pyx_L15_error)
-                  __Pyx_GOTREF(__pyx_t_13);
-                  __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-                  __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
+                  __pyx_t_10 = (__pyx_t_12) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
+                  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 412, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_10);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_XDECREF_SET(__pyx_v_history, __pyx_t_10);
+                  __pyx_t_10 = 0;
 
-                  /* "assistant.py":349
- *                         s.close()
- *                         response = r.get('answer', None)
- *                         if response:             # <<<<<<<<<<<<<<
- *                             journalize(response, character="assistant")
- *                             agent_say(response)
+                  /* "assistant.py":413
+ *                         if query in ['clear', 'cls', 'clear all', 'clear screen']:
+ *                             history = load_history()
+ *                             conversation = []             # <<<<<<<<<<<<<<
+ *                             save_conversation(conversation, history, is_created=False)
+ *                             clear()
  */
+                  __pyx_t_10 = PyList_New(0); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 413, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_10);
+                  __Pyx_XDECREF_SET(__pyx_v_conversation, ((PyObject*)__pyx_t_10));
+                  __pyx_t_10 = 0;
+
+                  /* "assistant.py":414
+ *                             history = load_history()
+ *                             conversation = []
+ *                             save_conversation(conversation, history, is_created=False)             # <<<<<<<<<<<<<<
+ *                             clear()
+ *                             print_banner()
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_save_conversation); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 414, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_10);
+                  __pyx_t_4 = PyTuple_New(2); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 414, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __Pyx_INCREF(__pyx_v_conversation);
+                  __Pyx_GIVEREF(__pyx_v_conversation);
+                  PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_v_conversation);
+                  __Pyx_INCREF(__pyx_v_history);
+                  __Pyx_GIVEREF(__pyx_v_history);
+                  PyTuple_SET_ITEM(__pyx_t_4, 1, __pyx_v_history);
+                  __pyx_t_12 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 414, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  if (PyDict_SetItem(__pyx_t_12, __pyx_n_s_is_created, Py_False) < 0) __PYX_ERR(0, 414, __pyx_L28_error)
+                  __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_10, __pyx_t_4, __pyx_t_12); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 414, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":415
+ *                             conversation = []
+ *                             save_conversation(conversation, history, is_created=False)
+ *                             clear()             # <<<<<<<<<<<<<<
+ *                             print_banner()
+ *                         elif query in ['l', 'L']:
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_clear); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 415, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __pyx_t_4 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_12);
+                    if (likely(__pyx_t_4)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                      __Pyx_INCREF(__pyx_t_4);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_12, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_4) ? __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_t_4) : __Pyx_PyObject_CallNoArg(__pyx_t_12);
+                  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 415, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":416
+ *                             save_conversation(conversation, history, is_created=False)
+ *                             clear()
+ *                             print_banner()             # <<<<<<<<<<<<<<
+ *                         elif query in ['l', 'L']:
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_print_banner); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 416, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __pyx_t_4 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_12);
+                    if (likely(__pyx_t_4)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                      __Pyx_INCREF(__pyx_t_4);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_12, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_4) ? __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_t_4) : __Pyx_PyObject_CallNoArg(__pyx_t_12);
+                  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 416, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":411
+ *                         query = prompt()
+ *                         journalize(query, character=USERNAME)
+ *                         if query in ['clear', 'cls', 'clear all', 'clear screen']:             # <<<<<<<<<<<<<<
+ *                             history = load_history()
+ *                             conversation = []
+ */
+                  goto __pyx_L36;
                 }
 
-                /* "assistant.py":336
- *                         clear()
- *                         print_banner()
- *                     elif query not in ['stop', 'exit', 'quit', 'q', 'Q', None]:             # <<<<<<<<<<<<<<
- *                         #user_say(query)
- *                         req = {
+                /* "assistant.py":417
+ *                             clear()
+ *                             print_banner()
+ *                         elif query in ['l', 'L']:             # <<<<<<<<<<<<<<
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:
  */
-                goto __pyx_L23;
+                __Pyx_INCREF(__pyx_v_query);
+                __pyx_t_6 = __pyx_v_query;
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_l, Py_EQ)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 417, __pyx_L28_error)
+                if (!__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L41_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_L, Py_EQ)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 417, __pyx_L28_error)
+                __pyx_t_5 = __pyx_t_14;
+                __pyx_L41_bool_binop_done:;
+                __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                __pyx_t_14 = (__pyx_t_5 != 0);
+                if (__pyx_t_14) {
+
+                  /* "assistant.py":418
+ *                             print_banner()
+ *                         elif query in ['l', 'L']:
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled             # <<<<<<<<<<<<<<
+ *                             if is_speech_recognition_enabled:
+ *                                 try:
+ */
+                  __pyx_v_is_speech_recognition_enabled = (!(__pyx_v_is_speech_recognition_enabled != 0));
+
+                  /* "assistant.py":419
+ *                         elif query in ['l', 'L']:
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:             # <<<<<<<<<<<<<<
+ *                                 try:
+ *                                     assert checkIfProcessRunning('ear') != False
+ */
+                  __pyx_t_14 = (__pyx_v_is_speech_recognition_enabled != 0);
+                  if (__pyx_t_14) {
+
+                    /* "assistant.py":420
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:
+ *                                 try:             # <<<<<<<<<<<<<<
+ *                                     assert checkIfProcessRunning('ear') != False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ */
+                    {
+                      __Pyx_PyThreadState_declare
+                      __Pyx_PyThreadState_assign
+                      __Pyx_ExceptionSave(&__pyx_t_18, &__pyx_t_19, &__pyx_t_20);
+                      __Pyx_XGOTREF(__pyx_t_18);
+                      __Pyx_XGOTREF(__pyx_t_19);
+                      __Pyx_XGOTREF(__pyx_t_20);
+                      /*try:*/ {
+
+                        /* "assistant.py":421
+ *                             if is_speech_recognition_enabled:
+ *                                 try:
+ *                                     assert checkIfProcessRunning('ear') != False             # <<<<<<<<<<<<<<
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ *                                 except AssertionError as ae:
+ */
+                        #ifndef CYTHON_WITHOUT_ASSERTIONS
+                        if (unlikely(!Py_OptimizeFlag)) {
+                          __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_checkIfProcessRunning); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 421, __pyx_L44_error)
+                          __Pyx_GOTREF(__pyx_t_12);
+                          __pyx_t_4 = NULL;
+                          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                            __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_12);
+                            if (likely(__pyx_t_4)) {
+                              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                              __Pyx_INCREF(__pyx_t_4);
+                              __Pyx_INCREF(function);
+                              __Pyx_DECREF_SET(__pyx_t_12, function);
+                            }
+                          }
+                          __pyx_t_6 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_12, __pyx_t_4, __pyx_n_u_ear) : __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_n_u_ear);
+                          __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                          if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 421, __pyx_L44_error)
+                          __Pyx_GOTREF(__pyx_t_6);
+                          __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                          __pyx_t_12 = PyObject_RichCompare(__pyx_t_6, Py_False, Py_NE); __Pyx_XGOTREF(__pyx_t_12); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 421, __pyx_L44_error)
+                          __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                          __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_t_12); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 421, __pyx_L44_error)
+                          __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                          if (unlikely(!__pyx_t_14)) {
+                            PyErr_SetNone(PyExc_AssertionError);
+                            __PYX_ERR(0, 421, __pyx_L44_error)
+                          }
+                        }
+                        #endif
+
+                        /* "assistant.py":422
+ *                                 try:
+ *                                     assert checkIfProcessRunning('ear') != False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"             # <<<<<<<<<<<<<<
+ *                                 except AssertionError as ae:
+ *                                     is_speech_recognition_enabled = False
+ */
+                        __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_os); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 422, __pyx_L44_error)
+                        __Pyx_GOTREF(__pyx_t_12);
+                        __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_t_12, __pyx_n_s_environ); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 422, __pyx_L44_error)
+                        __Pyx_GOTREF(__pyx_t_6);
+                        __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                        if (unlikely(PyObject_SetItem(__pyx_t_6, __pyx_n_u_ASSISTANT_ALLOWED_LISTENING, __pyx_n_u_true) < 0)) __PYX_ERR(0, 422, __pyx_L44_error)
+                        __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                        /* "assistant.py":420
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:
+ *                                 try:             # <<<<<<<<<<<<<<
+ *                                     assert checkIfProcessRunning('ear') != False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ */
+                      }
+                      __Pyx_XDECREF(__pyx_t_18); __pyx_t_18 = 0;
+                      __Pyx_XDECREF(__pyx_t_19); __pyx_t_19 = 0;
+                      __Pyx_XDECREF(__pyx_t_20); __pyx_t_20 = 0;
+                      goto __pyx_L51_try_end;
+                      __pyx_L44_error:;
+                      __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+                      __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                      __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                      __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                      __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+                      __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+                      /* "assistant.py":423
+ *                                     assert checkIfProcessRunning('ear') != False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ *                                 except AssertionError as ae:             # <<<<<<<<<<<<<<
+ *                                     is_speech_recognition_enabled = False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ */
+                      __pyx_t_11 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_AssertionError);
+                      if (__pyx_t_11) {
+                        __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
+                        if (__Pyx_GetException(&__pyx_t_6, &__pyx_t_12, &__pyx_t_4) < 0) __PYX_ERR(0, 423, __pyx_L46_except_error)
+                        __Pyx_GOTREF(__pyx_t_6);
+                        __Pyx_GOTREF(__pyx_t_12);
+                        __Pyx_GOTREF(__pyx_t_4);
+                        __Pyx_INCREF(__pyx_t_12);
+                        __pyx_v_ae = __pyx_t_12;
+                        /*try:*/ {
+
+                          /* "assistant.py":424
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ *                                 except AssertionError as ae:
+ *                                     is_speech_recognition_enabled = False             # <<<<<<<<<<<<<<
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ *                             else:
+ */
+                          __pyx_v_is_speech_recognition_enabled = 0;
+
+                          /* "assistant.py":425
+ *                                 except AssertionError as ae:
+ *                                     is_speech_recognition_enabled = False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"             # <<<<<<<<<<<<<<
+ *                             else:
+ *                                 os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ */
+                          __Pyx_GetModuleGlobalName(__pyx_t_10, __pyx_n_s_os); if (unlikely(!__pyx_t_10)) __PYX_ERR(0, 425, __pyx_L57_error)
+                          __Pyx_GOTREF(__pyx_t_10);
+                          __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_t_10, __pyx_n_s_environ); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 425, __pyx_L57_error)
+                          __Pyx_GOTREF(__pyx_t_8);
+                          __Pyx_DECREF(__pyx_t_10); __pyx_t_10 = 0;
+                          if (unlikely(PyObject_SetItem(__pyx_t_8, __pyx_n_u_ASSISTANT_ALLOWED_LISTENING, __pyx_n_u_false) < 0)) __PYX_ERR(0, 425, __pyx_L57_error)
+                          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+                        }
+
+                        /* "assistant.py":423
+ *                                     assert checkIfProcessRunning('ear') != False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ *                                 except AssertionError as ae:             # <<<<<<<<<<<<<<
+ *                                     is_speech_recognition_enabled = False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ */
+                        /*finally:*/ {
+                          /*normal exit:*/{
+                            __Pyx_DECREF(__pyx_v_ae);
+                            __pyx_v_ae = NULL;
+                            goto __pyx_L58;
+                          }
+                          __pyx_L57_error:;
+                          /*exception exit:*/{
+                            __Pyx_PyThreadState_declare
+                            __Pyx_PyThreadState_assign
+                            __pyx_t_23 = 0; __pyx_t_24 = 0; __pyx_t_25 = 0; __pyx_t_26 = 0; __pyx_t_27 = 0; __pyx_t_28 = 0;
+                            __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+                            __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+                            __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+                            if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_26, &__pyx_t_27, &__pyx_t_28);
+                            if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_23, &__pyx_t_24, &__pyx_t_25) < 0)) __Pyx_ErrFetch(&__pyx_t_23, &__pyx_t_24, &__pyx_t_25);
+                            __Pyx_XGOTREF(__pyx_t_23);
+                            __Pyx_XGOTREF(__pyx_t_24);
+                            __Pyx_XGOTREF(__pyx_t_25);
+                            __Pyx_XGOTREF(__pyx_t_26);
+                            __Pyx_XGOTREF(__pyx_t_27);
+                            __Pyx_XGOTREF(__pyx_t_28);
+                            __pyx_t_11 = __pyx_lineno; __pyx_t_21 = __pyx_clineno; __pyx_t_22 = __pyx_filename;
+                            {
+                              __Pyx_DECREF(__pyx_v_ae);
+                              __pyx_v_ae = NULL;
+                            }
+                            if (PY_MAJOR_VERSION >= 3) {
+                              __Pyx_XGIVEREF(__pyx_t_26);
+                              __Pyx_XGIVEREF(__pyx_t_27);
+                              __Pyx_XGIVEREF(__pyx_t_28);
+                              __Pyx_ExceptionReset(__pyx_t_26, __pyx_t_27, __pyx_t_28);
+                            }
+                            __Pyx_XGIVEREF(__pyx_t_23);
+                            __Pyx_XGIVEREF(__pyx_t_24);
+                            __Pyx_XGIVEREF(__pyx_t_25);
+                            __Pyx_ErrRestore(__pyx_t_23, __pyx_t_24, __pyx_t_25);
+                            __pyx_t_23 = 0; __pyx_t_24 = 0; __pyx_t_25 = 0; __pyx_t_26 = 0; __pyx_t_27 = 0; __pyx_t_28 = 0;
+                            __pyx_lineno = __pyx_t_11; __pyx_clineno = __pyx_t_21; __pyx_filename = __pyx_t_22;
+                            goto __pyx_L46_except_error;
+                          }
+                          __pyx_L58:;
+                        }
+                        __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                        __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                        __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                        goto __pyx_L45_exception_handled;
+                      }
+                      goto __pyx_L46_except_error;
+                      __pyx_L46_except_error:;
+
+                      /* "assistant.py":420
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:
+ *                                 try:             # <<<<<<<<<<<<<<
+ *                                     assert checkIfProcessRunning('ear') != False
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "true"
+ */
+                      __Pyx_XGIVEREF(__pyx_t_18);
+                      __Pyx_XGIVEREF(__pyx_t_19);
+                      __Pyx_XGIVEREF(__pyx_t_20);
+                      __Pyx_ExceptionReset(__pyx_t_18, __pyx_t_19, __pyx_t_20);
+                      goto __pyx_L28_error;
+                      __pyx_L45_exception_handled:;
+                      __Pyx_XGIVEREF(__pyx_t_18);
+                      __Pyx_XGIVEREF(__pyx_t_19);
+                      __Pyx_XGIVEREF(__pyx_t_20);
+                      __Pyx_ExceptionReset(__pyx_t_18, __pyx_t_19, __pyx_t_20);
+                      __pyx_L51_try_end:;
+                    }
+
+                    /* "assistant.py":419
+ *                         elif query in ['l', 'L']:
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:             # <<<<<<<<<<<<<<
+ *                                 try:
+ *                                     assert checkIfProcessRunning('ear') != False
+ */
+                    goto __pyx_L43;
+                  }
+
+                  /* "assistant.py":427
+ *                                     os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ *                             else:
+ *                                 os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"             # <<<<<<<<<<<<<<
+ *                         elif query in ['s', 'S']:
+ *                             is_speech_autorized = not is_speech_autorized
+ */
+                  /*else*/ {
+                    __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_os); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 427, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_4);
+                    __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_environ); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 427, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_12);
+                    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                    if (unlikely(PyObject_SetItem(__pyx_t_12, __pyx_n_u_ASSISTANT_ALLOWED_LISTENING, __pyx_n_u_false) < 0)) __PYX_ERR(0, 427, __pyx_L28_error)
+                    __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  }
+                  __pyx_L43:;
+
+                  /* "assistant.py":417
+ *                             clear()
+ *                             print_banner()
+ *                         elif query in ['l', 'L']:             # <<<<<<<<<<<<<<
+ *                             is_speech_recognition_enabled = not is_speech_recognition_enabled
+ *                             if is_speech_recognition_enabled:
+ */
+                  goto __pyx_L36;
+                }
+
+                /* "assistant.py":428
+ *                             else:
+ *                                 os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ *                         elif query in ['s', 'S']:             # <<<<<<<<<<<<<<
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:
+ */
+                __Pyx_INCREF(__pyx_v_query);
+                __pyx_t_12 = __pyx_v_query;
+                __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_12, __pyx_n_u_s_2, Py_EQ)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 428, __pyx_L28_error)
+                if (!__pyx_t_5) {
+                } else {
+                  __pyx_t_14 = __pyx_t_5;
+                  goto __pyx_L63_bool_binop_done;
+                }
+                __pyx_t_5 = (__Pyx_PyUnicode_Equals(__pyx_t_12, __pyx_n_u_S, Py_EQ)); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 428, __pyx_L28_error)
+                __pyx_t_14 = __pyx_t_5;
+                __pyx_L63_bool_binop_done:;
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                __pyx_t_5 = (__pyx_t_14 != 0);
+                if (__pyx_t_5) {
+
+                  /* "assistant.py":429
+ *                                 os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ *                         elif query in ['s', 'S']:
+ *                             is_speech_autorized = not is_speech_autorized             # <<<<<<<<<<<<<<
+ *                             if is_speech_autorized:
+ *                                 try:
+ */
+                  __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_v_is_speech_autorized); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 429, __pyx_L28_error)
+                  __pyx_t_12 = __Pyx_PyBool_FromLong((!__pyx_t_5)); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 429, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __Pyx_DECREF_SET(__pyx_v_is_speech_autorized, __pyx_t_12);
+                  __pyx_t_12 = 0;
+
+                  /* "assistant.py":430
+ *                         elif query in ['s', 'S']:
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:             # <<<<<<<<<<<<<<
+ *                                 try:
+ *                                     assert checkIfProcessRunning('think')
+ */
+                  __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_v_is_speech_autorized); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 430, __pyx_L28_error)
+                  if (__pyx_t_5) {
+
+                    /* "assistant.py":431
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:
+ *                                 try:             # <<<<<<<<<<<<<<
+ *                                     assert checkIfProcessRunning('think')
+ *                                 except AssertionError as ae:
+ */
+                    {
+                      __Pyx_PyThreadState_declare
+                      __Pyx_PyThreadState_assign
+                      __Pyx_ExceptionSave(&__pyx_t_20, &__pyx_t_19, &__pyx_t_18);
+                      __Pyx_XGOTREF(__pyx_t_20);
+                      __Pyx_XGOTREF(__pyx_t_19);
+                      __Pyx_XGOTREF(__pyx_t_18);
+                      /*try:*/ {
+
+                        /* "assistant.py":432
+ *                             if is_speech_autorized:
+ *                                 try:
+ *                                     assert checkIfProcessRunning('think')             # <<<<<<<<<<<<<<
+ *                                 except AssertionError as ae:
+ *                                     is_speech_autorized = False
+ */
+                        #ifndef CYTHON_WITHOUT_ASSERTIONS
+                        if (unlikely(!Py_OptimizeFlag)) {
+                          __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_checkIfProcessRunning); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 432, __pyx_L66_error)
+                          __Pyx_GOTREF(__pyx_t_4);
+                          __pyx_t_6 = NULL;
+                          if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+                            __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_4);
+                            if (likely(__pyx_t_6)) {
+                              PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                              __Pyx_INCREF(__pyx_t_6);
+                              __Pyx_INCREF(function);
+                              __Pyx_DECREF_SET(__pyx_t_4, function);
+                            }
+                          }
+                          __pyx_t_12 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_6, __pyx_n_u_think) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_n_u_think);
+                          __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                          if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 432, __pyx_L66_error)
+                          __Pyx_GOTREF(__pyx_t_12);
+                          __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                          __pyx_t_5 = __Pyx_PyObject_IsTrue(__pyx_t_12); if (unlikely(__pyx_t_5 < 0)) __PYX_ERR(0, 432, __pyx_L66_error)
+                          __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                          if (unlikely(!__pyx_t_5)) {
+                            PyErr_SetNone(PyExc_AssertionError);
+                            __PYX_ERR(0, 432, __pyx_L66_error)
+                          }
+                        }
+                        #endif
+
+                        /* "assistant.py":431
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:
+ *                                 try:             # <<<<<<<<<<<<<<
+ *                                     assert checkIfProcessRunning('think')
+ *                                 except AssertionError as ae:
+ */
+                      }
+                      __Pyx_XDECREF(__pyx_t_20); __pyx_t_20 = 0;
+                      __Pyx_XDECREF(__pyx_t_19); __pyx_t_19 = 0;
+                      __Pyx_XDECREF(__pyx_t_18); __pyx_t_18 = 0;
+                      goto __pyx_L73_try_end;
+                      __pyx_L66_error:;
+                      __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+                      __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                      __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                      __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                      __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+                      __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+                      /* "assistant.py":433
+ *                                 try:
+ *                                     assert checkIfProcessRunning('think')
+ *                                 except AssertionError as ae:             # <<<<<<<<<<<<<<
+ *                                     is_speech_autorized = False
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:
+ */
+                      __pyx_t_21 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_AssertionError);
+                      if (__pyx_t_21) {
+                        __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
+                        if (__Pyx_GetException(&__pyx_t_12, &__pyx_t_4, &__pyx_t_6) < 0) __PYX_ERR(0, 433, __pyx_L68_except_error)
+                        __Pyx_GOTREF(__pyx_t_12);
+                        __Pyx_GOTREF(__pyx_t_4);
+                        __Pyx_GOTREF(__pyx_t_6);
+                        __Pyx_INCREF(__pyx_t_4);
+                        __pyx_v_ae = __pyx_t_4;
+                        /*try:*/ {
+
+                          /* "assistant.py":434
+ *                                     assert checkIfProcessRunning('think')
+ *                                 except AssertionError as ae:
+ *                                     is_speech_autorized = False             # <<<<<<<<<<<<<<
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:
+ *                             clear()
+ */
+                          __Pyx_INCREF(Py_False);
+                          __Pyx_DECREF_SET(__pyx_v_is_speech_autorized, Py_False);
+                        }
+
+                        /* "assistant.py":433
+ *                                 try:
+ *                                     assert checkIfProcessRunning('think')
+ *                                 except AssertionError as ae:             # <<<<<<<<<<<<<<
+ *                                     is_speech_autorized = False
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:
+ */
+                        /*finally:*/ {
+                          /*normal exit:*/{
+                            __Pyx_DECREF(__pyx_v_ae);
+                            __pyx_v_ae = NULL;
+                            goto __pyx_L80;
+                          }
+                          __pyx_L80:;
+                        }
+                        __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                        __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                        __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                        goto __pyx_L67_exception_handled;
+                      }
+                      goto __pyx_L68_except_error;
+                      __pyx_L68_except_error:;
+
+                      /* "assistant.py":431
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:
+ *                                 try:             # <<<<<<<<<<<<<<
+ *                                     assert checkIfProcessRunning('think')
+ *                                 except AssertionError as ae:
+ */
+                      __Pyx_XGIVEREF(__pyx_t_20);
+                      __Pyx_XGIVEREF(__pyx_t_19);
+                      __Pyx_XGIVEREF(__pyx_t_18);
+                      __Pyx_ExceptionReset(__pyx_t_20, __pyx_t_19, __pyx_t_18);
+                      goto __pyx_L28_error;
+                      __pyx_L67_exception_handled:;
+                      __Pyx_XGIVEREF(__pyx_t_20);
+                      __Pyx_XGIVEREF(__pyx_t_19);
+                      __Pyx_XGIVEREF(__pyx_t_18);
+                      __Pyx_ExceptionReset(__pyx_t_20, __pyx_t_19, __pyx_t_18);
+                      __pyx_L73_try_end:;
+                    }
+
+                    /* "assistant.py":430
+ *                         elif query in ['s', 'S']:
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:             # <<<<<<<<<<<<<<
+ *                                 try:
+ *                                     assert checkIfProcessRunning('think')
+ */
+                  }
+
+                  /* "assistant.py":428
+ *                             else:
+ *                                 os.environ['ASSISTANT_ALLOWED_LISTENING'] = "false"
+ *                         elif query in ['s', 'S']:             # <<<<<<<<<<<<<<
+ *                             is_speech_autorized = not is_speech_autorized
+ *                             if is_speech_autorized:
+ */
+                  goto __pyx_L36;
+                }
+
+                /* "assistant.py":435
+ *                                 except AssertionError as ae:
+ *                                     is_speech_autorized = False
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:             # <<<<<<<<<<<<<<
+ *                             clear()
+ *                             print_banner()
+ */
+                __Pyx_INCREF(__pyx_v_query);
+                __pyx_t_6 = __pyx_v_query;
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_stop, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_exit, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_quit, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_q, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_n_u_Q, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_kp_u_q_2, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_kp_u_wq, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_14 = (__Pyx_PyUnicode_Equals(__pyx_t_6, __pyx_kp_u_q_3, Py_NE)); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                if (__pyx_t_14) {
+                } else {
+                  __pyx_t_5 = __pyx_t_14;
+                  goto __pyx_L81_bool_binop_done;
+                }
+                __pyx_t_4 = PyObject_RichCompare(__pyx_t_6, Py_None, Py_NE); __Pyx_XGOTREF(__pyx_t_4); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 435, __pyx_L28_error)
+                __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_t_4); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 435, __pyx_L28_error)
+                __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                __pyx_t_5 = __pyx_t_14;
+                __pyx_L81_bool_binop_done:;
+                __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                __pyx_t_14 = (__pyx_t_5 != 0);
+                if (__pyx_t_14) {
+
+                  /* "assistant.py":436
+ *                                     is_speech_autorized = False
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:
+ *                             clear()             # <<<<<<<<<<<<<<
+ *                             print_banner()
+ *                             print_history()
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_clear); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 436, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_12)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_12);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_12) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
+                  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 436, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":437
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:
+ *                             clear()
+ *                             print_banner()             # <<<<<<<<<<<<<<
+ *                             print_history()
+ *                             spinner.start()
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_print_banner); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 437, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_12)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_12);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_12) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
+                  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 437, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":438
+ *                             clear()
+ *                             print_banner()
+ *                             print_history()             # <<<<<<<<<<<<<<
+ *                             spinner.start()
+ *                             req = {
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_print_history); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 438, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_12)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_12);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_12) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
+                  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 438, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":439
+ *                             print_banner()
+ *                             print_history()
+ *                             spinner.start()             # <<<<<<<<<<<<<<
+ *                             req = {
+ *                                 'query': str(query),
+ */
+                  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_spinner, __pyx_n_s_start); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 439, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = NULL;
+                  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_12)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_12);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_12) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
+                  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 439, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":441
+ *                             spinner.start()
+ *                             req = {
+ *                                 'query': str(query),             # <<<<<<<<<<<<<<
+ *                                 'lang': I18N,
+ *                                 'spoken': ARGS.spoken,
+ */
+                  __pyx_t_6 = __Pyx_PyDict_NewPresized(4); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 441, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __pyx_t_4 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyUnicode_Type)), __pyx_v_query); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 441, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  if (PyDict_SetItem(__pyx_t_6, __pyx_n_u_query, __pyx_t_4) < 0) __PYX_ERR(0, 441, __pyx_L28_error)
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+                  /* "assistant.py":442
+ *                             req = {
+ *                                 'query': str(query),
+ *                                 'lang': I18N,             # <<<<<<<<<<<<<<
+ *                                 'spoken': ARGS.spoken,
+ *                                 'credential': USERNAME
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_I18N); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 442, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  if (PyDict_SetItem(__pyx_t_6, __pyx_n_u_lang, __pyx_t_4) < 0) __PYX_ERR(0, 441, __pyx_L28_error)
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+                  /* "assistant.py":443
+ *                                 'query': str(query),
+ *                                 'lang': I18N,
+ *                                 'spoken': ARGS.spoken,             # <<<<<<<<<<<<<<
+ *                                 'credential': USERNAME
+ *                                 }
+ */
+                  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_ARGS, __pyx_n_s_spoken); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 443, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  if (PyDict_SetItem(__pyx_t_6, __pyx_n_u_spoken, __pyx_t_4) < 0) __PYX_ERR(0, 441, __pyx_L28_error)
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+
+                  /* "assistant.py":444
+ *                                 'lang': I18N,
+ *                                 'spoken': ARGS.spoken,
+ *                                 'credential': USERNAME             # <<<<<<<<<<<<<<
+ *                                 }
+ *                             req_b = json.dumps(req).encode('utf-8', 'ignore')
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 444, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  if (PyDict_SetItem(__pyx_t_6, __pyx_n_u_credential, __pyx_t_4) < 0) __PYX_ERR(0, 441, __pyx_L28_error)
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_XDECREF_SET(__pyx_v_req, ((PyObject*)__pyx_t_6));
+                  __pyx_t_6 = 0;
+
+                  /* "assistant.py":446
+ *                                 'credential': USERNAME
+ *                                 }
+ *                             req_b = json.dumps(req).encode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
+ *                             s.send(req_b)
+ *                             r = json.loads(s.recv(1024))
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_json); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 446, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_t_4, __pyx_n_s_dumps); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 446, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __pyx_t_4 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_12);
+                    if (likely(__pyx_t_4)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                      __Pyx_INCREF(__pyx_t_4);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_12, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_12, __pyx_t_4, __pyx_v_req) : __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_v_req);
+                  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 446, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_t_6, __pyx_n_s_encode); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 446, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                  __pyx_t_6 = __Pyx_PyObject_Call(__pyx_t_12, __pyx_tuple__18, NULL); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 446, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __Pyx_XDECREF_SET(__pyx_v_req_b, __pyx_t_6);
+                  __pyx_t_6 = 0;
+
+                  /* "assistant.py":447
+ *                                 }
+ *                             req_b = json.dumps(req).encode('utf-8', 'ignore')
+ *                             s.send(req_b)             # <<<<<<<<<<<<<<
+ *                             r = json.loads(s.recv(1024))
+ *                             s.close()
+ */
+                  __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_send); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 447, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __pyx_t_4 = NULL;
+                  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_12))) {
+                    __pyx_t_4 = PyMethod_GET_SELF(__pyx_t_12);
+                    if (likely(__pyx_t_4)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                      __Pyx_INCREF(__pyx_t_4);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_12, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_4) ? __Pyx_PyObject_Call2Args(__pyx_t_12, __pyx_t_4, __pyx_v_req_b) : __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_v_req_b);
+                  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 447, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":448
+ *                             req_b = json.dumps(req).encode('utf-8', 'ignore')
+ *                             s.send(req_b)
+ *                             r = json.loads(s.recv(1024))             # <<<<<<<<<<<<<<
+ *                             s.close()
+ *                             response = r.get('answer', None)
+ */
+                  __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_json); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 448, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_t_12, __pyx_n_s_loads); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 448, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  __pyx_t_8 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_recv); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 448, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_8);
+                  __pyx_t_10 = NULL;
+                  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_8))) {
+                    __pyx_t_10 = PyMethod_GET_SELF(__pyx_t_8);
+                    if (likely(__pyx_t_10)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_8);
+                      __Pyx_INCREF(__pyx_t_10);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_8, function);
+                    }
+                  }
+                  __pyx_t_12 = (__pyx_t_10) ? __Pyx_PyObject_Call2Args(__pyx_t_8, __pyx_t_10, __pyx_int_1024) : __Pyx_PyObject_CallOneArg(__pyx_t_8, __pyx_int_1024);
+                  __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+                  if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 448, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_12);
+                  __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+                  __pyx_t_8 = NULL;
+                  if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_8 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_8)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_8);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_8) ? __Pyx_PyObject_Call2Args(__pyx_t_4, __pyx_t_8, __pyx_t_12) : __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12);
+                  __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+                  __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 448, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_XDECREF_SET(__pyx_v_r, __pyx_t_6);
+                  __pyx_t_6 = 0;
+
+                  /* "assistant.py":449
+ *                             s.send(req_b)
+ *                             r = json.loads(s.recv(1024))
+ *                             s.close()             # <<<<<<<<<<<<<<
+ *                             response = r.get('answer', None)
+ *                             if response:
+ */
+                  __pyx_t_4 = __Pyx_PyObject_GetAttrStr(__pyx_v_s, __pyx_n_s_close); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 449, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __pyx_t_12 = NULL;
+                  if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_4))) {
+                    __pyx_t_12 = PyMethod_GET_SELF(__pyx_t_4);
+                    if (likely(__pyx_t_12)) {
+                      PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_4);
+                      __Pyx_INCREF(__pyx_t_12);
+                      __Pyx_INCREF(function);
+                      __Pyx_DECREF_SET(__pyx_t_4, function);
+                    }
+                  }
+                  __pyx_t_6 = (__pyx_t_12) ? __Pyx_PyObject_CallOneArg(__pyx_t_4, __pyx_t_12) : __Pyx_PyObject_CallNoArg(__pyx_t_4);
+                  __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+                  if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 449, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+
+                  /* "assistant.py":450
+ *                             r = json.loads(s.recv(1024))
+ *                             s.close()
+ *                             response = r.get('answer', None)             # <<<<<<<<<<<<<<
+ *                             if response:
+ *                                 journalize(response, character="assistant")
+ */
+                  __pyx_t_6 = __Pyx_PyObject_GetAttrStr(__pyx_v_r, __pyx_n_s_get); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 450, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_6);
+                  __pyx_t_4 = __Pyx_PyObject_Call(__pyx_t_6, __pyx_tuple__19, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 450, __pyx_L28_error)
+                  __Pyx_GOTREF(__pyx_t_4);
+                  __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                  __Pyx_XDECREF_SET(__pyx_v_response, __pyx_t_4);
+                  __pyx_t_4 = 0;
+
+                  /* "assistant.py":451
+ *                             s.close()
+ *                             response = r.get('answer', None)
+ *                             if response:             # <<<<<<<<<<<<<<
+ *                                 journalize(response, character="assistant")
+ *                                 spinner.stop()
+ */
+                  __pyx_t_14 = __Pyx_PyObject_IsTrue(__pyx_v_response); if (unlikely(__pyx_t_14 < 0)) __PYX_ERR(0, 451, __pyx_L28_error)
+                  if (__pyx_t_14) {
+
+                    /* "assistant.py":452
+ *                             response = r.get('answer', None)
+ *                             if response:
+ *                                 journalize(response, character="assistant")             # <<<<<<<<<<<<<<
+ *                                 spinner.stop()
+ *                                 agent_say(response)
+ */
+                    __Pyx_GetModuleGlobalName(__pyx_t_4, __pyx_n_s_journalize); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 452, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_4);
+                    __pyx_t_6 = PyTuple_New(1); if (unlikely(!__pyx_t_6)) __PYX_ERR(0, 452, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_6);
+                    __Pyx_INCREF(__pyx_v_response);
+                    __Pyx_GIVEREF(__pyx_v_response);
+                    PyTuple_SET_ITEM(__pyx_t_6, 0, __pyx_v_response);
+                    __pyx_t_12 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 452, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_12);
+                    if (PyDict_SetItem(__pyx_t_12, __pyx_n_s_character, __pyx_n_u_assistant) < 0) __PYX_ERR(0, 452, __pyx_L28_error)
+                    __pyx_t_8 = __Pyx_PyObject_Call(__pyx_t_4, __pyx_t_6, __pyx_t_12); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 452, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_8);
+                    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
+                    __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                    __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+                    /* "assistant.py":453
+ *                             if response:
+ *                                 journalize(response, character="assistant")
+ *                                 spinner.stop()             # <<<<<<<<<<<<<<
+ *                                 agent_say(response)
+ *                             else:
+ */
+                    __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_v_spinner, __pyx_n_s_stop); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 453, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_12);
+                    __pyx_t_6 = NULL;
+                    if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_12))) {
+                      __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_12);
+                      if (likely(__pyx_t_6)) {
+                        PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                        __Pyx_INCREF(__pyx_t_6);
+                        __Pyx_INCREF(function);
+                        __Pyx_DECREF_SET(__pyx_t_12, function);
+                      }
+                    }
+                    __pyx_t_8 = (__pyx_t_6) ? __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_t_6) : __Pyx_PyObject_CallNoArg(__pyx_t_12);
+                    __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                    if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 453, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_8);
+                    __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+                    /* "assistant.py":454
+ *                                 journalize(response, character="assistant")
+ *                                 spinner.stop()
+ *                                 agent_say(response)             # <<<<<<<<<<<<<<
+ *                             else:
+ *                                 spinner.stop()
+ */
+                    __Pyx_GetModuleGlobalName(__pyx_t_12, __pyx_n_s_agent_say); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 454, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_12);
+                    __pyx_t_6 = NULL;
+                    if (CYTHON_UNPACK_METHODS && unlikely(PyMethod_Check(__pyx_t_12))) {
+                      __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_12);
+                      if (likely(__pyx_t_6)) {
+                        PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                        __Pyx_INCREF(__pyx_t_6);
+                        __Pyx_INCREF(function);
+                        __Pyx_DECREF_SET(__pyx_t_12, function);
+                      }
+                    }
+                    __pyx_t_8 = (__pyx_t_6) ? __Pyx_PyObject_Call2Args(__pyx_t_12, __pyx_t_6, __pyx_v_response) : __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_v_response);
+                    __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                    if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 454, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_8);
+                    __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+                    /* "assistant.py":451
+ *                             s.close()
+ *                             response = r.get('answer', None)
+ *                             if response:             # <<<<<<<<<<<<<<
+ *                                 journalize(response, character="assistant")
+ *                                 spinner.stop()
+ */
+                    goto __pyx_L90;
+                  }
+
+                  /* "assistant.py":456
+ *                                 agent_say(response)
+ *                             else:
+ *                                 spinner.stop()             # <<<<<<<<<<<<<<
+ *                                 print()
+ *                         else:
+ */
+                  /*else*/ {
+                    __pyx_t_12 = __Pyx_PyObject_GetAttrStr(__pyx_v_spinner, __pyx_n_s_stop); if (unlikely(!__pyx_t_12)) __PYX_ERR(0, 456, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_12);
+                    __pyx_t_6 = NULL;
+                    if (CYTHON_UNPACK_METHODS && likely(PyMethod_Check(__pyx_t_12))) {
+                      __pyx_t_6 = PyMethod_GET_SELF(__pyx_t_12);
+                      if (likely(__pyx_t_6)) {
+                        PyObject* function = PyMethod_GET_FUNCTION(__pyx_t_12);
+                        __Pyx_INCREF(__pyx_t_6);
+                        __Pyx_INCREF(function);
+                        __Pyx_DECREF_SET(__pyx_t_12, function);
+                      }
+                    }
+                    __pyx_t_8 = (__pyx_t_6) ? __Pyx_PyObject_CallOneArg(__pyx_t_12, __pyx_t_6) : __Pyx_PyObject_CallNoArg(__pyx_t_12);
+                    __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+                    if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 456, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_8);
+                    __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+                    /* "assistant.py":457
+ *                             else:
+ *                                 spinner.stop()
+ *                                 print()             # <<<<<<<<<<<<<<
+ *                         else:
+ *                             return
+ */
+                    __pyx_t_8 = __Pyx_PyObject_CallNoArg(__pyx_builtin_print); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 457, __pyx_L28_error)
+                    __Pyx_GOTREF(__pyx_t_8);
+                    __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+                  }
+                  __pyx_L90:;
+
+                  /* "assistant.py":435
+ *                                 except AssertionError as ae:
+ *                                     is_speech_autorized = False
+ *                         elif query not in ['stop', 'exit', 'quit', 'q', 'Q', ":q", ':wq', '/q', None]:             # <<<<<<<<<<<<<<
+ *                             clear()
+ *                             print_banner()
+ */
+                  goto __pyx_L36;
+                }
+
+                /* "assistant.py":459
+ *                                 print()
+ *                         else:
+ *                             return             # <<<<<<<<<<<<<<
+ * 
+ *                 except KeyboardInterrupt as q:
+ */
+                /*else*/ {
+                  __Pyx_XDECREF(__pyx_r);
+                  __pyx_r = Py_None; __Pyx_INCREF(Py_None);
+                  goto __pyx_L32_try_return;
+                }
+                __pyx_L36:;
               }
 
-              /* "assistant.py":353
- *                             agent_say(response)
- *                     else:
- *                         return             # <<<<<<<<<<<<<<
- * 
- *             except KeyboardInterrupt as q:
+              /* "assistant.py":405
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):
+ *                         say(GREETINGS, I18N)
+ *                 try:             # <<<<<<<<<<<<<<
+ *                     while True:
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
  */
-              /*else*/ {
+            }
+            __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
+            __Pyx_XDECREF(__pyx_t_16); __pyx_t_16 = 0;
+            __Pyx_XDECREF(__pyx_t_17); __pyx_t_17 = 0;
+            goto __pyx_L33_try_end;
+            __pyx_L28_error:;
+            __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+            __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+            __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+            __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+            __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+            __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+            /* "assistant.py":461
+ *                             return
+ * 
+ *                 except KeyboardInterrupt as q:             # <<<<<<<<<<<<<<
+ *                     return
+ * 
+ */
+            __pyx_t_21 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_KeyboardInterrupt);
+            if (__pyx_t_21) {
+              __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
+              if (__Pyx_GetException(&__pyx_t_8, &__pyx_t_12, &__pyx_t_6) < 0) __PYX_ERR(0, 461, __pyx_L30_except_error)
+              __Pyx_GOTREF(__pyx_t_8);
+              __Pyx_GOTREF(__pyx_t_12);
+              __Pyx_GOTREF(__pyx_t_6);
+              __Pyx_INCREF(__pyx_t_12);
+              __pyx_v_q = __pyx_t_12;
+              /*try:*/ {
+
+                /* "assistant.py":462
+ * 
+ *                 except KeyboardInterrupt as q:
+ *                     return             # <<<<<<<<<<<<<<
+ * 
+ *                 except Exception as e:
+ */
                 __Pyx_XDECREF(__pyx_r);
                 __pyx_r = Py_None; __Pyx_INCREF(Py_None);
-                goto __pyx_L19_try_return;
+                __Pyx_DECREF(__pyx_t_6); __pyx_t_6 = 0;
+                __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+                __Pyx_DECREF(__pyx_t_12); __pyx_t_12 = 0;
+                goto __pyx_L95_return;
               }
-              __pyx_L23:;
-            }
 
-            /* "assistant.py":324
- *             print_banner()
- *             #agent_say(GREETINGS)
- *             try:             # <<<<<<<<<<<<<<
- *                 while True:
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
- */
-          }
-          __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
-          __Pyx_XDECREF(__pyx_t_11); __pyx_t_11 = 0;
-          __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
-          goto __pyx_L20_try_end;
-          __pyx_L15_error:;
-          __Pyx_XDECREF(__pyx_t_13); __pyx_t_13 = 0;
-          __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
-          __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-          __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-          __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-          __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
-
-          /* "assistant.py":355
- *                         return
+              /* "assistant.py":461
+ *                             return
  * 
- *             except KeyboardInterrupt as q:             # <<<<<<<<<<<<<<
- *                 return
+ *                 except KeyboardInterrupt as q:             # <<<<<<<<<<<<<<
+ *                     return
  * 
  */
-          __pyx_t_14 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_KeyboardInterrupt);
-          if (__pyx_t_14) {
-            __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
-            if (__Pyx_GetException(&__pyx_t_13, &__pyx_t_15, &__pyx_t_9) < 0) __PYX_ERR(0, 355, __pyx_L17_except_error)
-            __Pyx_GOTREF(__pyx_t_13);
-            __Pyx_GOTREF(__pyx_t_15);
-            __Pyx_GOTREF(__pyx_t_9);
-            __Pyx_INCREF(__pyx_t_15);
-            __pyx_v_q = __pyx_t_15;
-            /*try:*/ {
-
-              /* "assistant.py":356
- * 
- *             except KeyboardInterrupt as q:
- *                 return             # <<<<<<<<<<<<<<
- * 
- *             except Exception as e:
- */
-              __Pyx_XDECREF(__pyx_r);
-              __pyx_r = Py_None; __Pyx_INCREF(Py_None);
-              __Pyx_DECREF(__pyx_t_9); __pyx_t_9 = 0;
-              __Pyx_DECREF(__pyx_t_13); __pyx_t_13 = 0;
-              __Pyx_DECREF(__pyx_t_15); __pyx_t_15 = 0;
-              goto __pyx_L39_return;
-            }
-
-            /* "assistant.py":355
- *                         return
- * 
- *             except KeyboardInterrupt as q:             # <<<<<<<<<<<<<<
- *                 return
- * 
- */
-            /*finally:*/ {
-              __pyx_L39_return: {
-                __pyx_t_17 = __pyx_r;
-                __pyx_r = 0;
-                __Pyx_DECREF(__pyx_v_q);
-                __pyx_v_q = NULL;
-                __pyx_r = __pyx_t_17;
-                __pyx_t_17 = 0;
-                goto __pyx_L18_except_return;
+              /*finally:*/ {
+                __pyx_L95_return: {
+                  __pyx_t_18 = __pyx_r;
+                  __pyx_r = 0;
+                  __Pyx_DECREF(__pyx_v_q);
+                  __pyx_v_q = NULL;
+                  __pyx_r = __pyx_t_18;
+                  __pyx_t_18 = 0;
+                  goto __pyx_L31_except_return;
+                }
               }
             }
-          }
 
-          /* "assistant.py":358
- *                 return
+            /* "assistant.py":464
+ *                     return
  * 
- *             except Exception as e:             # <<<<<<<<<<<<<<
- *                 print("Error while interactive session")
- *                 raise e
+ *                 except Exception as e:             # <<<<<<<<<<<<<<
+ *                     print("Error while interactive session")
+ *                     raise e
  */
-          __pyx_t_14 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
-          if (__pyx_t_14) {
-            __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
-            if (__Pyx_GetException(&__pyx_t_9, &__pyx_t_15, &__pyx_t_13) < 0) __PYX_ERR(0, 358, __pyx_L17_except_error)
-            __Pyx_GOTREF(__pyx_t_9);
-            __Pyx_GOTREF(__pyx_t_15);
-            __Pyx_GOTREF(__pyx_t_13);
-            __Pyx_INCREF(__pyx_t_15);
-            __pyx_v_e = __pyx_t_15;
-            /*try:*/ {
-
-              /* "assistant.py":359
- * 
- *             except Exception as e:
- *                 print("Error while interactive session")             # <<<<<<<<<<<<<<
- *                 raise e
- * 
- */
-              __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__20, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 359, __pyx_L47_error)
+            __pyx_t_21 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
+            if (__pyx_t_21) {
+              __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
+              if (__Pyx_GetException(&__pyx_t_6, &__pyx_t_12, &__pyx_t_8) < 0) __PYX_ERR(0, 464, __pyx_L30_except_error)
+              __Pyx_GOTREF(__pyx_t_6);
+              __Pyx_GOTREF(__pyx_t_12);
               __Pyx_GOTREF(__pyx_t_8);
-              __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+              __Pyx_INCREF(__pyx_t_12);
+              __pyx_v_e = __pyx_t_12;
+              /*try:*/ {
 
-              /* "assistant.py":360
- *             except Exception as e:
- *                 print("Error while interactive session")
- *                 raise e             # <<<<<<<<<<<<<<
+                /* "assistant.py":465
  * 
- * 
+ *                 except Exception as e:
+ *                     print("Error while interactive session")             # <<<<<<<<<<<<<<
+ *                     raise e
+ *             else:
  */
-              __Pyx_Raise(__pyx_v_e, 0, 0, 0);
-              __PYX_ERR(0, 360, __pyx_L47_error)
-            }
+                __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__22, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 465, __pyx_L103_error)
+                __Pyx_GOTREF(__pyx_t_4);
+                __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-            /* "assistant.py":358
- *                 return
- * 
- *             except Exception as e:             # <<<<<<<<<<<<<<
- *                 print("Error while interactive session")
- *                 raise e
+                /* "assistant.py":466
+ *                 except Exception as e:
+ *                     print("Error while interactive session")
+ *                     raise e             # <<<<<<<<<<<<<<
+ *             else:
+ *                 # If you end up here you are trying to access an interactive session without an interactive terminal
  */
-            /*finally:*/ {
-              __pyx_L47_error:;
-              /*exception exit:*/{
-                __Pyx_PyThreadState_declare
-                __Pyx_PyThreadState_assign
-                __pyx_t_17 = 0; __pyx_t_20 = 0; __pyx_t_21 = 0; __pyx_t_22 = 0; __pyx_t_23 = 0; __pyx_t_24 = 0;
-                __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-                __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-                __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-                if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_22, &__pyx_t_23, &__pyx_t_24);
-                if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_17, &__pyx_t_20, &__pyx_t_21) < 0)) __Pyx_ErrFetch(&__pyx_t_17, &__pyx_t_20, &__pyx_t_21);
-                __Pyx_XGOTREF(__pyx_t_17);
-                __Pyx_XGOTREF(__pyx_t_20);
-                __Pyx_XGOTREF(__pyx_t_21);
-                __Pyx_XGOTREF(__pyx_t_22);
-                __Pyx_XGOTREF(__pyx_t_23);
-                __Pyx_XGOTREF(__pyx_t_24);
-                __pyx_t_14 = __pyx_lineno; __pyx_t_18 = __pyx_clineno; __pyx_t_19 = __pyx_filename;
-                {
-                  __Pyx_DECREF(__pyx_v_e);
-                  __pyx_v_e = NULL;
+                __Pyx_Raise(__pyx_v_e, 0, 0, 0);
+                __PYX_ERR(0, 466, __pyx_L103_error)
+              }
+
+              /* "assistant.py":464
+ *                     return
+ * 
+ *                 except Exception as e:             # <<<<<<<<<<<<<<
+ *                     print("Error while interactive session")
+ *                     raise e
+ */
+              /*finally:*/ {
+                __pyx_L103_error:;
+                /*exception exit:*/{
+                  __Pyx_PyThreadState_declare
+                  __Pyx_PyThreadState_assign
+                  __pyx_t_18 = 0; __pyx_t_19 = 0; __pyx_t_20 = 0; __pyx_t_28 = 0; __pyx_t_27 = 0; __pyx_t_26 = 0;
+                  __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+                  __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+                  __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+                  if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_28, &__pyx_t_27, &__pyx_t_26);
+                  if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_18, &__pyx_t_19, &__pyx_t_20) < 0)) __Pyx_ErrFetch(&__pyx_t_18, &__pyx_t_19, &__pyx_t_20);
+                  __Pyx_XGOTREF(__pyx_t_18);
+                  __Pyx_XGOTREF(__pyx_t_19);
+                  __Pyx_XGOTREF(__pyx_t_20);
+                  __Pyx_XGOTREF(__pyx_t_28);
+                  __Pyx_XGOTREF(__pyx_t_27);
+                  __Pyx_XGOTREF(__pyx_t_26);
+                  __pyx_t_21 = __pyx_lineno; __pyx_t_11 = __pyx_clineno; __pyx_t_29 = __pyx_filename;
+                  {
+                    __Pyx_DECREF(__pyx_v_e);
+                    __pyx_v_e = NULL;
+                  }
+                  if (PY_MAJOR_VERSION >= 3) {
+                    __Pyx_XGIVEREF(__pyx_t_28);
+                    __Pyx_XGIVEREF(__pyx_t_27);
+                    __Pyx_XGIVEREF(__pyx_t_26);
+                    __Pyx_ExceptionReset(__pyx_t_28, __pyx_t_27, __pyx_t_26);
+                  }
+                  __Pyx_XGIVEREF(__pyx_t_18);
+                  __Pyx_XGIVEREF(__pyx_t_19);
+                  __Pyx_XGIVEREF(__pyx_t_20);
+                  __Pyx_ErrRestore(__pyx_t_18, __pyx_t_19, __pyx_t_20);
+                  __pyx_t_18 = 0; __pyx_t_19 = 0; __pyx_t_20 = 0; __pyx_t_28 = 0; __pyx_t_27 = 0; __pyx_t_26 = 0;
+                  __pyx_lineno = __pyx_t_21; __pyx_clineno = __pyx_t_11; __pyx_filename = __pyx_t_29;
+                  goto __pyx_L30_except_error;
                 }
-                if (PY_MAJOR_VERSION >= 3) {
-                  __Pyx_XGIVEREF(__pyx_t_22);
-                  __Pyx_XGIVEREF(__pyx_t_23);
-                  __Pyx_XGIVEREF(__pyx_t_24);
-                  __Pyx_ExceptionReset(__pyx_t_22, __pyx_t_23, __pyx_t_24);
-                }
-                __Pyx_XGIVEREF(__pyx_t_17);
-                __Pyx_XGIVEREF(__pyx_t_20);
-                __Pyx_XGIVEREF(__pyx_t_21);
-                __Pyx_ErrRestore(__pyx_t_17, __pyx_t_20, __pyx_t_21);
-                __pyx_t_17 = 0; __pyx_t_20 = 0; __pyx_t_21 = 0; __pyx_t_22 = 0; __pyx_t_23 = 0; __pyx_t_24 = 0;
-                __pyx_lineno = __pyx_t_14; __pyx_clineno = __pyx_t_18; __pyx_filename = __pyx_t_19;
-                goto __pyx_L17_except_error;
               }
             }
-          }
-          goto __pyx_L17_except_error;
-          __pyx_L17_except_error:;
+            goto __pyx_L30_except_error;
+            __pyx_L30_except_error:;
 
-          /* "assistant.py":324
- *             print_banner()
- *             #agent_say(GREETINGS)
- *             try:             # <<<<<<<<<<<<<<
- *                 while True:
- *                     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            /* "assistant.py":405
+ *                     if is_speech_autorized and checkIfProcessRunning('think'):
+ *                         say(GREETINGS, I18N)
+ *                 try:             # <<<<<<<<<<<<<<
+ *                     while True:
+ *                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
  */
-          __Pyx_XGIVEREF(__pyx_t_10);
-          __Pyx_XGIVEREF(__pyx_t_11);
-          __Pyx_XGIVEREF(__pyx_t_12);
-          __Pyx_ExceptionReset(__pyx_t_10, __pyx_t_11, __pyx_t_12);
-          goto __pyx_L3_error;
-          __pyx_L19_try_return:;
-          __Pyx_XGIVEREF(__pyx_t_10);
-          __Pyx_XGIVEREF(__pyx_t_11);
-          __Pyx_XGIVEREF(__pyx_t_12);
-          __Pyx_ExceptionReset(__pyx_t_10, __pyx_t_11, __pyx_t_12);
-          goto __pyx_L7_try_return;
-          __pyx_L18_except_return:;
-          __Pyx_XGIVEREF(__pyx_t_10);
-          __Pyx_XGIVEREF(__pyx_t_11);
-          __Pyx_XGIVEREF(__pyx_t_12);
-          __Pyx_ExceptionReset(__pyx_t_10, __pyx_t_11, __pyx_t_12);
-          goto __pyx_L7_try_return;
-          __pyx_L20_try_end:;
-        }
-      }
-      __pyx_L12:;
+            __Pyx_XGIVEREF(__pyx_t_15);
+            __Pyx_XGIVEREF(__pyx_t_16);
+            __Pyx_XGIVEREF(__pyx_t_17);
+            __Pyx_ExceptionReset(__pyx_t_15, __pyx_t_16, __pyx_t_17);
+            goto __pyx_L3_error;
+            __pyx_L32_try_return:;
+            __Pyx_XGIVEREF(__pyx_t_15);
+            __Pyx_XGIVEREF(__pyx_t_16);
+            __Pyx_XGIVEREF(__pyx_t_17);
+            __Pyx_ExceptionReset(__pyx_t_15, __pyx_t_16, __pyx_t_17);
+            goto __pyx_L7_try_return;
+            __pyx_L31_except_return:;
+            __Pyx_XGIVEREF(__pyx_t_15);
+            __Pyx_XGIVEREF(__pyx_t_16);
+            __Pyx_XGIVEREF(__pyx_t_17);
+            __Pyx_ExceptionReset(__pyx_t_15, __pyx_t_16, __pyx_t_17);
+            goto __pyx_L7_try_return;
+            __pyx_L33_try_end:;
+          }
 
-      /* "assistant.py":279
+          /* "assistant.py":392
+ *             # > assistant
+ *             # Start an interactive assistant session
+ *             if not is_terminal_simated:             # <<<<<<<<<<<<<<
+ *                 is_speech_autorized = True if checkIfProcessRunning('think') else False
+ *                 spinner = Halo(spinner='dots')
+ */
+          goto __pyx_L23;
+        }
+
+        /* "assistant.py":469
+ *             else:
+ *                 # If you end up here you are trying to access an interactive session without an interactive terminal
+ *                 print("Assistant: Interactive session has been disabled since terminal emulator is simulated.")             # <<<<<<<<<<<<<<
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")
+ *                 print("")
+ */
+        /*else*/ {
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__23, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 469, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":470
+ *                 # If you end up here you are trying to access an interactive session without an interactive terminal
+ *                 print("Assistant: Interactive session has been disabled since terminal emulator is simulated.")
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")             # <<<<<<<<<<<<<<
+ *                 print("")
+ *                 print("Assistant: Either you don't know what you are doing.")
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__24, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 470, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":471
+ *                 print("Assistant: Interactive session has been disabled since terminal emulator is simulated.")
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")
+ *                 print("")             # <<<<<<<<<<<<<<
+ *                 print("Assistant: Either you don't know what you are doing.")
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__9, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 471, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":472
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")
+ *                 print("")
+ *                 print("Assistant: Either you don't know what you are doing.")             # <<<<<<<<<<<<<<
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")
+ *                 print("")
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__25, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 472, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":473
+ *                 print("")
+ *                 print("Assistant: Either you don't know what you are doing.")
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")             # <<<<<<<<<<<<<<
+ *                 print("")
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__26, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 473, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":474
+ *                 print("Assistant: Either you don't know what you are doing.")
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")
+ *                 print("")             # <<<<<<<<<<<<<<
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__9, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 474, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":475
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")
+ *                 print("")
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")             # <<<<<<<<<<<<<<
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__27, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 475, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":476
+ *                 print("")
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")             # <<<<<<<<<<<<<<
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")
+ * 
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__28, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 476, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+
+          /* "assistant.py":477
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")             # <<<<<<<<<<<<<<
+ * 
+ *     except Exception as err:
+ */
+          __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__29, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 477, __pyx_L3_error)
+          __Pyx_GOTREF(__pyx_t_8);
+          __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        }
+        __pyx_L23:;
+      }
+      __pyx_L13:;
+
+      /* "assistant.py":323
  * 
  * def main(ARGS):
  *     try:             # <<<<<<<<<<<<<<
- *         if ARGS.host:
- *             HOST = ARGS.host
+ *         if ARGS.autorize_speech:
+ *             is_speech_autorized = ARGS.autorize_speech
  */
     }
     __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
@@ -8560,43 +11634,43 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
     __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
     goto __pyx_L8_try_end;
     __pyx_L3_error:;
-    __Pyx_XDECREF(__pyx_t_13); __pyx_t_13 = 0;
-    __Pyx_XDECREF(__pyx_t_15); __pyx_t_15 = 0;
+    __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+    __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
     __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
     __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
+    __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-    __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
 
-    /* "assistant.py":363
- * 
+    /* "assistant.py":479
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")
  * 
  *     except Exception as err:             # <<<<<<<<<<<<<<
  *         print("Error in main")
  *         raise err
  */
-    __pyx_t_18 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
-    if (__pyx_t_18) {
+    __pyx_t_11 = __Pyx_PyErr_ExceptionMatches(((PyObject *)(&((PyTypeObject*)PyExc_Exception)[0])));
+    if (__pyx_t_11) {
       __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
-      if (__Pyx_GetException(&__pyx_t_13, &__pyx_t_15, &__pyx_t_9) < 0) __PYX_ERR(0, 363, __pyx_L5_except_error)
-      __Pyx_GOTREF(__pyx_t_13);
-      __Pyx_GOTREF(__pyx_t_15);
-      __Pyx_GOTREF(__pyx_t_9);
-      __Pyx_INCREF(__pyx_t_15);
-      __pyx_v_err = __pyx_t_15;
+      if (__Pyx_GetException(&__pyx_t_8, &__pyx_t_12, &__pyx_t_6) < 0) __PYX_ERR(0, 479, __pyx_L5_except_error)
+      __Pyx_GOTREF(__pyx_t_8);
+      __Pyx_GOTREF(__pyx_t_12);
+      __Pyx_GOTREF(__pyx_t_6);
+      __Pyx_INCREF(__pyx_t_12);
+      __pyx_v_err = __pyx_t_12;
       /*try:*/ {
 
-        /* "assistant.py":364
+        /* "assistant.py":480
  * 
  *     except Exception as err:
  *         print("Error in main")             # <<<<<<<<<<<<<<
  *         raise err
  * 
  */
-        __pyx_t_8 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__21, NULL); if (unlikely(!__pyx_t_8)) __PYX_ERR(0, 364, __pyx_L58_error)
-        __Pyx_GOTREF(__pyx_t_8);
-        __Pyx_DECREF(__pyx_t_8); __pyx_t_8 = 0;
+        __pyx_t_4 = __Pyx_PyObject_Call(__pyx_builtin_print, __pyx_tuple__30, NULL); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 480, __pyx_L114_error)
+        __Pyx_GOTREF(__pyx_t_4);
+        __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-        /* "assistant.py":365
+        /* "assistant.py":481
  *     except Exception as err:
  *         print("Error in main")
  *         raise err             # <<<<<<<<<<<<<<
@@ -8604,50 +11678,50 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
  * 
  */
         __Pyx_Raise(__pyx_v_err, 0, 0, 0);
-        __PYX_ERR(0, 365, __pyx_L58_error)
+        __PYX_ERR(0, 481, __pyx_L114_error)
       }
 
-      /* "assistant.py":363
- * 
+      /* "assistant.py":479
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")
  * 
  *     except Exception as err:             # <<<<<<<<<<<<<<
  *         print("Error in main")
  *         raise err
  */
       /*finally:*/ {
-        __pyx_L58_error:;
+        __pyx_L114_error:;
         /*exception exit:*/{
           __Pyx_PyThreadState_declare
           __Pyx_PyThreadState_assign
-          __pyx_t_12 = 0; __pyx_t_11 = 0; __pyx_t_10 = 0; __pyx_t_24 = 0; __pyx_t_23 = 0; __pyx_t_22 = 0;
+          __pyx_t_17 = 0; __pyx_t_16 = 0; __pyx_t_15 = 0; __pyx_t_26 = 0; __pyx_t_27 = 0; __pyx_t_28 = 0;
+          __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
           __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
-          __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
-          __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-          if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_24, &__pyx_t_23, &__pyx_t_22);
-          if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_12, &__pyx_t_11, &__pyx_t_10) < 0)) __Pyx_ErrFetch(&__pyx_t_12, &__pyx_t_11, &__pyx_t_10);
-          __Pyx_XGOTREF(__pyx_t_12);
-          __Pyx_XGOTREF(__pyx_t_11);
-          __Pyx_XGOTREF(__pyx_t_10);
-          __Pyx_XGOTREF(__pyx_t_24);
-          __Pyx_XGOTREF(__pyx_t_23);
-          __Pyx_XGOTREF(__pyx_t_22);
-          __pyx_t_18 = __pyx_lineno; __pyx_t_14 = __pyx_clineno; __pyx_t_25 = __pyx_filename;
+          __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+          if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_26, &__pyx_t_27, &__pyx_t_28);
+          if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_17, &__pyx_t_16, &__pyx_t_15) < 0)) __Pyx_ErrFetch(&__pyx_t_17, &__pyx_t_16, &__pyx_t_15);
+          __Pyx_XGOTREF(__pyx_t_17);
+          __Pyx_XGOTREF(__pyx_t_16);
+          __Pyx_XGOTREF(__pyx_t_15);
+          __Pyx_XGOTREF(__pyx_t_26);
+          __Pyx_XGOTREF(__pyx_t_27);
+          __Pyx_XGOTREF(__pyx_t_28);
+          __pyx_t_11 = __pyx_lineno; __pyx_t_21 = __pyx_clineno; __pyx_t_30 = __pyx_filename;
           {
             __Pyx_DECREF(__pyx_v_err);
             __pyx_v_err = NULL;
           }
           if (PY_MAJOR_VERSION >= 3) {
-            __Pyx_XGIVEREF(__pyx_t_24);
-            __Pyx_XGIVEREF(__pyx_t_23);
-            __Pyx_XGIVEREF(__pyx_t_22);
-            __Pyx_ExceptionReset(__pyx_t_24, __pyx_t_23, __pyx_t_22);
+            __Pyx_XGIVEREF(__pyx_t_26);
+            __Pyx_XGIVEREF(__pyx_t_27);
+            __Pyx_XGIVEREF(__pyx_t_28);
+            __Pyx_ExceptionReset(__pyx_t_26, __pyx_t_27, __pyx_t_28);
           }
-          __Pyx_XGIVEREF(__pyx_t_12);
-          __Pyx_XGIVEREF(__pyx_t_11);
-          __Pyx_XGIVEREF(__pyx_t_10);
-          __Pyx_ErrRestore(__pyx_t_12, __pyx_t_11, __pyx_t_10);
-          __pyx_t_12 = 0; __pyx_t_11 = 0; __pyx_t_10 = 0; __pyx_t_24 = 0; __pyx_t_23 = 0; __pyx_t_22 = 0;
-          __pyx_lineno = __pyx_t_18; __pyx_clineno = __pyx_t_14; __pyx_filename = __pyx_t_25;
+          __Pyx_XGIVEREF(__pyx_t_17);
+          __Pyx_XGIVEREF(__pyx_t_16);
+          __Pyx_XGIVEREF(__pyx_t_15);
+          __Pyx_ErrRestore(__pyx_t_17, __pyx_t_16, __pyx_t_15);
+          __pyx_t_17 = 0; __pyx_t_16 = 0; __pyx_t_15 = 0; __pyx_t_26 = 0; __pyx_t_27 = 0; __pyx_t_28 = 0;
+          __pyx_lineno = __pyx_t_11; __pyx_clineno = __pyx_t_21; __pyx_filename = __pyx_t_30;
           goto __pyx_L5_except_error;
         }
       }
@@ -8655,12 +11729,12 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
     goto __pyx_L5_except_error;
     __pyx_L5_except_error:;
 
-    /* "assistant.py":279
+    /* "assistant.py":323
  * 
  * def main(ARGS):
  *     try:             # <<<<<<<<<<<<<<
- *         if ARGS.host:
- *             HOST = ARGS.host
+ *         if ARGS.autorize_speech:
+ *             is_speech_autorized = ARGS.autorize_speech
  */
     __Pyx_XGIVEREF(__pyx_t_1);
     __Pyx_XGIVEREF(__pyx_t_2);
@@ -8676,12 +11750,12 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
     __pyx_L8_try_end:;
   }
 
-  /* "assistant.py":278
- *         raise e
+  /* "assistant.py":322
+ *     return text
  * 
  * def main(ARGS):             # <<<<<<<<<<<<<<
  *     try:
- *         if ARGS.host:
+ *         if ARGS.autorize_speech:
  */
 
   /* function exit code */
@@ -8690,25 +11764,29 @@ static PyObject *__pyx_pf_9assistant_34main(CYTHON_UNUSED PyObject *__pyx_self, 
   __pyx_L1_error:;
   __Pyx_XDECREF(__pyx_t_4);
   __Pyx_XDECREF(__pyx_t_6);
+  __Pyx_XDECREF(__pyx_t_7);
   __Pyx_XDECREF(__pyx_t_8);
-  __Pyx_XDECREF(__pyx_t_9);
-  __Pyx_XDECREF(__pyx_t_13);
-  __Pyx_XDECREF(__pyx_t_15);
+  __Pyx_XDECREF(__pyx_t_10);
+  __Pyx_XDECREF(__pyx_t_12);
   __Pyx_AddTraceback("assistant.main", __pyx_clineno, __pyx_lineno, __pyx_filename);
   __pyx_r = NULL;
   __pyx_L0:;
+  __Pyx_XDECREF(__pyx_v_is_speech_autorized);
   __Pyx_XDECREF(__pyx_v_HOST);
   __Pyx_XDECREF(__pyx_v_PORT);
   __Pyx_XDECREF(__pyx_v__text);
   __Pyx_XDECREF(__pyx_v__t);
   __Pyx_XDECREF(__pyx_v_s);
   __Pyx_XDECREF(__pyx_v_query);
-  __Pyx_XDECREF(__pyx_v_history);
-  __Pyx_XDECREF(__pyx_v_conversation);
   __Pyx_XDECREF(__pyx_v_req);
   __Pyx_XDECREF(__pyx_v_req_b);
   __Pyx_XDECREF(__pyx_v_r);
   __Pyx_XDECREF(__pyx_v_response);
+  __Pyx_XDECREF(__pyx_v_spinner);
+  __Pyx_XDECREF(__pyx_v_current_conv);
+  __Pyx_XDECREF(__pyx_v_history);
+  __Pyx_XDECREF(__pyx_v_conversation);
+  __Pyx_XDECREF(__pyx_v_ae);
   __Pyx_XDECREF(__pyx_v_q);
   __Pyx_XDECREF(__pyx_v_e);
   __Pyx_XDECREF(__pyx_v_err);
@@ -8875,22 +11953,29 @@ static struct PyModuleDef __pyx_moduledef = {
 static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_kp_u_0476D0, __pyx_k_0476D0, sizeof(__pyx_k_0476D0), 0, 1, 0, 0},
   {&__pyx_kp_u_0_00, __pyx_k_0_00, sizeof(__pyx_k_0_00), 0, 1, 0, 0},
+  {&__pyx_kp_u_A, __pyx_k_A, sizeof(__pyx_k_A), 0, 1, 0, 0},
   {&__pyx_n_s_AF_INET, __pyx_k_AF_INET, sizeof(__pyx_k_AF_INET), 0, 0, 1, 1},
   {&__pyx_n_s_AGENT_NAME, __pyx_k_AGENT_NAME, sizeof(__pyx_k_AGENT_NAME), 0, 0, 1, 1},
   {&__pyx_n_s_ARGS, __pyx_k_ARGS, sizeof(__pyx_k_ARGS), 0, 0, 1, 1},
+  {&__pyx_n_u_ASSISTANT_ALLOWED_LISTENING, __pyx_k_ASSISTANT_ALLOWED_LISTENING, sizeof(__pyx_k_ASSISTANT_ALLOWED_LISTENING), 0, 1, 0, 1},
+  {&__pyx_n_s_AccessDenied, __pyx_k_AccessDenied, sizeof(__pyx_k_AccessDenied), 0, 0, 1, 1},
   {&__pyx_kp_u_Answer_server_address, __pyx_k_Answer_server_address, sizeof(__pyx_k_Answer_server_address), 0, 1, 0, 0},
   {&__pyx_kp_u_Answer_server_port, __pyx_k_Answer_server_port, sizeof(__pyx_k_Answer_server_port), 0, 1, 0, 0},
   {&__pyx_n_s_ArgumentParser, __pyx_k_ArgumentParser, sizeof(__pyx_k_ArgumentParser), 0, 0, 1, 1},
+  {&__pyx_n_s_AssertionError, __pyx_k_AssertionError, sizeof(__pyx_k_AssertionError), 0, 0, 1, 1},
   {&__pyx_n_u_Assistant, __pyx_k_Assistant, sizeof(__pyx_k_Assistant), 0, 1, 0, 1},
+  {&__pyx_kp_u_Assistant_Either_you_don_t_know, __pyx_k_Assistant_Either_you_don_t_know, sizeof(__pyx_k_Assistant_Either_you_don_t_know), 0, 1, 0, 0},
+  {&__pyx_kp_u_Assistant_Interactive_session_ha, __pyx_k_Assistant_Interactive_session_ha, sizeof(__pyx_k_Assistant_Interactive_session_ha), 0, 1, 0, 0},
+  {&__pyx_kp_u_Assistant_Or_you_know_exactly_wh, __pyx_k_Assistant_Or_you_know_exactly_wh, sizeof(__pyx_k_Assistant_Or_you_know_exactly_wh), 0, 1, 0, 0},
+  {&__pyx_n_s_AudioSegment, __pyx_k_AudioSegment, sizeof(__pyx_k_AudioSegment), 0, 0, 1, 1},
   {&__pyx_n_s_AutoSuggestFromHistory, __pyx_k_AutoSuggestFromHistory, sizeof(__pyx_k_AutoSuggestFromHistory), 0, 0, 1, 1},
   {&__pyx_kp_u_Bash_Never_eared_of_it, __pyx_k_Bash_Never_eared_of_it, sizeof(__pyx_k_Bash_Never_eared_of_it), 0, 1, 0, 0},
+  {&__pyx_kp_u_Bonjour_Ravis_de_vous_revoir_si, __pyx_k_Bonjour_Ravis_de_vous_revoir_si, sizeof(__pyx_k_Bonjour_Ravis_de_vous_revoir_si), 0, 1, 0, 0},
   {&__pyx_n_s_CONV, __pyx_k_CONV, sizeof(__pyx_k_CONV), 0, 0, 1, 1},
   {&__pyx_n_s_CompleteStyle, __pyx_k_CompleteStyle, sizeof(__pyx_k_CompleteStyle), 0, 0, 1, 1},
   {&__pyx_kp_u_Error_in_journalize, __pyx_k_Error_in_journalize, sizeof(__pyx_k_Error_in_journalize), 0, 1, 0, 0},
   {&__pyx_kp_u_Error_in_main, __pyx_k_Error_in_main, sizeof(__pyx_k_Error_in_main), 0, 1, 0, 0},
   {&__pyx_kp_u_Error_while_interactive_session, __pyx_k_Error_while_interactive_session, sizeof(__pyx_k_Error_while_interactive_session), 0, 1, 0, 0},
-  {&__pyx_kp_u_Exception_code_1, __pyx_k_Exception_code_1, sizeof(__pyx_k_Exception_code_1), 0, 1, 0, 0},
-  {&__pyx_kp_u_Exception_code_2, __pyx_k_Exception_code_2, sizeof(__pyx_k_Exception_code_2), 0, 1, 0, 0},
   {&__pyx_n_s_FileHistory, __pyx_k_FileHistory, sizeof(__pyx_k_FileHistory), 0, 0, 1, 1},
   {&__pyx_kp_u_Force_assistant_to_read_commands, __pyx_k_Force_assistant_to_read_commands, sizeof(__pyx_k_Force_assistant_to_read_commands), 0, 1, 0, 0},
   {&__pyx_n_s_FuzzyWordCompleter, __pyx_k_FuzzyWordCompleter, sizeof(__pyx_k_FuzzyWordCompleter), 0, 0, 1, 1},
@@ -8903,47 +11988,63 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_HOME, __pyx_k_HOME, sizeof(__pyx_k_HOME), 0, 0, 1, 1},
   {&__pyx_n_s_HOST, __pyx_k_HOST, sizeof(__pyx_k_HOST), 0, 0, 1, 1},
   {&__pyx_n_s_HTML, __pyx_k_HTML, sizeof(__pyx_k_HTML), 0, 0, 1, 1},
-  {&__pyx_kp_u_Hi, __pyx_k_Hi, sizeof(__pyx_k_Hi), 0, 1, 0, 0},
+  {&__pyx_n_s_Halo, __pyx_k_Halo, sizeof(__pyx_k_Halo), 0, 0, 1, 1},
   {&__pyx_n_s_I18N, __pyx_k_I18N, sizeof(__pyx_k_I18N), 0, 0, 1, 1},
+  {&__pyx_kp_u_If_this_is_your_case_try_using_t, __pyx_k_If_this_is_your_case_try_using_t, sizeof(__pyx_k_If_this_is_your_case_try_using_t), 0, 1, 0, 0},
+  {&__pyx_kp_u_In_which_case_I_recommend_you_op, __pyx_k_In_which_case_I_recommend_you_op, sizeof(__pyx_k_In_which_case_I_recommend_you_op), 0, 1, 0, 0},
   {&__pyx_n_s_KeyboardInterrupt, __pyx_k_KeyboardInterrupt, sizeof(__pyx_k_KeyboardInterrupt), 0, 0, 1, 1},
+  {&__pyx_n_u_L, __pyx_k_L, sizeof(__pyx_k_L), 0, 1, 0, 1},
   {&__pyx_n_s_L10N, __pyx_k_L10N, sizeof(__pyx_k_L10N), 0, 0, 1, 1},
   {&__pyx_n_u_LANG, __pyx_k_LANG, sizeof(__pyx_k_LANG), 0, 1, 0, 1},
   {&__pyx_n_s_LOGNAME, __pyx_k_LOGNAME, sizeof(__pyx_k_LOGNAME), 0, 0, 1, 1},
   {&__pyx_n_u_LOGNAME, __pyx_k_LOGNAME, sizeof(__pyx_k_LOGNAME), 0, 1, 0, 1},
+  {&__pyx_n_s_NoSuchProcess, __pyx_k_NoSuchProcess, sizeof(__pyx_k_NoSuchProcess), 0, 0, 1, 1},
+  {&__pyx_n_s_OSError, __pyx_k_OSError, sizeof(__pyx_k_OSError), 0, 0, 1, 1},
+  {&__pyx_kp_u_OSError_Errno_25_Inappropriate_i, __pyx_k_OSError_Errno_25_Inappropriate_i, sizeof(__pyx_k_OSError_Errno_25_Inappropriate_i), 0, 1, 0, 0},
+  {&__pyx_kp_u_Output_version_information_and_e, __pyx_k_Output_version_information_and_e, sizeof(__pyx_k_Output_version_information_and_e), 0, 1, 0, 0},
   {&__pyx_n_s_PORT, __pyx_k_PORT, sizeof(__pyx_k_PORT), 0, 0, 1, 1},
   {&__pyx_n_s_PWD, __pyx_k_PWD, sizeof(__pyx_k_PWD), 0, 0, 1, 1},
   {&__pyx_n_u_PWD, __pyx_k_PWD, sizeof(__pyx_k_PWD), 0, 1, 0, 1},
   {&__pyx_n_s_PromptSession, __pyx_k_PromptSession, sizeof(__pyx_k_PromptSession), 0, 0, 1, 1},
   {&__pyx_n_u_Q, __pyx_k_Q, sizeof(__pyx_k_Q), 0, 1, 0, 1},
+  {&__pyx_kp_u_Q_uit_Toogle_S_peech_Services_T, __pyx_k_Q_uit_Toogle_S_peech_Services_T, sizeof(__pyx_k_Q_uit_Toogle_S_peech_Services_T), 0, 1, 0, 0},
   {&__pyx_n_s_READLINE_LIKE, __pyx_k_READLINE_LIKE, sizeof(__pyx_k_READLINE_LIKE), 0, 0, 1, 1},
+  {&__pyx_n_u_S, __pyx_k_S, sizeof(__pyx_k_S), 0, 1, 0, 1},
   {&__pyx_n_s_SOCK_STREAM, __pyx_k_SOCK_STREAM, sizeof(__pyx_k_SOCK_STREAM), 0, 0, 1, 1},
   {&__pyx_n_s_STYLE, __pyx_k_STYLE, sizeof(__pyx_k_STYLE), 0, 0, 1, 1},
+  {&__pyx_kp_u_S_2, __pyx_k_S_2, sizeof(__pyx_k_S_2), 0, 1, 0, 0},
   {&__pyx_kp_u_Standard_input_is_not_yet_accept, __pyx_k_Standard_input_is_not_yet_accept, sizeof(__pyx_k_Standard_input_is_not_yet_accept), 0, 1, 0, 0},
   {&__pyx_kp_u_Start_an_interactive_assistant_s, __pyx_k_Start_an_interactive_assistant_s, sizeof(__pyx_k_Start_an_interactive_assistant_s), 0, 1, 0, 0},
   {&__pyx_n_s_Style, __pyx_k_Style, sizeof(__pyx_k_Style), 0, 0, 1, 1},
   {&__pyx_kp_u_Tell_assistant_to_run_a_script_w, __pyx_k_Tell_assistant_to_run_a_script_w, sizeof(__pyx_k_Tell_assistant_to_run_a_script_w), 0, 1, 0, 0},
+  {&__pyx_kp_u_This_helps_Assistant_to_know_if, __pyx_k_This_helps_Assistant_to_know_if, sizeof(__pyx_k_This_helps_Assistant_to_know_if), 0, 1, 0, 0},
+  {&__pyx_kp_u_This_helps_Assistant_to_know_tha, __pyx_k_This_helps_Assistant_to_know_tha, sizeof(__pyx_k_This_helps_Assistant_to_know_tha), 0, 1, 0, 0},
   {&__pyx_n_s_USERNAME, __pyx_k_USERNAME, sizeof(__pyx_k_USERNAME), 0, 0, 1, 1},
   {&__pyx_n_u_USERNAME, __pyx_k_USERNAME, sizeof(__pyx_k_USERNAME), 0, 1, 0, 1},
   {&__pyx_n_u_Unknown, __pyx_k_Unknown, sizeof(__pyx_k_Unknown), 0, 1, 0, 1},
   {&__pyx_kp_u_Vous_utilisez_Assistant_version, __pyx_k_Vous_utilisez_Assistant_version, sizeof(__pyx_k_Vous_utilisez_Assistant_version), 0, 1, 0, 0},
   {&__pyx_n_s_WIDTH, __pyx_k_WIDTH, sizeof(__pyx_k_WIDTH), 0, 0, 1, 1},
+  {&__pyx_kp_u_You_can_now_type_something, __pyx_k_You_can_now_type_something, sizeof(__pyx_k_You_can_now_type_something), 0, 1, 0, 0},
+  {&__pyx_n_s_ZombieProcess, __pyx_k_ZombieProcess, sizeof(__pyx_k_ZombieProcess), 0, 0, 1, 1},
   {&__pyx_kp_u__10, __pyx_k__10, sizeof(__pyx_k__10), 0, 1, 0, 0},
   {&__pyx_kp_u__11, __pyx_k__11, sizeof(__pyx_k__11), 0, 1, 0, 0},
-  {&__pyx_kp_u__12, __pyx_k__12, sizeof(__pyx_k__12), 0, 1, 0, 0},
   {&__pyx_kp_u__13, __pyx_k__13, sizeof(__pyx_k__13), 0, 1, 0, 0},
   {&__pyx_kp_u__14, __pyx_k__14, sizeof(__pyx_k__14), 0, 1, 0, 0},
+  {&__pyx_n_u__15, __pyx_k__15, sizeof(__pyx_k__15), 0, 1, 0, 1},
+  {&__pyx_kp_u__16, __pyx_k__16, sizeof(__pyx_k__16), 0, 1, 0, 0},
+  {&__pyx_kp_u__17, __pyx_k__17, sizeof(__pyx_k__17), 0, 1, 0, 0},
   {&__pyx_kp_u__2, __pyx_k__2, sizeof(__pyx_k__2), 0, 1, 0, 0},
-  {&__pyx_kp_u__22, __pyx_k__22, sizeof(__pyx_k__22), 0, 1, 0, 0},
   {&__pyx_n_u__3, __pyx_k__3, sizeof(__pyx_k__3), 0, 1, 0, 1},
+  {&__pyx_kp_u__31, __pyx_k__31, sizeof(__pyx_k__31), 0, 1, 0, 0},
   {&__pyx_kp_u__6, __pyx_k__6, sizeof(__pyx_k__6), 0, 1, 0, 0},
-  {&__pyx_kp_u__68, __pyx_k__68, sizeof(__pyx_k__68), 0, 1, 0, 0},
   {&__pyx_kp_u__7, __pyx_k__7, sizeof(__pyx_k__7), 0, 1, 0, 0},
+  {&__pyx_kp_u__86, __pyx_k__86, sizeof(__pyx_k__86), 0, 1, 0, 0},
   {&__pyx_kp_u_aaaaaa_bold, __pyx_k_aaaaaa_bold, sizeof(__pyx_k_aaaaaa_bold), 0, 1, 0, 0},
   {&__pyx_n_s_action, __pyx_k_action, sizeof(__pyx_k_action), 0, 0, 1, 1},
   {&__pyx_n_s_add_argument, __pyx_k_add_argument, sizeof(__pyx_k_add_argument), 0, 0, 1, 1},
+  {&__pyx_n_s_ae, __pyx_k_ae, sizeof(__pyx_k_ae), 0, 0, 1, 1},
   {&__pyx_n_s_agent_say, __pyx_k_agent_say, sizeof(__pyx_k_agent_say), 0, 0, 1, 1},
   {&__pyx_n_u_answer, __pyx_k_answer, sizeof(__pyx_k_answer), 0, 1, 0, 1},
-  {&__pyx_n_u_anymous, __pyx_k_anymous, sizeof(__pyx_k_anymous), 0, 1, 0, 1},
   {&__pyx_n_u_anymus, __pyx_k_anymus, sizeof(__pyx_k_anymus), 0, 1, 0, 1},
   {&__pyx_n_s_append, __pyx_k_append, sizeof(__pyx_k_append), 0, 0, 1, 1},
   {&__pyx_n_s_argparse, __pyx_k_argparse, sizeof(__pyx_k_argparse), 0, 0, 1, 1},
@@ -8953,12 +12054,19 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_kp_u_assistant_history_pkl, __pyx_k_assistant_history_pkl, sizeof(__pyx_k_assistant_history_pkl), 0, 1, 0, 0},
   {&__pyx_kp_s_assistant_py, __pyx_k_assistant_py, sizeof(__pyx_k_assistant_py), 0, 0, 1, 0},
   {&__pyx_n_s_auto_suggest, __pyx_k_auto_suggest, sizeof(__pyx_k_auto_suggest), 0, 0, 1, 1},
+  {&__pyx_n_s_autorize_speech, __pyx_k_autorize_speech, sizeof(__pyx_k_autorize_speech), 0, 0, 1, 1},
+  {&__pyx_kp_u_autorize_speech_2, __pyx_k_autorize_speech_2, sizeof(__pyx_k_autorize_speech_2), 0, 1, 0, 0},
+  {&__pyx_kp_u_bottom_toolbar, __pyx_k_bottom_toolbar, sizeof(__pyx_k_bottom_toolbar), 0, 1, 0, 0},
+  {&__pyx_kp_u_bottom_toolbar_2, __pyx_k_bottom_toolbar_2, sizeof(__pyx_k_bottom_toolbar_2), 0, 1, 0, 0},
+  {&__pyx_n_s_bottom_toolbar_3, __pyx_k_bottom_toolbar_3, sizeof(__pyx_k_bottom_toolbar_3), 0, 0, 1, 1},
+  {&__pyx_n_u_bottom_toolbar_3, __pyx_k_bottom_toolbar_3, sizeof(__pyx_k_bottom_toolbar_3), 0, 1, 0, 1},
   {&__pyx_kp_u_c, __pyx_k_c, sizeof(__pyx_k_c), 0, 1, 0, 0},
   {&__pyx_n_s_center, __pyx_k_center, sizeof(__pyx_k_center), 0, 0, 1, 1},
   {&__pyx_n_s_centered, __pyx_k_centered, sizeof(__pyx_k_centered), 0, 0, 1, 1},
   {&__pyx_n_s_centered_string_lines, __pyx_k_centered_string_lines, sizeof(__pyx_k_centered_string_lines), 0, 0, 1, 1},
   {&__pyx_n_s_character, __pyx_k_character, sizeof(__pyx_k_character), 0, 0, 1, 1},
   {&__pyx_n_u_character, __pyx_k_character, sizeof(__pyx_k_character), 0, 1, 0, 1},
+  {&__pyx_n_s_checkIfProcessRunning, __pyx_k_checkIfProcessRunning, sizeof(__pyx_k_checkIfProcessRunning), 0, 0, 1, 1},
   {&__pyx_n_s_clear, __pyx_k_clear, sizeof(__pyx_k_clear), 0, 0, 1, 1},
   {&__pyx_n_u_clear, __pyx_k_clear, sizeof(__pyx_k_clear), 0, 1, 0, 1},
   {&__pyx_kp_u_clear_all, __pyx_k_clear_all, sizeof(__pyx_k_clear_all), 0, 1, 0, 0},
@@ -8973,22 +12081,29 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_completer, __pyx_k_completer, sizeof(__pyx_k_completer), 0, 0, 1, 1},
   {&__pyx_n_s_completer_list, __pyx_k_completer_list, sizeof(__pyx_k_completer_list), 0, 0, 1, 1},
   {&__pyx_n_s_completer_meta_dict, __pyx_k_completer_meta_dict, sizeof(__pyx_k_completer_meta_dict), 0, 0, 1, 1},
+  {&__pyx_n_u_confidence, __pyx_k_confidence, sizeof(__pyx_k_confidence), 0, 1, 0, 1},
   {&__pyx_n_s_confirm, __pyx_k_confirm, sizeof(__pyx_k_confirm), 0, 0, 1, 1},
   {&__pyx_n_s_connect, __pyx_k_connect, sizeof(__pyx_k_connect), 0, 0, 1, 1},
   {&__pyx_n_s_context, __pyx_k_context, sizeof(__pyx_k_context), 0, 0, 1, 1},
   {&__pyx_n_u_context, __pyx_k_context, sizeof(__pyx_k_context), 0, 1, 0, 1},
   {&__pyx_n_s_conversation, __pyx_k_conversation, sizeof(__pyx_k_conversation), 0, 0, 1, 1},
   {&__pyx_n_u_credential, __pyx_k_credential, sizeof(__pyx_k_credential), 0, 1, 0, 1},
+  {&__pyx_n_s_current_conv, __pyx_k_current_conv, sizeof(__pyx_k_current_conv), 0, 0, 1, 1},
   {&__pyx_n_s_current_conversation, __pyx_k_current_conversation, sizeof(__pyx_k_current_conversation), 0, 0, 1, 1},
-  {&__pyx_kp_u_darkgrey_Q_uit_You_can_now_type, __pyx_k_darkgrey_Q_uit_You_can_now_type, sizeof(__pyx_k_darkgrey_Q_uit_You_can_now_type), 0, 1, 0, 0},
+  {&__pyx_kp_u_darkgrey, __pyx_k_darkgrey, sizeof(__pyx_k_darkgrey), 0, 1, 0, 0},
+  {&__pyx_kp_u_darkgrey_2, __pyx_k_darkgrey_2, sizeof(__pyx_k_darkgrey_2), 0, 1, 0, 0},
   {&__pyx_n_s_datetime, __pyx_k_datetime, sizeof(__pyx_k_datetime), 0, 0, 1, 1},
+  {&__pyx_n_s_decode, __pyx_k_decode, sizeof(__pyx_k_decode), 0, 0, 1, 1},
   {&__pyx_n_s_default, __pyx_k_default, sizeof(__pyx_k_default), 0, 0, 1, 1},
   {&__pyx_n_s_description, __pyx_k_description, sizeof(__pyx_k_description), 0, 0, 1, 1},
   {&__pyx_n_s_disable_interpretation, __pyx_k_disable_interpretation, sizeof(__pyx_k_disable_interpretation), 0, 0, 1, 1},
+  {&__pyx_n_u_dots, __pyx_k_dots, sizeof(__pyx_k_dots), 0, 1, 0, 1},
   {&__pyx_n_s_dump, __pyx_k_dump, sizeof(__pyx_k_dump), 0, 0, 1, 1},
   {&__pyx_n_s_dump_history, __pyx_k_dump_history, sizeof(__pyx_k_dump_history), 0, 0, 1, 1},
   {&__pyx_n_s_dumps, __pyx_k_dumps, sizeof(__pyx_k_dumps), 0, 0, 1, 1},
   {&__pyx_n_s_e, __pyx_k_e, sizeof(__pyx_k_e), 0, 0, 1, 1},
+  {&__pyx_kp_u_e_g_assistant_c_Thanks_for_the, __pyx_k_e_g_assistant_c_Thanks_for_the, sizeof(__pyx_k_e_g_assistant_c_Thanks_for_the), 0, 1, 0, 0},
+  {&__pyx_n_u_ear, __pyx_k_ear, sizeof(__pyx_k_ear), 0, 1, 0, 1},
   {&__pyx_n_u_en, __pyx_k_en, sizeof(__pyx_k_en), 0, 1, 0, 1},
   {&__pyx_kp_u_en_EN_UTF_8, __pyx_k_en_EN_UTF_8, sizeof(__pyx_k_en_EN_UTF_8), 0, 1, 0, 0},
   {&__pyx_n_s_enable_history_search, __pyx_k_enable_history_search, sizeof(__pyx_k_enable_history_search), 0, 0, 1, 1},
@@ -9003,11 +12118,15 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_u_exit, __pyx_k_exit, sizeof(__pyx_k_exit), 0, 1, 0, 1},
   {&__pyx_n_s_exit_2, __pyx_k_exit_2, sizeof(__pyx_k_exit_2), 0, 0, 1, 1},
   {&__pyx_n_s_f, __pyx_k_f, sizeof(__pyx_k_f), 0, 0, 1, 1},
+  {&__pyx_n_u_false, __pyx_k_false, sizeof(__pyx_k_false), 0, 1, 0, 1},
   {&__pyx_n_s_fetch_conv_from_history, __pyx_k_fetch_conv_from_history, sizeof(__pyx_k_fetch_conv_from_history), 0, 0, 1, 1},
   {&__pyx_kp_u_ffffff_bold, __pyx_k_ffffff_bold, sizeof(__pyx_k_ffffff_bold), 0, 1, 0, 0},
+  {&__pyx_n_s_file, __pyx_k_file, sizeof(__pyx_k_file), 0, 0, 1, 1},
   {&__pyx_n_s_filename, __pyx_k_filename, sizeof(__pyx_k_filename), 0, 0, 1, 1},
   {&__pyx_n_s_fragment_list_width, __pyx_k_fragment_list_width, sizeof(__pyx_k_fragment_list_width), 0, 0, 1, 1},
   {&__pyx_n_s_from_dict, __pyx_k_from_dict, sizeof(__pyx_k_from_dict), 0, 0, 1, 1},
+  {&__pyx_n_s_from_wav, __pyx_k_from_wav, sizeof(__pyx_k_from_wav), 0, 0, 1, 1},
+  {&__pyx_n_s_functools, __pyx_k_functools, sizeof(__pyx_k_functools), 0, 0, 1, 1},
   {&__pyx_n_s_genexpr, __pyx_k_genexpr, sizeof(__pyx_k_genexpr), 0, 0, 1, 1},
   {&__pyx_n_s_get, __pyx_k_get, sizeof(__pyx_k_get), 0, 0, 1, 1},
   {&__pyx_n_s_get_app, __pyx_k_get_app, sizeof(__pyx_k_get_app), 0, 0, 1, 1},
@@ -9017,6 +12136,7 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_get_terminal_size, __pyx_k_get_terminal_size, sizeof(__pyx_k_get_terminal_size), 0, 0, 1, 1},
   {&__pyx_kp_u_grey, __pyx_k_grey, sizeof(__pyx_k_grey), 0, 1, 0, 0},
   {&__pyx_kp_u_grey_2, __pyx_k_grey_2, sizeof(__pyx_k_grey_2), 0, 1, 0, 0},
+  {&__pyx_n_s_halo, __pyx_k_halo, sizeof(__pyx_k_halo), 0, 0, 1, 1},
   {&__pyx_n_s_help, __pyx_k_help, sizeof(__pyx_k_help), 0, 0, 1, 1},
   {&__pyx_n_s_history, __pyx_k_history, sizeof(__pyx_k_history), 0, 0, 1, 1},
   {&__pyx_kp_u_history_2, __pyx_k_history_2, sizeof(__pyx_k_history_2), 0, 1, 0, 0},
@@ -9031,40 +12151,51 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_interactive_2, __pyx_k_interactive_2, sizeof(__pyx_k_interactive_2), 0, 0, 1, 1},
   {&__pyx_kp_u_interactive_3, __pyx_k_interactive_3, sizeof(__pyx_k_interactive_3), 0, 1, 0, 0},
   {&__pyx_n_s_is_created, __pyx_k_is_created, sizeof(__pyx_k_is_created), 0, 0, 1, 1},
+  {&__pyx_n_s_is_speech_autorized, __pyx_k_is_speech_autorized, sizeof(__pyx_k_is_speech_autorized), 0, 0, 1, 1},
+  {&__pyx_n_s_is_speech_recognition_enabled, __pyx_k_is_speech_recognition_enabled, sizeof(__pyx_k_is_speech_recognition_enabled), 0, 0, 1, 1},
+  {&__pyx_n_s_is_terminal_simated, __pyx_k_is_terminal_simated, sizeof(__pyx_k_is_terminal_simated), 0, 0, 1, 1},
   {&__pyx_n_s_journal_entry, __pyx_k_journal_entry, sizeof(__pyx_k_journal_entry), 0, 0, 1, 1},
   {&__pyx_n_s_journalize, __pyx_k_journalize, sizeof(__pyx_k_journalize), 0, 0, 1, 1},
   {&__pyx_n_s_json, __pyx_k_json, sizeof(__pyx_k_json), 0, 0, 1, 1},
-  {&__pyx_n_s_keybar, __pyx_k_keybar, sizeof(__pyx_k_keybar), 0, 0, 1, 1},
   {&__pyx_n_s_l, __pyx_k_l, sizeof(__pyx_k_l), 0, 0, 1, 1},
+  {&__pyx_n_u_l, __pyx_k_l, sizeof(__pyx_k_l), 0, 1, 0, 1},
   {&__pyx_n_u_lang, __pyx_k_lang, sizeof(__pyx_k_lang), 0, 1, 0, 1},
+  {&__pyx_n_s_language, __pyx_k_language, sizeof(__pyx_k_language), 0, 0, 1, 1},
   {&__pyx_n_s_last_converstation, __pyx_k_last_converstation, sizeof(__pyx_k_last_converstation), 0, 0, 1, 1},
   {&__pyx_n_s_last_timestamp, __pyx_k_last_timestamp, sizeof(__pyx_k_last_timestamp), 0, 0, 1, 1},
   {&__pyx_n_s_last_utterance, __pyx_k_last_utterance, sizeof(__pyx_k_last_utterance), 0, 0, 1, 1},
   {&__pyx_n_s_left_part, __pyx_k_left_part, sizeof(__pyx_k_left_part), 0, 0, 1, 1},
-  {&__pyx_kp_u_left_part_env_s_env_path_s_path, __pyx_k_left_part_env_s_env_path_s_path, sizeof(__pyx_k_left_part_env_s_env_path_s_path), 0, 1, 0, 0},
+  {&__pyx_kp_u_left_part_env_orange_orange_s_s, __pyx_k_left_part_env_orange_orange_s_s, sizeof(__pyx_k_left_part_env_orange_orange_s_s), 0, 1, 0, 0},
   {&__pyx_n_s_lines, __pyx_k_lines, sizeof(__pyx_k_lines), 0, 0, 1, 1},
   {&__pyx_n_s_load, __pyx_k_load, sizeof(__pyx_k_load), 0, 0, 1, 1},
   {&__pyx_n_s_load_history, __pyx_k_load_history, sizeof(__pyx_k_load_history), 0, 0, 1, 1},
   {&__pyx_n_s_loads, __pyx_k_loads, sizeof(__pyx_k_loads), 0, 0, 1, 1},
   {&__pyx_n_u_localhost, __pyx_k_localhost, sizeof(__pyx_k_localhost), 0, 1, 0, 1},
   {&__pyx_n_s_logging, __pyx_k_logging, sizeof(__pyx_k_logging), 0, 0, 1, 1},
+  {&__pyx_n_s_lower, __pyx_k_lower, sizeof(__pyx_k_lower), 0, 0, 1, 1},
   {&__pyx_n_s_main, __pyx_k_main, sizeof(__pyx_k_main), 0, 0, 1, 1},
   {&__pyx_n_u_main, __pyx_k_main, sizeof(__pyx_k_main), 0, 1, 0, 1},
   {&__pyx_n_s_main_2, __pyx_k_main_2, sizeof(__pyx_k_main_2), 0, 0, 1, 1},
+  {&__pyx_n_s_margin, __pyx_k_margin, sizeof(__pyx_k_margin), 0, 0, 1, 1},
+  {&__pyx_n_s_margin_2, __pyx_k_margin_2, sizeof(__pyx_k_margin_2), 0, 0, 1, 1},
   {&__pyx_n_s_merge_formatted_text, __pyx_k_merge_formatted_text, sizeof(__pyx_k_merge_formatted_text), 0, 0, 1, 1},
   {&__pyx_n_s_meta_dict, __pyx_k_meta_dict, sizeof(__pyx_k_meta_dict), 0, 0, 1, 1},
   {&__pyx_n_s_n, __pyx_k_n, sizeof(__pyx_k_n), 0, 0, 1, 1},
   {&__pyx_n_s_name, __pyx_k_name, sizeof(__pyx_k_name), 0, 0, 1, 1},
+  {&__pyx_n_s_name_2, __pyx_k_name_2, sizeof(__pyx_k_name_2), 0, 0, 1, 1},
   {&__pyx_n_s_nargs, __pyx_k_nargs, sizeof(__pyx_k_nargs), 0, 0, 1, 1},
   {&__pyx_n_s_no_current_conversation_from, __pyx_k_no_current_conversation_from, sizeof(__pyx_k_no_current_conversation_from), 0, 0, 1, 1},
   {&__pyx_n_s_no_newline, __pyx_k_no_newline, sizeof(__pyx_k_no_newline), 0, 0, 1, 1},
+  {&__pyx_kp_u_noreverse_black_bg_orange, __pyx_k_noreverse_black_bg_orange, sizeof(__pyx_k_noreverse_black_bg_orange), 0, 1, 0, 0},
   {&__pyx_n_s_now, __pyx_k_now, sizeof(__pyx_k_now), 0, 0, 1, 1},
   {&__pyx_n_s_number_of_minutes_afterwhich_the, __pyx_k_number_of_minutes_afterwhich_the, sizeof(__pyx_k_number_of_minutes_afterwhich_the), 0, 0, 1, 1},
   {&__pyx_n_s_open, __pyx_k_open, sizeof(__pyx_k_open), 0, 0, 1, 1},
   {&__pyx_kp_u_orange, __pyx_k_orange, sizeof(__pyx_k_orange), 0, 1, 0, 0},
   {&__pyx_kp_u_orange_2, __pyx_k_orange_2, sizeof(__pyx_k_orange_2), 0, 1, 0, 0},
+  {&__pyx_kp_u_orange_orange, __pyx_k_orange_orange, sizeof(__pyx_k_orange_orange), 0, 1, 0, 0},
+  {&__pyx_kp_u_orange_orange_2, __pyx_k_orange_orange_2, sizeof(__pyx_k_orange_orange_2), 0, 1, 0, 0},
   {&__pyx_n_s_os, __pyx_k_os, sizeof(__pyx_k_os), 0, 0, 1, 1},
-  {&__pyx_kp_u_output_version_information_and_e, __pyx_k_output_version_information_and_e, sizeof(__pyx_k_output_version_information_and_e), 0, 1, 0, 0},
+  {&__pyx_n_s_ose, __pyx_k_ose, sizeof(__pyx_k_ose), 0, 0, 1, 1},
   {&__pyx_kp_u_p, __pyx_k_p, sizeof(__pyx_k_p), 0, 1, 0, 0},
   {&__pyx_n_s_padding, __pyx_k_padding, sizeof(__pyx_k_padding), 0, 0, 1, 1},
   {&__pyx_kp_u_padding_s_padding, __pyx_k_padding_s_padding, sizeof(__pyx_k_padding_s_padding), 0, 1, 0, 0},
@@ -9073,12 +12204,16 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_parser, __pyx_k_parser, sizeof(__pyx_k_parser), 0, 0, 1, 1},
   {&__pyx_n_u_path, __pyx_k_path, sizeof(__pyx_k_path), 0, 1, 0, 1},
   {&__pyx_n_s_pickle, __pyx_k_pickle, sizeof(__pyx_k_pickle), 0, 0, 1, 1},
+  {&__pyx_n_s_play, __pyx_k_play, sizeof(__pyx_k_play), 0, 0, 1, 1},
   {&__pyx_n_s_port, __pyx_k_port, sizeof(__pyx_k_port), 0, 0, 1, 1},
   {&__pyx_kp_u_port_2, __pyx_k_port_2, sizeof(__pyx_k_port_2), 0, 1, 0, 0},
   {&__pyx_n_s_print, __pyx_k_print, sizeof(__pyx_k_print), 0, 0, 1, 1},
   {&__pyx_n_s_print_banner, __pyx_k_print_banner, sizeof(__pyx_k_print_banner), 0, 0, 1, 1},
   {&__pyx_n_s_print_formatted_text, __pyx_k_print_formatted_text, sizeof(__pyx_k_print_formatted_text), 0, 0, 1, 1},
   {&__pyx_n_s_print_history, __pyx_k_print_history, sizeof(__pyx_k_print_history), 0, 0, 1, 1},
+  {&__pyx_n_s_proc, __pyx_k_proc, sizeof(__pyx_k_proc), 0, 0, 1, 1},
+  {&__pyx_n_s_processName, __pyx_k_processName, sizeof(__pyx_k_processName), 0, 0, 1, 1},
+  {&__pyx_n_s_process_iter, __pyx_k_process_iter, sizeof(__pyx_k_process_iter), 0, 0, 1, 1},
   {&__pyx_n_s_prompt, __pyx_k_prompt, sizeof(__pyx_k_prompt), 0, 0, 1, 1},
   {&__pyx_n_s_prompt_toolkit, __pyx_k_prompt_toolkit, sizeof(__pyx_k_prompt_toolkit), 0, 0, 1, 1},
   {&__pyx_n_s_prompt_toolkit_application, __pyx_k_prompt_toolkit_application, sizeof(__pyx_k_prompt_toolkit_application), 0, 0, 1, 1},
@@ -9088,8 +12223,13 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_prompt_toolkit_history, __pyx_k_prompt_toolkit_history, sizeof(__pyx_k_prompt_toolkit_history), 0, 0, 1, 1},
   {&__pyx_n_s_prompt_toolkit_shortcuts, __pyx_k_prompt_toolkit_shortcuts, sizeof(__pyx_k_prompt_toolkit_shortcuts), 0, 0, 1, 1},
   {&__pyx_n_s_prompt_toolkit_styles, __pyx_k_prompt_toolkit_styles, sizeof(__pyx_k_prompt_toolkit_styles), 0, 0, 1, 1},
+  {&__pyx_n_s_psutil, __pyx_k_psutil, sizeof(__pyx_k_psutil), 0, 0, 1, 1},
+  {&__pyx_n_s_pydub, __pyx_k_pydub, sizeof(__pyx_k_pydub), 0, 0, 1, 1},
+  {&__pyx_n_s_pydub_playback, __pyx_k_pydub_playback, sizeof(__pyx_k_pydub_playback), 0, 0, 1, 1},
   {&__pyx_n_s_q, __pyx_k_q, sizeof(__pyx_k_q), 0, 0, 1, 1},
   {&__pyx_n_u_q, __pyx_k_q, sizeof(__pyx_k_q), 0, 1, 0, 1},
+  {&__pyx_kp_u_q_2, __pyx_k_q_2, sizeof(__pyx_k_q_2), 0, 1, 0, 0},
+  {&__pyx_kp_u_q_3, __pyx_k_q_3, sizeof(__pyx_k_q_3), 0, 1, 0, 0},
   {&__pyx_n_s_query, __pyx_k_query, sizeof(__pyx_k_query), 0, 0, 1, 1},
   {&__pyx_n_u_query, __pyx_k_query, sizeof(__pyx_k_query), 0, 1, 0, 1},
   {&__pyx_n_u_quit, __pyx_k_quit, sizeof(__pyx_k_quit), 0, 1, 0, 1},
@@ -9098,31 +12238,40 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_u_rb, __pyx_k_rb, sizeof(__pyx_k_rb), 0, 1, 0, 1},
   {&__pyx_n_s_recv, __pyx_k_recv, sizeof(__pyx_k_recv), 0, 0, 1, 1},
   {&__pyx_n_s_refresh_interval, __pyx_k_refresh_interval, sizeof(__pyx_k_refresh_interval), 0, 0, 1, 1},
+  {&__pyx_n_s_remove, __pyx_k_remove, sizeof(__pyx_k_remove), 0, 0, 1, 1},
   {&__pyx_n_s_replace, __pyx_k_replace, sizeof(__pyx_k_replace), 0, 0, 1, 1},
   {&__pyx_n_s_req, __pyx_k_req, sizeof(__pyx_k_req), 0, 0, 1, 1},
   {&__pyx_n_s_req_b, __pyx_k_req_b, sizeof(__pyx_k_req_b), 0, 0, 1, 1},
   {&__pyx_n_s_response, __pyx_k_response, sizeof(__pyx_k_response), 0, 0, 1, 1},
+  {&__pyx_n_s_response_confidence, __pyx_k_response_confidence, sizeof(__pyx_k_response_confidence), 0, 0, 1, 1},
   {&__pyx_n_s_return, __pyx_k_return, sizeof(__pyx_k_return), 0, 0, 1, 1},
   {&__pyx_n_s_right_aligned, __pyx_k_right_aligned, sizeof(__pyx_k_right_aligned), 0, 0, 1, 1},
   {&__pyx_n_s_right_part, __pyx_k_right_part, sizeof(__pyx_k_right_part), 0, 0, 1, 1},
   {&__pyx_kp_u_right_part_wallet_s_wallet_user, __pyx_k_right_part_wallet_s_wallet_user, sizeof(__pyx_k_right_part_wallet_s_wallet_user), 0, 1, 0, 0},
   {&__pyx_n_s_rjust, __pyx_k_rjust, sizeof(__pyx_k_rjust), 0, 0, 1, 1},
   {&__pyx_kp_u_s, __pyx_k_s, sizeof(__pyx_k_s), 0, 1, 0, 0},
-  {&__pyx_kp_u_s_2, __pyx_k_s_2, sizeof(__pyx_k_s_2), 0, 1, 0, 0},
-  {&__pyx_n_s_s_3, __pyx_k_s_3, sizeof(__pyx_k_s_3), 0, 0, 1, 1},
-  {&__pyx_kp_u_s_4, __pyx_k_s_4, sizeof(__pyx_k_s_4), 0, 1, 0, 0},
+  {&__pyx_n_s_s_2, __pyx_k_s_2, sizeof(__pyx_k_s_2), 0, 0, 1, 1},
+  {&__pyx_n_u_s_2, __pyx_k_s_2, sizeof(__pyx_k_s_2), 0, 1, 0, 1},
+  {&__pyx_kp_u_s_3, __pyx_k_s_3, sizeof(__pyx_k_s_3), 0, 1, 0, 0},
   {&__pyx_n_s_save_conversation, __pyx_k_save_conversation, sizeof(__pyx_k_save_conversation), 0, 0, 1, 1},
+  {&__pyx_n_s_say, __pyx_k_say, sizeof(__pyx_k_say), 0, 0, 1, 1},
   {&__pyx_n_s_script2exec, __pyx_k_script2exec, sizeof(__pyx_k_script2exec), 0, 0, 1, 1},
   {&__pyx_n_u_script2exec, __pyx_k_script2exec, sizeof(__pyx_k_script2exec), 0, 1, 0, 1},
   {&__pyx_n_s_send, __pyx_k_send, sizeof(__pyx_k_send), 0, 0, 1, 1},
   {&__pyx_n_s_session, __pyx_k_session, sizeof(__pyx_k_session), 0, 0, 1, 1},
+  {&__pyx_n_s_set_exception_handler, __pyx_k_set_exception_handler, sizeof(__pyx_k_set_exception_handler), 0, 0, 1, 1},
   {&__pyx_n_s_set_title, __pyx_k_set_title, sizeof(__pyx_k_set_title), 0, 0, 1, 1},
   {&__pyx_n_s_show_version, __pyx_k_show_version, sizeof(__pyx_k_show_version), 0, 0, 1, 1},
   {&__pyx_n_s_socket, __pyx_k_socket, sizeof(__pyx_k_socket), 0, 0, 1, 1},
+  {&__pyx_n_s_spinner, __pyx_k_spinner, sizeof(__pyx_k_spinner), 0, 0, 1, 1},
   {&__pyx_n_s_split, __pyx_k_split, sizeof(__pyx_k_split), 0, 0, 1, 1},
+  {&__pyx_n_s_spoken, __pyx_k_spoken, sizeof(__pyx_k_spoken), 0, 0, 1, 1},
   {&__pyx_n_u_spoken, __pyx_k_spoken, sizeof(__pyx_k_spoken), 0, 1, 0, 1},
+  {&__pyx_kp_u_spoken_2, __pyx_k_spoken_2, sizeof(__pyx_k_spoken_2), 0, 1, 0, 0},
   {&__pyx_n_s_standard_input, __pyx_k_standard_input, sizeof(__pyx_k_standard_input), 0, 0, 1, 1},
   {&__pyx_kp_u_standard_input_2, __pyx_k_standard_input_2, sizeof(__pyx_k_standard_input_2), 0, 1, 0, 0},
+  {&__pyx_n_s_start, __pyx_k_start, sizeof(__pyx_k_start), 0, 0, 1, 1},
+  {&__pyx_n_s_stop, __pyx_k_stop, sizeof(__pyx_k_stop), 0, 0, 1, 1},
   {&__pyx_n_u_stop, __pyx_k_stop, sizeof(__pyx_k_stop), 0, 1, 0, 1},
   {&__pyx_n_u_store_true, __pyx_k_store_true, sizeof(__pyx_k_store_true), 0, 1, 0, 1},
   {&__pyx_n_s_string_lines, __pyx_k_string_lines, sizeof(__pyx_k_string_lines), 0, 0, 1, 1},
@@ -9131,6 +12280,9 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_t, __pyx_k_t, sizeof(__pyx_k_t), 0, 0, 1, 1},
   {&__pyx_n_s_test, __pyx_k_test, sizeof(__pyx_k_test), 0, 0, 1, 1},
   {&__pyx_n_s_text, __pyx_k_text, sizeof(__pyx_k_text), 0, 0, 1, 1},
+  {&__pyx_n_u_text, __pyx_k_text, sizeof(__pyx_k_text), 0, 1, 0, 1},
+  {&__pyx_n_s_text_2, __pyx_k_text_2, sizeof(__pyx_k_text_2), 0, 0, 1, 1},
+  {&__pyx_n_u_think, __pyx_k_think, sizeof(__pyx_k_think), 0, 1, 0, 1},
   {&__pyx_n_s_threading, __pyx_k_threading, sizeof(__pyx_k_threading), 0, 0, 1, 1},
   {&__pyx_n_s_throw, __pyx_k_throw, sizeof(__pyx_k_throw), 0, 0, 1, 1},
   {&__pyx_n_s_time, __pyx_k_time, sizeof(__pyx_k_time), 0, 0, 1, 1},
@@ -9138,10 +12290,13 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_u_timestamp, __pyx_k_timestamp, sizeof(__pyx_k_timestamp), 0, 1, 0, 1},
   {&__pyx_n_s_to_formatted_text, __pyx_k_to_formatted_text, sizeof(__pyx_k_to_formatted_text), 0, 0, 1, 1},
   {&__pyx_n_s_to_print, __pyx_k_to_print, sizeof(__pyx_k_to_print), 0, 0, 1, 1},
+  {&__pyx_n_s_tool_tip, __pyx_k_tool_tip, sizeof(__pyx_k_tool_tip), 0, 0, 1, 1},
   {&__pyx_n_s_total_seconds, __pyx_k_total_seconds, sizeof(__pyx_k_total_seconds), 0, 0, 1, 1},
   {&__pyx_n_s_total_width, __pyx_k_total_width, sizeof(__pyx_k_total_width), 0, 0, 1, 1},
   {&__pyx_n_s_tqdm, __pyx_k_tqdm, sizeof(__pyx_k_tqdm), 0, 0, 1, 1},
+  {&__pyx_n_u_true, __pyx_k_true, sizeof(__pyx_k_true), 0, 1, 0, 1},
   {&__pyx_n_s_type, __pyx_k_type, sizeof(__pyx_k_type), 0, 0, 1, 1},
+  {&__pyx_n_s_type_now, __pyx_k_type_now, sizeof(__pyx_k_type_now), 0, 0, 1, 1},
   {&__pyx_n_s_u, __pyx_k_u, sizeof(__pyx_k_u), 0, 0, 1, 1},
   {&__pyx_n_u_unicode, __pyx_k_unicode, sizeof(__pyx_k_unicode), 0, 1, 0, 1},
   {&__pyx_n_s_used_width, __pyx_k_used_width, sizeof(__pyx_k_used_width), 0, 0, 1, 1},
@@ -9156,16 +12311,20 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_version_2, __pyx_k_version_2, sizeof(__pyx_k_version_2), 0, 0, 1, 1},
   {&__pyx_kp_u_version_3, __pyx_k_version_3, sizeof(__pyx_k_version_3), 0, 1, 0, 0},
   {&__pyx_n_u_wallet, __pyx_k_wallet, sizeof(__pyx_k_wallet), 0, 1, 0, 1},
+  {&__pyx_n_s_wav, __pyx_k_wav, sizeof(__pyx_k_wav), 0, 0, 1, 1},
   {&__pyx_n_u_wb, __pyx_k_wb, sizeof(__pyx_k_wb), 0, 1, 0, 1},
+  {&__pyx_kp_u_wq, __pyx_k_wq, sizeof(__pyx_k_wq), 0, 1, 0, 0},
   {&__pyx_n_s_wxh, __pyx_k_wxh, sizeof(__pyx_k_wxh), 0, 0, 1, 1},
   {0, 0, 0, 0, 0, 0, 0}
 };
 static CYTHON_SMALL_CODE int __Pyx_InitCachedBuiltins(void) {
-  __pyx_builtin_KeyboardInterrupt = __Pyx_GetBuiltinName(__pyx_n_s_KeyboardInterrupt); if (!__pyx_builtin_KeyboardInterrupt) __PYX_ERR(0, 385, __pyx_L1_error)
-  __pyx_builtin_exit = __Pyx_GetBuiltinName(__pyx_n_s_exit); if (!__pyx_builtin_exit) __PYX_ERR(0, 386, __pyx_L1_error)
-  __pyx_builtin_open = __Pyx_GetBuiltinName(__pyx_n_s_open); if (!__pyx_builtin_open) __PYX_ERR(0, 76, __pyx_L1_error)
-  __pyx_builtin_print = __Pyx_GetBuiltinName(__pyx_n_s_print); if (!__pyx_builtin_print) __PYX_ERR(0, 142, __pyx_L1_error)
-  __pyx_builtin_sum = __Pyx_GetBuiltinName(__pyx_n_s_sum); if (!__pyx_builtin_sum) __PYX_ERR(0, 218, __pyx_L1_error)
+  __pyx_builtin_OSError = __Pyx_GetBuiltinName(__pyx_n_s_OSError); if (!__pyx_builtin_OSError) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_builtin_KeyboardInterrupt = __Pyx_GetBuiltinName(__pyx_n_s_KeyboardInterrupt); if (!__pyx_builtin_KeyboardInterrupt) __PYX_ERR(0, 502, __pyx_L1_error)
+  __pyx_builtin_exit = __Pyx_GetBuiltinName(__pyx_n_s_exit); if (!__pyx_builtin_exit) __PYX_ERR(0, 503, __pyx_L1_error)
+  __pyx_builtin_open = __Pyx_GetBuiltinName(__pyx_n_s_open); if (!__pyx_builtin_open) __PYX_ERR(0, 106, __pyx_L1_error)
+  __pyx_builtin_print = __Pyx_GetBuiltinName(__pyx_n_s_print); if (!__pyx_builtin_print) __PYX_ERR(0, 172, __pyx_L1_error)
+  __pyx_builtin_sum = __Pyx_GetBuiltinName(__pyx_n_s_sum); if (!__pyx_builtin_sum) __PYX_ERR(0, 253, __pyx_L1_error)
+  __pyx_builtin_AssertionError = __Pyx_GetBuiltinName(__pyx_n_s_AssertionError); if (!__pyx_builtin_AssertionError) __PYX_ERR(0, 423, __pyx_L1_error)
   return 0;
   __pyx_L1_error:;
   return -1;
@@ -9175,452 +12334,590 @@ static CYTHON_SMALL_CODE int __Pyx_InitCachedConstants(void) {
   __Pyx_RefNannyDeclarations
   __Pyx_RefNannySetupContext("__Pyx_InitCachedConstants", 0);
 
-  /* "assistant.py":53
+  /* "assistant.py":68
  * PWD = os.environ.get('PWD', HOME)
  * 
  * I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))             # <<<<<<<<<<<<<<
  * 
  * HISTORY_FILEPATH = HOME + "/.history"
  */
-  __pyx_tuple_ = PyTuple_Pack(2, __pyx_n_u_LANG, __pyx_kp_u_en_EN_UTF_8); if (unlikely(!__pyx_tuple_)) __PYX_ERR(0, 53, __pyx_L1_error)
+  __pyx_tuple_ = PyTuple_Pack(2, __pyx_n_u_LANG, __pyx_kp_u_en_EN_UTF_8); if (unlikely(!__pyx_tuple_)) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple_);
   __Pyx_GIVEREF(__pyx_tuple_);
 
-  /* "assistant.py":76
+  /* "assistant.py":106
  * def load_history():
  *     try:
  *         with open(HISTORY_FILEPATH, 'rb') as f:             # <<<<<<<<<<<<<<
  *             history = pickle.load(f)
  *             f.close()
  */
-  __pyx_tuple__4 = PyTuple_Pack(3, Py_None, Py_None, Py_None); if (unlikely(!__pyx_tuple__4)) __PYX_ERR(0, 76, __pyx_L1_error)
+  __pyx_tuple__4 = PyTuple_Pack(3, Py_None, Py_None, Py_None); if (unlikely(!__pyx_tuple__4)) __PYX_ERR(0, 106, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__4);
   __Pyx_GIVEREF(__pyx_tuple__4);
 
-  /* "assistant.py":142
+  /* "assistant.py":172
  *         save_conversation(current_conversation, history, is_created=is_created)
  *     except Exception as e:
  *         print("Error in journalize")             # <<<<<<<<<<<<<<
  *         print(e)
  * 
  */
-  __pyx_tuple__5 = PyTuple_Pack(1, __pyx_kp_u_Error_in_journalize); if (unlikely(!__pyx_tuple__5)) __PYX_ERR(0, 142, __pyx_L1_error)
+  __pyx_tuple__5 = PyTuple_Pack(1, __pyx_kp_u_Error_in_journalize); if (unlikely(!__pyx_tuple__5)) __PYX_ERR(0, 172, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__5);
   __Pyx_GIVEREF(__pyx_tuple__5);
 
-  /* "assistant.py":172
+  /* "assistant.py":202
  *     for l in HEADLINE.split("\n"):
- *         print(centered(l), end="")
+ *         print_formatted_text(HTML('<orange>'+ centered(l) + '</orange>'), end="")
  *     print("\n")             # <<<<<<<<<<<<<<
  * 
  * def user_say(utterance):
  */
-  __pyx_tuple__8 = PyTuple_Pack(1, __pyx_kp_u__7); if (unlikely(!__pyx_tuple__8)) __PYX_ERR(0, 172, __pyx_L1_error)
+  __pyx_tuple__8 = PyTuple_Pack(1, __pyx_kp_u__7); if (unlikely(!__pyx_tuple__8)) __PYX_ERR(0, 202, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__8);
   __Pyx_GIVEREF(__pyx_tuple__8);
 
-  /* "assistant.py":176
+  /* "assistant.py":206
  * def user_say(utterance):
  *     to_print = "\t%s" % utterance
  *     print("")             # <<<<<<<<<<<<<<
  *     print_formatted_text(HTML('<grey>'+ to_print + '</grey>'))
  *     CONV.append(to_print)
  */
-  __pyx_tuple__9 = PyTuple_Pack(1, __pyx_kp_u__6); if (unlikely(!__pyx_tuple__9)) __PYX_ERR(0, 176, __pyx_L1_error)
+  __pyx_tuple__9 = PyTuple_Pack(1, __pyx_kp_u__6); if (unlikely(!__pyx_tuple__9)) __PYX_ERR(0, 206, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__9);
   __Pyx_GIVEREF(__pyx_tuple__9);
 
-  /* "assistant.py":260
- * 
- *     except Exception as e:
- *         print("/!\ Exception code : 1")             # <<<<<<<<<<<<<<
- *         raise e
- * 
- */
-  __pyx_tuple__15 = PyTuple_Pack(1, __pyx_kp_u_Exception_code_1); if (unlikely(!__pyx_tuple__15)) __PYX_ERR(0, 260, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__15);
-  __Pyx_GIVEREF(__pyx_tuple__15);
-
-  /* "assistant.py":275
- * 
- *     except Exception as e:
- *         print("/!\ Exception code : 2")             # <<<<<<<<<<<<<<
- *         raise e
+  /* "assistant.py":229
+ * def bottom_toolbar():
+ *     return HTML(
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"             # <<<<<<<<<<<<<<
+ *     )
  * 
  */
-  __pyx_tuple__16 = PyTuple_Pack(1, __pyx_kp_u_Exception_code_2); if (unlikely(!__pyx_tuple__16)) __PYX_ERR(0, 275, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__16);
-  __Pyx_GIVEREF(__pyx_tuple__16);
+  __pyx_tuple__12 = PyTuple_Pack(2, __pyx_kp_u__7, __pyx_kp_u__6); if (unlikely(!__pyx_tuple__12)) __PYX_ERR(0, 229, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__12);
+  __Pyx_GIVEREF(__pyx_tuple__12);
 
-  /* "assistant.py":311
+  /* "assistant.py":313
+ *         'lang': str(language)
+ *     }
+ *     req_b = json.dumps(req).encode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
+ *     s.send(req_b)
+ *     r = s.recv(1024).decode('utf-8', 'ignore')
+ */
+  __pyx_tuple__18 = PyTuple_Pack(2, __pyx_kp_u_utf_8, __pyx_n_u_ignore); if (unlikely(!__pyx_tuple__18)) __PYX_ERR(0, 313, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__18);
+  __Pyx_GIVEREF(__pyx_tuple__18);
+
+  /* "assistant.py":371
+ *             r = json.loads(s.recv(1024))
+ *             s.close()
+ *             response = r.get('answer', None)             # <<<<<<<<<<<<<<
+ *             response_confidence = float(r.get('confidence', 0.))
+ *             if response and response_confidence > 0.65:
+ */
+  __pyx_tuple__19 = PyTuple_Pack(2, __pyx_n_u_answer, Py_None); if (unlikely(!__pyx_tuple__19)) __PYX_ERR(0, 371, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__19);
+  __Pyx_GIVEREF(__pyx_tuple__19);
+
+  /* "assistant.py":372
+ *             s.close()
+ *             response = r.get('answer', None)
+ *             response_confidence = float(r.get('confidence', 0.))             # <<<<<<<<<<<<<<
+ *             if response and response_confidence > 0.65:
+ *                 journalize(str(response), character="assistant")
+ */
+  __pyx_tuple__20 = PyTuple_Pack(2, __pyx_n_u_confidence, __pyx_float_0_); if (unlikely(!__pyx_tuple__20)) __PYX_ERR(0, 372, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__20);
+  __Pyx_GIVEREF(__pyx_tuple__20);
+
+  /* "assistant.py":381
  *         elif ARGS.standard_input:
  *             # > echo "command" | assistant -s
  *             print("Standard input is not yet accepted")             # <<<<<<<<<<<<<<
  *         elif ARGS.script2exec:
  *             # > assistant ( [ script [ args ... ] ] | [ COMMAND [...] ] )
  */
-  __pyx_tuple__17 = PyTuple_Pack(1, __pyx_kp_u_Standard_input_is_not_yet_accept); if (unlikely(!__pyx_tuple__17)) __PYX_ERR(0, 311, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__17);
-  __Pyx_GIVEREF(__pyx_tuple__17);
+  __pyx_tuple__21 = PyTuple_Pack(1, __pyx_kp_u_Standard_input_is_not_yet_accept); if (unlikely(!__pyx_tuple__21)) __PYX_ERR(0, 381, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__21);
+  __Pyx_GIVEREF(__pyx_tuple__21);
 
-  /* "assistant.py":344
- *                             'credential': "anymous"
- *                             }
- *                         req_b = json.dumps(req).encode('utf-8', 'ignore')             # <<<<<<<<<<<<<<
- *                         s.send(req_b)
- *                         r = json.loads(s.recv(1024))
- */
-  __pyx_tuple__18 = PyTuple_Pack(2, __pyx_kp_u_utf_8, __pyx_n_u_ignore); if (unlikely(!__pyx_tuple__18)) __PYX_ERR(0, 344, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__18);
-  __Pyx_GIVEREF(__pyx_tuple__18);
-
-  /* "assistant.py":348
- *                         r = json.loads(s.recv(1024))
- *                         s.close()
- *                         response = r.get('answer', None)             # <<<<<<<<<<<<<<
- *                         if response:
- *                             journalize(response, character="assistant")
- */
-  __pyx_tuple__19 = PyTuple_Pack(2, __pyx_n_u_answer, Py_None); if (unlikely(!__pyx_tuple__19)) __PYX_ERR(0, 348, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__19);
-  __Pyx_GIVEREF(__pyx_tuple__19);
-
-  /* "assistant.py":359
+  /* "assistant.py":465
  * 
- *             except Exception as e:
- *                 print("Error while interactive session")             # <<<<<<<<<<<<<<
- *                 raise e
+ *                 except Exception as e:
+ *                     print("Error while interactive session")             # <<<<<<<<<<<<<<
+ *                     raise e
+ *             else:
+ */
+  __pyx_tuple__22 = PyTuple_Pack(1, __pyx_kp_u_Error_while_interactive_session); if (unlikely(!__pyx_tuple__22)) __PYX_ERR(0, 465, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__22);
+  __Pyx_GIVEREF(__pyx_tuple__22);
+
+  /* "assistant.py":469
+ *             else:
+ *                 # If you end up here you are trying to access an interactive session without an interactive terminal
+ *                 print("Assistant: Interactive session has been disabled since terminal emulator is simulated.")             # <<<<<<<<<<<<<<
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")
+ *                 print("")
+ */
+  __pyx_tuple__23 = PyTuple_Pack(1, __pyx_kp_u_Assistant_Interactive_session_ha); if (unlikely(!__pyx_tuple__23)) __PYX_ERR(0, 469, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__23);
+  __Pyx_GIVEREF(__pyx_tuple__23);
+
+  /* "assistant.py":470
+ *                 # If you end up here you are trying to access an interactive session without an interactive terminal
+ *                 print("Assistant: Interactive session has been disabled since terminal emulator is simulated.")
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")             # <<<<<<<<<<<<<<
+ *                 print("")
+ *                 print("Assistant: Either you don't know what you are doing.")
+ */
+  __pyx_tuple__24 = PyTuple_Pack(1, __pyx_kp_u_OSError_Errno_25_Inappropriate_i); if (unlikely(!__pyx_tuple__24)) __PYX_ERR(0, 470, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__24);
+  __Pyx_GIVEREF(__pyx_tuple__24);
+
+  /* "assistant.py":472
+ *                 print("OSError: [Errno 25] Inappropriate ioctl for device")
+ *                 print("")
+ *                 print("Assistant: Either you don't know what you are doing.")             # <<<<<<<<<<<<<<
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")
+ *                 print("")
+ */
+  __pyx_tuple__25 = PyTuple_Pack(1, __pyx_kp_u_Assistant_Either_you_don_t_know); if (unlikely(!__pyx_tuple__25)) __PYX_ERR(0, 472, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__25);
+  __Pyx_GIVEREF(__pyx_tuple__25);
+
+  /* "assistant.py":473
+ *                 print("")
+ *                 print("Assistant: Either you don't know what you are doing.")
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")             # <<<<<<<<<<<<<<
+ *                 print("")
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ */
+  __pyx_tuple__26 = PyTuple_Pack(1, __pyx_kp_u_In_which_case_I_recommend_you_op); if (unlikely(!__pyx_tuple__26)) __PYX_ERR(0, 473, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__26);
+  __Pyx_GIVEREF(__pyx_tuple__26);
+
+  /* "assistant.py":475
+ *                 print("In which case I recommend you open a graphical terminal emulator such as gnome-terminal and type `assistant` to open an interactive session.")
+ *                 print("")
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")             # <<<<<<<<<<<<<<
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")
+ */
+  __pyx_tuple__27 = PyTuple_Pack(1, __pyx_kp_u_Assistant_Or_you_know_exactly_wh); if (unlikely(!__pyx_tuple__27)) __PYX_ERR(0, 475, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__27);
+  __Pyx_GIVEREF(__pyx_tuple__27);
+
+  /* "assistant.py":476
+ *                 print("")
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")             # <<<<<<<<<<<<<<
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")
  * 
  */
-  __pyx_tuple__20 = PyTuple_Pack(1, __pyx_kp_u_Error_while_interactive_session); if (unlikely(!__pyx_tuple__20)) __PYX_ERR(0, 359, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__20);
-  __Pyx_GIVEREF(__pyx_tuple__20);
+  __pyx_tuple__28 = PyTuple_Pack(1, __pyx_kp_u_If_this_is_your_case_try_using_t); if (unlikely(!__pyx_tuple__28)) __PYX_ERR(0, 476, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__28);
+  __Pyx_GIVEREF(__pyx_tuple__28);
 
-  /* "assistant.py":364
+  /* "assistant.py":477
+ *                 print("Assistant: Or you know exactly what you are doing and you are trying to use Assistant on a simulated terminal emulator.")
+ *                 print("If this is your case; try using the --command (-c) flag instead of interactive mode.")
+ *                 print("(e.g):\tassistant -c 'Thanks for the tip.'")             # <<<<<<<<<<<<<<
+ * 
+ *     except Exception as err:
+ */
+  __pyx_tuple__29 = PyTuple_Pack(1, __pyx_kp_u_e_g_assistant_c_Thanks_for_the); if (unlikely(!__pyx_tuple__29)) __PYX_ERR(0, 477, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__29);
+  __Pyx_GIVEREF(__pyx_tuple__29);
+
+  /* "assistant.py":480
  * 
  *     except Exception as err:
  *         print("Error in main")             # <<<<<<<<<<<<<<
  *         raise err
  * 
  */
-  __pyx_tuple__21 = PyTuple_Pack(1, __pyx_kp_u_Error_in_main); if (unlikely(!__pyx_tuple__21)) __PYX_ERR(0, 364, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__21);
-  __Pyx_GIVEREF(__pyx_tuple__21);
+  __pyx_tuple__30 = PyTuple_Pack(1, __pyx_kp_u_Error_in_main); if (unlikely(!__pyx_tuple__30)) __PYX_ERR(0, 480, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__30);
+  __Pyx_GIVEREF(__pyx_tuple__30);
 
-  /* "assistant.py":48
+  /* "assistant.py":63
  * AGENT_NAME = "Assistant"
- * GREETINGS = "Hi!"
+ * GREETINGS = "Bonjour! Ravis de vous revoir si vite."
  * USERNAME = os.environ.get('USERNAME', 'Unknown')             # <<<<<<<<<<<<<<
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')
  * HOME = "/home/%s" % USERNAME
  */
-  __pyx_tuple__23 = PyTuple_Pack(2, __pyx_n_u_USERNAME, __pyx_n_u_Unknown); if (unlikely(!__pyx_tuple__23)) __PYX_ERR(0, 48, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__23);
-  __Pyx_GIVEREF(__pyx_tuple__23);
+  __pyx_tuple__32 = PyTuple_Pack(2, __pyx_n_u_USERNAME, __pyx_n_u_Unknown); if (unlikely(!__pyx_tuple__32)) __PYX_ERR(0, 63, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__32);
+  __Pyx_GIVEREF(__pyx_tuple__32);
 
-  /* "assistant.py":49
- * GREETINGS = "Hi!"
+  /* "assistant.py":64
+ * GREETINGS = "Bonjour! Ravis de vous revoir si vite."
  * USERNAME = os.environ.get('USERNAME', 'Unknown')
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')             # <<<<<<<<<<<<<<
  * HOME = "/home/%s" % USERNAME
  * PWD = os.environ.get('PWD', HOME)
  */
-  __pyx_tuple__24 = PyTuple_Pack(2, __pyx_n_u_LOGNAME, __pyx_n_u_anymus); if (unlikely(!__pyx_tuple__24)) __PYX_ERR(0, 49, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__24);
-  __Pyx_GIVEREF(__pyx_tuple__24);
+  __pyx_tuple__33 = PyTuple_Pack(2, __pyx_n_u_LOGNAME, __pyx_n_u_anymus); if (unlikely(!__pyx_tuple__33)) __PYX_ERR(0, 64, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__33);
+  __Pyx_GIVEREF(__pyx_tuple__33);
 
-  /* "assistant.py":71
+  /* "assistant.py":87
  * )
+ * 
+ * def checkIfProcessRunning(processName):             # <<<<<<<<<<<<<<
+ *     '''
+ *     Check if there is any running process that contains the given name processName.
+ */
+  __pyx_tuple__34 = PyTuple_Pack(2, __pyx_n_s_processName, __pyx_n_s_proc); if (unlikely(!__pyx_tuple__34)) __PYX_ERR(0, 87, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__34);
+  __Pyx_GIVEREF(__pyx_tuple__34);
+  __pyx_codeobj__35 = (PyObject*)__Pyx_PyCode_New(1, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__34, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_checkIfProcessRunning, 87, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__35)) __PYX_ERR(0, 87, __pyx_L1_error)
+
+  /* "assistant.py":101
+ *     return False
  * 
  * def now():             # <<<<<<<<<<<<<<
  *     return datetime.now()
  * 
  */
-  __pyx_codeobj__25 = (PyObject*)__Pyx_PyCode_New(0, 0, 0, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_now, 71, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__25)) __PYX_ERR(0, 71, __pyx_L1_error)
+  __pyx_codeobj__36 = (PyObject*)__Pyx_PyCode_New(0, 0, 0, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_now, 101, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__36)) __PYX_ERR(0, 101, __pyx_L1_error)
 
-  /* "assistant.py":74
+  /* "assistant.py":104
  *     return datetime.now()
  * 
  * def load_history():             # <<<<<<<<<<<<<<
  *     try:
  *         with open(HISTORY_FILEPATH, 'rb') as f:
  */
-  __pyx_tuple__26 = PyTuple_Pack(3, __pyx_n_s_f, __pyx_n_s_history, __pyx_n_s_e); if (unlikely(!__pyx_tuple__26)) __PYX_ERR(0, 74, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__26);
-  __Pyx_GIVEREF(__pyx_tuple__26);
-  __pyx_codeobj__27 = (PyObject*)__Pyx_PyCode_New(0, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__26, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_load_history, 74, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__27)) __PYX_ERR(0, 74, __pyx_L1_error)
+  __pyx_tuple__37 = PyTuple_Pack(3, __pyx_n_s_f, __pyx_n_s_history, __pyx_n_s_e); if (unlikely(!__pyx_tuple__37)) __PYX_ERR(0, 104, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__37);
+  __Pyx_GIVEREF(__pyx_tuple__37);
+  __pyx_codeobj__38 = (PyObject*)__Pyx_PyCode_New(0, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__37, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_load_history, 104, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__38)) __PYX_ERR(0, 104, __pyx_L1_error)
 
-  /* "assistant.py":83
+  /* "assistant.py":113
  *         return []
  * 
  * def dump_history(history):             # <<<<<<<<<<<<<<
  *     with open(HISTORY_FILEPATH, 'wb') as f:
  *         pickle.dump(history, f)
  */
-  __pyx_tuple__28 = PyTuple_Pack(2, __pyx_n_s_history, __pyx_n_s_f); if (unlikely(!__pyx_tuple__28)) __PYX_ERR(0, 83, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__28);
-  __Pyx_GIVEREF(__pyx_tuple__28);
-  __pyx_codeobj__29 = (PyObject*)__Pyx_PyCode_New(1, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__28, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_dump_history, 83, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__29)) __PYX_ERR(0, 83, __pyx_L1_error)
+  __pyx_tuple__39 = PyTuple_Pack(2, __pyx_n_s_history, __pyx_n_s_f); if (unlikely(!__pyx_tuple__39)) __PYX_ERR(0, 113, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__39);
+  __Pyx_GIVEREF(__pyx_tuple__39);
+  __pyx_codeobj__40 = (PyObject*)__Pyx_PyCode_New(1, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__39, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_dump_history, 113, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__40)) __PYX_ERR(0, 113, __pyx_L1_error)
 
-  /* "assistant.py":88
+  /* "assistant.py":118
  *         f.close()
  * 
  * def get_last_timestamp_from(history):             # <<<<<<<<<<<<<<
  *     if history != []:
  *         last_converstation = history[-1]
  */
-  __pyx_tuple__30 = PyTuple_Pack(4, __pyx_n_s_history, __pyx_n_s_last_converstation, __pyx_n_s_last_utterance, __pyx_n_s_last_timestamp); if (unlikely(!__pyx_tuple__30)) __PYX_ERR(0, 88, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__30);
-  __Pyx_GIVEREF(__pyx_tuple__30);
-  __pyx_codeobj__31 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__30, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_get_last_timestamp_from, 88, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__31)) __PYX_ERR(0, 88, __pyx_L1_error)
+  __pyx_tuple__41 = PyTuple_Pack(4, __pyx_n_s_history, __pyx_n_s_last_converstation, __pyx_n_s_last_utterance, __pyx_n_s_last_timestamp); if (unlikely(!__pyx_tuple__41)) __PYX_ERR(0, 118, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__41);
+  __Pyx_GIVEREF(__pyx_tuple__41);
+  __pyx_codeobj__42 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__41, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_get_last_timestamp_from, 118, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__42)) __PYX_ERR(0, 118, __pyx_L1_error)
 
-  /* "assistant.py":100
+  /* "assistant.py":130
  *     return last_timestamp
  * 
  * def no_current_conversation_from(history):             # <<<<<<<<<<<<<<
  *     number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
  *     last_timestamp = get_last_timestamp_from(history)
  */
-  __pyx_tuple__32 = PyTuple_Pack(4, __pyx_n_s_history, __pyx_n_s_number_of_minutes_afterwhich_the, __pyx_n_s_last_timestamp, __pyx_n_s_n); if (unlikely(!__pyx_tuple__32)) __PYX_ERR(0, 100, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__32);
-  __Pyx_GIVEREF(__pyx_tuple__32);
-  __pyx_codeobj__33 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__32, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_no_current_conversation_from, 100, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__33)) __PYX_ERR(0, 100, __pyx_L1_error)
+  __pyx_tuple__43 = PyTuple_Pack(4, __pyx_n_s_history, __pyx_n_s_number_of_minutes_afterwhich_the, __pyx_n_s_last_timestamp, __pyx_n_s_n); if (unlikely(!__pyx_tuple__43)) __PYX_ERR(0, 130, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__43);
+  __Pyx_GIVEREF(__pyx_tuple__43);
+  __pyx_codeobj__44 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__43, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_no_current_conversation_from, 130, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__44)) __PYX_ERR(0, 130, __pyx_L1_error)
 
-  /* "assistant.py":109
+  /* "assistant.py":139
  *     return True
  * 
  * def get_current_conversation_from(history):             # <<<<<<<<<<<<<<
  *     if no_current_conversation_from(history):
  *         is_created = True
  */
-  __pyx_tuple__34 = PyTuple_Pack(3, __pyx_n_s_history, __pyx_n_s_is_created, __pyx_n_s_current_conversation); if (unlikely(!__pyx_tuple__34)) __PYX_ERR(0, 109, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__34);
-  __Pyx_GIVEREF(__pyx_tuple__34);
-  __pyx_codeobj__35 = (PyObject*)__Pyx_PyCode_New(1, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__34, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_get_current_conversation_from, 109, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__35)) __PYX_ERR(0, 109, __pyx_L1_error)
+  __pyx_tuple__45 = PyTuple_Pack(3, __pyx_n_s_history, __pyx_n_s_is_created, __pyx_n_s_current_conversation); if (unlikely(!__pyx_tuple__45)) __PYX_ERR(0, 139, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__45);
+  __Pyx_GIVEREF(__pyx_tuple__45);
+  __pyx_codeobj__46 = (PyObject*)__Pyx_PyCode_New(1, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__45, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_get_current_conversation_from, 139, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__46)) __PYX_ERR(0, 139, __pyx_L1_error)
 
-  /* "assistant.py":118
+  /* "assistant.py":148
  *     return current_conversation, is_created
  * 
  * def save_conversation(conversation, history, is_created=True):             # <<<<<<<<<<<<<<
  *     if is_created:
  *         history.append(conversation)
  */
-  __pyx_tuple__36 = PyTuple_Pack(3, __pyx_n_s_conversation, __pyx_n_s_history, __pyx_n_s_is_created); if (unlikely(!__pyx_tuple__36)) __PYX_ERR(0, 118, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__36);
-  __Pyx_GIVEREF(__pyx_tuple__36);
-  __pyx_codeobj__37 = (PyObject*)__Pyx_PyCode_New(3, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__36, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_save_conversation, 118, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__37)) __PYX_ERR(0, 118, __pyx_L1_error)
-  __pyx_tuple__38 = PyTuple_Pack(1, ((PyObject *)Py_True)); if (unlikely(!__pyx_tuple__38)) __PYX_ERR(0, 118, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__38);
-  __Pyx_GIVEREF(__pyx_tuple__38);
+  __pyx_tuple__47 = PyTuple_Pack(3, __pyx_n_s_conversation, __pyx_n_s_history, __pyx_n_s_is_created); if (unlikely(!__pyx_tuple__47)) __PYX_ERR(0, 148, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__47);
+  __Pyx_GIVEREF(__pyx_tuple__47);
+  __pyx_codeobj__48 = (PyObject*)__Pyx_PyCode_New(3, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__47, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_save_conversation, 148, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__48)) __PYX_ERR(0, 148, __pyx_L1_error)
+  __pyx_tuple__49 = PyTuple_Pack(1, ((PyObject *)Py_True)); if (unlikely(!__pyx_tuple__49)) __PYX_ERR(0, 148, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__49);
+  __Pyx_GIVEREF(__pyx_tuple__49);
 
-  /* "assistant.py":125
+  /* "assistant.py":155
  *     dump_history(history)
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):             # <<<<<<<<<<<<<<
  *     try:
  *         if timestamp == None:
  */
-  __pyx_tuple__39 = PyTuple_Pack(9, __pyx_n_s_utterance, __pyx_n_s_timestamp, __pyx_n_s_character, __pyx_n_s_context, __pyx_n_s_journal_entry, __pyx_n_s_history, __pyx_n_s_current_conversation, __pyx_n_s_is_created, __pyx_n_s_e); if (unlikely(!__pyx_tuple__39)) __PYX_ERR(0, 125, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__39);
-  __Pyx_GIVEREF(__pyx_tuple__39);
-  __pyx_codeobj__40 = (PyObject*)__Pyx_PyCode_New(4, 0, 9, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__39, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_journalize, 125, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__40)) __PYX_ERR(0, 125, __pyx_L1_error)
+  __pyx_tuple__50 = PyTuple_Pack(9, __pyx_n_s_utterance, __pyx_n_s_timestamp, __pyx_n_s_character, __pyx_n_s_context, __pyx_n_s_journal_entry, __pyx_n_s_history, __pyx_n_s_current_conversation, __pyx_n_s_is_created, __pyx_n_s_e); if (unlikely(!__pyx_tuple__50)) __PYX_ERR(0, 155, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__50);
+  __Pyx_GIVEREF(__pyx_tuple__50);
+  __pyx_codeobj__51 = (PyObject*)__Pyx_PyCode_New(4, 0, 9, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__50, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_journalize, 155, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__51)) __PYX_ERR(0, 155, __pyx_L1_error)
 
-  /* "assistant.py":145
+  /* "assistant.py":175
  *         print(e)
  * 
  * def fetch_conv_from_history():             # <<<<<<<<<<<<<<
  *     history = load_history() # [ #this is a list of all conversations
  *     current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  */
-  __pyx_tuple__41 = PyTuple_Pack(3, __pyx_n_s_history, __pyx_n_s_current_conversation, __pyx_n_s_is_created); if (unlikely(!__pyx_tuple__41)) __PYX_ERR(0, 145, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__41);
-  __Pyx_GIVEREF(__pyx_tuple__41);
-  __pyx_codeobj__42 = (PyObject*)__Pyx_PyCode_New(0, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__41, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_fetch_conv_from_history, 145, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__42)) __PYX_ERR(0, 145, __pyx_L1_error)
+  __pyx_tuple__52 = PyTuple_Pack(3, __pyx_n_s_history, __pyx_n_s_current_conversation, __pyx_n_s_is_created); if (unlikely(!__pyx_tuple__52)) __PYX_ERR(0, 175, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__52);
+  __Pyx_GIVEREF(__pyx_tuple__52);
+  __pyx_codeobj__53 = (PyObject*)__Pyx_PyCode_New(0, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__52, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_fetch_conv_from_history, 175, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__53)) __PYX_ERR(0, 175, __pyx_L1_error)
 
-  /* "assistant.py":150
+  /* "assistant.py":180
  *     return current_conversation
  * 
  * def centered(string_lines):             # <<<<<<<<<<<<<<
  *     total_width = WIDTH #get_app().output.get_size().columns
  *     centered_string_lines = ""
  */
-  __pyx_tuple__43 = PyTuple_Pack(4, __pyx_n_s_string_lines, __pyx_n_s_total_width, __pyx_n_s_centered_string_lines, __pyx_n_s_l); if (unlikely(!__pyx_tuple__43)) __PYX_ERR(0, 150, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__43);
-  __Pyx_GIVEREF(__pyx_tuple__43);
-  __pyx_codeobj__44 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__43, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_centered, 150, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__44)) __PYX_ERR(0, 150, __pyx_L1_error)
+  __pyx_tuple__54 = PyTuple_Pack(4, __pyx_n_s_string_lines, __pyx_n_s_total_width, __pyx_n_s_centered_string_lines, __pyx_n_s_l); if (unlikely(!__pyx_tuple__54)) __PYX_ERR(0, 180, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__54);
+  __Pyx_GIVEREF(__pyx_tuple__54);
+  __pyx_codeobj__55 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__54, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_centered, 180, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__55)) __PYX_ERR(0, 180, __pyx_L1_error)
 
-  /* "assistant.py":159
+  /* "assistant.py":189
  *     return centered_string_lines
  * 
  * def right_aligned(string_lines):             # <<<<<<<<<<<<<<
  *     total_width = WIDTH #get_app().output.get_size().columns
  *     centered_string_lines = ""
  */
-  __pyx_tuple__45 = PyTuple_Pack(4, __pyx_n_s_string_lines, __pyx_n_s_total_width, __pyx_n_s_centered_string_lines, __pyx_n_s_l); if (unlikely(!__pyx_tuple__45)) __PYX_ERR(0, 159, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__45);
-  __Pyx_GIVEREF(__pyx_tuple__45);
-  __pyx_codeobj__46 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__45, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_right_aligned, 159, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__46)) __PYX_ERR(0, 159, __pyx_L1_error)
+  __pyx_tuple__56 = PyTuple_Pack(4, __pyx_n_s_string_lines, __pyx_n_s_total_width, __pyx_n_s_centered_string_lines, __pyx_n_s_l); if (unlikely(!__pyx_tuple__56)) __PYX_ERR(0, 189, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__56);
+  __Pyx_GIVEREF(__pyx_tuple__56);
+  __pyx_codeobj__57 = (PyObject*)__Pyx_PyCode_New(1, 0, 4, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__56, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_right_aligned, 189, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__57)) __PYX_ERR(0, 189, __pyx_L1_error)
 
-  /* "assistant.py":168
+  /* "assistant.py":198
  *     return centered_string_lines
  * 
  * def print_banner():             # <<<<<<<<<<<<<<
  *     clear
  *     for l in HEADLINE.split("\n"):
  */
-  __pyx_tuple__47 = PyTuple_Pack(1, __pyx_n_s_l); if (unlikely(!__pyx_tuple__47)) __PYX_ERR(0, 168, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__47);
-  __Pyx_GIVEREF(__pyx_tuple__47);
-  __pyx_codeobj__48 = (PyObject*)__Pyx_PyCode_New(0, 0, 1, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__47, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_print_banner, 168, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__48)) __PYX_ERR(0, 168, __pyx_L1_error)
+  __pyx_tuple__58 = PyTuple_Pack(1, __pyx_n_s_l); if (unlikely(!__pyx_tuple__58)) __PYX_ERR(0, 198, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__58);
+  __Pyx_GIVEREF(__pyx_tuple__58);
+  __pyx_codeobj__59 = (PyObject*)__Pyx_PyCode_New(0, 0, 1, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__58, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_print_banner, 198, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__59)) __PYX_ERR(0, 198, __pyx_L1_error)
 
-  /* "assistant.py":174
+  /* "assistant.py":204
  *     print("\n")
  * 
  * def user_say(utterance):             # <<<<<<<<<<<<<<
  *     to_print = "\t%s" % utterance
  *     print("")
  */
-  __pyx_tuple__49 = PyTuple_Pack(2, __pyx_n_s_utterance, __pyx_n_s_to_print); if (unlikely(!__pyx_tuple__49)) __PYX_ERR(0, 174, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__49);
-  __Pyx_GIVEREF(__pyx_tuple__49);
-  __pyx_codeobj__50 = (PyObject*)__Pyx_PyCode_New(1, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__49, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_user_say, 174, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__50)) __PYX_ERR(0, 174, __pyx_L1_error)
+  __pyx_tuple__60 = PyTuple_Pack(2, __pyx_n_s_utterance, __pyx_n_s_to_print); if (unlikely(!__pyx_tuple__60)) __PYX_ERR(0, 204, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__60);
+  __Pyx_GIVEREF(__pyx_tuple__60);
+  __pyx_codeobj__61 = (PyObject*)__Pyx_PyCode_New(1, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__60, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_user_say, 204, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__61)) __PYX_ERR(0, 204, __pyx_L1_error)
 
-  /* "assistant.py":180
+  /* "assistant.py":210
  *     CONV.append(to_print)
  * 
- * def agent_say(utterance):             # <<<<<<<<<<<<<<
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))
+ * def agent_say(utterance, margin="\t"):             # <<<<<<<<<<<<<<
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))
  *     print("")
  */
-  __pyx_tuple__51 = PyTuple_Pack(2, __pyx_n_s_utterance, __pyx_n_s_to_print); if (unlikely(!__pyx_tuple__51)) __PYX_ERR(0, 180, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__51);
-  __Pyx_GIVEREF(__pyx_tuple__51);
-  __pyx_codeobj__52 = (PyObject*)__Pyx_PyCode_New(1, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__51, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_agent_say, 180, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__52)) __PYX_ERR(0, 180, __pyx_L1_error)
+  __pyx_tuple__62 = PyTuple_Pack(3, __pyx_n_s_utterance, __pyx_n_s_margin, __pyx_n_s_to_print); if (unlikely(!__pyx_tuple__62)) __PYX_ERR(0, 210, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__62);
+  __Pyx_GIVEREF(__pyx_tuple__62);
+  __pyx_codeobj__63 = (PyObject*)__Pyx_PyCode_New(2, 0, 3, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__62, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_agent_say, 210, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__63)) __PYX_ERR(0, 210, __pyx_L1_error)
+  __pyx_tuple__64 = PyTuple_Pack(1, ((PyObject*)__pyx_kp_u__10)); if (unlikely(!__pyx_tuple__64)) __PYX_ERR(0, 210, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__64);
+  __Pyx_GIVEREF(__pyx_tuple__64);
 
-  /* "assistant.py":186
+  /* "assistant.py":216
  *     CONV.append(to_print)
  * 
  * def print_history():             # <<<<<<<<<<<<<<
- *     print_banner()
  *     utterances = fetch_conv_from_history()
+ *     for u in utterances:
  */
-  __pyx_tuple__53 = PyTuple_Pack(2, __pyx_n_s_utterances, __pyx_n_s_u); if (unlikely(!__pyx_tuple__53)) __PYX_ERR(0, 186, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__53);
-  __Pyx_GIVEREF(__pyx_tuple__53);
-  __pyx_codeobj__54 = (PyObject*)__Pyx_PyCode_New(0, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__53, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_print_history, 186, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__54)) __PYX_ERR(0, 186, __pyx_L1_error)
+  __pyx_tuple__65 = PyTuple_Pack(2, __pyx_n_s_utterances, __pyx_n_s_u); if (unlikely(!__pyx_tuple__65)) __PYX_ERR(0, 216, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__65);
+  __Pyx_GIVEREF(__pyx_tuple__65);
+  __pyx_codeobj__66 = (PyObject*)__Pyx_PyCode_New(0, 0, 2, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__65, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_print_history, 216, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__66)) __PYX_ERR(0, 216, __pyx_L1_error)
 
-  /* "assistant.py":197
- *                 user_say(u.get('utterance'))
+  /* "assistant.py":227
+ * 
+ * 
+ * def bottom_toolbar():             # <<<<<<<<<<<<<<
+ *     return HTML(
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"
+ */
+  __pyx_codeobj__67 = (PyObject*)__Pyx_PyCode_New(0, 0, 0, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_bottom_toolbar_3, 227, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__67)) __PYX_ERR(0, 227, __pyx_L1_error)
+
+  /* "assistant.py":232
+ *     )
  * 
  * def get_prompt() -> HTML:             # <<<<<<<<<<<<<<
  *     """
  *     Build the prompt dynamically every time its rendered.
  */
-  __pyx_tuple__55 = PyTuple_Pack(7, __pyx_n_s_keybar, __pyx_n_s_left_part, __pyx_n_s_right_part, __pyx_n_s_used_width, __pyx_n_s_total_width, __pyx_n_s_padding_size, __pyx_n_s_padding); if (unlikely(!__pyx_tuple__55)) __PYX_ERR(0, 197, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__55);
-  __Pyx_GIVEREF(__pyx_tuple__55);
-  __pyx_codeobj__56 = (PyObject*)__Pyx_PyCode_New(0, 0, 7, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__55, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_get_prompt, 197, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__56)) __PYX_ERR(0, 197, __pyx_L1_error)
+  __pyx_tuple__68 = PyTuple_Pack(9, __pyx_n_s_margin_2, __pyx_n_s_type_now, __pyx_n_s_tool_tip, __pyx_n_s_left_part, __pyx_n_s_right_part, __pyx_n_s_used_width, __pyx_n_s_total_width, __pyx_n_s_padding_size, __pyx_n_s_padding); if (unlikely(!__pyx_tuple__68)) __PYX_ERR(0, 232, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__68);
+  __Pyx_GIVEREF(__pyx_tuple__68);
+  __pyx_codeobj__69 = (PyObject*)__Pyx_PyCode_New(0, 0, 9, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__68, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_get_prompt, 232, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__69)) __PYX_ERR(0, 232, __pyx_L1_error)
 
-  /* "assistant.py":233
- * 
+  /* "assistant.py":267
+ *     return merge_formatted_text([tool_tip, "\n", left_part, padding, right_part, "\n", "        "])
  * 
  * def prompt() -> str:             # <<<<<<<<<<<<<<
  *     try:
  *         set_title(AGENT_NAME)
  */
-  __pyx_tuple__57 = PyTuple_Pack(7, __pyx_n_s_history, __pyx_n_s_session, __pyx_n_s_completer_list, __pyx_n_s_completer_meta_dict, __pyx_n_s_intent_map, __pyx_n_s_completer, __pyx_n_s_e); if (unlikely(!__pyx_tuple__57)) __PYX_ERR(0, 233, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__57);
-  __Pyx_GIVEREF(__pyx_tuple__57);
-  __pyx_codeobj__58 = (PyObject*)__Pyx_PyCode_New(0, 0, 7, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__57, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_prompt, 233, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__58)) __PYX_ERR(0, 233, __pyx_L1_error)
+  __pyx_tuple__70 = PyTuple_Pack(7, __pyx_n_s_history, __pyx_n_s_session, __pyx_n_s_completer_list, __pyx_n_s_completer_meta_dict, __pyx_n_s_intent_map, __pyx_n_s_completer, __pyx_n_s_e); if (unlikely(!__pyx_tuple__70)) __PYX_ERR(0, 267, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__70);
+  __Pyx_GIVEREF(__pyx_tuple__70);
+  __pyx_codeobj__71 = (PyObject*)__Pyx_PyCode_New(0, 0, 7, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__70, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_prompt, 267, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__71)) __PYX_ERR(0, 267, __pyx_L1_error)
 
-  /* "assistant.py":278
+  /* "assistant.py":306
  *         raise e
+ * 
+ * def say(text, language="en", host="localhost", port=15553):             # <<<<<<<<<<<<<<
+ *     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *     s.connect((host, port))
+ */
+  __pyx_tuple__72 = PyTuple_Pack(9, __pyx_n_s_text, __pyx_n_s_language, __pyx_n_s_host, __pyx_n_s_port, __pyx_n_s_s_2, __pyx_n_s_req, __pyx_n_s_req_b, __pyx_n_s_r, __pyx_n_s_wav); if (unlikely(!__pyx_tuple__72)) __PYX_ERR(0, 306, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__72);
+  __Pyx_GIVEREF(__pyx_tuple__72);
+  __pyx_codeobj__73 = (PyObject*)__Pyx_PyCode_New(4, 0, 9, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__72, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_say, 306, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__73)) __PYX_ERR(0, 306, __pyx_L1_error)
+  __pyx_tuple__74 = PyTuple_Pack(3, ((PyObject*)__pyx_n_u_en), ((PyObject*)__pyx_n_u_localhost), ((PyObject *)__pyx_int_15553)); if (unlikely(!__pyx_tuple__74)) __PYX_ERR(0, 306, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__74);
+  __Pyx_GIVEREF(__pyx_tuple__74);
+
+  /* "assistant.py":322
+ *     return text
  * 
  * def main(ARGS):             # <<<<<<<<<<<<<<
  *     try:
- *         if ARGS.host:
+ *         if ARGS.autorize_speech:
  */
-  __pyx_tuple__59 = PyTuple_Pack(21, __pyx_n_s_ARGS, __pyx_n_s_HOST, __pyx_n_s_PORT, __pyx_n_s_interactive_2, __pyx_n_s_text, __pyx_n_s_show_version, __pyx_n_s_enable_interpretation, __pyx_n_s_disable_interpretation, __pyx_n_s_no_newline, __pyx_n_s_t, __pyx_n_s_s_3, __pyx_n_s_query, __pyx_n_s_history, __pyx_n_s_conversation, __pyx_n_s_req, __pyx_n_s_req_b, __pyx_n_s_r, __pyx_n_s_response, __pyx_n_s_q, __pyx_n_s_e, __pyx_n_s_err); if (unlikely(!__pyx_tuple__59)) __PYX_ERR(0, 278, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__59);
-  __Pyx_GIVEREF(__pyx_tuple__59);
-  __pyx_codeobj__60 = (PyObject*)__Pyx_PyCode_New(1, 0, 21, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__59, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_main_2, 278, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__60)) __PYX_ERR(0, 278, __pyx_L1_error)
+  __pyx_tuple__75 = PyTuple_Pack(27, __pyx_n_s_ARGS, __pyx_n_s_is_speech_autorized, __pyx_n_s_HOST, __pyx_n_s_PORT, __pyx_n_s_interactive_2, __pyx_n_s_text_2, __pyx_n_s_show_version, __pyx_n_s_enable_interpretation, __pyx_n_s_disable_interpretation, __pyx_n_s_no_newline, __pyx_n_s_t, __pyx_n_s_s_2, __pyx_n_s_query, __pyx_n_s_req, __pyx_n_s_req_b, __pyx_n_s_r, __pyx_n_s_response, __pyx_n_s_response_confidence, __pyx_n_s_spinner, __pyx_n_s_current_conv, __pyx_n_s_history, __pyx_n_s_conversation, __pyx_n_s_is_speech_recognition_enabled, __pyx_n_s_ae, __pyx_n_s_q, __pyx_n_s_e, __pyx_n_s_err); if (unlikely(!__pyx_tuple__75)) __PYX_ERR(0, 322, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__75);
+  __Pyx_GIVEREF(__pyx_tuple__75);
+  __pyx_codeobj__76 = (PyObject*)__Pyx_PyCode_New(1, 0, 27, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__75, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_assistant_py, __pyx_n_s_main_2, 322, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__76)) __PYX_ERR(0, 322, __pyx_L1_error)
 
-  /* "assistant.py":372
+  /* "assistant.py":488
  *     parser = argparse.ArgumentParser(description="Bash? Never eared of it.")
  * 
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")             # <<<<<<<<<<<<<<
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  */
-  __pyx_tuple__61 = PyTuple_Pack(2, __pyx_kp_u_c, __pyx_kp_u_command_2); if (unlikely(!__pyx_tuple__61)) __PYX_ERR(0, 372, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__61);
-  __Pyx_GIVEREF(__pyx_tuple__61);
+  __pyx_tuple__77 = PyTuple_Pack(2, __pyx_kp_u_c, __pyx_kp_u_command_2); if (unlikely(!__pyx_tuple__77)) __PYX_ERR(0, 488, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__77);
+  __Pyx_GIVEREF(__pyx_tuple__77);
 
-  /* "assistant.py":373
+  /* "assistant.py":489
  * 
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")             # <<<<<<<<<<<<<<
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  */
-  __pyx_tuple__62 = PyTuple_Pack(2, __pyx_kp_u_H, __pyx_kp_u_host_2); if (unlikely(!__pyx_tuple__62)) __PYX_ERR(0, 373, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__62);
-  __Pyx_GIVEREF(__pyx_tuple__62);
+  __pyx_tuple__78 = PyTuple_Pack(2, __pyx_kp_u_H, __pyx_kp_u_host_2); if (unlikely(!__pyx_tuple__78)) __PYX_ERR(0, 489, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__78);
+  __Pyx_GIVEREF(__pyx_tuple__78);
 
-  /* "assistant.py":374
+  /* "assistant.py":490
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)             # <<<<<<<<<<<<<<
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
  */
-  __pyx_tuple__63 = PyTuple_Pack(2, __pyx_kp_u_p, __pyx_kp_u_port_2); if (unlikely(!__pyx_tuple__63)) __PYX_ERR(0, 374, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__63);
-  __Pyx_GIVEREF(__pyx_tuple__63);
+  __pyx_tuple__79 = PyTuple_Pack(2, __pyx_kp_u_p, __pyx_kp_u_port_2); if (unlikely(!__pyx_tuple__79)) __PYX_ERR(0, 490, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__79);
+  __Pyx_GIVEREF(__pyx_tuple__79);
 
-  /* "assistant.py":375
+  /* "assistant.py":491
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")             # <<<<<<<<<<<<<<
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
- *     parser.add_argument('-v', '--version', action='store_true', help="output version information and exit")
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
  */
-  __pyx_tuple__64 = PyTuple_Pack(2, __pyx_kp_u_i, __pyx_kp_u_interactive_3); if (unlikely(!__pyx_tuple__64)) __PYX_ERR(0, 375, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__64);
-  __Pyx_GIVEREF(__pyx_tuple__64);
+  __pyx_tuple__80 = PyTuple_Pack(2, __pyx_kp_u_i, __pyx_kp_u_interactive_3); if (unlikely(!__pyx_tuple__80)) __PYX_ERR(0, 491, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__80);
+  __Pyx_GIVEREF(__pyx_tuple__80);
 
-  /* "assistant.py":376
+  /* "assistant.py":492
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")             # <<<<<<<<<<<<<<
- *     parser.add_argument('-v', '--version', action='store_true', help="output version information and exit")
- * 
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
  */
-  __pyx_tuple__65 = PyTuple_Pack(2, __pyx_kp_u_s_4, __pyx_kp_u_standard_input_2); if (unlikely(!__pyx_tuple__65)) __PYX_ERR(0, 376, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__65);
-  __Pyx_GIVEREF(__pyx_tuple__65);
+  __pyx_tuple__81 = PyTuple_Pack(2, __pyx_kp_u_s_3, __pyx_kp_u_standard_input_2); if (unlikely(!__pyx_tuple__81)) __PYX_ERR(0, 492, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__81);
+  __Pyx_GIVEREF(__pyx_tuple__81);
 
-  /* "assistant.py":377
+  /* "assistant.py":493
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
- *     parser.add_argument('-v', '--version', action='store_true', help="output version information and exit")             # <<<<<<<<<<<<<<
- * 
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")             # <<<<<<<<<<<<<<
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
+ */
+  __pyx_tuple__82 = PyTuple_Pack(2, __pyx_kp_u_v, __pyx_kp_u_version_3); if (unlikely(!__pyx_tuple__82)) __PYX_ERR(0, 493, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__82);
+  __Pyx_GIVEREF(__pyx_tuple__82);
+
+  /* "assistant.py":494
+ *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")             # <<<<<<<<<<<<<<
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
  *     # This is really what we need.
  */
-  __pyx_tuple__66 = PyTuple_Pack(2, __pyx_kp_u_v, __pyx_kp_u_version_3); if (unlikely(!__pyx_tuple__66)) __PYX_ERR(0, 377, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__66);
-  __Pyx_GIVEREF(__pyx_tuple__66);
+  __pyx_tuple__83 = PyTuple_Pack(2, __pyx_kp_u_S_2, __pyx_kp_u_spoken_2); if (unlikely(!__pyx_tuple__83)) __PYX_ERR(0, 494, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__83);
+  __Pyx_GIVEREF(__pyx_tuple__83);
 
-  /* "assistant.py":380
- * 
+  /* "assistant.py":495
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")             # <<<<<<<<<<<<<<
+ *     # This is really what we need.
+ *     parser.add_argument('script2exec', type=str, help="Tell assistant to run a script with arguments, if first parameter is not a valid script execute as command with arguments", nargs="*")
+ */
+  __pyx_tuple__84 = PyTuple_Pack(2, __pyx_kp_u_A, __pyx_kp_u_autorize_speech_2); if (unlikely(!__pyx_tuple__84)) __PYX_ERR(0, 495, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__84);
+  __Pyx_GIVEREF(__pyx_tuple__84);
+
+  /* "assistant.py":497
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
  *     # This is really what we need.
  *     parser.add_argument('script2exec', type=str, help="Tell assistant to run a script with arguments, if first parameter is not a valid script execute as command with arguments", nargs="*")             # <<<<<<<<<<<<<<
  * 
  *     ARGS = parser.parse_args()
  */
-  __pyx_tuple__67 = PyTuple_Pack(1, __pyx_n_u_script2exec); if (unlikely(!__pyx_tuple__67)) __PYX_ERR(0, 380, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_tuple__67);
-  __Pyx_GIVEREF(__pyx_tuple__67);
+  __pyx_tuple__85 = PyTuple_Pack(1, __pyx_n_u_script2exec); if (unlikely(!__pyx_tuple__85)) __PYX_ERR(0, 497, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_tuple__85);
+  __Pyx_GIVEREF(__pyx_tuple__85);
   __Pyx_RefNannyFinishContext();
   return 0;
   __pyx_L1_error:;
@@ -9630,10 +12927,13 @@ static CYTHON_SMALL_CODE int __Pyx_InitCachedConstants(void) {
 
 static CYTHON_SMALL_CODE int __Pyx_InitGlobals(void) {
   if (__Pyx_InitStrings(__pyx_string_tab) < 0) __PYX_ERR(0, 1, __pyx_L1_error);
+  __pyx_float_0_ = PyFloat_FromDouble(0.); if (unlikely(!__pyx_float_0_)) __PYX_ERR(0, 1, __pyx_L1_error)
   __pyx_float_1_6 = PyFloat_FromDouble(1.6); if (unlikely(!__pyx_float_1_6)) __PYX_ERR(0, 1, __pyx_L1_error)
   __pyx_float_60_0 = PyFloat_FromDouble(60.0); if (unlikely(!__pyx_float_60_0)) __PYX_ERR(0, 1, __pyx_L1_error)
-  __pyx_int_2 = PyInt_FromLong(2); if (unlikely(!__pyx_int_2)) __PYX_ERR(0, 1, __pyx_L1_error)
+  __pyx_int_0 = PyInt_FromLong(0); if (unlikely(!__pyx_int_0)) __PYX_ERR(0, 1, __pyx_L1_error)
+  __pyx_int_1 = PyInt_FromLong(1); if (unlikely(!__pyx_int_1)) __PYX_ERR(0, 1, __pyx_L1_error)
   __pyx_int_1024 = PyInt_FromLong(1024); if (unlikely(!__pyx_int_1024)) __PYX_ERR(0, 1, __pyx_L1_error)
+  __pyx_int_15553 = PyInt_FromLong(15553L); if (unlikely(!__pyx_int_15553)) __PYX_ERR(0, 1, __pyx_L1_error)
   __pyx_int_15555 = PyInt_FromLong(15555L); if (unlikely(!__pyx_int_15555)) __PYX_ERR(0, 1, __pyx_L1_error)
   return 0;
   __pyx_L1_error:;
@@ -9679,7 +12979,7 @@ static int __Pyx_modinit_type_init_code(void) {
   int __pyx_clineno = 0;
   __Pyx_RefNannySetupContext("__Pyx_modinit_type_init_code", 0);
   /*--- Type init code ---*/
-  if (PyType_Ready(&__pyx_type_9assistant___pyx_scope_struct__genexpr) < 0) __PYX_ERR(0, 53, __pyx_L1_error)
+  if (PyType_Ready(&__pyx_type_9assistant___pyx_scope_struct__genexpr) < 0) __PYX_ERR(0, 68, __pyx_L1_error)
   #if PY_VERSION_HEX < 0x030800B1
   __pyx_type_9assistant___pyx_scope_struct__genexpr.tp_print = 0;
   #endif
@@ -9816,12 +13116,20 @@ static CYTHON_SMALL_CODE int __pyx_pymod_exec_assistant(PyObject *__pyx_pyinit_m
   PyObject *__pyx_t_2 = NULL;
   PyObject *__pyx_t_3 = NULL;
   PyObject *__pyx_t_4 = NULL;
-  PyObject *(*__pyx_t_5)(PyObject *);
+  PyObject *__pyx_t_5 = NULL;
   int __pyx_t_6;
   PyObject *__pyx_t_7 = NULL;
-  PyObject *__pyx_t_8 = NULL;
-  PyObject *__pyx_t_9 = NULL;
-  int __pyx_t_10;
+  int __pyx_t_8;
+  char const *__pyx_t_9;
+  PyObject *__pyx_t_10 = NULL;
+  PyObject *__pyx_t_11 = NULL;
+  PyObject *__pyx_t_12 = NULL;
+  PyObject *__pyx_t_13 = NULL;
+  PyObject *__pyx_t_14 = NULL;
+  PyObject *__pyx_t_15 = NULL;
+  PyObject *__pyx_t_16 = NULL;
+  PyObject *(*__pyx_t_17)(PyObject *);
+  int __pyx_t_18;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
@@ -9900,7 +13208,7 @@ if (!__Pyx_RefNanny) {
   if (__Pyx_init_sys_getdefaultencoding_params() < 0) __PYX_ERR(0, 1, __pyx_L1_error)
   #endif
   if (__pyx_module_is_main_assistant) {
-    if (PyObject_SetAttr(__pyx_m, __pyx_n_s_name, __pyx_n_s_main) < 0) __PYX_ERR(0, 1, __pyx_L1_error)
+    if (PyObject_SetAttr(__pyx_m, __pyx_n_s_name_2, __pyx_n_s_main) < 0) __PYX_ERR(0, 1, __pyx_L1_error)
   }
   #if PY_MAJOR_VERSION >= 3
   {
@@ -9942,7 +13250,7 @@ if (!__Pyx_RefNanny) {
  * 
  * 
  */
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HEADLINE, __pyx_kp_u__22) < 0) __PYX_ERR(0, 3, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HEADLINE, __pyx_kp_u__31) < 0) __PYX_ERR(0, 3, __pyx_L1_error)
 
   /* "assistant.py":13
  * """
@@ -10033,7 +13341,7 @@ if (!__Pyx_RefNanny) {
  * import random
  * import json             # <<<<<<<<<<<<<<
  * import socket
- * 
+ * import functools
  */
   __pyx_t_1 = __Pyx_Import(__pyx_n_s_json, 0, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 21, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
@@ -10044,64 +13352,88 @@ if (!__Pyx_RefNanny) {
  * import random
  * import json
  * import socket             # <<<<<<<<<<<<<<
- * 
- * from prompt_toolkit import PromptSession
+ * import functools
+ * import psutil
  */
   __pyx_t_1 = __Pyx_Import(__pyx_n_s_socket, 0, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 22, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   if (PyDict_SetItem(__pyx_d, __pyx_n_s_socket, __pyx_t_1) < 0) __PYX_ERR(0, 22, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
+  /* "assistant.py":23
+ * import json
+ * import socket
+ * import functools             # <<<<<<<<<<<<<<
+ * import psutil
+ * 
+ */
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_functools, 0, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 23, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_functools, __pyx_t_1) < 0) __PYX_ERR(0, 23, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+
   /* "assistant.py":24
  * import socket
+ * import functools
+ * import psutil             # <<<<<<<<<<<<<<
+ * 
+ * from prompt_toolkit import PromptSession
+ */
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_psutil, 0, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 24, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_psutil, __pyx_t_1) < 0) __PYX_ERR(0, 24, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+
+  /* "assistant.py":26
+ * import psutil
  * 
  * from prompt_toolkit import PromptSession             # <<<<<<<<<<<<<<
  * from prompt_toolkit.application import get_app
  * from prompt_toolkit.formatted_text import (
  */
-  __pyx_t_1 = PyList_New(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 24, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 26, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(__pyx_n_s_PromptSession);
   __Pyx_GIVEREF(__pyx_n_s_PromptSession);
   PyList_SET_ITEM(__pyx_t_1, 0, __pyx_n_s_PromptSession);
-  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 24, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 26, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_PromptSession); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 24, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_PromptSession); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 26, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_PromptSession, __pyx_t_1) < 0) __PYX_ERR(0, 24, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_PromptSession, __pyx_t_1) < 0) __PYX_ERR(0, 26, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":25
+  /* "assistant.py":27
  * 
  * from prompt_toolkit import PromptSession
  * from prompt_toolkit.application import get_app             # <<<<<<<<<<<<<<
  * from prompt_toolkit.formatted_text import (
  *     HTML,
  */
-  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 25, __pyx_L1_error)
+  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 27, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_n_s_get_app);
   __Pyx_GIVEREF(__pyx_n_s_get_app);
   PyList_SET_ITEM(__pyx_t_2, 0, __pyx_n_s_get_app);
-  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_application, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 25, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_application, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 27, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_get_app); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 25, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_get_app); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 27, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_app, __pyx_t_2) < 0) __PYX_ERR(0, 25, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_app, __pyx_t_2) < 0) __PYX_ERR(0, 27, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":27
+  /* "assistant.py":29
  * from prompt_toolkit.application import get_app
  * from prompt_toolkit.formatted_text import (
  *     HTML,             # <<<<<<<<<<<<<<
  *     fragment_list_width,
  *     merge_formatted_text,
  */
-  __pyx_t_1 = PyList_New(4); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 27, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(4); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 29, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(__pyx_n_s_HTML);
   __Pyx_GIVEREF(__pyx_n_s_HTML);
@@ -10116,63 +13448,63 @@ if (!__Pyx_RefNanny) {
   __Pyx_GIVEREF(__pyx_n_s_to_formatted_text);
   PyList_SET_ITEM(__pyx_t_1, 3, __pyx_n_s_to_formatted_text);
 
-  /* "assistant.py":26
+  /* "assistant.py":28
  * from prompt_toolkit import PromptSession
  * from prompt_toolkit.application import get_app
  * from prompt_toolkit.formatted_text import (             # <<<<<<<<<<<<<<
  *     HTML,
  *     fragment_list_width,
  */
-  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit_formatted_text, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 26, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit_formatted_text, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 28, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 26, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 28, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HTML, __pyx_t_1) < 0) __PYX_ERR(0, 27, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HTML, __pyx_t_1) < 0) __PYX_ERR(0, 29, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_fragment_list_width); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 26, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_fragment_list_width); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 28, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_fragment_list_width, __pyx_t_1) < 0) __PYX_ERR(0, 28, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_fragment_list_width, __pyx_t_1) < 0) __PYX_ERR(0, 30, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_merge_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 26, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_merge_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 28, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_merge_formatted_text, __pyx_t_1) < 0) __PYX_ERR(0, 29, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_merge_formatted_text, __pyx_t_1) < 0) __PYX_ERR(0, 31, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_to_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 26, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_to_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 28, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_to_formatted_text, __pyx_t_1) < 0) __PYX_ERR(0, 30, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_to_formatted_text, __pyx_t_1) < 0) __PYX_ERR(0, 32, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":32
+  /* "assistant.py":34
  *     to_formatted_text,
  * )
  * from prompt_toolkit.styles import Style             # <<<<<<<<<<<<<<
  * from prompt_toolkit import print_formatted_text, HTML
  * from prompt_toolkit.completion import FuzzyWordCompleter
  */
-  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 32, __pyx_L1_error)
+  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 34, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_n_s_Style);
   __Pyx_GIVEREF(__pyx_n_s_Style);
   PyList_SET_ITEM(__pyx_t_2, 0, __pyx_n_s_Style);
-  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_styles, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 32, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_styles, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 34, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_Style); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 32, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_Style); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 34, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_Style, __pyx_t_2) < 0) __PYX_ERR(0, 32, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_Style, __pyx_t_2) < 0) __PYX_ERR(0, 34, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":33
+  /* "assistant.py":35
  * )
  * from prompt_toolkit.styles import Style
  * from prompt_toolkit import print_formatted_text, HTML             # <<<<<<<<<<<<<<
  * from prompt_toolkit.completion import FuzzyWordCompleter
  * from prompt_toolkit.shortcuts import CompleteStyle, set_title, clear, confirm
  */
-  __pyx_t_1 = PyList_New(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 33, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(__pyx_n_s_print_formatted_text);
   __Pyx_GIVEREF(__pyx_n_s_print_formatted_text);
@@ -10180,48 +13512,48 @@ if (!__Pyx_RefNanny) {
   __Pyx_INCREF(__pyx_n_s_HTML);
   __Pyx_GIVEREF(__pyx_n_s_HTML);
   PyList_SET_ITEM(__pyx_t_1, 1, __pyx_n_s_HTML);
-  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 33, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 35, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 33, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_print_formatted_text); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_print_formatted_text, __pyx_t_1) < 0) __PYX_ERR(0, 33, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_print_formatted_text, __pyx_t_1) < 0) __PYX_ERR(0, 35, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 33, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HTML, __pyx_t_1) < 0) __PYX_ERR(0, 33, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HTML, __pyx_t_1) < 0) __PYX_ERR(0, 35, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":34
+  /* "assistant.py":36
  * from prompt_toolkit.styles import Style
  * from prompt_toolkit import print_formatted_text, HTML
  * from prompt_toolkit.completion import FuzzyWordCompleter             # <<<<<<<<<<<<<<
  * from prompt_toolkit.shortcuts import CompleteStyle, set_title, clear, confirm
  * from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
  */
-  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 34, __pyx_L1_error)
+  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 36, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_n_s_FuzzyWordCompleter);
   __Pyx_GIVEREF(__pyx_n_s_FuzzyWordCompleter);
   PyList_SET_ITEM(__pyx_t_2, 0, __pyx_n_s_FuzzyWordCompleter);
-  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_completion, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 34, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_completion, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 36, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_FuzzyWordCompleter); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 34, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_FuzzyWordCompleter); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 36, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_FuzzyWordCompleter, __pyx_t_2) < 0) __PYX_ERR(0, 34, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_FuzzyWordCompleter, __pyx_t_2) < 0) __PYX_ERR(0, 36, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":35
+  /* "assistant.py":37
  * from prompt_toolkit import print_formatted_text, HTML
  * from prompt_toolkit.completion import FuzzyWordCompleter
  * from prompt_toolkit.shortcuts import CompleteStyle, set_title, clear, confirm             # <<<<<<<<<<<<<<
  * from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
  * from prompt_toolkit.history import FileHistory
  */
-  __pyx_t_1 = PyList_New(4); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(4); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(__pyx_n_s_CompleteStyle);
   __Pyx_GIVEREF(__pyx_n_s_CompleteStyle);
@@ -10235,844 +13567,1188 @@ if (!__Pyx_RefNanny) {
   __Pyx_INCREF(__pyx_n_s_confirm);
   __Pyx_GIVEREF(__pyx_n_s_confirm);
   PyList_SET_ITEM(__pyx_t_1, 3, __pyx_n_s_confirm);
-  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit_shortcuts, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 35, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit_shortcuts, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_CompleteStyle); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_CompleteStyle); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_CompleteStyle, __pyx_t_1) < 0) __PYX_ERR(0, 35, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_CompleteStyle, __pyx_t_1) < 0) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_set_title); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_set_title); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_set_title, __pyx_t_1) < 0) __PYX_ERR(0, 35, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_set_title, __pyx_t_1) < 0) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_clear); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_clear); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_clear, __pyx_t_1) < 0) __PYX_ERR(0, 35, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_clear, __pyx_t_1) < 0) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_confirm); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 35, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_confirm); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_confirm, __pyx_t_1) < 0) __PYX_ERR(0, 35, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_confirm, __pyx_t_1) < 0) __PYX_ERR(0, 37, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":36
+  /* "assistant.py":38
  * from prompt_toolkit.completion import FuzzyWordCompleter
  * from prompt_toolkit.shortcuts import CompleteStyle, set_title, clear, confirm
  * from prompt_toolkit.auto_suggest import AutoSuggestFromHistory             # <<<<<<<<<<<<<<
  * from prompt_toolkit.history import FileHistory
  * from datetime import datetime
  */
-  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 36, __pyx_L1_error)
+  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 38, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_n_s_AutoSuggestFromHistory);
   __Pyx_GIVEREF(__pyx_n_s_AutoSuggestFromHistory);
   PyList_SET_ITEM(__pyx_t_2, 0, __pyx_n_s_AutoSuggestFromHistory);
-  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_auto_suggest, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 36, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_prompt_toolkit_auto_suggest, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 38, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_AutoSuggestFromHistory); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 36, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_AutoSuggestFromHistory); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 38, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_AutoSuggestFromHistory, __pyx_t_2) < 0) __PYX_ERR(0, 36, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_AutoSuggestFromHistory, __pyx_t_2) < 0) __PYX_ERR(0, 38, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":37
+  /* "assistant.py":39
  * from prompt_toolkit.shortcuts import CompleteStyle, set_title, clear, confirm
  * from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
  * from prompt_toolkit.history import FileHistory             # <<<<<<<<<<<<<<
  * from datetime import datetime
- * 
+ * from halo import Halo
  */
-  __pyx_t_1 = PyList_New(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 39, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_INCREF(__pyx_n_s_FileHistory);
   __Pyx_GIVEREF(__pyx_n_s_FileHistory);
   PyList_SET_ITEM(__pyx_t_1, 0, __pyx_n_s_FileHistory);
-  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit_history, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 37, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_prompt_toolkit_history, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 39, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_FileHistory); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 37, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_FileHistory); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 39, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_FileHistory, __pyx_t_1) < 0) __PYX_ERR(0, 37, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_FileHistory, __pyx_t_1) < 0) __PYX_ERR(0, 39, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":38
+  /* "assistant.py":40
  * from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
  * from prompt_toolkit.history import FileHistory
  * from datetime import datetime             # <<<<<<<<<<<<<<
- * 
- * wxh = os.get_terminal_size()
+ * from halo import Halo
+ * from pydub import AudioSegment
  */
-  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 38, __pyx_L1_error)
+  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 40, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_n_s_datetime);
   __Pyx_GIVEREF(__pyx_n_s_datetime);
   PyList_SET_ITEM(__pyx_t_2, 0, __pyx_n_s_datetime);
-  __pyx_t_1 = __Pyx_Import(__pyx_n_s_datetime, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 38, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_datetime, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 40, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_datetime); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 38, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_datetime); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 40, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_datetime, __pyx_t_2) < 0) __PYX_ERR(0, 38, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_datetime, __pyx_t_2) < 0) __PYX_ERR(0, 40, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":40
+  /* "assistant.py":41
+ * from prompt_toolkit.history import FileHistory
  * from datetime import datetime
- * 
- * wxh = os.get_terminal_size()             # <<<<<<<<<<<<<<
- * 
- * WIDTH = int( wxh.columns )
+ * from halo import Halo             # <<<<<<<<<<<<<<
+ * from pydub import AudioSegment
+ * from pydub.playback import play
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_os); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 41, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_get_terminal_size); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __Pyx_INCREF(__pyx_n_s_Halo);
+  __Pyx_GIVEREF(__pyx_n_s_Halo);
+  PyList_SET_ITEM(__pyx_t_1, 0, __pyx_n_s_Halo);
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_halo, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 41, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_PyObject_CallNoArg(__pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 40, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_Halo); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 41, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_wxh, __pyx_t_1) < 0) __PYX_ERR(0, 40, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_Halo, __pyx_t_1) < 0) __PYX_ERR(0, 41, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
   /* "assistant.py":42
- * wxh = os.get_terminal_size()
+ * from datetime import datetime
+ * from halo import Halo
+ * from pydub import AudioSegment             # <<<<<<<<<<<<<<
+ * from pydub.playback import play
  * 
- * WIDTH = int( wxh.columns )             # <<<<<<<<<<<<<<
- * HEIGTH = int( wxh.lines )
- * CONV = []
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_wxh); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 42, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_columns); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __pyx_t_2 = PyList_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 42, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_PyNumber_Int(__pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __Pyx_INCREF(__pyx_n_s_AudioSegment);
+  __Pyx_GIVEREF(__pyx_n_s_AudioSegment);
+  PyList_SET_ITEM(__pyx_t_2, 0, __pyx_n_s_AudioSegment);
+  __pyx_t_1 = __Pyx_Import(__pyx_n_s_pydub, __pyx_t_2, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 42, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_WIDTH, __pyx_t_1) < 0) __PYX_ERR(0, 42, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_ImportFrom(__pyx_t_1, __pyx_n_s_AudioSegment); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 42, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_AudioSegment, __pyx_t_2) < 0) __PYX_ERR(0, 42, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
   /* "assistant.py":43
+ * from halo import Halo
+ * from pydub import AudioSegment
+ * from pydub.playback import play             # <<<<<<<<<<<<<<
  * 
- * WIDTH = int( wxh.columns )
- * HEIGTH = int( wxh.lines )             # <<<<<<<<<<<<<<
- * CONV = []
- * 
+ * is_speech_autorized = False
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_wxh); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __pyx_t_1 = PyList_New(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 43, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_lines); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __Pyx_INCREF(__pyx_n_s_play);
+  __Pyx_GIVEREF(__pyx_n_s_play);
+  PyList_SET_ITEM(__pyx_t_1, 0, __pyx_n_s_play);
+  __pyx_t_2 = __Pyx_Import(__pyx_n_s_pydub_playback, __pyx_t_1, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 43, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_PyNumber_Int(__pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 43, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_ImportFrom(__pyx_t_2, __pyx_n_s_play); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 43, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HEIGTH, __pyx_t_1) < 0) __PYX_ERR(0, 43, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_play, __pyx_t_1) < 0) __PYX_ERR(0, 43, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":44
- * WIDTH = int( wxh.columns )
- * HEIGTH = int( wxh.lines )
+  /* "assistant.py":45
+ * from pydub.playback import play
+ * 
+ * is_speech_autorized = False             # <<<<<<<<<<<<<<
+ * is_speech_recognition_enabled = False
+ * 
+ */
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_is_speech_autorized, Py_False) < 0) __PYX_ERR(0, 45, __pyx_L1_error)
+
+  /* "assistant.py":46
+ * 
+ * is_speech_autorized = False
+ * is_speech_recognition_enabled = False             # <<<<<<<<<<<<<<
+ * 
+ * try:
+ */
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_is_speech_recognition_enabled, Py_False) < 0) __PYX_ERR(0, 46, __pyx_L1_error)
+
+  /* "assistant.py":48
+ * is_speech_recognition_enabled = False
+ * 
+ * try:             # <<<<<<<<<<<<<<
+ *     wxh = os.get_terminal_size()
+ *     is_terminal_simated = False
+ */
+  {
+    __Pyx_PyThreadState_declare
+    __Pyx_PyThreadState_assign
+    __Pyx_ExceptionSave(&__pyx_t_3, &__pyx_t_4, &__pyx_t_5);
+    __Pyx_XGOTREF(__pyx_t_3);
+    __Pyx_XGOTREF(__pyx_t_4);
+    __Pyx_XGOTREF(__pyx_t_5);
+    /*try:*/ {
+
+      /* "assistant.py":49
+ * 
+ * try:
+ *     wxh = os.get_terminal_size()             # <<<<<<<<<<<<<<
+ *     is_terminal_simated = False
+ *     WIDTH = int( wxh.columns )
+ */
+      __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_os); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 49, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_get_terminal_size); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 49, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_1);
+      __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+      __pyx_t_2 = __Pyx_PyObject_CallNoArg(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 49, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+      if (PyDict_SetItem(__pyx_d, __pyx_n_s_wxh, __pyx_t_2) < 0) __PYX_ERR(0, 49, __pyx_L2_error)
+      __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+      /* "assistant.py":50
+ * try:
+ *     wxh = os.get_terminal_size()
+ *     is_terminal_simated = False             # <<<<<<<<<<<<<<
+ *     WIDTH = int( wxh.columns )
+ *     HEIGTH = int( wxh.lines )
+ */
+      if (PyDict_SetItem(__pyx_d, __pyx_n_s_is_terminal_simated, Py_False) < 0) __PYX_ERR(0, 50, __pyx_L2_error)
+
+      /* "assistant.py":51
+ *     wxh = os.get_terminal_size()
+ *     is_terminal_simated = False
+ *     WIDTH = int( wxh.columns )             # <<<<<<<<<<<<<<
+ *     HEIGTH = int( wxh.lines )
+ * except OSError as ose:
+ */
+      __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_wxh); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 51, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_columns); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 51, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_1);
+      __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+      __pyx_t_2 = __Pyx_PyNumber_Int(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 51, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+      if (PyDict_SetItem(__pyx_d, __pyx_n_s_WIDTH, __pyx_t_2) < 0) __PYX_ERR(0, 51, __pyx_L2_error)
+      __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+      /* "assistant.py":52
+ *     is_terminal_simated = False
+ *     WIDTH = int( wxh.columns )
+ *     HEIGTH = int( wxh.lines )             # <<<<<<<<<<<<<<
+ * except OSError as ose:
+ *     wxh = None
+ */
+      __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_wxh); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 52, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_lines); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 52, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_1);
+      __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+      __pyx_t_2 = __Pyx_PyNumber_Int(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 52, __pyx_L2_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+      if (PyDict_SetItem(__pyx_d, __pyx_n_s_HEIGTH, __pyx_t_2) < 0) __PYX_ERR(0, 52, __pyx_L2_error)
+      __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+      /* "assistant.py":48
+ * is_speech_recognition_enabled = False
+ * 
+ * try:             # <<<<<<<<<<<<<<
+ *     wxh = os.get_terminal_size()
+ *     is_terminal_simated = False
+ */
+    }
+    __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+    __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
+    goto __pyx_L7_try_end;
+    __pyx_L2_error:;
+    __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+    /* "assistant.py":53
+ *     WIDTH = int( wxh.columns )
+ *     HEIGTH = int( wxh.lines )
+ * except OSError as ose:             # <<<<<<<<<<<<<<
+ *     wxh = None
+ *     is_terminal_simated = True
+ */
+    __pyx_t_6 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_OSError);
+    if (__pyx_t_6) {
+      __Pyx_AddTraceback("assistant", __pyx_clineno, __pyx_lineno, __pyx_filename);
+      if (__Pyx_GetException(&__pyx_t_2, &__pyx_t_1, &__pyx_t_7) < 0) __PYX_ERR(0, 53, __pyx_L4_except_error)
+      __Pyx_GOTREF(__pyx_t_2);
+      __Pyx_GOTREF(__pyx_t_1);
+      __Pyx_GOTREF(__pyx_t_7);
+      if (PyDict_SetItem(__pyx_d, __pyx_n_s_ose, __pyx_t_1) < 0) __PYX_ERR(0, 53, __pyx_L4_except_error)
+      /*try:*/ {
+
+        /* "assistant.py":54
+ *     HEIGTH = int( wxh.lines )
+ * except OSError as ose:
+ *     wxh = None             # <<<<<<<<<<<<<<
+ *     is_terminal_simated = True
+ *     WIDTH = 0
+ */
+        if (PyDict_SetItem(__pyx_d, __pyx_n_s_wxh, Py_None) < 0) __PYX_ERR(0, 54, __pyx_L13_error)
+
+        /* "assistant.py":55
+ * except OSError as ose:
+ *     wxh = None
+ *     is_terminal_simated = True             # <<<<<<<<<<<<<<
+ *     WIDTH = 0
+ *     HEIGTH = 0
+ */
+        if (PyDict_SetItem(__pyx_d, __pyx_n_s_is_terminal_simated, Py_True) < 0) __PYX_ERR(0, 55, __pyx_L13_error)
+
+        /* "assistant.py":56
+ *     wxh = None
+ *     is_terminal_simated = True
+ *     WIDTH = 0             # <<<<<<<<<<<<<<
+ *     HEIGTH = 0
+ * 
+ */
+        if (PyDict_SetItem(__pyx_d, __pyx_n_s_WIDTH, __pyx_int_0) < 0) __PYX_ERR(0, 56, __pyx_L13_error)
+
+        /* "assistant.py":57
+ *     is_terminal_simated = True
+ *     WIDTH = 0
+ *     HEIGTH = 0             # <<<<<<<<<<<<<<
+ * 
+ * CONV = []
+ */
+        if (PyDict_SetItem(__pyx_d, __pyx_n_s_HEIGTH, __pyx_int_0) < 0) __PYX_ERR(0, 57, __pyx_L13_error)
+      }
+
+      /* "assistant.py":53
+ *     WIDTH = int( wxh.columns )
+ *     HEIGTH = int( wxh.lines )
+ * except OSError as ose:             # <<<<<<<<<<<<<<
+ *     wxh = None
+ *     is_terminal_simated = True
+ */
+      /*finally:*/ {
+        /*normal exit:*/{
+          if (unlikely(__Pyx_PyObject_DelAttrStr(__pyx_m, __pyx_n_s_ose) < 0)) { if (likely(PyErr_ExceptionMatches(PyExc_AttributeError))) PyErr_Clear(); else __PYX_ERR(0, 53, __pyx_L4_except_error) }
+          goto __pyx_L14;
+        }
+        __pyx_L13_error:;
+        /*exception exit:*/{
+          __Pyx_PyThreadState_declare
+          __Pyx_PyThreadState_assign
+          __pyx_t_10 = 0; __pyx_t_11 = 0; __pyx_t_12 = 0; __pyx_t_13 = 0; __pyx_t_14 = 0; __pyx_t_15 = 0;
+          if (PY_MAJOR_VERSION >= 3) __Pyx_ExceptionSwap(&__pyx_t_13, &__pyx_t_14, &__pyx_t_15);
+          if ((PY_MAJOR_VERSION < 3) || unlikely(__Pyx_GetException(&__pyx_t_10, &__pyx_t_11, &__pyx_t_12) < 0)) __Pyx_ErrFetch(&__pyx_t_10, &__pyx_t_11, &__pyx_t_12);
+          __Pyx_XGOTREF(__pyx_t_10);
+          __Pyx_XGOTREF(__pyx_t_11);
+          __Pyx_XGOTREF(__pyx_t_12);
+          __Pyx_XGOTREF(__pyx_t_13);
+          __Pyx_XGOTREF(__pyx_t_14);
+          __Pyx_XGOTREF(__pyx_t_15);
+          __pyx_t_6 = __pyx_lineno; __pyx_t_8 = __pyx_clineno; __pyx_t_9 = __pyx_filename;
+          {
+            if (unlikely(__Pyx_PyObject_DelAttrStr(__pyx_m, __pyx_n_s_ose) < 0)) { if (likely(PyErr_ExceptionMatches(PyExc_AttributeError))) PyErr_Clear(); else __PYX_ERR(0, 53, __pyx_L18_error) }
+          }
+          if (PY_MAJOR_VERSION >= 3) {
+            __Pyx_XGIVEREF(__pyx_t_13);
+            __Pyx_XGIVEREF(__pyx_t_14);
+            __Pyx_XGIVEREF(__pyx_t_15);
+            __Pyx_ExceptionReset(__pyx_t_13, __pyx_t_14, __pyx_t_15);
+          }
+          __Pyx_XGIVEREF(__pyx_t_10);
+          __Pyx_XGIVEREF(__pyx_t_11);
+          __Pyx_XGIVEREF(__pyx_t_12);
+          __Pyx_ErrRestore(__pyx_t_10, __pyx_t_11, __pyx_t_12);
+          __pyx_t_10 = 0; __pyx_t_11 = 0; __pyx_t_12 = 0; __pyx_t_13 = 0; __pyx_t_14 = 0; __pyx_t_15 = 0;
+          __pyx_lineno = __pyx_t_6; __pyx_clineno = __pyx_t_8; __pyx_filename = __pyx_t_9;
+          goto __pyx_L4_except_error;
+          __pyx_L18_error:;
+          if (PY_MAJOR_VERSION >= 3) {
+            __Pyx_XGIVEREF(__pyx_t_13);
+            __Pyx_XGIVEREF(__pyx_t_14);
+            __Pyx_XGIVEREF(__pyx_t_15);
+            __Pyx_ExceptionReset(__pyx_t_13, __pyx_t_14, __pyx_t_15);
+          }
+          __Pyx_XDECREF(__pyx_t_10); __pyx_t_10 = 0;
+          __Pyx_XDECREF(__pyx_t_11); __pyx_t_11 = 0;
+          __Pyx_XDECREF(__pyx_t_12); __pyx_t_12 = 0;
+          __pyx_t_13 = 0; __pyx_t_14 = 0; __pyx_t_15 = 0;
+          goto __pyx_L4_except_error;
+        }
+        __pyx_L14:;
+      }
+      __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+      __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
+      __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
+      goto __pyx_L3_exception_handled;
+    }
+    goto __pyx_L4_except_error;
+    __pyx_L4_except_error:;
+
+    /* "assistant.py":48
+ * is_speech_recognition_enabled = False
+ * 
+ * try:             # <<<<<<<<<<<<<<
+ *     wxh = os.get_terminal_size()
+ *     is_terminal_simated = False
+ */
+    __Pyx_XGIVEREF(__pyx_t_3);
+    __Pyx_XGIVEREF(__pyx_t_4);
+    __Pyx_XGIVEREF(__pyx_t_5);
+    __Pyx_ExceptionReset(__pyx_t_3, __pyx_t_4, __pyx_t_5);
+    goto __pyx_L1_error;
+    __pyx_L3_exception_handled:;
+    __Pyx_XGIVEREF(__pyx_t_3);
+    __Pyx_XGIVEREF(__pyx_t_4);
+    __Pyx_XGIVEREF(__pyx_t_5);
+    __Pyx_ExceptionReset(__pyx_t_3, __pyx_t_4, __pyx_t_5);
+    __pyx_L7_try_end:;
+  }
+
+  /* "assistant.py":59
+ *     HEIGTH = 0
+ * 
  * CONV = []             # <<<<<<<<<<<<<<
  * 
  * AGENT_NAME = "Assistant"
  */
-  __pyx_t_1 = PyList_New(0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 44, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_CONV, __pyx_t_1) < 0) __PYX_ERR(0, 44, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_7 = PyList_New(0); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 59, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_CONV, __pyx_t_7) < 0) __PYX_ERR(0, 59, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-  /* "assistant.py":46
+  /* "assistant.py":61
  * CONV = []
  * 
  * AGENT_NAME = "Assistant"             # <<<<<<<<<<<<<<
- * GREETINGS = "Hi!"
+ * GREETINGS = "Bonjour! Ravis de vous revoir si vite."
  * USERNAME = os.environ.get('USERNAME', 'Unknown')
  */
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_AGENT_NAME, __pyx_n_u_Assistant) < 0) __PYX_ERR(0, 46, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_AGENT_NAME, __pyx_n_u_Assistant) < 0) __PYX_ERR(0, 61, __pyx_L1_error)
 
-  /* "assistant.py":47
+  /* "assistant.py":62
  * 
  * AGENT_NAME = "Assistant"
- * GREETINGS = "Hi!"             # <<<<<<<<<<<<<<
+ * GREETINGS = "Bonjour! Ravis de vous revoir si vite."             # <<<<<<<<<<<<<<
  * USERNAME = os.environ.get('USERNAME', 'Unknown')
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')
  */
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_GREETINGS, __pyx_kp_u_Hi) < 0) __PYX_ERR(0, 47, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_GREETINGS, __pyx_kp_u_Bonjour_Ravis_de_vous_revoir_si) < 0) __PYX_ERR(0, 62, __pyx_L1_error)
 
-  /* "assistant.py":48
+  /* "assistant.py":63
  * AGENT_NAME = "Assistant"
- * GREETINGS = "Hi!"
+ * GREETINGS = "Bonjour! Ravis de vous revoir si vite."
  * USERNAME = os.environ.get('USERNAME', 'Unknown')             # <<<<<<<<<<<<<<
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')
  * HOME = "/home/%s" % USERNAME
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_os); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 48, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_os); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 63, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_environ); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 63, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_environ); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 48, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_get); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 63, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_get); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 48, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_tuple__32, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 63, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__23, NULL); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 48, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_USERNAME, __pyx_t_1) < 0) __PYX_ERR(0, 63, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_USERNAME, __pyx_t_2) < 0) __PYX_ERR(0, 48, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":49
- * GREETINGS = "Hi!"
+  /* "assistant.py":64
+ * GREETINGS = "Bonjour! Ravis de vous revoir si vite."
  * USERNAME = os.environ.get('USERNAME', 'Unknown')
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')             # <<<<<<<<<<<<<<
  * HOME = "/home/%s" % USERNAME
  * PWD = os.environ.get('PWD', HOME)
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_os); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 49, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_environ); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 49, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_os); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 64, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_get); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 49, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_environ); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 64, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_tuple__24, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 49, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_get); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 64, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_LOGNAME, __pyx_t_1) < 0) __PYX_ERR(0, 49, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__33, NULL); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 64, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_LOGNAME, __pyx_t_7) < 0) __PYX_ERR(0, 64, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-  /* "assistant.py":50
+  /* "assistant.py":65
  * USERNAME = os.environ.get('USERNAME', 'Unknown')
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')
  * HOME = "/home/%s" % USERNAME             # <<<<<<<<<<<<<<
  * PWD = os.environ.get('PWD', HOME)
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 50, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_USERNAME); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 65, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_1 = __Pyx_PyUnicode_FormatSafe(__pyx_kp_u_home_s, __pyx_t_7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 65, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = __Pyx_PyUnicode_FormatSafe(__pyx_kp_u_home_s, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 50, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HOME, __pyx_t_1) < 0) __PYX_ERR(0, 65, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HOME, __pyx_t_2) < 0) __PYX_ERR(0, 50, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":51
+  /* "assistant.py":66
  * LOGNAME = os.environ.get('LOGNAME', 'anymus')
  * HOME = "/home/%s" % USERNAME
  * PWD = os.environ.get('PWD', HOME)             # <<<<<<<<<<<<<<
  * 
  * I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_os); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 51, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_environ); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 51, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_os); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 66, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_get); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 51, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_environ); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 66, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_HOME); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 51, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_get); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 66, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_3 = PyTuple_New(2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 51, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_HOME); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 66, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_2 = PyTuple_New(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 66, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
   __Pyx_INCREF(__pyx_n_u_PWD);
   __Pyx_GIVEREF(__pyx_n_u_PWD);
-  PyTuple_SET_ITEM(__pyx_t_3, 0, __pyx_n_u_PWD);
-  __Pyx_GIVEREF(__pyx_t_1);
-  PyTuple_SET_ITEM(__pyx_t_3, 1, __pyx_t_1);
-  __pyx_t_1 = 0;
-  __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_t_3, NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 51, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_PWD, __pyx_t_1) < 0) __PYX_ERR(0, 51, __pyx_L1_error)
+  PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_n_u_PWD);
+  __Pyx_GIVEREF(__pyx_t_7);
+  PyTuple_SET_ITEM(__pyx_t_2, 1, __pyx_t_7);
+  __pyx_t_7 = 0;
+  __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_t_2, NULL); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 66, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_PWD, __pyx_t_7) < 0) __PYX_ERR(0, 66, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-  /* "assistant.py":53
+  /* "assistant.py":68
  * PWD = os.environ.get('PWD', HOME)
  * 
  * I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))             # <<<<<<<<<<<<<<
  * 
  * HISTORY_FILEPATH = HOME + "/.history"
  */
-  __pyx_t_1 = __pyx_pf_9assistant_36genexpr(NULL); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 53, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  if ((likely(PyTuple_CheckExact(__pyx_t_1))) || (PyList_CheckExact(__pyx_t_1))) {
-    PyObject* sequence = __pyx_t_1;
+  __pyx_t_7 = __pyx_pf_9assistant_42genexpr(NULL); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 68, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  if ((likely(PyTuple_CheckExact(__pyx_t_7))) || (PyList_CheckExact(__pyx_t_7))) {
+    PyObject* sequence = __pyx_t_7;
     Py_ssize_t size = __Pyx_PySequence_SIZE(sequence);
     if (unlikely(size != 2)) {
       if (size > 2) __Pyx_RaiseTooManyValuesError(2);
       else if (size >= 0) __Pyx_RaiseNeedMoreValuesError(size);
-      __PYX_ERR(0, 53, __pyx_L1_error)
+      __PYX_ERR(0, 68, __pyx_L1_error)
     }
     #if CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
     if (likely(PyTuple_CheckExact(sequence))) {
-      __pyx_t_3 = PyTuple_GET_ITEM(sequence, 0); 
-      __pyx_t_2 = PyTuple_GET_ITEM(sequence, 1); 
+      __pyx_t_2 = PyTuple_GET_ITEM(sequence, 0); 
+      __pyx_t_1 = PyTuple_GET_ITEM(sequence, 1); 
     } else {
-      __pyx_t_3 = PyList_GET_ITEM(sequence, 0); 
-      __pyx_t_2 = PyList_GET_ITEM(sequence, 1); 
+      __pyx_t_2 = PyList_GET_ITEM(sequence, 0); 
+      __pyx_t_1 = PyList_GET_ITEM(sequence, 1); 
     }
-    __Pyx_INCREF(__pyx_t_3);
     __Pyx_INCREF(__pyx_t_2);
+    __Pyx_INCREF(__pyx_t_1);
     #else
-    __pyx_t_3 = PySequence_ITEM(sequence, 0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 53, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_2 = PySequence_ITEM(sequence, 1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 53, __pyx_L1_error)
+    __pyx_t_2 = PySequence_ITEM(sequence, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 68, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
+    __pyx_t_1 = PySequence_ITEM(sequence, 1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 68, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
     #endif
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
   } else {
     Py_ssize_t index = -1;
-    __pyx_t_4 = PyObject_GetIter(__pyx_t_1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 53, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_4);
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_5 = Py_TYPE(__pyx_t_4)->tp_iternext;
-    index = 0; __pyx_t_3 = __pyx_t_5(__pyx_t_4); if (unlikely(!__pyx_t_3)) goto __pyx_L2_unpacking_failed;
-    __Pyx_GOTREF(__pyx_t_3);
-    index = 1; __pyx_t_2 = __pyx_t_5(__pyx_t_4); if (unlikely(!__pyx_t_2)) goto __pyx_L2_unpacking_failed;
+    __pyx_t_16 = PyObject_GetIter(__pyx_t_7); if (unlikely(!__pyx_t_16)) __PYX_ERR(0, 68, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_16);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __pyx_t_17 = Py_TYPE(__pyx_t_16)->tp_iternext;
+    index = 0; __pyx_t_2 = __pyx_t_17(__pyx_t_16); if (unlikely(!__pyx_t_2)) goto __pyx_L19_unpacking_failed;
     __Pyx_GOTREF(__pyx_t_2);
-    if (__Pyx_IternextUnpackEndCheck(__pyx_t_5(__pyx_t_4), 2) < 0) __PYX_ERR(0, 53, __pyx_L1_error)
-    __pyx_t_5 = NULL;
-    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-    goto __pyx_L3_unpacking_done;
-    __pyx_L2_unpacking_failed:;
-    __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-    __pyx_t_5 = NULL;
+    index = 1; __pyx_t_1 = __pyx_t_17(__pyx_t_16); if (unlikely(!__pyx_t_1)) goto __pyx_L19_unpacking_failed;
+    __Pyx_GOTREF(__pyx_t_1);
+    if (__Pyx_IternextUnpackEndCheck(__pyx_t_17(__pyx_t_16), 2) < 0) __PYX_ERR(0, 68, __pyx_L1_error)
+    __pyx_t_17 = NULL;
+    __Pyx_DECREF(__pyx_t_16); __pyx_t_16 = 0;
+    goto __pyx_L20_unpacking_done;
+    __pyx_L19_unpacking_failed:;
+    __Pyx_DECREF(__pyx_t_16); __pyx_t_16 = 0;
+    __pyx_t_17 = NULL;
     if (__Pyx_IterFinish() == 0) __Pyx_RaiseNeedMoreValuesError(index);
-    __PYX_ERR(0, 53, __pyx_L1_error)
-    __pyx_L3_unpacking_done:;
+    __PYX_ERR(0, 68, __pyx_L1_error)
+    __pyx_L20_unpacking_done:;
   }
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_I18N, __pyx_t_3) < 0) __PYX_ERR(0, 53, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_L10N, __pyx_t_2) < 0) __PYX_ERR(0, 53, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_I18N, __pyx_t_2) < 0) __PYX_ERR(0, 68, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_L10N, __pyx_t_1) < 0) __PYX_ERR(0, 68, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":55
+  /* "assistant.py":70
  * I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
  * 
  * HISTORY_FILEPATH = HOME + "/.history"             # <<<<<<<<<<<<<<
  * 
  * STYLE=Style.from_dict(
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_HOME); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 55, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_HOME); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 70, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __pyx_t_1 = PyNumber_Add(__pyx_t_7, __pyx_kp_u_history_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 70, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __pyx_t_2 = PyNumber_Add(__pyx_t_1, __pyx_kp_u_history_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 55, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HISTORY_FILEPATH, __pyx_t_1) < 0) __PYX_ERR(0, 70, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_HISTORY_FILEPATH, __pyx_t_2) < 0) __PYX_ERR(0, 55, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":57
+  /* "assistant.py":72
  * HISTORY_FILEPATH = HOME + "/.history"
  * 
  * STYLE=Style.from_dict(             # <<<<<<<<<<<<<<
  *     {
  *         "username": "#aaaaaa bold",
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_Style); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 57, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_from_dict); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 57, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_Style); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 72, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_from_dict); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 72, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":59
+  /* "assistant.py":74
  * STYLE=Style.from_dict(
  *     {
  *         "username": "#aaaaaa bold",             # <<<<<<<<<<<<<<
  *         "path": "#ffffff bold",
  *         #"branch": "bg:#666666",
  */
-  __pyx_t_2 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 59, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_t_2, __pyx_n_u_username, __pyx_kp_u_aaaaaa_bold) < 0) __PYX_ERR(0, 59, __pyx_L1_error)
-  if (PyDict_SetItem(__pyx_t_2, __pyx_n_u_path, __pyx_kp_u_ffffff_bold) < 0) __PYX_ERR(0, 59, __pyx_L1_error)
-  if (PyDict_SetItem(__pyx_t_2, __pyx_n_u_wallet, __pyx_kp_u_0476D0) < 0) __PYX_ERR(0, 59, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyDict_NewPresized(4); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 74, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_u_username, __pyx_kp_u_aaaaaa_bold) < 0) __PYX_ERR(0, 74, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_u_path, __pyx_kp_u_ffffff_bold) < 0) __PYX_ERR(0, 74, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_u_wallet, __pyx_kp_u_0476D0) < 0) __PYX_ERR(0, 74, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_u_bottom_toolbar_3, __pyx_kp_u_noreverse_black_bg_orange) < 0) __PYX_ERR(0, 74, __pyx_L1_error)
 
-  /* "assistant.py":57
+  /* "assistant.py":72
  * HISTORY_FILEPATH = HOME + "/.history"
  * 
  * STYLE=Style.from_dict(             # <<<<<<<<<<<<<<
  *     {
  *         "username": "#aaaaaa bold",
  */
-  __pyx_t_3 = __Pyx_PyObject_CallOneArg(__pyx_t_1, __pyx_t_2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 57, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
+  __pyx_t_2 = __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 72, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_STYLE, __pyx_t_2) < 0) __PYX_ERR(0, 72, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_STYLE, __pyx_t_3) < 0) __PYX_ERR(0, 57, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "assistant.py":71
+  /* "assistant.py":87
  * )
+ * 
+ * def checkIfProcessRunning(processName):             # <<<<<<<<<<<<<<
+ *     '''
+ *     Check if there is any running process that contains the given name processName.
+ */
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_1checkIfProcessRunning, 0, __pyx_n_s_checkIfProcessRunning, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__35)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 87, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_checkIfProcessRunning, __pyx_t_2) < 0) __PYX_ERR(0, 87, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+  /* "assistant.py":101
+ *     return False
  * 
  * def now():             # <<<<<<<<<<<<<<
  *     return datetime.now()
  * 
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_1now, 0, __pyx_n_s_now, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__25)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 71, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_now, __pyx_t_3) < 0) __PYX_ERR(0, 71, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_3now, 0, __pyx_n_s_now, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__36)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 101, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_now, __pyx_t_2) < 0) __PYX_ERR(0, 101, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":74
+  /* "assistant.py":104
  *     return datetime.now()
  * 
  * def load_history():             # <<<<<<<<<<<<<<
  *     try:
  *         with open(HISTORY_FILEPATH, 'rb') as f:
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_3load_history, 0, __pyx_n_s_load_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__27)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 74, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_load_history, __pyx_t_3) < 0) __PYX_ERR(0, 74, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_5load_history, 0, __pyx_n_s_load_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__38)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 104, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_load_history, __pyx_t_2) < 0) __PYX_ERR(0, 104, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":83
+  /* "assistant.py":113
  *         return []
  * 
  * def dump_history(history):             # <<<<<<<<<<<<<<
  *     with open(HISTORY_FILEPATH, 'wb') as f:
  *         pickle.dump(history, f)
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_5dump_history, 0, __pyx_n_s_dump_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__29)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 83, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_dump_history, __pyx_t_3) < 0) __PYX_ERR(0, 83, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_7dump_history, 0, __pyx_n_s_dump_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__40)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 113, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_dump_history, __pyx_t_2) < 0) __PYX_ERR(0, 113, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":88
+  /* "assistant.py":118
  *         f.close()
  * 
  * def get_last_timestamp_from(history):             # <<<<<<<<<<<<<<
  *     if history != []:
  *         last_converstation = history[-1]
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_7get_last_timestamp_from, 0, __pyx_n_s_get_last_timestamp_from, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__31)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 88, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_last_timestamp_from, __pyx_t_3) < 0) __PYX_ERR(0, 88, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_9get_last_timestamp_from, 0, __pyx_n_s_get_last_timestamp_from, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__42)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 118, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_last_timestamp_from, __pyx_t_2) < 0) __PYX_ERR(0, 118, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":100
+  /* "assistant.py":130
  *     return last_timestamp
  * 
  * def no_current_conversation_from(history):             # <<<<<<<<<<<<<<
  *     number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
  *     last_timestamp = get_last_timestamp_from(history)
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_9no_current_conversation_from, 0, __pyx_n_s_no_current_conversation_from, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__33)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 100, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_no_current_conversation_from, __pyx_t_3) < 0) __PYX_ERR(0, 100, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_11no_current_conversation_from, 0, __pyx_n_s_no_current_conversation_from, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__44)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 130, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_no_current_conversation_from, __pyx_t_2) < 0) __PYX_ERR(0, 130, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":109
+  /* "assistant.py":139
  *     return True
  * 
  * def get_current_conversation_from(history):             # <<<<<<<<<<<<<<
  *     if no_current_conversation_from(history):
  *         is_created = True
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_11get_current_conversation_from, 0, __pyx_n_s_get_current_conversation_from, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__35)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 109, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_current_conversation_from, __pyx_t_3) < 0) __PYX_ERR(0, 109, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_13get_current_conversation_from, 0, __pyx_n_s_get_current_conversation_from, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__46)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 139, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_current_conversation_from, __pyx_t_2) < 0) __PYX_ERR(0, 139, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":118
+  /* "assistant.py":148
  *     return current_conversation, is_created
  * 
  * def save_conversation(conversation, history, is_created=True):             # <<<<<<<<<<<<<<
  *     if is_created:
  *         history.append(conversation)
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_13save_conversation, 0, __pyx_n_s_save_conversation, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__37)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 118, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_3, __pyx_tuple__38);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_save_conversation, __pyx_t_3) < 0) __PYX_ERR(0, 118, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_15save_conversation, 0, __pyx_n_s_save_conversation, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__48)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 148, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_2, __pyx_tuple__49);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_save_conversation, __pyx_t_2) < 0) __PYX_ERR(0, 148, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":125
+  /* "assistant.py":155
  *     dump_history(history)
  * 
  * def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):             # <<<<<<<<<<<<<<
  *     try:
  *         if timestamp == None:
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_15journalize, 0, __pyx_n_s_journalize, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__40)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 125, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (!__Pyx_CyFunction_InitDefaults(__pyx_t_3, sizeof(__pyx_defaults), 1)) __PYX_ERR(0, 125, __pyx_L1_error)
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_os); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 125, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_17journalize, 0, __pyx_n_s_journalize, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__51)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 155, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_environ); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 125, __pyx_L1_error)
+  if (!__Pyx_CyFunction_InitDefaults(__pyx_t_2, sizeof(__pyx_defaults), 1)) __PYX_ERR(0, 155, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_os); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 155, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_1);
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyDict_Type)), __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 125, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_environ); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 155, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_7);
   __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-  __Pyx_CyFunction_Defaults(__pyx_defaults, __pyx_t_3)->__pyx_arg_context = __pyx_t_2;
-  __Pyx_GIVEREF(__pyx_t_2);
-  __pyx_t_2 = 0;
-  __Pyx_CyFunction_SetDefaultsGetter(__pyx_t_3, __pyx_pf_9assistant_39__defaults__);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_journalize, __pyx_t_3) < 0) __PYX_ERR(0, 125, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_1 = __Pyx_PyObject_CallOneArg(((PyObject *)(&PyDict_Type)), __pyx_t_7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 155, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+  __Pyx_CyFunction_Defaults(__pyx_defaults, __pyx_t_2)->__pyx_arg_context = __pyx_t_1;
+  __Pyx_GIVEREF(__pyx_t_1);
+  __pyx_t_1 = 0;
+  __Pyx_CyFunction_SetDefaultsGetter(__pyx_t_2, __pyx_pf_9assistant_45__defaults__);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_journalize, __pyx_t_2) < 0) __PYX_ERR(0, 155, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":145
+  /* "assistant.py":175
  *         print(e)
  * 
  * def fetch_conv_from_history():             # <<<<<<<<<<<<<<
  *     history = load_history() # [ #this is a list of all conversations
  *     current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_17fetch_conv_from_history, 0, __pyx_n_s_fetch_conv_from_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__42)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 145, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_fetch_conv_from_history, __pyx_t_3) < 0) __PYX_ERR(0, 145, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_19fetch_conv_from_history, 0, __pyx_n_s_fetch_conv_from_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__53)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 175, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_fetch_conv_from_history, __pyx_t_2) < 0) __PYX_ERR(0, 175, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":150
+  /* "assistant.py":180
  *     return current_conversation
  * 
  * def centered(string_lines):             # <<<<<<<<<<<<<<
  *     total_width = WIDTH #get_app().output.get_size().columns
  *     centered_string_lines = ""
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_19centered, 0, __pyx_n_s_centered, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__44)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 150, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_centered, __pyx_t_3) < 0) __PYX_ERR(0, 150, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_21centered, 0, __pyx_n_s_centered, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__55)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 180, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_centered, __pyx_t_2) < 0) __PYX_ERR(0, 180, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":159
+  /* "assistant.py":189
  *     return centered_string_lines
  * 
  * def right_aligned(string_lines):             # <<<<<<<<<<<<<<
  *     total_width = WIDTH #get_app().output.get_size().columns
  *     centered_string_lines = ""
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_21right_aligned, 0, __pyx_n_s_right_aligned, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__46)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 159, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_right_aligned, __pyx_t_3) < 0) __PYX_ERR(0, 159, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_23right_aligned, 0, __pyx_n_s_right_aligned, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__57)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 189, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_right_aligned, __pyx_t_2) < 0) __PYX_ERR(0, 189, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":168
+  /* "assistant.py":198
  *     return centered_string_lines
  * 
  * def print_banner():             # <<<<<<<<<<<<<<
  *     clear
  *     for l in HEADLINE.split("\n"):
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_23print_banner, 0, __pyx_n_s_print_banner, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__48)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 168, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_print_banner, __pyx_t_3) < 0) __PYX_ERR(0, 168, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_25print_banner, 0, __pyx_n_s_print_banner, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__59)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 198, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_print_banner, __pyx_t_2) < 0) __PYX_ERR(0, 198, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":174
+  /* "assistant.py":204
  *     print("\n")
  * 
  * def user_say(utterance):             # <<<<<<<<<<<<<<
  *     to_print = "\t%s" % utterance
  *     print("")
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_25user_say, 0, __pyx_n_s_user_say, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__50)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 174, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_user_say, __pyx_t_3) < 0) __PYX_ERR(0, 174, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_27user_say, 0, __pyx_n_s_user_say, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__61)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 204, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_user_say, __pyx_t_2) < 0) __PYX_ERR(0, 204, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":180
+  /* "assistant.py":210
  *     CONV.append(to_print)
  * 
- * def agent_say(utterance):             # <<<<<<<<<<<<<<
- *     to_print = "\t%s\n" % "\n\n \t".join(utterance.split('\n'))
+ * def agent_say(utterance, margin="\t"):             # <<<<<<<<<<<<<<
+ *     to_print = "%s%s\n" % (margin, "\n\n \t".join(utterance.split('\n')))
  *     print("")
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_27agent_say, 0, __pyx_n_s_agent_say, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__52)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 180, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_agent_say, __pyx_t_3) < 0) __PYX_ERR(0, 180, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_29agent_say, 0, __pyx_n_s_agent_say, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__63)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 210, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_2, __pyx_tuple__64);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_agent_say, __pyx_t_2) < 0) __PYX_ERR(0, 210, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":186
+  /* "assistant.py":216
  *     CONV.append(to_print)
  * 
  * def print_history():             # <<<<<<<<<<<<<<
- *     print_banner()
  *     utterances = fetch_conv_from_history()
+ *     for u in utterances:
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_29print_history, 0, __pyx_n_s_print_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__54)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 186, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_print_history, __pyx_t_3) < 0) __PYX_ERR(0, 186, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_31print_history, 0, __pyx_n_s_print_history, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__66)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 216, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_print_history, __pyx_t_2) < 0) __PYX_ERR(0, 216, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":197
- *                 user_say(u.get('utterance'))
+  /* "assistant.py":227
+ * 
+ * 
+ * def bottom_toolbar():             # <<<<<<<<<<<<<<
+ *     return HTML(
+ *         "<bottom_toolbar>" + centered("[Q]uit | Toogle [S]peech Services | Toogle [L]istening Services | [E]dition mode").replace("\n", "") + "</bottom_toolbar>"
+ */
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_33bottom_toolbar, 0, __pyx_n_s_bottom_toolbar_3, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__67)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 227, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_bottom_toolbar_3, __pyx_t_2) < 0) __PYX_ERR(0, 227, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+  /* "assistant.py":232
+ *     )
  * 
  * def get_prompt() -> HTML:             # <<<<<<<<<<<<<<
  *     """
  *     Build the prompt dynamically every time its rendered.
  */
-  __pyx_t_3 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 197, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_HTML); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 197, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 232, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_return, __pyx_t_2) < 0) __PYX_ERR(0, 197, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_HTML); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 232, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_return, __pyx_t_1) < 0) __PYX_ERR(0, 232, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  __pyx_t_1 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_35get_prompt, 0, __pyx_n_s_get_prompt, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__69)); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 232, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_1, __pyx_t_2);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_31get_prompt, 0, __pyx_n_s_get_prompt, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__56)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 197, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_2);
-  __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_2, __pyx_t_3);
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_prompt, __pyx_t_2) < 0) __PYX_ERR(0, 197, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_get_prompt, __pyx_t_1) < 0) __PYX_ERR(0, 232, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-  /* "assistant.py":233
- * 
+  /* "assistant.py":267
+ *     return merge_formatted_text([tool_tip, "\n", left_part, padding, right_part, "\n", "        "])
  * 
  * def prompt() -> str:             # <<<<<<<<<<<<<<
  *     try:
  *         set_title(AGENT_NAME)
  */
-  __pyx_t_2 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 233, __pyx_L1_error)
+  __pyx_t_1 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 267, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_return, __pyx_n_u_unicode) < 0) __PYX_ERR(0, 267, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_37prompt, 0, __pyx_n_s_prompt, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__71)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 267, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_return, __pyx_n_u_unicode) < 0) __PYX_ERR(0, 233, __pyx_L1_error)
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_33prompt, 0, __pyx_n_s_prompt, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__58)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 233, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_3, __pyx_t_2);
+  __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_2, __pyx_t_1);
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_prompt, __pyx_t_2) < 0) __PYX_ERR(0, 267, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_prompt, __pyx_t_3) < 0) __PYX_ERR(0, 233, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "assistant.py":278
+  /* "assistant.py":306
  *         raise e
+ * 
+ * def say(text, language="en", host="localhost", port=15553):             # <<<<<<<<<<<<<<
+ *     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+ *     s.connect((host, port))
+ */
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_39say, 0, __pyx_n_s_say, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__73)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 306, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_2, __pyx_tuple__74);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_say, __pyx_t_2) < 0) __PYX_ERR(0, 306, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+  /* "assistant.py":322
+ *     return text
  * 
  * def main(ARGS):             # <<<<<<<<<<<<<<
  *     try:
- *         if ARGS.host:
+ *         if ARGS.autorize_speech:
  */
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_35main, 0, __pyx_n_s_main_2, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__60)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 278, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_main_2, __pyx_t_3) < 0) __PYX_ERR(0, 278, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_9assistant_41main, 0, __pyx_n_s_main_2, NULL, __pyx_n_s_assistant, __pyx_d, ((PyObject *)__pyx_codeobj__76)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 322, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_main_2, __pyx_t_2) < 0) __PYX_ERR(0, 322, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "assistant.py":368
+  /* "assistant.py":484
  * 
  * 
  * if __name__ == '__main__':             # <<<<<<<<<<<<<<
  *     import argparse
  *     parser = argparse.ArgumentParser(description="Bash? Never eared of it.")
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_name); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 368, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  __pyx_t_6 = (__Pyx_PyUnicode_Equals(__pyx_t_3, __pyx_n_u_main, Py_EQ)); if (unlikely(__pyx_t_6 < 0)) __PYX_ERR(0, 368, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (__pyx_t_6) {
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_name_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 484, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_2);
+  __pyx_t_18 = (__Pyx_PyUnicode_Equals(__pyx_t_2, __pyx_n_u_main, Py_EQ)); if (unlikely(__pyx_t_18 < 0)) __PYX_ERR(0, 484, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+  if (__pyx_t_18) {
 
-    /* "assistant.py":369
+    /* "assistant.py":485
  * 
  * if __name__ == '__main__':
  *     import argparse             # <<<<<<<<<<<<<<
  *     parser = argparse.ArgumentParser(description="Bash? Never eared of it.")
  * 
  */
-    __pyx_t_3 = __Pyx_Import(__pyx_n_s_argparse, 0, 0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 369, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    if (PyDict_SetItem(__pyx_d, __pyx_n_s_argparse, __pyx_t_3) < 0) __PYX_ERR(0, 369, __pyx_L1_error)
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __pyx_t_2 = __Pyx_Import(__pyx_n_s_argparse, 0, 0); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 485, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    if (PyDict_SetItem(__pyx_d, __pyx_n_s_argparse, __pyx_t_2) < 0) __PYX_ERR(0, 485, __pyx_L1_error)
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-    /* "assistant.py":370
+    /* "assistant.py":486
  * if __name__ == '__main__':
  *     import argparse
  *     parser = argparse.ArgumentParser(description="Bash? Never eared of it.")             # <<<<<<<<<<<<<<
  * 
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_argparse); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 370, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_ArgumentParser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 370, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_argparse); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 486, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_3 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 370, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_description, __pyx_kp_u_Bash_Never_eared_of_it) < 0) __PYX_ERR(0, 370, __pyx_L1_error)
-    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_empty_tuple, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 370, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_ArgumentParser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 486, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    if (PyDict_SetItem(__pyx_d, __pyx_n_s_parser, __pyx_t_1) < 0) __PYX_ERR(0, 370, __pyx_L1_error)
+    __pyx_t_2 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 486, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_description, __pyx_kp_u_Bash_Never_eared_of_it) < 0) __PYX_ERR(0, 486, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_empty_tuple, __pyx_t_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 486, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    if (PyDict_SetItem(__pyx_d, __pyx_n_s_parser, __pyx_t_7) < 0) __PYX_ERR(0, 486, __pyx_L1_error)
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-    /* "assistant.py":372
+    /* "assistant.py":488
  *     parser = argparse.ArgumentParser(description="Bash? Never eared of it.")
  * 
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")             # <<<<<<<<<<<<<<
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_parser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 372, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 372, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_1 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 372, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_type, ((PyObject *)(&PyUnicode_Type))) < 0) __PYX_ERR(0, 372, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_help, __pyx_kp_u_Give_assistant_a_command) < 0) __PYX_ERR(0, 372, __pyx_L1_error)
-    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_tuple__61, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 372, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_parser); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 488, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 488, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __pyx_t_7 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 488, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_type, ((PyObject *)(&PyUnicode_Type))) < 0) __PYX_ERR(0, 488, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_help, __pyx_kp_u_Give_assistant_a_command) < 0) __PYX_ERR(0, 488, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_tuple__77, __pyx_t_7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 488, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-    /* "assistant.py":373
+    /* "assistant.py":489
  * 
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")             # <<<<<<<<<<<<<<
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_parser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 373, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 373, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_parser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 489, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
-    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __pyx_t_2 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 373, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 489, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __pyx_t_1 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 489, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_type, ((PyObject *)(&PyUnicode_Type))) < 0) __PYX_ERR(0, 489, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_help, __pyx_kp_u_Answer_server_address) < 0) __PYX_ERR(0, 489, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_default, __pyx_n_u_localhost) < 0) __PYX_ERR(0, 489, __pyx_L1_error)
+    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_tuple__78, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 489, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_type, ((PyObject *)(&PyUnicode_Type))) < 0) __PYX_ERR(0, 373, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_help, __pyx_kp_u_Answer_server_address) < 0) __PYX_ERR(0, 373, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_default, __pyx_n_u_localhost) < 0) __PYX_ERR(0, 373, __pyx_L1_error)
-    __pyx_t_3 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__62, __pyx_t_2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 373, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-    /* "assistant.py":374
+    /* "assistant.py":490
  *     parser.add_argument('-c', '--command', type=str, help="Give assistant a command")
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)             # <<<<<<<<<<<<<<
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_parser); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 374, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 374, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_parser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 490, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_3 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 374, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_type, ((PyObject *)(&PyInt_Type))) < 0) __PYX_ERR(0, 374, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_help, __pyx_kp_u_Answer_server_port) < 0) __PYX_ERR(0, 374, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_default, __pyx_int_15555) < 0) __PYX_ERR(0, 374, __pyx_L1_error)
-    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_tuple__63, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 374, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 490, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __pyx_t_2 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 490, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_type, ((PyObject *)(&PyInt_Type))) < 0) __PYX_ERR(0, 490, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_help, __pyx_kp_u_Answer_server_port) < 0) __PYX_ERR(0, 490, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_default, __pyx_int_15555) < 0) __PYX_ERR(0, 490, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__79, __pyx_t_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 490, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-    /* "assistant.py":375
+    /* "assistant.py":491
  *     parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")             # <<<<<<<<<<<<<<
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
- *     parser.add_argument('-v', '--version', action='store_true', help="output version information and exit")
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_parser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 375, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 375, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_1 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 375, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 375, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_help, __pyx_kp_u_Start_an_interactive_assistant_s) < 0) __PYX_ERR(0, 375, __pyx_L1_error)
-    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_tuple__64, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 375, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_parser); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 491, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 491, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __pyx_t_7 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 491, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 491, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_help, __pyx_kp_u_Start_an_interactive_assistant_s) < 0) __PYX_ERR(0, 491, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_tuple__80, __pyx_t_7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 491, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-    /* "assistant.py":376
+    /* "assistant.py":492
  *     parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")             # <<<<<<<<<<<<<<
- *     parser.add_argument('-v', '--version', action='store_true', help="output version information and exit")
- * 
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_parser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 376, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 376, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_parser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 492, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
-    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __pyx_t_2 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 376, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 492, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __pyx_t_1 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 492, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 492, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_help, __pyx_kp_u_Force_assistant_to_read_commands) < 0) __PYX_ERR(0, 492, __pyx_L1_error)
+    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_tuple__81, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 492, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 376, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_help, __pyx_kp_u_Force_assistant_to_read_commands) < 0) __PYX_ERR(0, 376, __pyx_L1_error)
-    __pyx_t_3 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__65, __pyx_t_2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 376, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-    /* "assistant.py":377
+    /* "assistant.py":493
  *     parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
  *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
- *     parser.add_argument('-v', '--version', action='store_true', help="output version information and exit")             # <<<<<<<<<<<<<<
- * 
- *     # This is really what we need.
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")             # <<<<<<<<<<<<<<
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_parser); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 377, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_3, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 377, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_parser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 493, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    __pyx_t_3 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 377, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 377, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_help, __pyx_kp_u_output_version_information_and_e) < 0) __PYX_ERR(0, 377, __pyx_L1_error)
-    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_tuple__66, __pyx_t_3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 377, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 493, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __pyx_t_2 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 493, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 493, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_help, __pyx_kp_u_Output_version_information_and_e) < 0) __PYX_ERR(0, 493, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__82, __pyx_t_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 493, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+
+    /* "assistant.py":494
+ *     parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")             # <<<<<<<<<<<<<<
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
+ *     # This is really what we need.
+ */
+    __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_parser); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 494, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 494, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __pyx_t_7 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 494, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 494, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_7, __pyx_n_s_help, __pyx_kp_u_This_helps_Assistant_to_know_tha) < 0) __PYX_ERR(0, 494, __pyx_L1_error)
+    __pyx_t_1 = __Pyx_PyObject_Call(__pyx_t_2, __pyx_tuple__83, __pyx_t_7); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 494, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
-    /* "assistant.py":380
- * 
+    /* "assistant.py":495
+ *     parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
+ *     parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")             # <<<<<<<<<<<<<<
+ *     # This is really what we need.
+ *     parser.add_argument('script2exec', type=str, help="Tell assistant to run a script with arguments, if first parameter is not a valid script execute as command with arguments", nargs="*")
+ */
+    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_parser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 495, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    __pyx_t_7 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 495, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __pyx_t_1 = __Pyx_PyDict_NewPresized(2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 495, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_action, __pyx_n_u_store_true) < 0) __PYX_ERR(0, 495, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_help, __pyx_kp_u_This_helps_Assistant_to_know_if) < 0) __PYX_ERR(0, 495, __pyx_L1_error)
+    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_7, __pyx_tuple__84, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 495, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+
+    /* "assistant.py":497
+ *     parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
  *     # This is really what we need.
  *     parser.add_argument('script2exec', type=str, help="Tell assistant to run a script with arguments, if first parameter is not a valid script execute as command with arguments", nargs="*")             # <<<<<<<<<<<<<<
  * 
  *     ARGS = parser.parse_args()
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_parser); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 380, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_1, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 380, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_3);
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    __pyx_t_1 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 380, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_type, ((PyObject *)(&PyUnicode_Type))) < 0) __PYX_ERR(0, 380, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_help, __pyx_kp_u_Tell_assistant_to_run_a_script_w) < 0) __PYX_ERR(0, 380, __pyx_L1_error)
-    if (PyDict_SetItem(__pyx_t_1, __pyx_n_s_nargs, __pyx_kp_u__68) < 0) __PYX_ERR(0, 380, __pyx_L1_error)
-    __pyx_t_2 = __Pyx_PyObject_Call(__pyx_t_3, __pyx_tuple__67, __pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 380, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_parser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 497, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_add_argument); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 497, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __pyx_t_2 = __Pyx_PyDict_NewPresized(3); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 497, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_2);
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_type, ((PyObject *)(&PyUnicode_Type))) < 0) __PYX_ERR(0, 497, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_help, __pyx_kp_u_Tell_assistant_to_run_a_script_w) < 0) __PYX_ERR(0, 497, __pyx_L1_error)
+    if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_nargs, __pyx_kp_u__86) < 0) __PYX_ERR(0, 497, __pyx_L1_error)
+    __pyx_t_7 = __Pyx_PyObject_Call(__pyx_t_1, __pyx_tuple__85, __pyx_t_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 497, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
     __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-    /* "assistant.py":382
+    /* "assistant.py":499
  *     parser.add_argument('script2exec', type=str, help="Tell assistant to run a script with arguments, if first parameter is not a valid script execute as command with arguments", nargs="*")
  * 
  *     ARGS = parser.parse_args()             # <<<<<<<<<<<<<<
  *     try:
  *         main(ARGS)
  */
-    __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_parser); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 382, __pyx_L1_error)
+    __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_parser); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 499, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
+    __pyx_t_2 = __Pyx_PyObject_GetAttrStr(__pyx_t_7, __pyx_n_s_parse_args); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 499, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_2);
-    __pyx_t_1 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_parse_args); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 382, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_1);
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
+    __pyx_t_7 = __Pyx_PyObject_CallNoArg(__pyx_t_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 499, __pyx_L1_error)
+    __Pyx_GOTREF(__pyx_t_7);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    __pyx_t_2 = __Pyx_PyObject_CallNoArg(__pyx_t_1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 382, __pyx_L1_error)
-    __Pyx_GOTREF(__pyx_t_2);
-    __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-    if (PyDict_SetItem(__pyx_d, __pyx_n_s_ARGS, __pyx_t_2) < 0) __PYX_ERR(0, 382, __pyx_L1_error)
-    __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
+    if (PyDict_SetItem(__pyx_d, __pyx_n_s_ARGS, __pyx_t_7) < 0) __PYX_ERR(0, 499, __pyx_L1_error)
+    __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-    /* "assistant.py":383
+    /* "assistant.py":500
  * 
  *     ARGS = parser.parse_args()
  *     try:             # <<<<<<<<<<<<<<
@@ -11082,30 +14758,30 @@ if (!__Pyx_RefNanny) {
     {
       __Pyx_PyThreadState_declare
       __Pyx_PyThreadState_assign
-      __Pyx_ExceptionSave(&__pyx_t_7, &__pyx_t_8, &__pyx_t_9);
-      __Pyx_XGOTREF(__pyx_t_7);
-      __Pyx_XGOTREF(__pyx_t_8);
-      __Pyx_XGOTREF(__pyx_t_9);
+      __Pyx_ExceptionSave(&__pyx_t_5, &__pyx_t_4, &__pyx_t_3);
+      __Pyx_XGOTREF(__pyx_t_5);
+      __Pyx_XGOTREF(__pyx_t_4);
+      __Pyx_XGOTREF(__pyx_t_3);
       /*try:*/ {
 
-        /* "assistant.py":384
+        /* "assistant.py":501
  *     ARGS = parser.parse_args()
  *     try:
  *         main(ARGS)             # <<<<<<<<<<<<<<
  *     except KeyboardInterrupt:
  *         exit
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_main_2); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 384, __pyx_L5_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_7, __pyx_n_s_main_2); if (unlikely(!__pyx_t_7)) __PYX_ERR(0, 501, __pyx_L22_error)
+        __Pyx_GOTREF(__pyx_t_7);
+        __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_ARGS); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 501, __pyx_L22_error)
         __Pyx_GOTREF(__pyx_t_2);
-        __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_ARGS); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 384, __pyx_L5_error)
+        __pyx_t_1 = __Pyx_PyObject_CallOneArg(__pyx_t_7, __pyx_t_2); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 501, __pyx_L22_error)
         __Pyx_GOTREF(__pyx_t_1);
-        __pyx_t_3 = __Pyx_PyObject_CallOneArg(__pyx_t_2, __pyx_t_1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 384, __pyx_L5_error)
-        __Pyx_GOTREF(__pyx_t_3);
+        __Pyx_DECREF(__pyx_t_7); __pyx_t_7 = 0;
         __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
         __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-        __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-        /* "assistant.py":383
+        /* "assistant.py":500
  * 
  *     ARGS = parser.parse_args()
  *     try:             # <<<<<<<<<<<<<<
@@ -11113,51 +14789,51 @@ if (!__Pyx_RefNanny) {
  *     except KeyboardInterrupt:
  */
       }
-      __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
-      __Pyx_XDECREF(__pyx_t_8); __pyx_t_8 = 0;
-      __Pyx_XDECREF(__pyx_t_9); __pyx_t_9 = 0;
-      goto __pyx_L10_try_end;
-      __pyx_L5_error:;
-      __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
-      __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
-      __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+      __Pyx_XDECREF(__pyx_t_5); __pyx_t_5 = 0;
       __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
+      __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
+      goto __pyx_L27_try_end;
+      __pyx_L22_error:;
+      __Pyx_XDECREF(__pyx_t_1); __pyx_t_1 = 0;
+      __Pyx_XDECREF(__pyx_t_16); __pyx_t_16 = 0;
+      __Pyx_XDECREF(__pyx_t_2); __pyx_t_2 = 0;
+      __Pyx_XDECREF(__pyx_t_7); __pyx_t_7 = 0;
 
-      /* "assistant.py":385
+      /* "assistant.py":502
  *     try:
  *         main(ARGS)
  *     except KeyboardInterrupt:             # <<<<<<<<<<<<<<
  *         exit
  */
-      __pyx_t_10 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_KeyboardInterrupt);
-      if (__pyx_t_10) {
+      __pyx_t_8 = __Pyx_PyErr_ExceptionMatches(__pyx_builtin_KeyboardInterrupt);
+      if (__pyx_t_8) {
         __Pyx_ErrRestore(0,0,0);
-        goto __pyx_L6_exception_handled;
+        goto __pyx_L23_exception_handled;
       }
-      goto __pyx_L7_except_error;
-      __pyx_L7_except_error:;
+      goto __pyx_L24_except_error;
+      __pyx_L24_except_error:;
 
-      /* "assistant.py":383
+      /* "assistant.py":500
  * 
  *     ARGS = parser.parse_args()
  *     try:             # <<<<<<<<<<<<<<
  *         main(ARGS)
  *     except KeyboardInterrupt:
  */
-      __Pyx_XGIVEREF(__pyx_t_7);
-      __Pyx_XGIVEREF(__pyx_t_8);
-      __Pyx_XGIVEREF(__pyx_t_9);
-      __Pyx_ExceptionReset(__pyx_t_7, __pyx_t_8, __pyx_t_9);
+      __Pyx_XGIVEREF(__pyx_t_5);
+      __Pyx_XGIVEREF(__pyx_t_4);
+      __Pyx_XGIVEREF(__pyx_t_3);
+      __Pyx_ExceptionReset(__pyx_t_5, __pyx_t_4, __pyx_t_3);
       goto __pyx_L1_error;
-      __pyx_L6_exception_handled:;
-      __Pyx_XGIVEREF(__pyx_t_7);
-      __Pyx_XGIVEREF(__pyx_t_8);
-      __Pyx_XGIVEREF(__pyx_t_9);
-      __Pyx_ExceptionReset(__pyx_t_7, __pyx_t_8, __pyx_t_9);
-      __pyx_L10_try_end:;
+      __pyx_L23_exception_handled:;
+      __Pyx_XGIVEREF(__pyx_t_5);
+      __Pyx_XGIVEREF(__pyx_t_4);
+      __Pyx_XGIVEREF(__pyx_t_3);
+      __Pyx_ExceptionReset(__pyx_t_5, __pyx_t_4, __pyx_t_3);
+      __pyx_L27_try_end:;
     }
 
-    /* "assistant.py":368
+    /* "assistant.py":484
  * 
  * 
  * if __name__ == '__main__':             # <<<<<<<<<<<<<<
@@ -11171,10 +14847,10 @@ if (!__Pyx_RefNanny) {
  * __version__=1.6
  * HEADLINE="""
  */
-  __pyx_t_3 = __Pyx_PyDict_NewPresized(0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 1, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_test, __pyx_t_3) < 0) __PYX_ERR(0, 1, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
+  __pyx_t_1 = __Pyx_PyDict_NewPresized(0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 1, __pyx_L1_error)
+  __Pyx_GOTREF(__pyx_t_1);
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_test, __pyx_t_1) < 0) __PYX_ERR(0, 1, __pyx_L1_error)
+  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
 
   /*--- Wrapped vars code ---*/
 
@@ -11182,8 +14858,8 @@ if (!__Pyx_RefNanny) {
   __pyx_L1_error:;
   __Pyx_XDECREF(__pyx_t_1);
   __Pyx_XDECREF(__pyx_t_2);
-  __Pyx_XDECREF(__pyx_t_3);
-  __Pyx_XDECREF(__pyx_t_4);
+  __Pyx_XDECREF(__pyx_t_7);
+  __Pyx_XDECREF(__pyx_t_16);
   if (__pyx_m) {
     if (__pyx_d) {
       __Pyx_AddTraceback("init assistant", __pyx_clineno, __pyx_lineno, __pyx_filename);
@@ -11726,6 +15402,130 @@ static CYTHON_INLINE void __Pyx__ExceptionReset(PyThreadState *tstate, PyObject 
 }
 #endif
 
+/* PyErrFetchRestore */
+#if CYTHON_FAST_THREAD_STATE
+static CYTHON_INLINE void __Pyx_ErrRestoreInState(PyThreadState *tstate, PyObject *type, PyObject *value, PyObject *tb) {
+    PyObject *tmp_type, *tmp_value, *tmp_tb;
+    tmp_type = tstate->curexc_type;
+    tmp_value = tstate->curexc_value;
+    tmp_tb = tstate->curexc_traceback;
+    tstate->curexc_type = type;
+    tstate->curexc_value = value;
+    tstate->curexc_traceback = tb;
+    Py_XDECREF(tmp_type);
+    Py_XDECREF(tmp_value);
+    Py_XDECREF(tmp_tb);
+}
+static CYTHON_INLINE void __Pyx_ErrFetchInState(PyThreadState *tstate, PyObject **type, PyObject **value, PyObject **tb) {
+    *type = tstate->curexc_type;
+    *value = tstate->curexc_value;
+    *tb = tstate->curexc_traceback;
+    tstate->curexc_type = 0;
+    tstate->curexc_value = 0;
+    tstate->curexc_traceback = 0;
+}
+#endif
+
+/* FastTypeChecks */
+#if CYTHON_COMPILING_IN_CPYTHON
+static int __Pyx_InBases(PyTypeObject *a, PyTypeObject *b) {
+    while (a) {
+        a = a->tp_base;
+        if (a == b)
+            return 1;
+    }
+    return b == &PyBaseObject_Type;
+}
+static CYTHON_INLINE int __Pyx_IsSubtype(PyTypeObject *a, PyTypeObject *b) {
+    PyObject *mro;
+    if (a == b) return 1;
+    mro = a->tp_mro;
+    if (likely(mro)) {
+        Py_ssize_t i, n;
+        n = PyTuple_GET_SIZE(mro);
+        for (i = 0; i < n; i++) {
+            if (PyTuple_GET_ITEM(mro, i) == (PyObject *)b)
+                return 1;
+        }
+        return 0;
+    }
+    return __Pyx_InBases(a, b);
+}
+#if PY_MAJOR_VERSION == 2
+static int __Pyx_inner_PyErr_GivenExceptionMatches2(PyObject *err, PyObject* exc_type1, PyObject* exc_type2) {
+    PyObject *exception, *value, *tb;
+    int res;
+    __Pyx_PyThreadState_declare
+    __Pyx_PyThreadState_assign
+    __Pyx_ErrFetch(&exception, &value, &tb);
+    res = exc_type1 ? PyObject_IsSubclass(err, exc_type1) : 0;
+    if (unlikely(res == -1)) {
+        PyErr_WriteUnraisable(err);
+        res = 0;
+    }
+    if (!res) {
+        res = PyObject_IsSubclass(err, exc_type2);
+        if (unlikely(res == -1)) {
+            PyErr_WriteUnraisable(err);
+            res = 0;
+        }
+    }
+    __Pyx_ErrRestore(exception, value, tb);
+    return res;
+}
+#else
+static CYTHON_INLINE int __Pyx_inner_PyErr_GivenExceptionMatches2(PyObject *err, PyObject* exc_type1, PyObject *exc_type2) {
+    int res = exc_type1 ? __Pyx_IsSubtype((PyTypeObject*)err, (PyTypeObject*)exc_type1) : 0;
+    if (!res) {
+        res = __Pyx_IsSubtype((PyTypeObject*)err, (PyTypeObject*)exc_type2);
+    }
+    return res;
+}
+#endif
+static int __Pyx_PyErr_GivenExceptionMatchesTuple(PyObject *exc_type, PyObject *tuple) {
+    Py_ssize_t i, n;
+    assert(PyExceptionClass_Check(exc_type));
+    n = PyTuple_GET_SIZE(tuple);
+#if PY_MAJOR_VERSION >= 3
+    for (i=0; i<n; i++) {
+        if (exc_type == PyTuple_GET_ITEM(tuple, i)) return 1;
+    }
+#endif
+    for (i=0; i<n; i++) {
+        PyObject *t = PyTuple_GET_ITEM(tuple, i);
+        #if PY_MAJOR_VERSION < 3
+        if (likely(exc_type == t)) return 1;
+        #endif
+        if (likely(PyExceptionClass_Check(t))) {
+            if (__Pyx_inner_PyErr_GivenExceptionMatches2(exc_type, NULL, t)) return 1;
+        } else {
+        }
+    }
+    return 0;
+}
+static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches(PyObject *err, PyObject* exc_type) {
+    if (likely(err == exc_type)) return 1;
+    if (likely(PyExceptionClass_Check(err))) {
+        if (likely(PyExceptionClass_Check(exc_type))) {
+            return __Pyx_inner_PyErr_GivenExceptionMatches2(err, NULL, exc_type);
+        } else if (likely(PyTuple_Check(exc_type))) {
+            return __Pyx_PyErr_GivenExceptionMatchesTuple(err, exc_type);
+        } else {
+        }
+    }
+    return PyErr_GivenExceptionMatches(err, exc_type);
+}
+static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches2(PyObject *err, PyObject *exc_type1, PyObject *exc_type2) {
+    assert(PyExceptionClass_Check(exc_type1));
+    assert(PyExceptionClass_Check(exc_type2));
+    if (likely(err == exc_type1 || err == exc_type2)) return 1;
+    if (likely(PyExceptionClass_Check(err))) {
+        return __Pyx_inner_PyErr_GivenExceptionMatches2(err, exc_type1, exc_type2);
+    }
+    return (PyErr_GivenExceptionMatches(err, exc_type1) || PyErr_GivenExceptionMatches(err, exc_type2));
+}
+#endif
+
 /* GetException */
 #if CYTHON_FAST_THREAD_STATE
 static int __Pyx__GetException(PyThreadState *tstate, PyObject **type, PyObject **value, PyObject **tb)
@@ -11799,30 +15599,6 @@ bad:
     Py_XDECREF(local_tb);
     return -1;
 }
-
-/* PyErrFetchRestore */
-#if CYTHON_FAST_THREAD_STATE
-static CYTHON_INLINE void __Pyx_ErrRestoreInState(PyThreadState *tstate, PyObject *type, PyObject *value, PyObject *tb) {
-    PyObject *tmp_type, *tmp_value, *tmp_tb;
-    tmp_type = tstate->curexc_type;
-    tmp_value = tstate->curexc_value;
-    tmp_tb = tstate->curexc_traceback;
-    tstate->curexc_type = type;
-    tstate->curexc_value = value;
-    tstate->curexc_traceback = tb;
-    Py_XDECREF(tmp_type);
-    Py_XDECREF(tmp_value);
-    Py_XDECREF(tmp_tb);
-}
-static CYTHON_INLINE void __Pyx_ErrFetchInState(PyThreadState *tstate, PyObject **type, PyObject **value, PyObject **tb) {
-    *type = tstate->curexc_type;
-    *value = tstate->curexc_value;
-    *tb = tstate->curexc_traceback;
-    tstate->curexc_type = 0;
-    tstate->curexc_value = 0;
-    tstate->curexc_traceback = 0;
-}
-#endif
 
 /* PyErrExceptionMatches */
 #if CYTHON_FAST_THREAD_STATE
@@ -12339,6 +16115,87 @@ static CYTHON_INLINE int __Pyx_SetItemInt_Fast(PyObject *o, Py_ssize_t i, PyObje
     return 0;
 }
 
+/* PyObjectFormatAndDecref */
+  static CYTHON_INLINE PyObject* __Pyx_PyObject_FormatSimpleAndDecref(PyObject* s, PyObject* f) {
+    if (unlikely(!s)) return NULL;
+    if (likely(PyUnicode_CheckExact(s))) return s;
+    #if PY_MAJOR_VERSION < 3
+    if (likely(PyString_CheckExact(s))) {
+        PyObject *result = PyUnicode_FromEncodedObject(s, NULL, "strict");
+        Py_DECREF(s);
+        return result;
+    }
+    #endif
+    return __Pyx_PyObject_FormatAndDecref(s, f);
+}
+static CYTHON_INLINE PyObject* __Pyx_PyObject_FormatAndDecref(PyObject* s, PyObject* f) {
+    PyObject *result = PyObject_Format(s, f);
+    Py_DECREF(s);
+    return result;
+}
+
+/* JoinPyUnicode */
+  static PyObject* __Pyx_PyUnicode_Join(PyObject* value_tuple, Py_ssize_t value_count, Py_ssize_t result_ulength,
+                                      CYTHON_UNUSED Py_UCS4 max_char) {
+#if CYTHON_USE_UNICODE_INTERNALS && CYTHON_ASSUME_SAFE_MACROS && !CYTHON_AVOID_BORROWED_REFS
+    PyObject *result_uval;
+    int result_ukind;
+    Py_ssize_t i, char_pos;
+    void *result_udata;
+#if CYTHON_PEP393_ENABLED
+    result_uval = PyUnicode_New(result_ulength, max_char);
+    if (unlikely(!result_uval)) return NULL;
+    result_ukind = (max_char <= 255) ? PyUnicode_1BYTE_KIND : (max_char <= 65535) ? PyUnicode_2BYTE_KIND : PyUnicode_4BYTE_KIND;
+    result_udata = PyUnicode_DATA(result_uval);
+#else
+    result_uval = PyUnicode_FromUnicode(NULL, result_ulength);
+    if (unlikely(!result_uval)) return NULL;
+    result_ukind = sizeof(Py_UNICODE);
+    result_udata = PyUnicode_AS_UNICODE(result_uval);
+#endif
+    char_pos = 0;
+    for (i=0; i < value_count; i++) {
+        int ukind;
+        Py_ssize_t ulength;
+        void *udata;
+        PyObject *uval = PyTuple_GET_ITEM(value_tuple, i);
+        if (unlikely(__Pyx_PyUnicode_READY(uval)))
+            goto bad;
+        ulength = __Pyx_PyUnicode_GET_LENGTH(uval);
+        if (unlikely(!ulength))
+            continue;
+        if (unlikely(char_pos + ulength < 0))
+            goto overflow;
+        ukind = __Pyx_PyUnicode_KIND(uval);
+        udata = __Pyx_PyUnicode_DATA(uval);
+        if (!CYTHON_PEP393_ENABLED || ukind == result_ukind) {
+            memcpy((char *)result_udata + char_pos * result_ukind, udata, (size_t) (ulength * result_ukind));
+        } else {
+            #if CYTHON_COMPILING_IN_CPYTHON && PY_VERSION_HEX >= 0x030300F0 || defined(_PyUnicode_FastCopyCharacters)
+            _PyUnicode_FastCopyCharacters(result_uval, char_pos, uval, 0, ulength);
+            #else
+            Py_ssize_t j;
+            for (j=0; j < ulength; j++) {
+                Py_UCS4 uchar = __Pyx_PyUnicode_READ(ukind, udata, j);
+                __Pyx_PyUnicode_WRITE(result_ukind, result_udata, char_pos+j, uchar);
+            }
+            #endif
+        }
+        char_pos += ulength;
+    }
+    return result_uval;
+overflow:
+    PyErr_SetString(PyExc_OverflowError, "join() result is too long for a Python string");
+bad:
+    Py_DECREF(result_uval);
+    return NULL;
+#else
+    result_ulength++;
+    value_count++;
+    return PyUnicode_Join(__pyx_empty_unicode, value_tuple);
+#endif
+}
+
 /* BytesEquals */
   static CYTHON_INLINE int __Pyx_PyBytes_Equals(PyObject* s1, PyObject* s2, int equals) {
 #if CYTHON_COMPILING_IN_PYPY
@@ -12652,6 +16509,46 @@ bad:
     PyErr_Format(PyExc_UnboundLocalError, "local variable '%s' referenced before assignment", varname);
 }
 
+/* pyobject_as_double */
+  static double __Pyx__PyObject_AsDouble(PyObject* obj) {
+    PyObject* float_value;
+#if !CYTHON_USE_TYPE_SLOTS
+    float_value = PyNumber_Float(obj);  if ((0)) goto bad;
+#else
+    PyNumberMethods *nb = Py_TYPE(obj)->tp_as_number;
+    if (likely(nb) && likely(nb->nb_float)) {
+        float_value = nb->nb_float(obj);
+        if (likely(float_value) && unlikely(!PyFloat_Check(float_value))) {
+            PyErr_Format(PyExc_TypeError,
+                "__float__ returned non-float (type %.200s)",
+                Py_TYPE(float_value)->tp_name);
+            Py_DECREF(float_value);
+            goto bad;
+        }
+    } else if (PyUnicode_CheckExact(obj) || PyBytes_CheckExact(obj)) {
+#if PY_MAJOR_VERSION >= 3
+        float_value = PyFloat_FromString(obj);
+#else
+        float_value = PyFloat_FromString(obj, 0);
+#endif
+    } else {
+        PyObject* args = PyTuple_New(1);
+        if (unlikely(!args)) goto bad;
+        PyTuple_SET_ITEM(args, 0, obj);
+        float_value = PyObject_Call((PyObject*)&PyFloat_Type, args, 0);
+        PyTuple_SET_ITEM(args, 0, 0);
+        Py_DECREF(args);
+    }
+#endif
+    if (likely(float_value)) {
+        double value = PyFloat_AS_DOUBLE(float_value);
+        Py_DECREF(float_value);
+        return value;
+    }
+bad:
+    return (double)-1;
+}
+
 /* PyObject_GenericGetAttrNoDict */
   #if CYTHON_USE_TYPE_SLOTS && CYTHON_USE_PYTYPE_LOOKUP && PY_VERSION_HEX < 0x03070000
 static PyObject *__Pyx_RaiseGenericGetAttributeError(PyTypeObject *tp, PyObject *attr_name) {
@@ -12770,6 +16667,20 @@ bad:
     }
     return value;
 }
+
+/* PyObjectSetAttrStr */
+  #if CYTHON_USE_TYPE_SLOTS
+static CYTHON_INLINE int __Pyx_PyObject_SetAttrStr(PyObject* obj, PyObject* attr_name, PyObject* value) {
+    PyTypeObject* tp = Py_TYPE(obj);
+    if (likely(tp->tp_setattro))
+        return tp->tp_setattro(obj, attr_name, value);
+#if PY_MAJOR_VERSION < 3
+    if (likely(tp->tp_setattr))
+        return tp->tp_setattr(obj, PyString_AS_STRING(attr_name), value);
+#endif
+    return PyObject_SetAttr(obj, attr_name, value);
+}
+#endif
 
 /* FetchCommonType */
   static PyTypeObject* __Pyx_FetchCommonType(PyTypeObject* type) {
@@ -14291,106 +18202,6 @@ raise_neg_overflow:
         "can't convert negative value to int");
     return (int) -1;
 }
-
-/* FastTypeChecks */
-      #if CYTHON_COMPILING_IN_CPYTHON
-static int __Pyx_InBases(PyTypeObject *a, PyTypeObject *b) {
-    while (a) {
-        a = a->tp_base;
-        if (a == b)
-            return 1;
-    }
-    return b == &PyBaseObject_Type;
-}
-static CYTHON_INLINE int __Pyx_IsSubtype(PyTypeObject *a, PyTypeObject *b) {
-    PyObject *mro;
-    if (a == b) return 1;
-    mro = a->tp_mro;
-    if (likely(mro)) {
-        Py_ssize_t i, n;
-        n = PyTuple_GET_SIZE(mro);
-        for (i = 0; i < n; i++) {
-            if (PyTuple_GET_ITEM(mro, i) == (PyObject *)b)
-                return 1;
-        }
-        return 0;
-    }
-    return __Pyx_InBases(a, b);
-}
-#if PY_MAJOR_VERSION == 2
-static int __Pyx_inner_PyErr_GivenExceptionMatches2(PyObject *err, PyObject* exc_type1, PyObject* exc_type2) {
-    PyObject *exception, *value, *tb;
-    int res;
-    __Pyx_PyThreadState_declare
-    __Pyx_PyThreadState_assign
-    __Pyx_ErrFetch(&exception, &value, &tb);
-    res = exc_type1 ? PyObject_IsSubclass(err, exc_type1) : 0;
-    if (unlikely(res == -1)) {
-        PyErr_WriteUnraisable(err);
-        res = 0;
-    }
-    if (!res) {
-        res = PyObject_IsSubclass(err, exc_type2);
-        if (unlikely(res == -1)) {
-            PyErr_WriteUnraisable(err);
-            res = 0;
-        }
-    }
-    __Pyx_ErrRestore(exception, value, tb);
-    return res;
-}
-#else
-static CYTHON_INLINE int __Pyx_inner_PyErr_GivenExceptionMatches2(PyObject *err, PyObject* exc_type1, PyObject *exc_type2) {
-    int res = exc_type1 ? __Pyx_IsSubtype((PyTypeObject*)err, (PyTypeObject*)exc_type1) : 0;
-    if (!res) {
-        res = __Pyx_IsSubtype((PyTypeObject*)err, (PyTypeObject*)exc_type2);
-    }
-    return res;
-}
-#endif
-static int __Pyx_PyErr_GivenExceptionMatchesTuple(PyObject *exc_type, PyObject *tuple) {
-    Py_ssize_t i, n;
-    assert(PyExceptionClass_Check(exc_type));
-    n = PyTuple_GET_SIZE(tuple);
-#if PY_MAJOR_VERSION >= 3
-    for (i=0; i<n; i++) {
-        if (exc_type == PyTuple_GET_ITEM(tuple, i)) return 1;
-    }
-#endif
-    for (i=0; i<n; i++) {
-        PyObject *t = PyTuple_GET_ITEM(tuple, i);
-        #if PY_MAJOR_VERSION < 3
-        if (likely(exc_type == t)) return 1;
-        #endif
-        if (likely(PyExceptionClass_Check(t))) {
-            if (__Pyx_inner_PyErr_GivenExceptionMatches2(exc_type, NULL, t)) return 1;
-        } else {
-        }
-    }
-    return 0;
-}
-static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches(PyObject *err, PyObject* exc_type) {
-    if (likely(err == exc_type)) return 1;
-    if (likely(PyExceptionClass_Check(err))) {
-        if (likely(PyExceptionClass_Check(exc_type))) {
-            return __Pyx_inner_PyErr_GivenExceptionMatches2(err, NULL, exc_type);
-        } else if (likely(PyTuple_Check(exc_type))) {
-            return __Pyx_PyErr_GivenExceptionMatchesTuple(err, exc_type);
-        } else {
-        }
-    }
-    return PyErr_GivenExceptionMatches(err, exc_type);
-}
-static CYTHON_INLINE int __Pyx_PyErr_GivenExceptionMatches2(PyObject *err, PyObject *exc_type1, PyObject *exc_type2) {
-    assert(PyExceptionClass_Check(exc_type1));
-    assert(PyExceptionClass_Check(exc_type2));
-    if (likely(err == exc_type1 || err == exc_type2)) return 1;
-    if (likely(PyExceptionClass_Check(err))) {
-        return __Pyx_inner_PyErr_GivenExceptionMatches2(err, exc_type1, exc_type2);
-    }
-    return (PyErr_GivenExceptionMatches(err, exc_type1) || PyErr_GivenExceptionMatches(err, exc_type2));
-}
-#endif
 
 /* CoroutineBase */
       #include <structmember.h>

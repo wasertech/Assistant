@@ -3,3 +3,4 @@
 #console~=0.9907
 tqdm
 prompt-toolkit
+psutils
