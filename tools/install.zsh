@@ -76,18 +76,18 @@ check_for_connectivity() {
     fi
 }
 
-ensure_pip() {
+ensure_pip_py38() {
     clear
     print_banner
     echo -e "\nChecking for pip\n"
-    sudo pacman -S --noconfirm python-pip
+    sudo pacman -S --noconfirm python38 python-pip
     pip install -U pip
 }
 
 print_banner
 check_for_arch
 check_for_connectivity
-ensure_pip
+ensure_pip_py38
 
 
 # This is a handy way to make the user wait nicely
@@ -107,7 +107,7 @@ StuffToDo=(
     "sleep 1 && echo 'Downloading Assistant'"
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
-    "sudo pip install -r /tmp/assistant/requirements.txt"
+    "~/.local/bin/pip install -r /tmp/assistant/requirements.txt"
 
     "echo 'Copying files'"
     "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
