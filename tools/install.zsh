@@ -114,8 +114,8 @@ StuffToDo=(
     "sleep 1 && echo 'Downloading Assistant'"
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
-    "python3.8 -m pip install -r /tmp/assistant/requirements.txt"
-    "python3.8 -m pip install --no-binary :all: psutil" # with a python so out of date no wonder you have to build your packages yourself
+    "pip install -r /tmp/assistant/requirements.txt"
+    "pip install --no-binary :all: psutil" # with a python so out of date no wonder you have to build your packages yourself
 
     "echo 'Copying files'"
     "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
