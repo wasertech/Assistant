@@ -77,7 +77,6 @@ check_for_connectivity() {
 }
 
 print_banner
-exit 0
 check_for_arch
 check_for_connectivity
 
