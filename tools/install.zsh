@@ -81,7 +81,7 @@ ensure_pip() {
     print_banner
     echo -e "\nChecking for pip\n"
     sudo pacman -Syyu --noconfirm python-pip
-    sudo pip install -U pip
+    pip install -U pip
 }
 
 print_banner
