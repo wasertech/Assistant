@@ -22,10 +22,10 @@ loc=${l10n[2]}
 # en_US.UTF-8 >> en, US
 
 if [ $lang = "fr" ]; then
-    GIT_MODEL="git@gitlab.com:waser-technologies/models/fr/assistant.git"
+    GIT_MODEL="git@gitlab.com:waser-technologies/models/fr/nlu.git"
     MODEL_LANGUAGE="french"
 else
-    GIT_MODEL="git@gitlab.com:waser-technologies/models/en/assistant.git"
+    GIT_MODEL="git@gitlab.com:waser-technologies/models/en/nlu.git"
     MODEL_LANGUAGE="english"
 fi
 
@@ -99,10 +99,10 @@ StuffToDo=(
     "sleep 1 && echo 'Downloading Assistant'"
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
-    "pip install -r /tmp/assistant/requirements.txt"
+    "sudo pip install -r /tmp/assistant/requirements.txt"
 
     "echo 'Copying files'"
-    "sleep 0.5 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying files (1/1) [.]'"
+    "sleep 0.5 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
     "echo 'Removing old files'"
     "sleep 1 && trash -rf /tmp/assistant/"
 
