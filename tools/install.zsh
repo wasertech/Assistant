@@ -76,9 +76,18 @@ check_for_connectivity() {
     fi
 }
 
+ensure_pip() {
+    clear
+    print_banner
+    echo -e "\nChecking for pip\n"
+    sudo pacman -Syyu python-pip
+    sudo pip install -U pip
+}
+
 print_banner
 check_for_arch
 check_for_connectivity
+ensure_pip
 
 
 # This is a handy way to make the user wait nicely
@@ -105,8 +114,7 @@ StuffToDo=(
     "echo 'Removing old files'"
     "sleep 2 && trash -rf /tmp/assistant/"
 
-    "echo 'Installation complete'"
-    "sleep 1 && echo 'Type ´assistant´ to get started'"
+    "echo 'Installing sub-modules now'"
 )
 
 TotalSteps=${#StuffToDo[@]}
