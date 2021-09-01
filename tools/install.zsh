@@ -90,32 +90,23 @@ bar::start
 StuffToDo=(
     "echo 'Preparing to install Assistant'"
     "sleep 2 && echo 'This process is going to take some time'"
-    "sleep 1 && echo 'Please be patient'"
-    "sleep 1 && echo 'I need to download and install everything'"
-    "sleep 1 && echo 'Starting the download now'"
-    "sleep 1 && echo 'Downloading files'"
+    "sleep 2 && echo 'Please be patient'"
+    "sleep 2 && echo 'I need to download and install everything'"
+    "sleep 2 && echo 'Starting the download now'"
+    "sleep 2 && echo 'Downloading files'"
 
-    "sleep 1 && echo 'Downloading Assistant'"
+    "sleep 2 && echo 'Downloading Assistant'"
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
     "sudo pip install -r /tmp/assistant/requirements.txt"
 
     "echo 'Copying files'"
-    "sleep 0.5 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
+    "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
     "echo 'Removing old files'"
-    "sleep 1 && trash -rf /tmp/assistant/"
+    "sleep 2 && trash -rf /tmp/assistant/"
 
-    "echo 'Installing Speech Recognition Tools'"
-    "d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/deepspeech.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'DeepSpeech has been installed'"
-    
-    "echo 'Installing Text to Speech Engine'"
-    "d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/say.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Say has been installed.'"
-    
-    "echo 'Installing Natural Language Understanding Toolkit'"
-    "d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/answer.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Answer has been installed.'"
-    
     "echo 'Installation complete'"
-    "sleep 0.5 && echo 'Type ´assistant´ to get started'"
+    "sleep 1 && echo 'Type ´assistant´ to get started'"
 )
 
 TotalSteps=${#StuffToDo[@]}
@@ -130,3 +121,12 @@ for Stuff in ${StuffToDo[@]}; do
 done
 
 bar::stop
+
+echo 'Installing Speech Recognition Tools'
+d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/deepspeech.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'DeepSpeech has been installed'
+
+echo 'Installing Text to Speech Engine'
+d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/say.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Say has been installed.'
+
+echo 'Installing Natural Language Understanding Toolkit'
+d=$(mktemp -d); cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/answer.git HEAD |  tar xvf - tools/install.zsh;chmod +x ${d}/tools/install.zsh;zsh ${d}/tools/install.zsh;cd;\rm -rf ${d};echo 'Answer has been installed.'

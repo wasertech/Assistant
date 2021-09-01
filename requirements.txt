@@ -1,6 +1,6 @@
 #rq~=1.9.0
 #redis>=3.5.0
 #console~=0.9907
-tqdm
+#tqdm
 prompt-toolkit
 psutils

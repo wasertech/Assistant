@@ -10,7 +10,7 @@ HEADLINE="""
 /_/  |_/____/____/_/____/\__/\__,_/_/ /_/\__/  
 """
 
-import tqdm
+#import tqdm
 
 import threading
 import os

@@ -1587,7 +1587,6 @@ static const char __pyx_k_stop[] = "stop";
 static const char __pyx_k_test[] = "__test__";
 static const char __pyx_k_text[] = "text";
 static const char __pyx_k_time[] = "time";
-static const char __pyx_k_tqdm[] = "tqdm";
 static const char __pyx_k_true[] = "true";
 static const char __pyx_k_type[] = "type";
 static const char __pyx_k_STYLE[] = "STYLE";
@@ -1751,7 +1750,7 @@ static const char __pyx_k_ZombieProcess[] = "ZombieProcess";
 static const char __pyx_k_interactive_2[] = "_interactive";
 static const char __pyx_k_interactive_3[] = "--interactive";
 static const char __pyx_k_journal_entry[] = "journal_entry";
-static const char __pyx_k_orange_orange[] = "<orange>\357\241\254</orange>";
+static const char __pyx_k_orange_orange[] = "<orange>\357\241\253</orange>";
 static const char __pyx_k_print_history[] = "print_history";
 static const char __pyx_k_right_aligned[] = "right_aligned";
 static const char __pyx_k_total_seconds[] = "total_seconds";
@@ -2181,7 +2180,6 @@ static PyObject *__pyx_n_s_to_print;
 static PyObject *__pyx_n_s_tool_tip;
 static PyObject *__pyx_n_s_total_seconds;
 static PyObject *__pyx_n_s_total_width;
-static PyObject *__pyx_n_s_tqdm;
 static PyObject *__pyx_n_u_true;
 static PyObject *__pyx_n_s_type;
 static PyObject *__pyx_n_s_type_now;
@@ -12293,7 +12291,6 @@ static __Pyx_StringTabEntry __pyx_string_tab[] = {
   {&__pyx_n_s_tool_tip, __pyx_k_tool_tip, sizeof(__pyx_k_tool_tip), 0, 0, 1, 1},
   {&__pyx_n_s_total_seconds, __pyx_k_total_seconds, sizeof(__pyx_k_total_seconds), 0, 0, 1, 1},
   {&__pyx_n_s_total_width, __pyx_k_total_width, sizeof(__pyx_k_total_width), 0, 0, 1, 1},
-  {&__pyx_n_s_tqdm, __pyx_k_tqdm, sizeof(__pyx_k_tqdm), 0, 0, 1, 1},
   {&__pyx_n_u_true, __pyx_k_true, sizeof(__pyx_k_true), 0, 1, 0, 1},
   {&__pyx_n_s_type, __pyx_k_type, sizeof(__pyx_k_type), 0, 0, 1, 1},
   {&__pyx_n_s_type_now, __pyx_k_type_now, sizeof(__pyx_k_type_now), 0, 0, 1, 1},
@@ -13252,20 +13249,8 @@ if (!__Pyx_RefNanny) {
  */
   if (PyDict_SetItem(__pyx_d, __pyx_n_s_HEADLINE, __pyx_kp_u__31) < 0) __PYX_ERR(0, 3, __pyx_L1_error)
 
-  /* "assistant.py":13
- * """
- * 
- * import tqdm             # <<<<<<<<<<<<<<
- * 
- * import threading
- */
-  __pyx_t_1 = __Pyx_Import(__pyx_n_s_tqdm, 0, 0); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 13, __pyx_L1_error)
-  __Pyx_GOTREF(__pyx_t_1);
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_tqdm, __pyx_t_1) < 0) __PYX_ERR(0, 13, __pyx_L1_error)
-  __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-
   /* "assistant.py":15
- * import tqdm
+ * #import tqdm
  * 
  * import threading             # <<<<<<<<<<<<<<
  * import os
