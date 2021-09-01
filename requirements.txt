@@ -3,6 +3,6 @@
 #console~=0.9907
 #tqdm
 prompt-toolkit
-psutils
+#psutils==5.8.0 # pip install --no-binary :all: psutil
 pydub
 halo

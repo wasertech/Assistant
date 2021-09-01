@@ -108,6 +108,7 @@ StuffToDo=(
     "git clone git@gitlab.com:waser-technologies/technologies/assistant.git /tmp/assistant"
     "echo 'Downloading dependencies for Assistant'"
     "python3.8 -m pip install -r /tmp/assistant/requirements.txt"
+    "python3.8 -m pip install --no-binary :all: psutil"
 
     "echo 'Copying files'"
     "sleep 1 && sudo cp -f /tmp/assistant/assistant /usr/bin/assistant && echo 'Copying file (1/1) [.]'"
