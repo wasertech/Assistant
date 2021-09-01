@@ -120,7 +120,7 @@ StuffToDo=(
 TotalSteps=${#StuffToDo[@]}
 
 for Stuff in ${StuffToDo[@]}; do
-    out=$(tail -c 47 <<< $(eval "${Stuff}"))
+    out=$(tail -c 47 <<< $(eval "${Stuff}" 2>/var/log/assistant))
     clear
     print_banner    
     printf "%*s\n" $(( (${#out} + ${COLUMNS}) / 2)) "$out"
