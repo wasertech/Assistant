@@ -12,6 +12,7 @@ from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.completion import WordCompleter
 from prompt_toolkit.key_binding.bindings.focus import focus_next, focus_previous
+from prompt_toolkit.layout import ScrollablePane
 from prompt_toolkit.layout.containers import (
     ConditionalContainer,
     Float,
@@ -20,9 +21,10 @@ from prompt_toolkit.layout.containers import (
     Window,
     WindowAlign,
 )
+from prompt_toolkit import prompt
 from prompt_toolkit.layout.controls import FormattedTextControl, BufferControl
 from prompt_toolkit.layout.dimension import D
-from prompt_toolkit.layout.layout import Layout
+from prompt_toolkit.layout.layout import Layout, UIControl
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import (
@@ -32,8 +34,9 @@ from prompt_toolkit.widgets import (
     MenuContainer,
     MenuItem,
     SearchToolbar,
-    TextArea,
+    TextArea
 )
+
 
 class ApplicationState:
     """
@@ -42,7 +45,6 @@ class ApplicationState:
     instantiate this as an object and pass at around.
     """
     current_path = None
-
 
 
 animal_completer = WordCompleter(
@@ -82,6 +84,7 @@ animal_completer = WordCompleter(
     ],
     ignore_case=True,
 )
+
 
 class TextInputDialog:
     def __init__(self, title="", label_text="", completer=None):
@@ -140,30 +143,50 @@ class MessageDialog:
     def __pt_container__(self):
         return self.dialog
 
+
 # Global key bindings.
 bindings = KeyBindings()
 bindings.add("tab")(focus_next)
 bindings.add("s-tab")(focus_previous)
 
-@bindings.add("c-m") #[Enter]
-def _(event):
-    buff = event.app.buffer
-    do_handle_action(buff)
+# @bindings.add("c-m") #[Enter]
+# def _(event):
+#    buff = event.app.buffer
+#    do_handle_action(buff)
 
-@bindings.add("q")
+
 @bindings.add("c-c")
 def _(event):
-    "Quit when control-c is pressed."
+    "Focus menu."
+    event.app.layout.focus(root_container.window)
+
+
+@bindings.add("c-q")
+def _(event):
+    "Quit when control-q is pressed."
     event.app.exit()
+
 
 def do_handle_action(buff):
     text = buff.text
-    
+
+
 def do_exit():
     get_app().exit()
 
+
 def do_about():
-    show_message("About this Assistant", "Assistant version %s.\nCreated with love by Danny Waser." % "a1.0.8")
+    show_message("About this Assistant",
+                 "Assistant version %s.\nCreated with love by Danny Waser." % "a1.0.8")
+
+
+def do_settings():
+    show_message("Settings", "Sorry but settings are not yet implemented.")
+
+
+def do_personnalities():
+    show_message("Active roles", "\n".join(
+        ["[Personnality] | {Role}", "[Assistant] as {Assistant}"]))
 
 
 def show_message(title, text):
@@ -191,11 +214,15 @@ async def show_dialog_as_float(dialog):
 
     return result
 
-buff = Buffer(completer=animal_completer, complete_while_typing=True)
-buffWindow = Window(BufferControl(buffer=buff))
+buff = Buffer(completer=animal_completer,
+              complete_while_typing=True, name="Input Buffer")
+buffWindow = ScrollablePane(Window(BufferControl(
+    buffer=buff), dont_extend_height=True, height=1), height=1)
 
 body = HSplit(
     [
+        ScrollablePane(Window()),
+        Window(height=1, char='─'),
         buffWindow,
     ]
 )
@@ -207,16 +234,38 @@ root_container = MenuContainer(
             "Assistant",
             children=[
                 MenuItem("About", handler=do_about),
+                MenuItem("Settings", handler=do_settings),
                 #MenuItem("-", disabled=True),
                 MenuItem("Exit", handler=do_exit),
             ],
+        ),
+        MenuItem(
+            "Roles",
+            children=[
+                MenuItem("Active roles", handler=do_personnalities),
+                MenuItem("Manage personnalities", handler=do_personnalities)
+            ]
+        ),
+        MenuItem(
+            "Data",
+            children=[
+                MenuItem("Download center"),
+                MenuItem("Open data folder")
+            ]
+        ),
+        MenuItem(
+            "Models",
+			children=[
+                MenuItem("Start training"),
+                MenuItem("Select models")
+            ]
         ),
     ],
     floats=[
         Float(
             xcursor=True,
             ycursor=True,
-            content=CompletionsMenu(max_height=16, scroll_offset=1),
+            content=CompletionsMenu(max_height=3, scroll_offset=1),
         ),
     ],
     key_bindings=bindings,
@@ -247,6 +296,7 @@ application = Application(
     mouse_support=True,
     full_screen=True,
 )
+
 
 def run():
     application.run()
