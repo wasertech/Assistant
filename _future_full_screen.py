@@ -217,12 +217,12 @@ async def show_dialog_as_float(dialog):
 buff = Buffer(completer=animal_completer,
               complete_while_typing=True, name="Input Buffer")
 buffWindow = ScrollablePane(Window(BufferControl(
-    buffer=buff), dont_extend_height=True, height=1), height=1)
+    buffer=buff), dont_extend_height=True, height=2, style="class:right"), height=2)
 
 body = HSplit(
     [
         ScrollablePane(Window()),
-        Window(height=1, char='─'),
+       # Window(height=1, char='─'),
         buffWindow,
     ]
 )
@@ -250,6 +250,8 @@ root_container = MenuContainer(
             "Data",
             children=[
                 MenuItem("Download center"),
+                MenuItem("History"),
+                MenuItem("Manage Intents & Replies"),
                 MenuItem("Open data folder")
             ]
         ),
@@ -273,17 +275,17 @@ root_container = MenuContainer(
 
 style = Style.from_dict(
     {
-        "window.border": "#888888",
-        "menu-bar": "bg:#aaaaaa #888888",
-        "menu-bar.selected-item": "bg:#ffffff #000000",
-        "menu": "bg:#888888 #ffffff",
+        "window.border": "#FF7600",
+        "menu-bar": "bg:#FF7600 #000000",
+        "menu-bar.selected-item": "bg:#FFA900 #000000",
+        "menu": "bg:#FF7600 #000000",
         "menu.border": "#aaaaaa",
-        "window.border shadow": "#444444",
-        "focused  button": "bg:#880000 #ffffff noinherit",
+        "window.border shadow": "#52006A",
+        "focused  button": "bg:#CD113B #FFA900 noinherit",
         # Styling for Dialog widgets.
-        "button-bar": "bg:#aaaaff",
-        "status": "reverse",
-        "shadow": "bg:#440044",
+        "button-bar": "bg:#CD113B",
+        "status": "bg:#FF7600",
+        "shadow": "bg:#52006A",
     }
 )
 
