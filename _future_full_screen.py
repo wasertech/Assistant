@@ -1,41 +1,61 @@
 #!/usr/bin/env python
-"""
-"""
-import datetime
-from asyncio import Future, ensure_future
-
-from prompt_toolkit.application import Application
-from prompt_toolkit.buffer import Buffer
-from prompt_toolkit.application.current import get_app
-from prompt_toolkit.completion import PathCompleter
-from prompt_toolkit.filters import Condition
-from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.completion import WordCompleter
-from prompt_toolkit.key_binding.bindings.focus import focus_next, focus_previous
-from prompt_toolkit.layout import ScrollablePane
-from prompt_toolkit.layout.containers import (
-    ConditionalContainer,
-    Float,
-    HSplit,
-    VSplit,
-    Window,
-    WindowAlign,
-)
-from prompt_toolkit import prompt
-from prompt_toolkit.layout.controls import FormattedTextControl, BufferControl
-from prompt_toolkit.layout.dimension import D
-from prompt_toolkit.layout.layout import Layout, UIControl
-from prompt_toolkit.layout.menus import CompletionsMenu
-from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import (
     Button,
     Dialog,
     Label,
     MenuContainer,
     MenuItem,
-    SearchToolbar,
+    #SearchToolbar,
     TextArea
 )
+from prompt_toolkit.styles import Style
+from prompt_toolkit.layout.menus import CompletionsMenu
+from prompt_toolkit.layout.layout import Layout
+from prompt_toolkit.layout.dimension import D
+from prompt_toolkit.layout.controls import FormattedTextControl, BufferControl
+from prompt_toolkit import prompt
+from prompt_toolkit.layout.containers import (
+    #ConditionalContainer,
+    ConditionalContainer,
+    Float,
+    HSplit,
+    #VSplit,
+    Window,
+    #WindowAlign,
+)
+from prompt_toolkit.layout import ScrollablePane, Margin, scrollable_pane
+from prompt_toolkit.key_binding.bindings.focus import focus_next, focus_previous
+from prompt_toolkit.completion import WordCompleter
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.filters import Condition, has_selection
+from prompt_toolkit.completion import PathCompleter
+from prompt_toolkit.application.current import get_app
+from prompt_toolkit.buffer import Buffer
+from prompt_toolkit.application import Application
+from asyncio import Future, ensure_future
+import datetime
+import os
+HEADLINE = """
+
+
+    ___              _      __              __ 
+   /   |  __________(_)____/ /_____ _____  / /_
+  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \/ __/
+ / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  
+/_/  |_/____/____/_/____/\__/\__,_/_/ /_/\__/  
+"""
+
+
+try:
+    wxh = os.get_terminal_size()
+    is_terminal_simated = False
+    WIDTH = int(wxh.columns)
+    HEIGTH = int(wxh.lines)
+except OSError as ose:
+    wxh = None
+    is_terminal_simated = True
+    WIDTH = 0
+    HEIGTH = 0
 
 
 class ApplicationState:
@@ -149,11 +169,6 @@ bindings = KeyBindings()
 bindings.add("tab")(focus_next)
 bindings.add("s-tab")(focus_previous)
 
-# @bindings.add("c-m") #[Enter]
-# def _(event):
-#    buff = event.app.buffer
-#    do_handle_action(buff)
-
 
 @bindings.add("c-c")
 def _(event):
@@ -166,9 +181,23 @@ def _(event):
     "Quit when control-q is pressed."
     event.app.exit()
 
+@bindings.add('escape')
+def _(event):
+    "Focus text input buffer on esc"
+    event.app.layout.focus(buffWindow)
 
-def do_handle_action(buff):
-    text = buff.text
+# @bindings.add('space')
+# def _(event):
+#    " Reset selection. "
+#    event.current_buffer.start_selection()
+
+
+@bindings.add('c-m')  # [Enter]
+def _(event):
+    " Reset selection. "
+    data = event.app.layout.current_buffer.text
+    history.append( Window( FormattedTextControl( text="\n".join( [str(data)] ) ) ) )
+    event.app.layout.current_buffer.reset(append_to_history=True)
 
 
 def do_exit():
@@ -197,6 +226,16 @@ def show_message(title, text):
     ensure_future(coroutine())
 
 
+def centered(string_lines):
+    total_width = WIDTH  # get_app().output.get_size().columns
+    centered_string_lines = ""
+
+    for l in string_lines.split("\n"):
+        centered_string_lines += l.center(total_width) + "\n"
+
+    return centered_string_lines
+
+
 async def show_dialog_as_float(dialog):
     "Coroutine."
     float_ = Float(content=dialog)
@@ -215,15 +254,47 @@ async def show_dialog_as_float(dialog):
     return result
 
 buff = Buffer(completer=animal_completer,
-              complete_while_typing=True, name="Input Buffer")
+              complete_while_typing=True,
+			  name="Input Buffer",
+			  )
 buffWindow = ScrollablePane(Window(BufferControl(
-    buffer=buff), dont_extend_height=True, height=2, style="class:right"), height=2)
+    buffer=buff), dont_extend_height=True, height=1, style="class:right", ), height=1, show_scrollbar=False)
+
+
+def agent_print(text):
+    return FormattedTextControl(
+        text=text + "\n",
+        style="class:orange",
+        focusable=False
+    )
+
+def user_print(text):
+    return FormattedTextControl(
+        text=text + "\n",
+        style="class:grey",
+        focusable=False
+    )
+
+def get_window(to_print):
+    return Window(to_print, dont_extend_height=True)
+
+history = [
+    get_window(agent_print("\n".join(centered(HEADLINE).split("\n")))),
+	get_window(agent_print("Allez-y je vous écoute.")),
+    get_window(user_print("Quelle heure est-il?")),
+    get_window(agent_print("Il est dix-huit heures trente.")),
+]
+
+scrollable_content = ScrollablePane(
+	HSplit(history),
+)
 
 body = HSplit(
     [
-        ScrollablePane(Window()),
-       # Window(height=1, char='─'),
+        scrollable_content,
+        # Window(height=1, char='─'),
         buffWindow,
+		Window( FormattedTextControl(text=centered("[Tab] or [Ctrl] + [C] to open menu | [Ctrl] + [Q] to quit")), height=1, style="bg:#FF7600 #000000")
     ]
 )
 
@@ -257,7 +328,7 @@ root_container = MenuContainer(
         ),
         MenuItem(
             "Models",
-			children=[
+            children=[
                 MenuItem("Start training"),
                 MenuItem("Select models")
             ]
@@ -270,7 +341,7 @@ root_container = MenuContainer(
             content=CompletionsMenu(max_height=3, scroll_offset=1),
         ),
     ],
-    key_bindings=bindings,
+    key_bindings=bindings
 )
 
 style = Style.from_dict(
@@ -297,6 +368,7 @@ application = Application(
     style=style,
     mouse_support=True,
     full_screen=True,
+	
 )
 
 
