@@ -32,9 +32,13 @@ from prompt_toolkit.completion import PathCompleter
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.application import Application
+from prompt_toolkit.formatted_text.html import HTML
+from prompt_toolkit.shortcuts import clear, set_title
 from asyncio import Future, ensure_future
-import datetime
+from datetime import datetime
 import os
+import pickle
+
 HEADLINE = """
 
 
@@ -44,7 +48,20 @@ HEADLINE = """
  / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  
 /_/  |_/____/____/_/____/\__/\__,_/_/ /_/\__/  
 """
-
+KEYBOARD_ICON=""
+KEYBOARD_ICON_ACTIVE="<orange>%s</orange>" % KEYBOARD_ICON
+MIC_ICON=""
+MIC_ICON_ACTIVE="<orange>%s</orange>" % ""
+SPEAK_ICON="遼"
+SPEAK_ICON_ACTIVE="<orange>%s</orange>" % "ﰝ"
+EXIT_ICON=""
+SLEEP_ICON="⏾"
+SHUTDOWN_ICON=""
+REBOOT_ICON="ﰇ"
+SETTINGS_ICON=""
+INFO_ICON=""
+HELP_ICON="ﬤ"
+MANUAL_ICON=""
 
 try:
     wxh = os.get_terminal_size()
@@ -57,6 +74,13 @@ except OSError as ose:
     WIDTH = 0
     HEIGTH = 0
 
+USERNAME = os.environ.get('USERNAME', 'Unknown')
+LOGNAME = os.environ.get('LOGNAME', 'anymus')
+HOME = "/home/%s" % USERNAME
+PWD = os.environ.get('PWD', HOME)
+HISTORY_FILEPATH = HOME + "/.history"
+
+CONV = []
 
 class ApplicationState:
     """
@@ -69,38 +93,23 @@ class ApplicationState:
 
 animal_completer = WordCompleter(
     [
-        "alligator",
-        "ant",
-        "ape",
-        "bat",
-        "bear",
-        "beaver",
-        "bee",
-        "bison",
-        "butterfly",
-        "cat",
-        "chicken",
-        "crocodile",
-        "dinosaur",
-        "dog",
-        "dolphin",
-        "dove",
-        "duck",
-        "eagle",
-        "elephant",
-        "fish",
-        "goat",
-        "gorilla",
-        "kangaroo",
-        "leopard",
-        "lion",
-        "mouse",
-        "rabbit",
-        "rat",
-        "snake",
-        "spider",
-        "turkey",
-        "turtle",
+        "Bonjour",
+        "Quelle",
+        "Quel",
+        "heure",
+        "est",
+        "es",
+        "il",
+        "ilusion",
+        "immature",
+        "jour",
+        "sommes",
+        "nous",
+        "je",
+        "tu",
+        "vous",
+        "ils",
+        "internet",
     ],
     ignore_case=True,
 )
@@ -170,12 +179,12 @@ bindings.add("tab")(focus_next)
 bindings.add("s-tab")(focus_previous)
 
 
-@bindings.add("c-c")
+@bindings.add("c-a")
 def _(event):
     "Focus menu."
     event.app.layout.focus(root_container.window)
 
-
+@bindings.add("c-c")
 @bindings.add("c-q")
 def _(event):
     "Quit when control-q is pressed."
@@ -196,7 +205,8 @@ def _(event):
 def _(event):
     " Reset selection. "
     data = event.app.layout.current_buffer.text
-    history.append( Window( FormattedTextControl( text="\n".join( [str(data)] ) ) ) )
+    #history.append( Window( FormattedTextControl( text="\n".join( [str(data)] ) ) ) )
+    journalize(data, character=LOGNAME)
     event.app.layout.current_buffer.reset(append_to_history=True)
 
 
@@ -217,6 +227,25 @@ def do_personnalities():
     show_message("Active roles", "\n".join(
         ["[Personnality] | {Role}", "[Assistant] as {Assistant}"]))
 
+def do_history():
+    history_list = load_history()
+    stext = ""
+    for c in history_list:
+        stext += "[New conversation]\n"
+        for h in c:
+            if h.get('character') == "assistant":
+                stext += "<orange>" + h.get('utterance') + "</orange>\n"
+            else:
+                stext += "<grey>" + h.get('utterance') + "</grey>\n"
+
+    content = HTML(stext)
+    show_message("History", content)
+
+def do_manual():
+    show_message("Manual", "This is a boring manual.")
+
+def do_how_help():
+    show_message("How can I help?", "Ask me anything, I'll help you. Promise.")
 
 def show_message(title, text):
     async def coroutine():
@@ -253,12 +282,23 @@ async def show_dialog_as_float(dialog):
 
     return result
 
-buff = Buffer(completer=animal_completer,
-              complete_while_typing=True,
-			  name="Input Buffer",
-			  )
-buffWindow = ScrollablePane(Window(BufferControl(
-    buffer=buff), dont_extend_height=True, height=1, style="class:right", ), height=1, show_scrollbar=False)
+buff = Buffer(
+    completer=animal_completer,
+    complete_while_typing=True,
+    name="Input Buffer",
+    )
+buffWindow = ScrollablePane(
+    Window(
+        BufferControl(
+            buffer=buff
+            ),
+            dont_extend_height=True,
+            height=1,
+            style="class:right", 
+        ),
+        height=1,
+        show_scrollbar=False
+    )
 
 
 def agent_print(text):
@@ -278,23 +318,119 @@ def user_print(text):
 def get_window(to_print):
     return Window(to_print, dont_extend_height=True)
 
-history = [
-    get_window(agent_print("\n".join(centered(HEADLINE).split("\n")))),
-	get_window(agent_print("Allez-y je vous écoute.")),
-    get_window(user_print("Quelle heure est-il?")),
-    get_window(agent_print("Il est dix-huit heures trente.")),
-]
+def now():
+    return datetime.now()
+
+def load_history():
+    try:
+        with open(HISTORY_FILEPATH, 'rb') as f:
+            history = pickle.load(f)
+            f.close()
+            return history
+    except Exception as e:
+        return []
+
+def dump_history(history):
+    with open(HISTORY_FILEPATH, 'wb') as f:
+        pickle.dump(history, f)
+        f.close()
+
+def save_conversation(conversation, history, is_created=True):
+    if is_created:
+        history.append(conversation)
+    else:
+        history[-1] = conversation
+    dump_history(history)
+
+def journalize(utterance, timestamp=None, character="assistant", context=dict(os.environ)):
+    try:
+        if timestamp == None:
+            timestamp = now()
+        
+        journal_entry = {
+            'timestamp': timestamp,
+            'utterance': utterance,
+            'character': character,
+            'context': context
+        }
+        history = load_history() # [ #this is a list of all conversations
+        current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
+        current_conversation.append(journal_entry)
+        CONV.append(journal_entry)
+        save_conversation(current_conversation, history, is_created=is_created)
+    except Exception as e:
+        print("Error in journalize")
+        print(e)
+
+def get_last_timestamp_from(history):
+    if history != []:
+        last_converstation = history[-1]
+        if last_converstation:
+            last_utterance = last_converstation[-1]
+            if last_utterance:
+                last_timestamp = last_utterance.get('timestamp')
+                return last_timestamp
+    
+    last_timestamp = None
+    return last_timestamp
+
+def no_current_conversation_from(history):
+    number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
+    last_timestamp = get_last_timestamp_from(history)
+    if last_timestamp != None:
+        n = now()
+        if ( ( n - last_timestamp ).total_seconds() / 60.0 ) < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore:
+            return False
+    return True
+
+def get_current_conversation_from(history):
+    if no_current_conversation_from(history):
+        is_created = True
+        current_conversation = []
+    else:
+        is_created = False
+        current_conversation = history[-1]
+    return current_conversation, is_created
+
+def fetch_conv_from_history():
+    history = load_history() # [ #this is a list of all conversations
+    current_conversation, is_created = get_current_conversation_from(history) # [ #this is a list of utterances inside a conversation
+    return current_conversation
+
+def get_ftext_banner_and_history():
+    banner = "\n".join(centered("<orange>" + HEADLINE + "</orange>").split("\n"))
+    current_conv_from_history = fetch_conv_from_history()
+
+    stext = banner + "\n"
+    if current_conv_from_history:
+        for c in current_conv_from_history:
+            if c.get('character') == "assistant":
+                stext += ("<orange>%s</orange>" % c.get('utterance')) + "\n"
+            else:
+                stext += ("<grey>%s</grey>" % c.get('utterance')) + "\n"
+    else:
+        stext += ("<orange>%s</orange>" % "Bonjour, comment allez-vous?") + "\n"
+
+    return HTML(stext)
+
 
 scrollable_content = ScrollablePane(
-	HSplit(history),
+	Window(
+        FormattedTextControl(
+            text=get_ftext_banner_and_history,
+            focusable=False
+        )
+    ),
+    keep_cursor_visible=True,
+    keep_focused_window_visible=True,
 )
 
 body = HSplit(
     [
         scrollable_content,
-        # Window(height=1, char='─'),
+		Window( FormattedTextControl(text=HTML("<grey>%s  %s  %s | %s</grey>" % (KEYBOARD_ICON_ACTIVE, MIC_ICON, SPEAK_ICON, "Type something"))), height=1),
         buffWindow,
-		Window( FormattedTextControl(text=centered("[Tab] or [Ctrl] + [C] to open menu | [Ctrl] + [Q] to quit")), height=1, style="bg:#FF7600 #000000")
+		Window( FormattedTextControl(text=centered("[Tab] or [Ctrl] + [A] to open menu | [Ctrl] + [Q] or [Ctrl] + [C] to quit")), height=1, style="bg:#FF7600 #000000")
     ]
 )
 
@@ -302,37 +438,51 @@ root_container = MenuContainer(
     body=body,
     menu_items=[
         MenuItem(
-            "Assistant",
+            "[Assistant]",
             children=[
-                MenuItem("About", handler=do_about),
-                MenuItem("Settings", handler=do_settings),
-                #MenuItem("-", disabled=True),
-                MenuItem("Exit", handler=do_exit),
+                MenuItem(INFO_ICON + " About", handler=do_about),
+                MenuItem(SETTINGS_ICON + " Settings", handler=do_settings),
+                MenuItem("-", disabled=True),
+                MenuItem(EXIT_ICON + " Quit", handler=do_exit),
+                MenuItem(SLEEP_ICON + " Sleep", handler=do_exit),
+                MenuItem(SHUTDOWN_ICON + " Shutdown", handler=do_exit),
+                MenuItem(REBOOT_ICON + " Reboot", handler=do_exit),
             ],
         ),
         MenuItem(
-            "Roles",
+            "[Roles]",
             children=[
-                MenuItem("Active roles", handler=do_personnalities),
-                MenuItem("Manage personnalities", handler=do_personnalities)
+                MenuItem("Active Roles", handler=do_personnalities),
+                MenuItem("Manage Personnalities", handler=do_personnalities)
             ]
         ),
         MenuItem(
-            "Data",
+            "[Data]",
             children=[
-                MenuItem("Download center"),
-                MenuItem("History"),
-                MenuItem("Manage Intents & Replies"),
-                MenuItem("Open data folder")
+                MenuItem("History", handler=do_history),
+                MenuItem("Domains"),
+                MenuItem("Intents"),
+                MenuItem("Replies"),
+                MenuItem("Stories"),
+                MenuItem("Rules"),
+                MenuItem("-", disabled=True),
+                MenuItem("Open Data Folder")
             ]
         ),
         MenuItem(
-            "Models",
+            "[Models]",
             children=[
                 MenuItem("Start training"),
                 MenuItem("Select models")
             ]
         ),
+        MenuItem(
+            "[Help]",
+            children=[
+                MenuItem( MANUAL_ICON + " Manual", handler=do_manual),
+                MenuItem( HELP_ICON + " How can my Assistant help me?", handler=do_how_help),
+            ]
+        )
     ],
     floats=[
         Float(
@@ -352,11 +502,15 @@ style = Style.from_dict(
         "menu": "bg:#FF7600 #000000",
         "menu.border": "#aaaaaa",
         "window.border shadow": "#52006A",
-        "focused  button": "bg:#CD113B #FFA900 noinherit",
+        "focused  button": "bg:#52006A #FFA900 noinherit",
         # Styling for Dialog widgets.
-        "button-bar": "bg:#CD113B",
+        "button-bar": "bg:#52006A",
         "status": "bg:#FF7600",
         "shadow": "bg:#52006A",
+        'dialog': 'bg:#52006A',
+        'dialog frame.label': 'bg:#FF7600 #FFA900',
+        'dialog.body':  'bg:#FF7600 #000000',
+        'dialog shadow': 'bg:#52006A',
     }
 )
 
@@ -364,15 +518,15 @@ layout = Layout(root_container, focused_element=buffWindow)
 
 application = Application(
     layout=layout,
-    enable_page_navigation_bindings=True,
     style=style,
     mouse_support=True,
     full_screen=True,
-	
+    refresh_interval=1
 )
 
 
 def run():
+    set_title("Assistant")
     application.run()
 
 
