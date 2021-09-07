@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+from logging import disable
 from prompt_toolkit.widgets import (
     Button,
     Dialog,
@@ -38,6 +39,7 @@ from asyncio import Future, ensure_future
 from datetime import datetime
 import os
 import pickle
+import subprocess
 
 HEADLINE = """
 
@@ -62,6 +64,16 @@ SETTINGS_ICON=""
 INFO_ICON=""
 HELP_ICON="ﬤ"
 MANUAL_ICON=""
+FOLDER_ICON=""
+FOLDERS_ICON=""
+FILE_ICON=""
+FILES_ICON=""
+TEXT_FILE_ICON=""
+IMAGE_FILE_ICON=""
+SOUND_FILE_ICON=""
+ARCHIVE_FILE_ICON=""
+HIDDEN_FILE_ICON="﬒"
+HOME_ICON=""
 
 try:
     wxh = os.get_terminal_size()
@@ -247,6 +259,20 @@ def do_manual():
 def do_how_help():
     show_message("How can I help?", "Ask me anything, I'll help you. Promise.")
 
+def do_open_data():
+    do_open_nautilus_location("/home/%s/.assistant" % USERNAME)
+
+def do_show_abspath():
+    show_message("Absolute Path", PWD)
+
+def do_open_nautilus_location(location:str):
+    p = subprocess.Popen(["/usr/bin/nautilus", location], stdout=subprocess.PIPE)
+    #p.communicate()
+    return True
+
+def do_open_location():
+    return do_open_nautilus_location(PWD)
+
 def show_message(title, text):
     async def coroutine():
         dialog = MessageDialog(title, text)
@@ -413,6 +439,36 @@ def get_ftext_banner_and_history():
 
     return HTML(stext)
 
+def is_in_dir(CWD, DIR):
+    return os.path.commonprefix([CWD, DIR]) == DIR
+
+def is_in_home_dir(CWD):
+    home = os.path.abspath("/home/" + USERNAME)
+    return is_in_dir(CWD, home)
+    
+
+def display_dir(CWD):
+    icon = None
+    if not is_in_home_dir(CWD):
+        icon = FOLDERS_ICON
+        dir_to_display =  str(icon)  + " /" + os.path.basename(CWD)
+        if os.path.isdir(CWD):
+            dir_to_display += "/"
+        elif os.path.isfile(CWD):
+            icon = FILE_ICON
+            dir_to_display =  str(icon)  + "  " + os.path.basename(CWD)
+    else:
+        icon = HOME_ICON
+        dir_to_display = str(icon + " ")
+    return dir_to_display
+
+def display_parent_dir(CWD):
+    if is_in_home_dir(CWD):
+        name = display_dir(CWD)
+    else:
+        cwp = os.path.dirname(CWD)
+        name = display_dir(cwp)
+    return name
 
 scrollable_content = ScrollablePane(
 	Window(
@@ -450,6 +506,16 @@ root_container = MenuContainer(
             ],
         ),
         MenuItem(
+            "[" + display_parent_dir(PWD) + "]",
+            children=[
+                MenuItem("Open PWD", handler=do_open_location),
+                MenuItem("Show Full Path", handler=do_show_abspath),
+                MenuItem("-", disabled=True),
+                MenuItem("Crawl to parent (..)"),
+                MenuItem(display_dir(PWD), children=[ MenuItem(display_dir(d), handler=do_open_location) for d in os.listdir(PWD) ])
+            ]
+        ),
+        MenuItem(
             "[Roles]",
             children=[
                 MenuItem("Active Roles", handler=do_personnalities),
@@ -466,7 +532,7 @@ root_container = MenuContainer(
                 MenuItem("Stories"),
                 MenuItem("Rules"),
                 MenuItem("-", disabled=True),
-                MenuItem("Open Data Folder")
+                MenuItem("Open Data Folder", handler=do_open_data)
             ]
         ),
         MenuItem(
