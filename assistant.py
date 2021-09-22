@@ -398,10 +398,28 @@ def main(ARGS):
                 if current_conv:
                     print_history()
                 else:
-                    agent_say(GREETINGS)
-                    journalize(GREETINGS)
-                    if is_speech_autorized and checkIfProcessRunning('think'):
-                        say(GREETINGS, I18N)
+                    spinner.start()
+                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    s.connect((HOST, PORT))
+                    GREETINGS_REQUEST = f":n --{I18N}"
+                    req = {
+                        'query': GREETINGS_REQUEST, #This initialize the model for a new conversation (aka the assistant says something nice when you login)
+                        'lang': I18N,
+                        'spoken': ARGS.spoken,
+                        'credential': USERNAME
+                        }
+                    req_b = json.dumps(req).encode('utf-8', 'ignore')
+                    s.send(req_b)
+                    r = json.loads(s.recv(1024))
+                    s.close()
+                    spinner.stop()
+                    response = r.get('answer', None)
+                    if response:
+                        GREETINGS = response
+                        agent_say(GREETINGS)
+                        journalize(GREETINGS)
+                        if is_speech_autorized and checkIfProcessRunning('think'):
+                            say(GREETINGS, I18N)
                 try:
                     while True:
                         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -414,6 +432,28 @@ def main(ARGS):
                             save_conversation(conversation, history, is_created=False)
                             clear()
                             print_banner()
+                            spinner.start()
+                            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                            s.connect((HOST, PORT))
+                            GREETINGS_REQUEST = f":n --{I18N}"
+                            req = {
+                                'query': GREETINGS_REQUEST, #This initialize the model for a new conversation (aka the assistant says something nice when you login)
+                                'lang': I18N,
+                                'spoken': ARGS.spoken,
+                                'credential': USERNAME
+                                }
+                            req_b = json.dumps(req).encode('utf-8', 'ignore')
+                            s.send(req_b)
+                            r = json.loads(s.recv(1024))
+                            s.close()
+                            spinner.stop()
+                            response = r.get('answer', None)
+                            if response:
+                                GREETINGS = response
+                                agent_say(GREETINGS)
+                                journalize(GREETINGS)
+                                if is_speech_autorized and checkIfProcessRunning('think'):
+                                    say(GREETINGS, I18N)
                         elif query in ['l', 'L']:
                             is_speech_recognition_enabled = not is_speech_recognition_enabled
                             if is_speech_recognition_enabled:
@@ -456,6 +496,28 @@ def main(ARGS):
                                 spinner.stop()
                                 print()
                         else:
+                            spinner.start()
+                            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                            s.connect((HOST, PORT))
+                            EXIT_REQUEST = ":q --%s" % I18N
+                            req = {
+                                'query': str(EXIT_REQUEST), #This initialize the model for a new conversation (aka the assistant says something nice when you login)
+                                'lang': I18N,
+                                'spoken': ARGS.spoken,
+                                'credential': USERNAME
+                                }
+                            req_b = json.dumps(req).encode('utf-8', 'ignore')
+                            s.send(req_b)
+                            r = json.loads(s.recv(1024))
+                            s.close()
+                            spinner.stop()
+                            response = r.get('answer', None)
+                            if response:
+                                GREETINGS = response
+                                agent_say(GREETINGS)
+                                journalize(GREETINGS)
+                                if is_speech_autorized and checkIfProcessRunning('think'):
+                                    say(GREETINGS, I18N)
                             return
                 
                 except KeyboardInterrupt as q:
