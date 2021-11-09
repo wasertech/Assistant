@@ -351,10 +351,13 @@ def prompt() -> str:
 		raise e
 
 def get_env():
-	with open(f'{ASSISTANT_PATH}/.env', 'rb') as f:
-		env = pickle.load(f)
-		f.close()
-		return env
+	try:
+		with open(f'{ASSISTANT_PATH}/.env', 'rb') as f:
+			env = pickle.load(f)
+			f.close()
+			return env
+	except FileNotFoundError as f:
+		return {}
 
 def save_env(env):
 	with open(f'{ASSISTANT_PATH}/.env', 'wb') as f:
