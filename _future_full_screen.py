@@ -1,4 +1,12 @@
 #!/usr/bin/env python
+import os
+import pickle
+import shlex, subprocess
+import json, toml
+from sys import stdin, stdout
+import socket
+import psutil
+
 from logging import disable
 from typing import Any, Callable, List, Optional, Tuple, TypeVar
 from prompt_toolkit.application import current
@@ -42,9 +50,7 @@ from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.formatted_text import AnyFormattedText
 from asyncio import Future, ensure_future
 from datetime import datetime
-import os
-import pickle
-import subprocess
+from halo import Halo
 
 _T = TypeVar("_T")
 
@@ -96,11 +102,42 @@ except OSError as ose:
 USERNAME = os.environ.get('USERNAME', 'Unknown')
 LOGNAME = os.environ.get('LOGNAME', 'anymus')
 HOME = "/home/%s" % USERNAME
-PWD = os.environ.get('PWD', HOME)
+#PWD = os.environ.get('PWD', HOME)
+ASSISTANT_PATH = HOME + "/.assistant"
+SETTINGS_PATH = ASSISTANT_PATH + "/settings.tml"
+I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
+
 HISTORY_FILEPATH = HOME + "/.history"
 
 CONV = []
 
+PROC = subprocess.Popen(['/usr/bin/xonsh'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+def interpret_command(command: str, process, is_spoken=False, host_address="localhost", host_port=15555):
+	spinner = Halo(spinner='dots')
+	spinner.start()
+	p_stderr, p_stdout = process.communicate(command.encode('utf-8', 'ignore'))
+	if not p_stderr: # This mean command is either valid python or shell
+		spinner.stop()
+		process.kill()
+		return p_stdout
+	else: # Let's ask the answer server
+		s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+		s.connect((host_address, host_port))
+		req = {
+			'query': command,
+			'lang': I18N,
+			'spoken': is_spoken,
+			'credential': LOGNAME
+		}
+		req_b = json.dumps(req).encode('utf-8', 'ignore')
+		s.send(req_b)
+		r = json.loads(s.recv(1024))
+		s.close()
+		spinner.stop()
+		response = r.get('answer', None)
+		return response
+	return None
 
 class ApplicationState:
 	"""
@@ -249,6 +286,7 @@ def _(event):
 @bindings.add("c-q")
 def _(event):
 	"Quit when [Control] + ([Q] or [C]) is pressed."
+	PROC.kill()
 	event.app.exit()
 
 
@@ -275,6 +313,8 @@ def _(event):
 	data = event.app.layout.current_buffer.text
 	#history.append( Window( FormattedTextControl( text="\n".join( [str(data)] ) ) ) )
 	journalize(data, character=LOGNAME)
+	response = interpret_command(data, process=PROC)
+	journalize(response)
 	event.app.layout.current_buffer.reset(append_to_history=True)
 
 
@@ -320,6 +360,9 @@ def do_history():
 def do_manual():
 	show_message("Manual", "This is a boring manual.")
 
+def do_shortcuts():
+	kbshortcuts_txt = HTML("[Tab] -> Focus next element\n[Ctrl] + [A] -> Open menu\n[Ctrl] + ([Q] or [C]) -> Quit\n[S] + [Enter] -> Open menu")
+	show_message("Keyboard Shortcuts", kbshortcuts_txt)
 
 def do_how_help():
 	show_message("How can I help?", "Ask me anything, I'll help you. Promise.")
@@ -659,6 +702,7 @@ root_container = MenuContainer(
 				MenuItem(MANUAL_ICON + " Manual", handler=do_manual),
 				MenuItem(HELP_ICON + " How can my Assistant help me?",
 						handler=do_how_help),
+				MenuItem("Keyboard Shortcuts", do_shortcuts)
 			]
 		)
 	],
