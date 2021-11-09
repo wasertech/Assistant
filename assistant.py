@@ -20,7 +20,7 @@ import json, toml
 import socket
 import functools
 import psutil
-import subprocess
+#import subprocess
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import get_app
@@ -84,17 +84,6 @@ STYLE=Style.from_dict(
 	}
 )
 
-def exec_cmd(cmd: str):
-	proc = subprocess.Popen(['/usr/bin/zsh'], cwd=f"/home/{USERNAME}/.assistant", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-	p_stderr, p_stdout = proc.communicate(cmd.encode('utf-8', 'ignore'))
-	if not p_stderr:
-		return p_stdout.decode('utf-8', 'ignore').replace("\n", "")
-	return p_stderr.decode('utf-8', 'ignore')
-
-def get_pwd():
-	return str(exec_cmd("echo $PWD"))
-
-PWD = get_pwd()
 
 def load_settings():
 	with open(SETTINGS_PATH, 'r') as f:
@@ -361,6 +350,30 @@ def prompt() -> str:
 	except Exception as e:
 		raise e
 
+def get_env():
+	with open(f'{ASSISTANT_PATH}/.env', 'rb') as f:
+		env = pickle.load(f)
+		f.close()
+		return env
+
+def save_env(env):
+	with open(f'{ASSISTANT_PATH}/.env', 'wb') as f:
+		pickle.dump(env, f)
+		f.close()
+	return env
+
+def set_env(key: str, val: str):
+	env = get_env()
+	env[key] = val
+	env = save_env(env)
+	return env
+
+def get_pwd():
+	env = get_env()
+	return env.get('PWD', os.environ.get('PWD', HOME))
+
+PWD = get_pwd()
+
 def say(text, language="en", host="localhost", port=15553):
 	s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 	s.connect((host, port))
@@ -383,8 +396,6 @@ def main(ARGS):
 			is_speech_autorized = ARGS.autorize_speech
 		else:
 			is_speech_autorized = True if checkIfProcessRunning('think') and get_is_speech_autorized() else False
-		
-		os.system(f'printenv > {ASSISTANT_PATH}/.envrc')
 		
 		if ARGS.host:
 			HOST = ARGS.host
@@ -411,6 +422,7 @@ def main(ARGS):
 			return __version__
 
 		elif ARGS.command:
+			set_env('PWD', get_pwd())
 			if get_is_speech_recognition_enabled == False and ARGS.spoken: # I know this sounds like out of nowhere but basically this tells assistant: if you listen something while you are not allowed to listen, forget what you eard.
 				return
 			
@@ -453,6 +465,7 @@ def main(ARGS):
 			# > assistant
 			# Start an interactive assistant session
 			if not is_terminal_simated:
+				set_env('PWD', get_pwd())
 				is_speech_autorized = True if checkIfProcessRunning('think') else False
 				spinner = Halo(spinner='dots')
 				clear()
