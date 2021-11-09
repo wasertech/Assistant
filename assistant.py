@@ -88,7 +88,7 @@ def exec_cmd(cmd: str):
 	proc = subprocess.Popen(['/usr/bin/zsh'], cwd=f"/home/{USERNAME}/.assistant", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 	p_stderr, p_stdout = proc.communicate(cmd.encode('utf-8', 'ignore'))
 	if not p_stderr:
-		return p_stdout.decode('utf-8', 'ignore')
+		return p_stdout.decode('utf-8', 'ignore').replace("\n", "")
 	return p_stderr.decode('utf-8', 'ignore')
 
 def get_pwd():
