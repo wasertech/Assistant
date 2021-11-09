@@ -44,12 +44,12 @@ from pydub.playback import play
 
 try:
 	wxh = os.get_terminal_size()
-	is_terminal_simated = False
+	is_terminal_simulated = False
 	WIDTH = int( wxh.columns )
 	HEIGTH = int( wxh.lines )
 except OSError as ose:
 	wxh = None
-	is_terminal_simated = True
+	is_terminal_simulated = True
 	WIDTH = 0
 	HEIGTH = 0
 
@@ -279,7 +279,7 @@ def get_prompt() -> HTML:
 	"""
 	Build the prompt dynamically every time its rendered.
 	"""
-	#PWD = get_pwd() #too cpu hungry
+	PWD = get_pwd() #too cpu hungry
 	_margin = "        "
 	type_now = "You can now type something"
 	tool_tip = HTML("<darkgrey>%s%s</darkgrey>" % (_margin, type_now))
@@ -467,7 +467,7 @@ def main(ARGS):
 		else:
 			# > assistant
 			# Start an interactive assistant session
-			if not is_terminal_simated:
+			if not is_terminal_simulated:
 				set_env('PWD', os.environ.get('PWD', get_pwd()))
 				is_speech_autorized = True if checkIfProcessRunning('think') else False
 				spinner = Halo(spinner='dots')
