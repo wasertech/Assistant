@@ -468,7 +468,7 @@ def main(ARGS):
 			# > assistant
 			# Start an interactive assistant session
 			if not is_terminal_simated:
-				set_env('PWD', get_pwd())
+				set_env('PWD', os.environ.get('PWD', get_pwd()))
 				is_speech_autorized = True if checkIfProcessRunning('think') else False
 				spinner = Halo(spinner='dots')
 				clear()
