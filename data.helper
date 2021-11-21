@@ -1,0 +1,89 @@
+#!/usr/bin/env zsh
+banner=(
+'    ____        __           _       ___                      __'
+'   / __ \____ _/ /_____ _   | |     / (_)___  ____ __________/ /'
+'  / / / / __ `/ __/ __ `/   | | /| / / /_  / / __ `/ ___/ __  / '
+' / /_/ / /_/ / /_/ /_/ /    | |/ |/ / / / /_/ /_/ / /  / /_/ /  '
+"/_____/\__,_/\__/\__,_/     |__/|__/_/ /___/\__,_/_/   \__,_/   "
+""
+)
+version="Assistant"
+
+. <(curl -sLo- "https://git.io/progressbar")
+
+bar::start
+
+print_version() {
+    printf "%*s\n" $(( (${#version} + 4 + ${COLUMNS}) / 2))  "[ $version ]"
+    echo -e "\n\n"
+}
+
+print_banner() {
+    clear
+    echo -e "\n\n\n"
+    for b in ${banner}; do
+        printf "%*s\n" $(( (${#b} + ${COLUMNS}) / 2)) "$b"
+    done
+    echo -e "\n"
+    print_version
+}
+
+main() {
+    print_banner
+    echo "Starting helper"
+    #play -q ~/.assistant/audio/fr/Assistant/build.wav
+
+    i18n=($(echo $LANG | tr "." "\n"))
+    if test ${i18n[2]} != "UTF-8"; then
+        echo "You must use UTF-8."
+        exit 1
+    fi
+    l10n=($(echo ${i18n[1]} | tr "_" "\n"))
+    lang=${l10n[1]}
+    loc=${l10n[2]}
+    audio_path="${HOME}/.assistant/data/${lang}/SR"
+    deepspeech_csv="${audio_path}/train-all.csv"
+    mkdir -p $audio_path
+    _pwd=$PWD
+
+    clear
+    print_banner
+    echo "Updating [Manager]"
+    d=$(mktemp -d)
+    cd ${d} && git archive --remote=git@gitlab.com:waser-technologies/technologies/assistant.git HEAD | tar xvf - tools/manager.py
+    cd $_pwd
+
+    clear
+    print_banner
+    echo "Starting [Manager]"
+    python ${d}/tools/manager.py -a
+    
+    clear
+    print_banner
+    echo "Stopping [Manager]"
+    rm -rf ${d}
+
+    n=`cat $deepspeech_csv | wc -l`
+    clear
+    print_banner
+    echo "Producing audio for transcription is a tidious task."
+    echo "I hope I was still helpful."
+    echo ""
+    echo "All audio files have been safely stored."
+    echo "Give yourself a pat on the back. You deserve it."
+    echo ""
+    echo "You have transcribed ${n} utterances."
+    du -hs ${audio_path}
+    echo ""
+    if [ $n -ge 1000 ]; then
+        echo "You are now ready to train a custom model."
+        echo ""
+    fi
+    echo "If you´d like to add more"
+    echo "Enable systemctl ear service to create new audio files when you speak."
+    echo "You can also just run the ear command once."
+}
+
+main
+
+bar::stop

@@ -9,7 +9,7 @@ import psutil
 
 from logging import disable
 from typing import Any, Callable, List, Optional, Tuple, TypeVar
-from prompt_toolkit.application import current
+from prompt_toolkit.application import current as get_app
 from prompt_toolkit.widgets import (
 	Button,
 	Dialog,
@@ -27,8 +27,7 @@ from prompt_toolkit.layout.dimension import D
 from prompt_toolkit.layout.controls import FormattedTextControl, BufferControl
 from prompt_toolkit import prompt
 from prompt_toolkit.layout.containers import (
-	# ConditionalContainer,
-	ConditionalContainer,
+	#ConditionalContainer,
 	Float,
 	HSplit,
 	# VSplit,

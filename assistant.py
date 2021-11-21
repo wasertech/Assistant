@@ -20,6 +20,7 @@ import json, toml
 import socket
 import functools
 import psutil
+import glob
 #import subprocess
 
 from prompt_toolkit import PromptSession
@@ -40,6 +41,7 @@ from datetime import datetime
 from halo import Halo
 from pydub import AudioSegment
 from pydub.playback import play
+from pathlib import Path
 
 
 try:
@@ -59,12 +61,13 @@ CONV = []
 
 AGENT_NAME = "Assistant"
 GREETINGS = "Bonjour! Ravis de vous revoir si vite."
-USERNAME = os.environ.get('USERNAME', 'Unknown')
 LOGNAME = os.environ.get('LOGNAME', 'anymus')
-HOME = "/home/%s" % USERNAME
-#PWD = os.environ.get('PWD', HOME)
-ASSISTANT_PATH = HOME + "/.assistant"
-SETTINGS_PATH = ASSISTANT_PATH + "/settings.tml"
+SETTINGS_PATH = glob.glob(f'/home/*/.assistant/settings.tml')[0]
+ASSISTANT_PATH = Path(f"{SETTINGS_PATH.replace('/settings.tml', '')}").resolve().as_posix()
+HOME = Path(f"{ASSISTANT_PATH}/..").resolve().as_posix()
+USERNAME = os.environ.get('USERNAME', HOME.replace("/home/", "") )
+
+
 I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
 
 HISTORY_FILEPATH = HOME + "/.history"
@@ -467,6 +470,18 @@ def main(ARGS):
 		else:
 			# > assistant
 			# Start an interactive assistant session
+			if LOGNAME.lower() != USERNAME.lower():
+				print("Assistant: Running assistant as root in interactive mode is forbidden.")
+				print("As asking something to Assistant is already like running a command as root.")
+				print("")
+				print("Assistant: Either you don't know what you are doing.")
+				print("In which case I recommend you run `assistant` as yourself insead of as root.")
+				print("")
+				print("Assistant: Or you know exactly what you are doing and you are trying to run Assistant by the system.")
+				print("If this is your case; try using the --command (-c) flag instead of interactive mode.")
+				print("(e.g):\tsudo assistant -c 'Thanks for the tip.'")
+				return
+				
 			if not is_terminal_simulated:
 				set_env('PWD', os.environ.get('PWD', get_pwd()))
 				is_speech_autorized = True if checkIfProcessRunning('think') else False
@@ -634,7 +649,7 @@ if __name__ == '__main__':
 	parser.add_argument('-H', '--host', type=str, help="Answer server address", default="localhost")
 	parser.add_argument('-p', '--port', type=int, help="Answer server port", default=15555)
 	parser.add_argument('-i', '--interactive', action="store_true", help="Start an interactive assistant session")
-	parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute")
+	parser.add_argument('-s', '--standard-input', action="store_true", help="Force assistant to read commands from the standard input. If the -s flag is not present and an argument is given, the first argument is taken to be the pathname of a script to execute if valid")
 	parser.add_argument('-v', '--version', action='store_true', help="Output version information and exit")
 	parser.add_argument('-S', '--spoken', action='store_true', help="This helps Assistant to know that you said any given command rather than typed it.")
 	parser.add_argument('-A', '--autorize_speech', action='store_true', help="This helps Assistant to know if he's allowed to say the response out loud.")
