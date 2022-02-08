@@ -101,7 +101,7 @@ except OSError as ose:
 USERNAME = os.environ.get('USERNAME', 'Unknown')
 LOGNAME = os.environ.get('LOGNAME', 'anymus')
 HOME = "/home/%s" % USERNAME
-#PWD = os.environ.get('PWD', HOME)
+PWD = os.environ.get('PWD', HOME)
 ASSISTANT_PATH = HOME + "/.assistant"
 SETTINGS_PATH = ASSISTANT_PATH + "/settings.tml"
 I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
@@ -151,8 +151,7 @@ class ApplicationState:
 	def __init__(self, *args, **kwargs) -> None:
 		self.current_path = kwargs.get('current_path')
 		self.active_menu_state = kwargs.get('active_menu_state')
-		self.active_menu_data = kwargs.get('active_menu_data')
-
+		self.active_menu_data = kwargs.get('active_menu_data')	
 
 _ApplicationState = ApplicationState(current_path=PWD)
 
@@ -443,7 +442,7 @@ buff = Buffer(
 	complete_while_typing=True,
 	name="Input Buffer",
 )
-buffWindow = ScrollablePane(
+buffWindow = scrollable_pane.ScrollablePane(
 	Window(
 		BufferControl(
 			buffer=buff

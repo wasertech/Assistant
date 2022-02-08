@@ -342,7 +342,6 @@ def prompt() -> str:
 		return session.prompt(
 				get_prompt,
 				refresh_interval=1,
-				set_exception_handler=False,
 				completer=completer,
 				complete_style=CompleteStyle.READLINE_LIKE,
 				bottom_toolbar=bottom_toolbar
