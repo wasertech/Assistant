@@ -60,6 +60,46 @@ main() {
     
     clear
     print_banner
+    echo "Assistant: Would you like me to save this data for you? (Y/n)"
+    if read -q "is_save_data?["; then
+        echo "]"
+        echo
+        echo "Assistant: You made a wise choice."
+        echo
+        echo "Assistant: Manager: [!]: Starting backup of data"
+        d=$(mktemp -d)
+        echo
+        echo "Assistant: Type the url to the repository to store the data:"
+        read "save_data_location?${USERNAME}: "
+        echo
+        echo "Assistant: Cloning ${save_data_location}"
+        git clone $save_data_location "${d}/src" && echo "Assistant: Repo has been cloned successfuly" || mkdir -p "${d}/src"; cd "${d}/src" && git init; echo; git lfs install; echo; git lfs track "*.tar.gz.gpg"; echo; git remote add main "${save_data_location}"; echo; echo "Assistant: Repo does not exists (yet) but has been initialized"
+        echo
+        echo "Assistant: Type a strong password to encrypt the stored data:"
+        read -s "save_data_key?${USERNAME}: "
+        echo
+        echo "Assistant: Manager: {i}: Creating backup (the more data you have the more time this is going to take)"
+        echo
+        tar -cvzf - $audio_path | gpg -c --passphrase '${save_data_key}' > "${d}/src/stt.tar.gz.gpg"
+        echo
+        echo "Assistant: Manager: {i}: Uploading backup"
+        echo
+        git add stt.tar.gz.gpg
+        git commit -m "Automated by Manager, with credentials of ${USERNAME}"
+        echo
+        git push main --set-upstream main || git push main || git push
+        echo
+        echo "Assistant: Manager: {i}: Data backup is done"
+        cd $_pwd
+        sleep
+    else
+        echo "]"
+        echo
+        echo "Assistant: Be careful, if you loose this data, you'll have to start the process from the beginning."
+        sleep 4
+    fi
+
+    echo
     echo "Stopping [Manager]"
     rm -rf ${d}
 

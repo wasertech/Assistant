@@ -251,6 +251,7 @@ def _format_for_training(s: str):
 	
 	s = s.replace("$", " dollars ")
 	s = s.replace("€", " euros ")
+	s = s.replace("£", " livres sterling ")
 
 	s = s.replace("_", " ")
 	s = s.replace("-", " ")
