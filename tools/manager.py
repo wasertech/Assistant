@@ -95,7 +95,7 @@ def set_is_speech_recognition_enabled(is_speech_recognition_enabled: bool):
 	SETTINGS = toml.load(fr)
 	fr.close()
 
-	SETTINGS['deepspeech']['is_allowed_listening'] = "true" if is_speech_recognition_enabled == True else "false"
+	SETTINGS['stt']['is_allowed_listening'] = "true" if is_speech_recognition_enabled == True else "false"
 
 	fw = open(SETTINGS_PATH, 'w')
 	toml.dump(SETTINGS, fw)
