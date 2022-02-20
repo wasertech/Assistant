@@ -63,7 +63,7 @@ check_for_connectivity() {
         sleep 0.5
     else
         echo "Assistant: Sorry Pal."
-        echo "Assistant: You need Internet to install anything theses days."
+        echo "         : You need Internet to install anything theses days."
         exit 2
     fi
 }

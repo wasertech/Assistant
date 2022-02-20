@@ -19,6 +19,7 @@ from pydub.playback import play
 USERNAME = os.environ.get('USERNAME', 'Unknown')
 HOME = "/home/%s" % USERNAME
 ASSISTANT_PATH = HOME + "/.assistant"
+TRAINER_PATH = HOME + "/.trainer"
 SETTINGS_PATH = ASSISTANT_PATH + "/settings.tml"
 
 I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
@@ -164,11 +165,11 @@ def save_pickle(data, filepath):
 	return
 
 def load_transcribled_intents_examples():
-	ex = load_pickle(f"{ASSISTANT_PATH}/helpers/.stt.export.mangment", or_else={})
+	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
 	return ex
 
 def set_transcribled_intents_examples(transcribled_intents_examples):
-	save_pickle(transcribled_intents_examples, f"{ASSISTANT_PATH}/helpers/.stt.export.mangment")
+	save_pickle(transcribled_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
 
 def get_latest_wav(wpd):
 	wav_files = glob.glob(f"{wpd}/*.wav")
@@ -182,7 +183,7 @@ def play_wav(wav_file_path):
 
 def record_wav(txt_to_rec):
 	print(f"{USERNAME}: Record Example -> Manager:Assistant:Export:STT")
-	sr_path = f"{ASSISTANT_PATH}/data/{I18N}/SR"
+	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
 	_lm = os.path.getmtime(sr_path)
 	lm = _lm
 	set_is_speech_recognition_enabled(True)
@@ -230,7 +231,7 @@ def update_csv(csv_path, audio_path, transcription):
 		fd.close()
 
 def save_transcription(transcription, wav_path, skip=False):
-	sr_path = f"{ASSISTANT_PATH}/data/{I18N}/SR"
+	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
 	if not skip:
 		update_csv(f"{sr_path}/train-all.csv", wav_path, transcription)
 	# save in pickle
@@ -270,7 +271,7 @@ def export_intents_stt():
 
 	for i in intents:
 		i = _format_for_training(i)
-		if len(i) > 2 and transcribled_intents_examples.get(i, False) == False:
+		if len(i) >= 2 and transcribled_intents_examples.get(i, False) == False:
 			print(f"Manager:Assistant:Export:STT ? \'{i}\'")
 			kp = wait_till_ready_to_speak(i)
 			if kp:
@@ -302,7 +303,7 @@ def export_intents_stt():
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is already transcribed ")
 		else:
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is invalid because too short ")
-	
+
 	return "Achieved -> Manager:Assistant:Export:STT"
 
 def load_settings():
@@ -313,7 +314,7 @@ def load_settings():
 
 def get_is_speech_recognition_enabled():
 	SETTINGS = load_settings()
-	return True if SETTINGS['deepspeech'].get('is_allowed_listening', "false").lower() == "true" else False
+	return True if SETTINGS['stt'].get('is_allowed_listening', "false").lower() == "true" else False
 
 
 def checkIfServiceEnabled(servicePath):

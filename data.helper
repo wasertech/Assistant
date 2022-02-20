@@ -41,8 +41,8 @@ main() {
     l10n=($(echo ${i18n[1]} | tr "_" "\n"))
     lang=${l10n[1]}
     loc=${l10n[2]}
-    audio_path="${HOME}/.assistant/data/${lang}/SR"
-    deepspeech_csv="${audio_path}/train-all.csv"
+    audio_path="${HOME}/.trainer/STT/extracted/data/Assistant"
+    stt_csv="${audio_path}/train-all.csv"
     mkdir -p $audio_path
     _pwd=$PWD
 
@@ -69,7 +69,7 @@ main() {
         echo "Assistant: Manager: [!]: Starting backup of data"
         d=$(mktemp -d)
         echo
-        echo "Assistant: Type the url to the repository to store the data:"
+        echo "Assistant: Type the url to the repository recieving the data:"
         read "save_data_location?${USERNAME}: "
         echo
         echo "Assistant: Cloning ${save_data_location}"
@@ -89,6 +89,8 @@ main() {
         echo
         git push main --set-upstream main || git push main || git push
         echo
+        echo "Assistant: Manager: {i}: Removing src"
+        rm -R -f "${d}"
         echo "Assistant: Manager: {i}: Data backup is done"
         cd $_pwd
         sleep
@@ -103,7 +105,7 @@ main() {
     echo "Stopping [Manager]"
     rm -rf ${d}
 
-    n=`cat $deepspeech_csv | wc -l`
+    n=`cat $stt_csv | wc -l`
     clear
     print_banner
     echo "Producing audio for transcription is a tidious task."
@@ -118,6 +120,7 @@ main() {
     if [ $n -ge 1000 ]; then
         echo "You are now ready to train a custom model."
         echo ""
+        echo "~/.assistant/trainers/stt.train"
     fi
     echo "If you´d like to add more"
     echo "Enable systemctl ear service to create new audio files when you speak."
