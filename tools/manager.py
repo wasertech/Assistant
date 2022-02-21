@@ -164,12 +164,12 @@ def save_pickle(data, filepath):
 		f.close()
 	return
 
-def load_transcribled_intents_examples():
+def load_transcribed_intents_examples():
 	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
 	return ex
 
-def set_transcribled_intents_examples(transcribled_intents_examples):
-	save_pickle(transcribled_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
+def set_transcribed_intents_examples(transcribed_intents_examples):
+	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
 
 def get_latest_wav(wpd):
 	wav_files = glob.glob(f"{wpd}/*.wav")
@@ -235,9 +235,9 @@ def save_transcription(transcription, wav_path, skip=False):
 	if not skip:
 		update_csv(f"{sr_path}/train-all.csv", wav_path, transcription)
 	# save in pickle
-	transcribled_intents_examples = load_transcribled_intents_examples()
-	transcribled_intents_examples[f'{transcription}'] = wav_path
-	set_transcribled_intents_examples(transcribled_intents_examples)
+	transcribed_intents_examples = load_transcribed_intents_examples()
+	transcribed_intents_examples[f'{transcription}'] = wav_path
+	set_transcribed_intents_examples(transcribed_intents_examples)
 
 def _format_for_training(s: str):
 	s = s.lower()
@@ -267,11 +267,11 @@ def export_intents_stt():
 
 	intents = load_intents()
 
-	transcribled_intents_examples = load_transcribled_intents_examples()
+	transcribed_intents_examples = load_transcribed_intents_examples()
 
 	for i in intents:
 		i = _format_for_training(i)
-		if len(i) >= 2 and transcribled_intents_examples.get(i, False) == False:
+		if len(i) >= 2 and transcribed_intents_examples.get(i, False) == False:
 			print(f"Manager:Assistant:Export:STT ? \'{i}\'")
 			kp = wait_till_ready_to_speak(i)
 			if kp:
@@ -299,7 +299,7 @@ def export_intents_stt():
 				return "Interpution -> Manager:Assistant:Export:STT"
 		elif not i:
 			pass #print(f"Manager:Assistant:Export:STT -> intent is invalid because null ")
-		elif transcribled_intents_examples.get(i, False) != False:
+		elif transcribed_intents_examples.get(i, False) != False:
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is already transcribed ")
 		else:
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is invalid because too short ")
