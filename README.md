@@ -1,0 +1,122 @@
+<p align="center">
+Assistant is the shell just better.
+</p>
+
+<p align="center">  
+Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/tweet?text=Nice%20xontrib%20for%20the%20xonsh%20shell!&url=https://github.com/wasertech/assistant" target="_blank">tweet</a>.
+</p>
+
+## Requirements
+
+You need two version of python with the following requirements:
+
+   - `Python 3.10.4`
+      - `xonsh/0.11.0`
+      - `assistant`
+
+   - `Python 3.8.13`
+      - `Rasa 3.1.0`
+      - `Rasa SDK 3.1.1`
+
+## Installation
+
+To install `rasa`
+
+To install `Assistant` use `pip` inside `xonsh` on `python3.10`:
+
+```bash
+xpip install assistant
+# or: xpip install -U git+https://github.com/wasertech/assistant
+```
+
+## Usage
+
+Xonsh is not a very smart snail but Assistant can help with that!
+
+```bash
+# Xonsh
+$ Hi
+# xonsh: subprocess mode: command not found: Hi
+# Did you mean one of the following?
+   #  -:   Alias
+   #  id:  Command (id)
+   #  X:   Command (X)
+   #  iw:  Command (iw)
+   #  ip:  Command (ip)
+
+xontrib load assistant
+# Assistant
+$ Hi
+Hey, how are you today?
+```
+
+## Examples
+
+### Jaques à dit: répond
+
+```assistant
+$ echo Hello
+Hello
+$ say Hello World
+Hello World
+$ Hi Assistant.
+Hello $USERNAME.
+```
+
+### List files
+
+```assistant
+$ What do we have here?
+Only dust and sorrow.
+I also found a couple dozen files and directories.
+Shall I care to print them all?
+$ Please. You can omit the hidden ones though.
+Sure, there you go.
+[FILES]
+```
+
+### Change directory
+
+```assistant
+$ Projects
+So rude.
+Warpping to your Projects/ now.
+$ Thanks but I really wanted to open project Assistant to change that rude behavior.
+Whatever you say.
+Shall I use your editor to open this project?
+$ You know me so well.
+I'll take that as a yes.
+Using neovim to open your project Assistant.
+```
+
+## Credits
+
+Thanks to all the projects which make this possible:
+- [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
+- [RASA](https://github.com/RasaHQ/rasa): so Assistant can answer at all
+- [coqui-STT](https://githubb.com/coqui-ai/STT): so you can speak too
+- [coqui-TTS](https://githubb.com/coqui-ai/TTS): so Assistant can reply out-loud
+- And many many many more.
+
+--------------------
+
+## xontrib promotion (READ and REMOVE THIS SECTION)
+
+After you create the xontrib repository you can do some helpful tasks to spread the word about your xontrib.
+
+**Repository name**. It's a good practice to add `xontrib-` prefix before the name of your repository. It helps Github search find it.
+
+**Add topics to the repository**. To show the xontrib repository in Github Topics please add topics `xonsh` and `xontrib` to the repository "About" setting. Also add thematic topics, for example,  `ssh` if your xontrib helps work with `ssh`.
+
+**Easiest way to publish your xontrib to PyPi via Github Actions**. Users can install your xontrib via `pip install xontrib-myxontrib`. Easiest way to achieve it is to use Github Actions:
+
+1. Register to https://pypi.org/ and [create API token](https://pypi.org/help/#apitoken).
+2. Go to repository "Settings" - "Secrets" and your PyPI API token as `PYPI_API_TOKEN` as a "Repository Secret".
+3. Click "Actions" link on your Github repository.
+   1. Click on "New Workflow"
+   2. Click "Configure" on "Publish Python Package" Action.
+4. Commit the config without any changes.
+5. Now when you create new Release the Github Actions will publish the xontrib to PyPi automatically. Release status will be in Actions sction.
+
+**Add preview image**. Add the image to repository "Settings" - "Options" - "Social preview". It allows to show preview image in Github Topics and social network
+**Add xontrib to the xonsh**. To show xontrib name in `xontrib list` in xonsh add it to the [xonsh/xontribs_meta.py](https://github.com/xonsh/xonsh/blob/master/xonsh/xontribs_meta.py).
