@@ -12,7 +12,7 @@ from assistant.icons import *
 from assistant.conditions import *
 
 def centered(string_lines):
-	total_width = WIDTH  # get_app().output.get_size().columns
+	total_width = __xonsh__.env.get('WIDTH', 0)  # get_app().output.get_size().columns
 	centered_string_lines = ""
 
 	for l in string_lines.split("\n"):
@@ -111,7 +111,7 @@ def get_only_text_in_intervals(
 def get_ftext_banner_and_current_conv():
     banner = "\n".join(centered("<orange>" + HEADLINE + "</orange>").split("\n"))
     
-    sid = history.get_current_xh_sessionid(Path(XONSH_DATA_DIR))
+    sid = history.get_current_xh_sessionid(Path(__xonsh__.env.get('XONSH_DATA_DIR')))
     current_conv_from_history = history.XonshJsonHistory(sessionid=sid).items()
 
     stext = banner + "\n"

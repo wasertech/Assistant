@@ -10,7 +10,7 @@ from prompt_toolkit.shortcuts import CompleteStyle
 from assistant.completer import word_completer
 from assistant.strformat_utils import get_ftext_banner_and_current_conv, centered
 from assistant.icons import *
-from assistant.environ import *
+#from assistant.environ import *
 from assistant.conditions import is_nlp_server_up, is_action_server_up
 from assistant import history 
 
@@ -36,7 +36,7 @@ buff = Buffer(
 	complete_while_typing=True,
 	name="Input Buffer",
 	auto_suggest=AutoSuggestFromHistory(),
-	history=history.PtkHistoryFromXonsh(xhistory=history.XonshJsonHistory(sessionid=history.get_current_xh_sessionid(Path(XONSH_DATA_DIR)))),
+	history=history.PtkHistoryFromXonsh(xhistory=history.XonshJsonHistory(sessionid=history.get_current_xh_sessionid(Path(__xonsh__.env['XONSH_DATA_DIR'])))),
 	enable_history_search=True,
 	)
 

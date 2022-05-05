@@ -22,32 +22,64 @@ You need two version of python with the following requirements:
 
 To install `rasa`
 
-To install `Assistant` use `pip` inside `xonsh` on `python3.10`:
+To install `Assistant` use `pip` from `python3.10`:
 
 ```bash
-xpip install assistant
-# or: xpip install -U git+https://github.com/wasertech/assistant
+pip install assistant
+# or: pip install -U git+https://github.com/wasertech/assistant
 ```
 
 ## Usage
 
-Xonsh is not a very smart snail but Assistant can help with that!
+Just call `Assistant` like any other shell.
 
 ```bash
-# Xonsh
-$ Hi
-# xonsh: subprocess mode: command not found: Hi
-# Did you mean one of the following?
-   #  -:   Alias
-   #  id:  Command (id)
-   #  X:   Command (X)
-   #  iw:  Command (iw)
-   #  ip:  Command (ip)
+❯ assistant --help
+usage: assistant [-h] [-V] [-c COMMAND] [-i] [-l] [--rc RC [RC ...]] [--no-rc]
+                 [--no-script-cache] [--cache-everything] [-D ITEM]
+                 [--shell-type SHELL_TYPE] [--timings]
+                 [script-file] ...
 
-xontrib load assistant
-# Assistant
-$ Hi
+Assistant
+
+positional arguments:
+  script-file           If present, execute the script in script-file and
+                        exit.
+  args                  Additional arguments to the script specified by
+                        script-file.
+
+options:
+  -h, --help            Show help and exit.
+  -V, --version         Show version information and exit.
+  -c COMMAND            Run a single command and exit.
+  -i, --interactive     Force running in interactive mode.
+  -l, --login           Run as a login shell.
+  --rc RC [RC ...]      The xonshrc files to load, these may be either xonsh
+                        files or directories containing xonsh files
+  --no-rc               Do not load any xonsh RC files.
+  --no-script-cache     Do not cache scripts as they are run.
+  --cache-everything    Use a cache, even for interactive commands.
+  -D ITEM               Define an environment variable, in the form of
+                        -DNAME=VAL. May be used many times.
+  --shell-type SHELL_TYPE
+                        What kind of shell should be used. Possible options:
+                        b, best, d, dumb, ptk, prompt-toolkit, prompt_toolkit,
+                        rand, random, rl, readline. Warning! If set this
+                        overrides $SHELL_TYPE variable.
+  --timings             Prints timing information before the prompt is shown.
+                        This is useful while tracking down performance issues
+                        and investigating startup times.
+
+
+❯ assistant Hi
 Hey, how are you today?
+
+❯ assistant -c "what time is it"
+The current time is 12:35 p.m.
+
+❯ assistant -i -l --no-rc --no-script-cache -DPATH="PATH:/share/assistant/"
+
+❯ assistant script.nlp
 ```
 
 ## Examples
@@ -55,22 +87,22 @@ Hey, how are you today?
 ### Jaques à dit: répond
 
 ```assistant
-$ echo Hello
+❯ echo Hello
 Hello
-$ say Hello World
+❯ say Hello World
 Hello World
-$ Hi Assistant.
+❯ Hi Assistant.
 Hello $USERNAME.
 ```
 
 ### List files
 
 ```assistant
-$ What do we have here?
+❯ What do we have here?
 Only dust and sorrow.
 I also found a couple dozen files and directories.
 Shall I care to print them all?
-$ Please. You can omit the hidden ones though.
+❯ Please. You can omit the hidden ones though.
 Sure, there you go.
 [FILES]
 ```
@@ -78,13 +110,13 @@ Sure, there you go.
 ### Change directory
 
 ```assistant
-$ Projects
+❯ Projects
 So rude.
 Warpping to your Projects/ now.
-$ Thanks but I really wanted to open project Assistant to change that rude behavior.
+❯ Thanks but I really wanted to open project Assistant to change that rude behavior.
 Whatever you say.
 Shall I use your editor to open this project?
-$ You know me so well.
+❯ You know me so well.
 I'll take that as a yes.
 Using neovim to open your project Assistant.
 ```

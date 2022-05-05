@@ -18,7 +18,7 @@ from pydub.playback import play
 
 import assistant
 
-XSH = assistant.main.XSH
+XSH = __xonsh__
  
 STYLE = Style.from_dict(
 	{

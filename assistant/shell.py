@@ -6,6 +6,7 @@ import sys, os
 sys.path.insert(0, os.path.abspath('..'))
 from typing import Tuple, Sequence, Optional
 from xonsh.ptk2.shell import PromptToolkitShell
+from xonsh.execer import Execer
 from xonsh.built_ins import XSH
 import builtins
 #from ai_kernel.interfacing.shellinterface import Interface

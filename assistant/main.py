@@ -53,35 +53,21 @@ def main_assistant(args):
     env = XSH.env
     shell = XSH.shell
     
-
     env['XONSH_CAPTURE_ALWAYS'] = True
     env['XONSH_STORE_STDOUT'] = True
     env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
 
-
-    try:
-        wxh = os.get_terminal_size()
-        is_terminal_simated = False
-        WIDTH = int(wxh.columns)
-        HEIGTH = int(wxh.lines)
-    except OSError as ose:
-        wxh = None
-        is_terminal_simated = True
-        WIDTH = 0
-        HEIGTH = 0
-
-
-    env['USERNAME'] = os.environ.get('USERNAME', 'Unknown')
-    env['LOGNAME'] = os.environ.get('LOGNAME', 'anymus')
-    env['HOME'] = "/home/%s" % USERNAME
-    env['PWD'] = os.environ.get('PWD', HOME)
-    env['ASSISTANT_PATH'] = HOME + "/.assistant"
-    env['SETTINGS_PATH'] = ASSISTANT_PATH + "/settings.tml"
-    env['I18N'], env['L10N'] = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
-    env['ASSISTANT_NLP_HOST'] = os.environ.get('ASSISTANT_NLP_HOST', 'localhost')
-    env['ASSISTANT_NLP_PORT'] = os.environ.get('ASSISTANT_NLP_PORT', '5005')
-    env['ASSISTANT_ACTION_HOST'] = os.environ.get('ASSISTANT_ACTION_HOST', 'localhost')
-    env['ASSISTANT_ACTION_PORT'] = os.environ.get('ASSISTANT_ACTION_PORT', '5055')
+    env['USERNAME'] = env.get('USERNAME', os.environ.get('USERNAME', 'Unknown'))
+    env['LOGNAME'] = env.get('LOGNAME', os.environ.get('LOGNAME', 'anymus'))
+    env['HOME'] = "/home/%s" % env.get('USERNAME')
+    env['PWD'] = os.environ.get('PWD', env.get('HOME'))
+    env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
+    env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
+    env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
+    env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
+    env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
+    env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
+    env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
     #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
     
     history = XSH.history
@@ -152,7 +138,7 @@ def main_assistant(args):
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            run_code_with_cache(args.command.lstrip(), "<string>", shell.execer, glb=shell.ctx, mode='single')
+            run_code_with_cache(args.command.lstrip(), shell.execer, glb=shell.ctx, mode='single')
             if history is not None and history.last_cmd_rtn is not None:
                 exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_file:
