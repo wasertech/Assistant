@@ -12,11 +12,13 @@ You need two version of python with the following requirements:
 
    - `Python 3.10.4`
       - `xonsh/0.11.0`
+      - `stt`
       - `assistant`
 
    - `Python 3.8.13`
       - `Rasa 3.1.0`
       - `Rasa SDK 3.1.1`
+      - `tts`
 
 ## Installation
 

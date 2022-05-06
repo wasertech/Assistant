@@ -119,7 +119,7 @@ def load_intents():
 	
 	intents_examples = []
 
-	data_path = f"{XSH.env.get('ASSISTANT_PATH')}/data/{XSH.env.get('I18N')}/NLU"
+	data_path = f"{XSH.env.get('ASSISTANT_PATH')[0]}/data/{XSH.env.get('I18N', 'en')}/NLU"
 	nlu_path = f"{data_path}/nlu"
 	Path(nlu_path).mkdir(parents=True, exist_ok=True)
 	#print(f"Loading examples from {nlu_path}")
