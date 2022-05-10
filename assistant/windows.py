@@ -1,3 +1,4 @@
+import xonsh
 from pathlib import Path
 from prompt_toolkit.layout.controls import FormattedTextControl, BufferControl
 from prompt_toolkit.buffer import Buffer

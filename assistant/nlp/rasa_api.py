@@ -6,7 +6,7 @@ from assistant.conditions import is_nlp_server_up, is_action_server_up
 #from assistant.shell import AssistantShell
 #from assistant.history import History
 
-class Assistant():
+class AgentRasaInterface():
     
     interface = None
     models_path = None

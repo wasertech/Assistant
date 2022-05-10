@@ -8,23 +8,20 @@ Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/twee
 
 ## Requirements
 
-You need two version of python with the following requirements:
-
-   - `Python 3.10.4`
-      - `xonsh/0.11.0`
-      - `stt`
-      - `assistant`
+You need `python38` with the following requirements:
 
    - `Python 3.8.13`
-      - `Rasa 3.1.0`
-      - `Rasa SDK 3.1.1`
-      - `tts`
+      - `prompt-toolkit==2.0.10` # no ptk3 because rasa doesn't support it
+      - `xonsh/0.9.27` # latest compatible with ptk2
+      - `Rasa 3.1.0` # requires <= py38 and < ptk3
+      - `Rasa SDK 3.1.1` # use compatible version with rasa
+      - `tts` # use latest compatible with py38
+      - `stt` # use latest compatible with py38
+      - `assistant`
 
 ## Installation
 
-To install `rasa`
-
-To install `Assistant` use `pip` from `python3.10`:
+To install `Assistant` use `pip` from `python3.8`:
 
 ```bash
 pip install assistant

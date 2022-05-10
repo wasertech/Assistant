@@ -11,7 +11,7 @@ from prompt_toolkit.filters import Condition, has_selection
 import os, sys
 import signal
 from xonsh.built_ins import XSH
-from assistant import shell
+from assistant.ptk_shell import shell
 import argparse
 
 from assistant.application import AssistantInteractiveApplication
@@ -31,7 +31,7 @@ def main(argv=None):
     #xmain.setup()
     #print(builtins.__xonsh__.shell)
     args = xmain.premain(argv)
-    XSH.shell = shell.AssistantShell()
+    XSH.shell.shell = shell.AssistantShell(execer=XSH.shell.execer, ctx=XSH.shell.ctx)
     sys.exit(main_assistant(args))
     #realshell = builtins.__xonsh__.shell
     #import aish.shell
@@ -84,11 +84,11 @@ def main_assistant(args):
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
-            # Setted again here because it is possible to call main_assistant() without calling premain(), namely in the tests.
+            
             try:
                 wxh = os.get_terminal_size()
                 env['is_terminal_simated'] = False
-                env["XONSH_INTERACTIVE"] = True
+                env["XONSH_INTERACTIVE"] = True # Setted again here because it is possible to call main_assistant() without calling premain(), namely in the tests.
                 env['WIDTH'] = int(wxh.columns)
                 env['HEIGTH'] = int(wxh.lines)
             except OSError as ose:
