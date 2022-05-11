@@ -20,7 +20,7 @@ setuptools.setup(
     long_description=long_description,
     long_description_content_type='text/markdown',
     python_requires='>=3.6,<3.9',
-    install_requires=['xonsh', 'dmt', ],
+    install_requires=['xonsh==0.9.21', 'dmt', 'prompt-toolkit==2.0.10'],
     packages=['assistant', 'assistant.ptk_shell', 'assistant.nlp', 'xontrib'],
     package_dir={'xontrib': 'xontrib'},
     package_data={'xontrib': ['*.xsh']},

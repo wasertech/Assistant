@@ -1,20 +1,10 @@
-from halo import Halo
-
-from assistant.execer import _convert_to_xonsh_subproc_string, execute
-#from assistant.environ import *
 from assistant.conditions import is_nlp_server_up, is_action_server_up
-#from assistant.shell import AssistantShell
-#from assistant.history import History
 
 class AgentRasaInterface():
     
     interface = None
     models_path = None
-    #history = None
-    #env = None
-    #vocuabulary = None
 
-    #shell = None
 
     def __init__(self, model_path, **kwargs):
         if is_nlp_server_up() and is_action_server_up():

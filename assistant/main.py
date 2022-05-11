@@ -1,3 +1,4 @@
+#! /usr/bin/env python3.8
 from xonsh import main as xmain
 from xonsh.main import XonshMode
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS

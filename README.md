@@ -15,8 +15,8 @@ You need `python38` with the following requirements:
       - `xonsh/0.9.27` # latest compatible with ptk2
       - `Rasa 3.1.0` # requires <= py38 and < ptk3
       - `Rasa SDK 3.1.1` # use compatible version with rasa
-      - `tts` # use latest compatible with py38
-      - `stt` # use latest compatible with py38
+      - `speak`
+      - `listen`
       - `assistant`
 
 ## Installation
@@ -74,7 +74,7 @@ options:
 Hey, how are you today?
 
 ❯ assistant -c "what time is it"
-The current time is 12:35 p.m.
+The current time is 1:35 p.m.
 
 ❯ assistant -i -l --no-rc --no-script-cache -DPATH="PATH:/share/assistant/"
 
@@ -98,8 +98,7 @@ Hello $USERNAME.
 
 ```assistant
 ❯ What do we have here?
-Only dust and sorrow.
-I also found a couple dozen files and directories.
+I found a couple dozen files and directories.
 Shall I care to print them all?
 ❯ Please. You can omit the hidden ones though.
 Sure, there you go.
