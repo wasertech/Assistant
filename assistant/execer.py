@@ -1,4 +1,4 @@
-from xonsh.built_ins import XSH
+#from xonsh.built_ins import XSH
 from assistant.parser import ParseResult
 
 def _convert_to_xonsh_subproc_string(parse : ParseResult):
@@ -20,6 +20,6 @@ def execute(parse: ParseResult):
     #print(xonsh_seq)
     #return __xonsh__.subproc_captured_stdout(xonsh_seq)
     try:
-        return XSH.subproc_captured_stdout(xonsh_seq)
+        return __xonsh__.subproc_captured_stdout(xonsh_seq)
     except Exception as e:
         raise e

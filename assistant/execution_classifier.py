@@ -3,7 +3,7 @@ By how to execute it we mean whether to just run it like a normal
 shell command or to run it through our model and run that result."""
 import attr
 from xonsh.xoreutils import _which
-from xonsh.built_ins import XSH
+#from xonsh.built_ins import XSH
 from assistant.parser import ParseResult
 
 builtin_cmds = ("cd", "echo", "source", "source-bash")
@@ -20,7 +20,7 @@ class ExecutionClassifier():
         if firstWordValue in builtin_cmds:
             return False
         try:
-            pathOfProgram = _which.which(firstWordValue, path=XSH.env['PATH'])
+            pathOfProgram = _which.which(firstWordValue, path=__xonsh__.env['PATH'])
             programOnPath = True
         except _which.WhichError:
             programOnPath = False

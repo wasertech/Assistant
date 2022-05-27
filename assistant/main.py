@@ -6,16 +6,16 @@ from xonsh.jobs import ignore_sigtstp
 from xonsh.events import events
 from xonsh.tools import display_error_message, print_color, to_bool_or_int
 from xonsh.codecache import run_code_with_cache, run_script_with_cache
-from prompt_toolkit.shortcuts import set_title
-from prompt_toolkit.filters import Condition, has_selection
+#from prompt_toolkit.shortcuts import set_title
+#from prompt_toolkit.filters import Condition, has_selection
 
 import os, sys
 import signal
-from xonsh.built_ins import XSH
+#from xonsh.built_ins import XonshSession, load_builtins as XSH
 from assistant.ptk_shell import shell
 import argparse
 
-from assistant.application import AssistantInteractiveApplication
+#from assistant.application import AssistantInteractiveApplication
 from assistant.history import XonshJsonHistory
 
 HEADLINE = """
@@ -32,7 +32,7 @@ def main(argv=None):
     #xmain.setup()
     #print(builtins.__xonsh__.shell)
     args = xmain.premain(argv)
-    XSH.shell.shell = shell.AssistantShell(execer=XSH.shell.execer, ctx=XSH.shell.ctx)
+    __xonsh__.shell.shell = shell.AssistantShell(execer=__xonsh__.shell.execer, ctx=__xonsh__.shell.ctx)
     sys.exit(main_assistant(args))
     #realshell = builtins.__xonsh__.shell
     #import aish.shell
@@ -51,8 +51,8 @@ def main_assistant(args):
 
     events.on_post_init.fire()
 
-    env = XSH.env
-    shell = XSH.shell
+    env = __xonsh__.env
+    shell = __xonsh__.shell
     
     env['XONSH_CAPTURE_ALWAYS'] = True
     env['XONSH_STORE_STDOUT'] = True
@@ -71,7 +71,7 @@ def main_assistant(args):
     env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
     #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
     
-    history = XSH.history
+    history = __xonsh__.history
 
     exit_code = 0
 
@@ -107,34 +107,34 @@ def main_assistant(args):
             #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
             try:
-                #shell.shell.cmdloop()
-                set_title("Assistant")
-                app = AssistantInteractiveApplication(
-                    full_screen=True,
-                    mouse_support=True
-                    )
+                shell.shell.cmdloop()
+                # set_title("Assistant")
+                # app = AssistantInteractiveApplication(
+                #     full_screen=True,
+                #     mouse_support=True
+                #     )
                 
-                from assistant import bindings
+                # from assistant import bindings
                 
-                @Condition
-                def buffer_has_focus():
-                    if not app.state.active_menu_state and app.layout.buffer_has_focus:
-                        return True
-                    return False
+                # @Condition
+                # def buffer_has_focus():
+                #     if not app.state.active_menu_state and app.layout.buffer_has_focus:
+                #         return True
+                #     return False
 
-                @bindings.bindings.add('c-m', filter=buffer_has_focus)  # [Enter]
-                def _(event):
-                    " Those keys play multiple roles trought the UI. "
+                # @bindings.bindings.add('c-m', filter=buffer_has_focus)  # [Enter]
+                # def _(event):
+                #     " Those keys play multiple roles trought the UI. "
 
-                    prompt_buffer = event.app.layout.current_buffer
+                #     prompt_buffer = event.app.layout.current_buffer
 
-                    data = prompt_buffer.text
+                #     data = prompt_buffer.text
 
-                    shell.interpret_command(data)
+                #     shell.interpret_command(data)
                     
-                    prompt_buffer.reset(append_to_history=True)
+                #     prompt_buffer.reset(append_to_history=True)
 
-                app.run()
+                # app.run()
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
@@ -153,8 +153,11 @@ def main_assistant(args):
                 exc_info = run_script_with_cache(args.file, shell.execer, glb=shell.ctx,
                                       loc=None, mode='exec')
             else:
-                print('xonsh: {0}: No such file or directory.'.format(args.file))
-                exit_code = 1
+            # interpret as command instead
+            #    print('xonsh: {0}: No such file or directory.'.format(args.file))
+                command = f"{str(args.file)} {' '.join(args.args)}"
+                exc_info = run_code_with_cache(command, shell.execer, glb=shell.ctx, loc=None,
+                                mode='exec')
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
@@ -220,11 +223,11 @@ def setup(
     # setup xonsh ctx and execer
     if not hasattr(builtins, "__xonsh__"):
         execer = Execer(filename="<stdin>")
-        XSH.load(ctx=ctx, execer=execer)
-        XSH.shell = shell.AssistantShell(execer, ctx=ctx, shell_type=shell_type)
-    XSH.env.update(env)
-    install_import_hooks(XSH.execer)
-    XSH.aliases.update(aliases)
+        __xonsh__.load(ctx=ctx, execer=execer)
+        __xonsh__.shell = shell.AssistantShell(execer, ctx=ctx, shell_type=shell_type)
+    __xonsh__.env.update(env)
+    install_import_hooks(__xonsh__.execer)
+    __xonsh__.aliases.update(aliases)
     if xontribs:
         xontribs_load(xontribs)
     tp = XSH.commands_cache.threadable_predictors

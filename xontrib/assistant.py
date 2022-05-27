@@ -2,7 +2,7 @@ import xonsh
 import questionary
 from prompt_toolkit.shortcuts import clear, set_title
 #from assistant import conditions
-#from assistant.ptk_shell.shell import AssistantShell
+from assistant.ptk_shell.shell import AssistantShell
 
 __all__ = ()
 
@@ -70,11 +70,17 @@ try:
 	
 	print()
 	print("Shall we get to business ?")
+	
 except KeyboardInterrupt:
 	print("[Ctrl] + [C]: Exit")
+	exit(130) #SIGTERM
+except Exception as e:
+ 	raise e
+ 	print("Assistant: Error while loading from xontrib")
+ 	exit(e.exit_code)
 #try:
 
-#__xonsh__.shell.shell = AssistantShell(execer=__xonsh__.shell.execer, ctx=__xonsh__.shell.ctx)
+__xonsh__.shell.shell = AssistantShell(execer=__xonsh__.shell.execer, ctx=__xonsh__.shell.ctx)
 
 # 	__xonsh__.env['ASSISTANT_NLP_HOST'] = __xonsh__.env.get('ASSISTANT_NLP_HOST', 'localhost')
 # 	__xonsh__.env['ASSISTANT_NLP_PORT'] = __xonsh__.env.get('ASSISTANT_NLP_PORT', '5005')
@@ -130,7 +136,7 @@ except KeyboardInterrupt:
 # except Exception as e:
 # 	raise e
 # 	print("Assistant: Error while loading from xontrib")
-# 	#exit(e.exit_code)
+# 	exit(e.exit_code)
 
 
 # Enter the interactive shell

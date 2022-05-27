@@ -6,9 +6,16 @@ try:
     with open('README.md', 'r', encoding='utf-8') as fh:
         long_description = fh.read()
 except (IOError, OSError):
-    long_description = 'Your shell but better.'
+    long_description = 'Assistant is your very own nlp shell.'
 
 version = __version__
+
+required_packages = [
+        'rasa~=3.1.0',
+        'rasa-sdk~=3.1.1',
+        'dmt',
+        'xonsh',
+    ]
 
 setuptools.setup(
     name='assistant',
@@ -16,11 +23,11 @@ setuptools.setup(
     license='MIT',
     author='Danny Waser',
     author_email='danny@waser.tech',
-    description="Forget your shell.",
+    description="Interactive Assistant for natural language.",
     long_description=long_description,
     long_description_content_type='text/markdown',
-    python_requires='>=3.6,<3.9',
-    install_requires=['xonsh==0.9.21', 'dmt', 'prompt-toolkit==2.0.10'],
+    python_requires='>=3.8,<3.9',
+    install_requires=required_packages,
     packages=['assistant', 'assistant.ptk_shell', 'assistant.nlp', 'xontrib'],
     package_dir={'xontrib': 'xontrib'},
     package_data={'xontrib': ['*.xsh']},
@@ -38,11 +45,12 @@ setuptools.setup(
     },
     classifiers=[
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.6",
-        "Programming Language :: Python :: 3.7",
         "Programming Language :: Python :: 3.8",
+        "Programming Language :: Python :: 3.9",
+        "Programming Language :: Python :: 3.10",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
+        "Topic :: Assistant",
         "Topic :: System :: Shells",
         "Topic :: System :: System Shells",
         "Topic :: Terminals",

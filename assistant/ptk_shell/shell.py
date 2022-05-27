@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.abspath('..'))
 from typing import Tuple, Sequence, Optional
 from xonsh.ptk_shell.shell import PromptToolkitShell
 from xonsh.execer import Execer
-from xonsh.built_ins import XSH
+#from xonsh.built_ins import XSH
 import builtins
 #from ai_kernel.interfacing.shellinterface import Interface
 #from ai_common.parsing.ast_components import ObjectChoiceNode
@@ -48,8 +48,13 @@ class AssistantShell(PromptToolkitShell):
             exec_type = self.exec_classifier.classify_string(parse)
             try:
                 if exec_type.run_through_model: # not a valid shell we need nlp server
-                    if is_nlp_server_up() and is_action_server_up():
-                        response = self.kernel_interface.interpret_nlp(command)
+                    if is_nlp_server_up():
+                        if is_action_server_up():
+                            response = self.kernel_interface.interpret_nlp(command)
+                        else:
+                            response = self.kernel_interface.interpret_nlp(command) or "[W] Action Server for NLP is down"
+                    else:
+                        response = "[W] NLP Server is down\n[W] Action Server for NLP is down"
                 else: # valid xonsh command
                     response = str(self.exec_function(parse))
             except Exception as e:
@@ -58,6 +63,7 @@ class AssistantShell(PromptToolkitShell):
         else:
             response = "Error while parsing"
         
+        return response
         #self.history.journalize(command, character=LOGNAME)
         #if response:
         #    self.history.journalize(response)
@@ -67,13 +73,13 @@ class AssistantShell(PromptToolkitShell):
         if intro:
             print(intro)
         auto_suggest = AutoSuggestFromHistory()
-        while not XSH.exit:
+        while not __xonsh__.exit:
             try:
                 line = self.singleline(auto_suggest=auto_suggest)
                 parse = self.parser.parse(line)
                 if parse.was_error:
                     continue
-                self.interpret_command(parse.model_input_str)
+                print(self.interpret_command(parse.model_input_str))
                 #if not line:
                 #    self.emptyline()
                 #else:
@@ -82,7 +88,7 @@ class AssistantShell(PromptToolkitShell):
             except (KeyboardInterrupt, SystemExit):
                 self.reset_buffer()
             except EOFError:
-                if XSH.env.get("IGNOREEOF"):
+                if __xonsh__.env.get("IGNOREEOF"):
                     print('Use "exit" to leave the shell.', file=sys.stderr)
                 else:
                     break

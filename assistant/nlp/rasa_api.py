@@ -1,5 +1,13 @@
 from assistant.conditions import is_nlp_server_up, is_action_server_up
 
+import attr
+
+@attr.s(auto_attribs=True, frozen=True)
+class PredictReturn:
+    success: bool
+    unparse: str = None
+    error_message: str = None
+
 class AgentRasaInterface():
     
     interface = None
@@ -11,15 +19,15 @@ class AgentRasaInterface():
             self.interface = self.interpret_nlp_using_server
         else:
             #self.interface = self.interpret_nlp_using_agent # this would require RASA and Py3.8
-            self.interface = self.interpret_nlp_using_falback
+            self.interface = self.interpret_nlp_using_fallback
         self.models_path = model_path
-        #self.history = History(HISTORY_FILEPATH)
-        #self.env = None
-        #self.vocuabulary = None
-        #self.shell = AssistantShell()
+
     
-    def interpret_nlp_using_falback(self, question: str):
+    def interpret_nlp_using_fallback(self, question: str):
         return "Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:\n`systemctl enable --now rasa.[LANG] rasa.actions`"
+
+    def interpret_nlp_using_agent(self, question: str):
+        pass # return Agent(self.model_path).handle_message(question)
 
     def interpret_nlp_using_server(self, question: str):
         response = None
@@ -45,10 +53,17 @@ class AgentRasaInterface():
         return response
 
     def interpret_nlp(self, command: str):
-        #response = None
+        result = self.interface(command)
 
-        return self.interface(command)
-        
-        #self.history.journalize(command, character=LOGNAME)
-        #if response:
-        #    self.history.journalize(response)
+        if result:
+            return PredictReturn(
+                success=True,
+                unparse=result,
+                error_message=None
+            )
+        else:
+            return PredictReturn(
+                False,
+                None,
+                None
+            )
