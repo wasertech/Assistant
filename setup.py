@@ -2,11 +2,14 @@
 import setuptools
 from assistant import __version__
 
+catchphrase = "Your very own Assistant. Because you deserve it."
+fail_catchphrase = "Where am I? Hey! It's me Assistant."
+
 try:
     with open('README.md', 'r', encoding='utf-8') as fh:
         long_description = fh.read()
 except (IOError, OSError):
-    long_description = 'Assistant is your very own nlp shell.'
+    long_description = fail_catchphrase
 
 version = __version__
 
@@ -23,7 +26,7 @@ setuptools.setup(
     license='MIT',
     author='Danny Waser',
     author_email='danny@waser.tech',
-    description="Interactive Assistant for natural language.",
+    description=catchphrase,
     long_description=long_description,
     long_description_content_type='text/markdown',
     python_requires='>=3.8,<3.9',

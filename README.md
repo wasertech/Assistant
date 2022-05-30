@@ -1,9 +1,9 @@
 <p align="center">
-Assistant is the shell just better.
+Your very own Assistant. Because you deserve it.
 </p>
 
 <p align="center">  
-Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/tweet?text=Nice%20xontrib%20for%20the%20xonsh%20shell!&url=https://github.com/wasertech/assistant" target="_blank">tweet</a>.
+Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/tweet?text=Assistant%20is%20my%20new%20favorite%20shell!&url=https://github.com/wasertech/assistant" target="_blank">tweet</a>.
 </p>
 
 ## Requirements
@@ -15,7 +15,7 @@ You need `python38` with the following requirements:
       - `xonsh/0.9.27` # latest compatible with ptk2
       - `Rasa 3.1.0` # requires <= py38 and < ptk3
       - `Rasa SDK 3.1.1` # use compatible version with rasa
-      - `assistant`
+      - [`Domain Management Tool (dmt)`](https://gitlab.com/waser-technologies/technologies/dmt)
 
 ## Installation
 
@@ -37,12 +37,12 @@ usage: assistant [-h] [-V] [-c COMMAND] [-i] [-l] [--rc RC [RC ...]] [--no-rc]
                  [--shell-type SHELL_TYPE] [--timings]
                  [script-file] ...
 
-Assistant
+Assistant: a clever shell implementation
 
 positional arguments:
-  script-file           If present, execute the script in script-file and
+  script-file           If present, execute the script in script-file or (if not present) execute as a command and
                         exit.
-  args                  Additional arguments to the script specified by
+  args                  Additional arguments to the script (or command) specified by
                         script-file.
 
 options:
@@ -51,9 +51,8 @@ options:
   -c COMMAND            Run a single command and exit.
   -i, --interactive     Force running in interactive mode.
   -l, --login           Run as a login shell.
-  --rc RC [RC ...]      The xonshrc files to load, these may be either xonsh
-                        files or directories containing xonsh files
-  --no-rc               Do not load any xonsh RC files.
+  --rc RC [RC ...]      RC files to load.
+  --no-rc               Do not load any rc files.
   --no-script-cache     Do not cache scripts as they are run.
   --cache-everything    Use a cache, even for interactive commands.
   -D ITEM               Define an environment variable, in the form of
@@ -80,6 +79,8 @@ The current time is 1:35 p.m.
 ```
 
 ## Examples
+
+The examples below are produced in interactive mode.
 
 ### Jaques à dit: répond
 
@@ -121,6 +122,8 @@ Using neovim to open your project Assistant.
 
 You can also use your voice to talk with assistant and get a vocal response.
 
+You'll need to install [listen](https://gitlab.com/waser-technologies/technologies/stt) and [say](https://gitlab.com/waser-technologies/technologies/say) beforehand.
+
 ```bash
 listen | assistant | say
 ```
@@ -128,6 +131,7 @@ listen | assistant | say
 If you want to use text as well.
 
 ```bash
+assistant -c "Hello" | say & \ # Tells assistant to say Hi
 listen | assistant | say & \ # Audio Input from Voice
 assistant | say || \ # Text Input from Keyboard
 assistant -c "Bye" | say # Tells assistant to say bye
