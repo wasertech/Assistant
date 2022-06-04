@@ -28,7 +28,9 @@ from xonsh.events import events
 from xonsh.environ import xonshrc_context, make_args_env
 from xonsh.built_ins import XonshSession, load_builtins
 
-#from assistant.ptk_shell import shell
+from xonsh import main as xmain
+
+from assistant.ptk_shell import shell
 #from assistant.application import AssistantInteractiveApplication
 #from assistant.history import XonshJsonHistory
 
@@ -300,7 +302,7 @@ def start_services(shell_kwargs, args):
     # create shell
     builtins.__xonsh__.shell = Shell(execer=execer, **shell_kwargs)
     ctx["__name__"] = "__main__"
-    return 
+    return env
 
 def premain(argv=None):
     """Setup for main xonsh entry point. Returns parsed arguments."""
@@ -385,12 +387,12 @@ def main_assistant(args):
     
     env['XONSH_CAPTURE_ALWAYS'] = True
     env['XONSH_STORE_STDOUT'] = True
-    env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
+    #env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
 
-    env['USERNAME'] = env.get('USERNAME', os.environ.get('USERNAME', 'Unknown'))
-    env['LOGNAME'] = env.get('LOGNAME', os.environ.get('LOGNAME', 'anymus'))
-    env['HOME'] = "/home/%s" % env.get('USERNAME')
-    env['PWD'] = os.environ.get('PWD', env.get('HOME'))
+    #env['USERNAME'] = env.get('USERNAME', os.environ.get('USERNAME', 'Unknown'))
+    #env['LOGNAME'] = env.get('LOGNAME', os.environ.get('LOGNAME', 'anymus'))
+    #env['HOME'] = "/home/%s" % env.get('USERNAME')
+    #env['PWD'] = os.environ.get('PWD', env.get('HOME'))
     env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
     env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
     env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
@@ -409,7 +411,7 @@ def main_assistant(args):
 
     # store a sys.exc_info() tuple to record any exception that might occur in the user code that we are about to execute
     # if this does not change, no exceptions were thrown. Otherwise, print a traceback that does not expose xonsh internals
-    exc_info = None, None, None
+    exc_info = (None, None, None)
     
     try:
         if args.mode == XonshMode.interactive:

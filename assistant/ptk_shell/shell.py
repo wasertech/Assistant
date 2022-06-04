@@ -14,7 +14,7 @@ import builtins
 #from ai_common.parsing.stringparser import UnparseResult
 from assistant.execution_classifier import ExecutionClassifier
 from assistant.nlp.rasa_api import AgentRasaInterface
-#from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 import assistant.execer
 from assistant.parser import BashParser
 from assistant.strformat_utils import get_highlighted_text, get_only_text_in_intervals
@@ -48,8 +48,8 @@ class AssistantShell(PromptToolkitShell):
             exec_type = self.exec_classifier.classify_string(parse)
             try:
                 if exec_type.run_through_model: # not a valid shell we need nlp server
-                    if is_nlp_server_up():
-                        if is_action_server_up():
+                    if self.kernel_interface.is_nlp_server_up():
+                        if self.kernel_interface.is_action_server_up():
                             response = self.kernel_interface.interpret_nlp(command)
                         else:
                             response = self.kernel_interface.interpret_nlp(command) or "[W] Action Server for NLP is down"

@@ -34,18 +34,19 @@ Just call `Assistant` like any other shell.
 ❯ assistant --help
 usage: assistant [-h] [-V] [-c COMMAND] [-i] [-l] [--rc RC [RC ...]] [--no-rc]
                  [--no-script-cache] [--cache-everything] [-D ITEM]
-                 [--shell-type SHELL_TYPE] [--timings]
+                 [--shell-type {b,best,d,dumb,ptk,ptk1,ptk2,prompt-toolkit,prompt_toolkit,prompt-toolkit1,prompt-toolkit2,prompt-toolkit3,prompt_toolkit3,ptk3,rand,random,rl,readline}]
+                 [--timings]
                  [script-file] ...
 
 Assistant: a clever shell implementation
 
 positional arguments:
-  script-file           If present, execute the script in script-file or (if not present) execute as a command and
-                        exit.
-  args                  Additional arguments to the script (or command) specified by
-                        script-file.
+  script-file           If present, execute the script in script-file or (if
+                        not present) execute as a command and exit.
+  args                  Additional arguments to the script (or command)
+                        specified by script-file.
 
-options:
+optional arguments:
   -h, --help            Show help and exit.
   -V, --version         Show version information and exit.
   -c COMMAND            Run a single command and exit.
@@ -57,10 +58,9 @@ options:
   --cache-everything    Use a cache, even for interactive commands.
   -D ITEM               Define an environment variable, in the form of
                         -DNAME=VAL. May be used many times.
-  --shell-type SHELL_TYPE
+  --shell-type {b,best,d,dumb,ptk,ptk1,ptk2,prompt-toolkit,prompt_toolkit,prompt-toolkit1,prompt-toolkit2,prompt-toolkit3,prompt_toolkit3,ptk3,rand,random,rl,readline}
                         What kind of shell should be used. Possible options:
-                        b, best, d, dumb, ptk, prompt-toolkit, prompt_toolkit,
-                        rand, random, rl, readline. Warning! If set this
+                        readline, prompt_toolkit, random. Warning! If set this
                         overrides $SHELL_TYPE variable.
   --timings             Prints timing information before the prompt is shown.
                         This is useful while tracking down performance issues
@@ -131,7 +131,7 @@ listen | assistant | say
 If you want to use text as well.
 
 ```bash
-assistant -c "Hello" | say & \ # Tells assistant to say Hi
+assistant -c "Hello" | say && \ # Tells assistant to say Hi
 listen | assistant | say & \ # Audio Input from Voice
 assistant | say || \ # Text Input from Keyboard
 assistant -c "Bye" | say # Tells assistant to say bye
