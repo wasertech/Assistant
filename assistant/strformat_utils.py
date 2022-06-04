@@ -9,7 +9,7 @@ from typing import Sequence, Tuple
 from assistant import history
 #from assistant.environ import *
 from assistant.icons import *
-from assistant.conditions import *
+#from assistant.nlp import *
 
 def centered(string_lines):
 	total_width = __xonsh__.env.get('WIDTH', 0)  # get_app().output.get_size().columns

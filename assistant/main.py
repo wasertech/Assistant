@@ -470,7 +470,7 @@ def main_assistant(args):
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            run_code_with_cache(args.command.lstrip(), shell.execer, glb=shell.ctx, mode='single')
+            exc_info = run_code_with_cache(args.command.lstrip(), shell.execer, glb=shell.ctx, mode='single')
             if history is not None and history.last_cmd_rtn is not None:
                 exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_file:
@@ -486,7 +486,7 @@ def main_assistant(args):
             else:
             # interpret as command instead
             #    print('xonsh: {0}: No such file or directory.'.format(args.file))
-                command = f"{str(args.file)} {' '.join(args.args)}"
+                command = f"{str(args.file)} {args.args.lstrip()}"
                 exc_info = run_code_with_cache(command, shell.execer, glb=shell.ctx, loc=None,
                                 mode='exec')
         elif args.mode == XonshMode.script_from_stdin:

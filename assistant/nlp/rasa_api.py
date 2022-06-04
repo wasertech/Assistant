@@ -1,5 +1,3 @@
-from assistant.conditions import is_nlp_server_up, is_action_server_up
-
 import attr
 
 @attr.s(auto_attribs=True, frozen=True)
