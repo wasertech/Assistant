@@ -23,6 +23,7 @@ import colorama
 import math
 
 builtin_dict = {}
+exit_please = ["exit", "quit", ":q", "Q", "q", "exit()", "quit()", "terminate"]
 
 PROMPT_CONF_THRESHOLD = 0.8
 
@@ -58,8 +59,10 @@ class AssistantShell(PromptToolkitShell):
                 else: # valid xonsh command
                     response = str(self.exec_function(parse))
             except Exception as e:
-                #raise e
-                response = str(e)
+                if builtins.__xonsh__.env.get('DEBUG', False):
+                    raise e
+                else:
+                    response = str(e)
         else:
             response = "Error while parsing"
         
@@ -76,10 +79,13 @@ class AssistantShell(PromptToolkitShell):
         while not __xonsh__.exit:
             try:
                 line = self.singleline(auto_suggest=auto_suggest)
-                parse = self.parser.parse(line)
-                if parse.was_error:
-                    continue
-                print(self.interpret_command(parse.model_input_str))
+                #parse = self.parser.parse(line)
+                #if parse.was_error:
+                #    continue
+                if line in exit_please:
+                    __xonsh__.exit = True
+                    break
+                print(self.interpret_command(line))
                 #if not line:
                 #    self.emptyline()
                 #else:

@@ -411,7 +411,7 @@ def main_assistant(args):
 
     # store a sys.exc_info() tuple to record any exception that might occur in the user code that we are about to execute
     # if this does not change, no exceptions were thrown. Otherwise, print a traceback that does not expose xonsh internals
-    exc_info = (None, None, None)
+    #exc_info = (None, None, None)
     
     try:
         if args.mode == XonshMode.interactive:
@@ -470,7 +470,7 @@ def main_assistant(args):
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            exc_info = run_code_with_cache(args.command.lstrip(), shell.execer, glb=shell.ctx, mode='single')
+            run_code_with_cache(args.command.lstrip(), shell.execer, glb=shell.ctx, mode='single')
             if history is not None and history.last_cmd_rtn is not None:
                 exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_file:
@@ -481,38 +481,24 @@ def main_assistant(args):
                 env['ARGS'] = sys.argv[:]  # $ARGS is not sys.argv
                 env['XONSH_SOURCE'] = path
                 shell.ctx.update({'__file__': args.file, '__name__': '__main__'})
-                exc_info = run_script_with_cache(args.file, shell.execer, glb=shell.ctx,
+                run_script_with_cache(args.file, shell.execer, glb=shell.ctx,
                                       loc=None, mode='exec')
             else:
             # interpret as command instead
             #    print('xonsh: {0}: No such file or directory.'.format(args.file))
-                command = f"{str(args.file)} {args.args.lstrip()}"
-                exc_info = run_code_with_cache(command, shell.execer, glb=shell.ctx, loc=None,
+                command = f"{str(args.file)} {str(' '.join(args.args))}"
+                run_code_with_cache(command, shell.execer, glb=shell.ctx, loc=None,
                                 mode='exec')
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
-            exc_info = run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
+            run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
                                 mode='exec')
-    except SyntaxError:
-        exit_code = 1
-        debug_level = env.get("XONSH_DEBUG", 0)
-        if debug_level == 0:
-            # print error without tracktrace
-            display_error_message(sys.exc_info())
-        else:
-            # pass error to finally clause
-            exc_info = sys.exc_info()
     finally:
-        if exc_info != (None, None, None):
-            err_type, err, _ = exc_info
-            if err_type is SystemExit:
-                raise err
-            else:
-                traceback.print_exception(*exc_info)
-                exit_code = 1
         events.on_exit.fire()
-        xmain.postmain(args)
+    
+    xmain.postmain(args)
+    
     return exit_code
 
 
