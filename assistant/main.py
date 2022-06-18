@@ -32,6 +32,7 @@ from xonsh.built_ins import XonshSession, load_builtins
 from xonsh import main as xmain
 
 from assistant.ptk_shell import shell
+from assistant import __version__ as __assistant_version__
 #from assistant.application import AssistantInteractiveApplication
 #from assistant.history import XonshJsonHistory
 
@@ -319,7 +320,13 @@ def premain(argv=None):
         parser.print_help()
         parser.exit()
     if args.version:
-        version = "/".join(("xonsh", __version__))
+        from assistant.nlp import rasa_api
+        r = rasa_api.AgentRasaInterface("/usr/share/assistant/models/NLP/en/")
+        xonsh_version = "/".join(("xonsh", __version__))
+        version = "#".join(("assistant", __assistant_version__))
+        if r.is_nlp_server_up():
+            print(r.nlp_intent_hello_version())
+        print(xonsh_version)
         print(version)
         parser.exit()
     shell_kwargs = {
@@ -439,7 +446,10 @@ def main_assistant(args):
             #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
             try:
-                shell.shell.cmdloop()
+                if shell.shell.kernel_interface.is_nlp_server_up():
+                    shell.shell.cmdloop(intro=shell.shell.kernel_interface.nlp_intent_hello())
+                else:
+                    shell.shell.cmdloop()
                 # set_title("Assistant")
                 # app = AssistantInteractiveApplication(
                 #     full_screen=True,
