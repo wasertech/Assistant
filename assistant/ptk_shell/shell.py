@@ -12,7 +12,7 @@ from assistant.execution_classifier import ExecutionClassifier
 from assistant.nlp.rasa_api import AgentRasaInterface
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 import assistant.execer
-from assistant.parser import BashParser
+from assistant.parser import AssistantParser
 from assistant.strformat_utils import get_highlighted_text, get_only_text_in_intervals
 from terminaltables import SingleTable
 import colorama
@@ -25,7 +25,7 @@ class AssistantShell(PromptToolkitShell):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        self.parser = BashParser()
+        self.parser = AssistantParser()
         #print("Loading model...")
         #print("(NOTE, this currently super inefficient and takes quite a while.\n"
         #      " It could be optimized a lot).")
@@ -44,16 +44,20 @@ class AssistantShell(PromptToolkitShell):
             if exec_type.run_through_model: # not a valid shell we need nlp server
                 if self.kernel_interface.is_nlp_server_up():
                     if self.kernel_interface.is_action_server_up():
-                        response = str(self.kernel_interface.interpret_nlp(command).unparse) + "\n"
+                        upr = self.kernel_interface.interpret_nlp(command).unparse
+                        if upr:
+                            response = str(upr) + "\n"
                     else:
-                        response = "[W] Action Server for NLP is down!\n" + str(self.kernel_interface.interpret_nlp(command).unparse) + "\n"
+                        upr = self.kernel_interface.interpret_nlp(command).unparse
+                        if upr:
+                            response = "[W] Action Server for NLP is down!\n" + str(upr) + "\n"
                 else:
                     response = f"Xonsh: Your input is not a valid command.\nAssistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N', 'en')} rasa.actions\nTo enable them.\n"
             else: # valid xonsh command
                 ef = self.exec_function(parse)
-                if not ef.endswith("\n"):
+                if not ef.endswith("\n") and command != "clear":
                     ef = f"{ef}\n"
-                return ef
+                return ef.replace("\n\n", "\n")
         except Exception as e:
             if builtins.__xonsh__.env.get('DEBUG', False):
                 raise e
@@ -74,10 +78,15 @@ class AssistantShell(PromptToolkitShell):
                 #parse = self.parser.parse(line)
                 #if parse.was_error:
                 #    continue
-                if line in exit_please:
+                if not line:
+                    self.emptyline()
+                elif line in exit_please:
                     __xonsh__.exit = True
                     break
-                print(self.interpret_command(line), end='')
+                else:
+                    r = self.interpret_command(line)
+                    if r and r != "None":
+                        print(r, end='')
                 #if not line:
                 #    self.emptyline()
                 #else:

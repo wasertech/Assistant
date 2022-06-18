@@ -47,11 +47,11 @@ class AgentRasaInterface():
     
     def nlp_intent_hello_version(self):
         try:
-            r = requests.get(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT')}")
+            r = requests.get(f"http://localhost:5005/")
             if r.status_code == 200:
                 return r.text
             else:
-                raise Exception()
+                raise Exception(f"{r.status_code}: {r.text}")
         except Exception as e:
             return None
     

@@ -2,10 +2,12 @@
 """Implements the xonsh parser."""
 from xonsh.lazyasd import lazyobject
 from xonsh.platform import PYTHON_VERSION_INFO
+from xonsh.lexer import Lexer, LexToken
+#from xonsh.parsers.base import BaseParser
 from typing import List
 import attr
-from pygments.token import Token
-from pygments.lexers import BashLexer
+#from pygments.token import Token
+#from pygments.lexers import BashLexer
 import pygments
 
 @lazyobject
@@ -16,30 +18,24 @@ def Parser():
         from xonsh.parsers.v36 import Parser as p
     return p
 
-class BashParser():
-    def __init__(self):
-        self.lexer = BashLexer()
+class AssistantParser():
+    # def __init__(self):
+    #     self.lexer = Lexer()
 
-    def parse(self, text):
-        lexed = list(pygments.lex(text, self.lexer))
+    def parse(self, s):
+        #lexed = list(pygments.lex(s, self.lexer))
         words: List[str] = []
         error = False
-        known_tokens = (Token.Text, Token.Literal.Number, Token.Name.Builtin,
-                        Token.Punctuation, Token.Keyword, Token.Literal.String.Double,
-                        Token.Literal.String.Single)
-        for tokenType, value in lexed:
-            if tokenType in known_tokens:
-                stripped = value.strip()
-                if len(stripped) > 0:
-                    words.append(value)
-            else:
-                error = True
-                # TODO this should raise and exception here
-                raise ValueError("unrecognized token", tokenType, value)
-                break
+        # known_tokens = (Token.Text, Token.Literal.Number, Token.Name.Builtin,
+        #                 Token.Punctuation, Token.Keyword, Token.Literal.String.Double,
+        #                 Token.Literal.String.Single)
+        for value in s.split():
+            stripped = value.strip()
+            if len(stripped) > 0:
+                words.append(value)
         # If the user starts the query with a question mark it forces running through model
         has_force_modeling_escape = False
-        model_input_str = text
+        model_input_str = s
         if words[0].startswith("?"):
             words[0] = words[0][1:]
             has_force_modeling_escape = True

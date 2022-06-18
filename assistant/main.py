@@ -321,11 +321,12 @@ def premain(argv=None):
         parser.exit()
     if args.version:
         from assistant.nlp import rasa_api
-        r = rasa_api.AgentRasaInterface("/usr/share/assistant/models/NLP/en/")
+        r = rasa_api.AgentRasaInterface("/share/assistant/models/NLU/en")
         xonsh_version = "/".join(("xonsh", __version__))
         version = "#".join(("assistant", __assistant_version__))
-        if r.is_nlp_server_up():
-            print(r.nlp_intent_hello_version())
+        rasa_version = r.nlp_intent_hello_version()
+        if rasa_version:
+            print(rasa_version)
         print(xonsh_version)
         print(version)
         parser.exit()
