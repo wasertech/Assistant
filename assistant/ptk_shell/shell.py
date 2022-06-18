@@ -44,13 +44,16 @@ class AssistantShell(PromptToolkitShell):
             if exec_type.run_through_model: # not a valid shell we need nlp server
                 if self.kernel_interface.is_nlp_server_up():
                     if self.kernel_interface.is_action_server_up():
-                        response = self.kernel_interface.interpret_nlp(command) + "\n"
+                        response = str(self.kernel_interface.interpret_nlp(command).unparse) + "\n"
                     else:
-                        response = "[W] Action Server for NLP is down!\n" + self.kernel_interface.interpret_nlp(command) + "\n"
+                        response = "[W] Action Server for NLP is down!\n" + str(self.kernel_interface.interpret_nlp(command).unparse) + "\n"
                 else:
                     response = f"Xonsh: Your input is not a valid command.\nAssistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N', 'en')} rasa.actions\nTo enable them.\n"
             else: # valid xonsh command
-                return self.exec_function(parse)
+                ef = self.exec_function(parse)
+                if not ef.endswith("\n"):
+                    ef = f"{ef}\n"
+                return ef
         except Exception as e:
             if builtins.__xonsh__.env.get('DEBUG', False):
                 raise e

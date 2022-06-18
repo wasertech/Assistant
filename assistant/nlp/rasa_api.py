@@ -1,5 +1,7 @@
 import attr
 import asyncio
+import builtins
+import requests
 #from rasa.core.agent import load_agent
 
 @attr.s(auto_attribs=True, frozen=True)
@@ -15,7 +17,7 @@ class AgentRasaInterface():
 
 
     def __init__(self, model_path, **kwargs):
-        if self.is_nlp_server_up() and self.is_action_server_up():
+        if self.is_nlp_server_up():
             self.interface = self.interpret_nlp_using_server
         else:
             #self.interface = self.interpret_nlp_using_agent # this would require RASA and Py3.8
@@ -25,7 +27,7 @@ class AgentRasaInterface():
 
     def is_nlp_server_up(self):
         try:
-            r = requests.get(f"http://{__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{__xonsh__.env.get('ASSISTANT_NLP_PORT')}")
+            r = requests.get(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST', 'localhost')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT', '5005')}")
             if r.status_code == 200:
                 return True
             else:
@@ -35,8 +37,8 @@ class AgentRasaInterface():
 
     def is_action_server_up(self):
         try:
-            r = requests.get(f"http://{__xonsh__.env.get('ASSISTANT_ACTION_HOST')}:{__xonsh__.env.get('ASSISTANT_ACTION_PORT')}")
-            if r.status_code == 200:
+            r = requests.get(f"http://{builtins.__xonsh__.env.get('ASSISTANT_ACTION_HOST', 'localhost')}:{builtins.__xonsh__.env.get('ASSISTANT_ACTION_PORT', '5055')}")
+            if r.status_code == 404:
                 return True
             else:
                 raise Exception()
@@ -45,11 +47,9 @@ class AgentRasaInterface():
     
     def nlp_intent_hello_version(self):
         try:
-            r = requests.get(f"http://{__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{__xonsh__.env.get('ASSISTANT_NLP_PORT')}")
+            r = requests.get(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT')}")
             if r.status_code == 200:
-                rj = r.json()
-                if rj:
-                    return rj[0].get('text', None)
+                return r.text
             else:
                 raise Exception()
         except Exception as e:
@@ -57,22 +57,21 @@ class AgentRasaInterface():
     
     def nlp_intent_hello(self):
         response = None
-        if question:    
-            headers = {'content-type': 'application/json'}
-            payload = { 'message': "Hello", 'sender': f"{builtins.__xonsh__.env.get('USERNAME', 'user')}" }
-            r = requests.post(f"http://{ASSISTANT_NLP_HOST}:{ASSISTANT_NLP_PORT}/webhooks/rest/webhook", json=payload, headers=headers)
-            if r.status_code == 200:
-                rj = r.json()
-                if rj:
-                    response = rj[0].get('text', None)
-                else:
-                    pass
+        headers = {'content-type': 'application/json'}
+        payload = { 'message': "Hello", 'sender': f"{builtins.__xonsh__.env.get('USERNAME', 'user')}" }
+        r = requests.post(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT')}/webhooks/rest/webhook", json=payload, headers=headers)
+        if r.status_code == 200:
+            rj = r.json()
+            if rj:
+                response = rj[0].get('text', None)
             else:
                 pass
+        else:
+            pass
         return response
 
     def interpret_nlp_using_fallback(self, question: str):
-        return "Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:\n`systemctl enable --now rasa.[LANG] rasa.actions`"
+        return f"Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:\n`systemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N')} rasa.actions`"
 
     #async def interpret_nlp_using_agent(self, question: str):
     #    return await self.agent.handle_message(question)
@@ -81,8 +80,8 @@ class AgentRasaInterface():
         response = None
         if question:    
             headers = {'content-type': 'application/json'}
-            payload = { 'message': str(question), 'sender': "user" }
-            r = requests.post(f"http://{ASSISTANT_NLP_HOST}:{ASSISTANT_NLP_PORT}/webhooks/rest/webhook", json=payload, headers=headers)
+            payload = { 'message': question, 'sender': f"{builtins.__xonsh__.env.get('USERNAME', 'user')}" }
+            r = requests.post(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT')}/webhooks/rest/webhook", json=payload, headers=headers)
             if r.status_code == 200:
                 rj = r.json()
                 if rj:
