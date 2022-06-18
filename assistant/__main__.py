@@ -1,4 +1,5 @@
 import sys
+import asyncio
 from assistant.main import main
 
-main(sys.argv[1:])
+asyncio.run(main(sys.argv[1:]))

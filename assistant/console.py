@@ -1,15 +1,15 @@
 
 import asyncio
-import xonsh
-import six
-from builtins import input
+#import xonsh
+#import six
+from builtins import input, __xonsh__
 from typing import Text
 
 #from rasa_core.channels import HttpInputChannel
 from rasa.core import utils
 from rasa.core.agent import Agent
 #from rasa.core.interpreter import RasaNLUInterpreter
-from rasa.core.channels.channel import UserMessage, CollectingOutputChannel
+#from rasa.core.channels.channel import UserMessage, CollectingOutputChannel
 #from rasa_core.channels.rest import HttpInputComponent
 #from rasa.core.channels.console import ConsoleInputChannel, ConsoleOutputChannel
 #from flask import Blueprint, request, jsonify
@@ -32,10 +32,14 @@ async def run(serve_forever=True):
         #agent.handle_channel(HttpInputChannel(5004, "/chat", input_channel))
         #agent.handle_channel(AssistantInputConsoleChannel(sender_id="waser"))
         #agent.handle_channel(AssistantConsoleOutputChannel())
-    q = input("? ")
-    print()
-    r = await agent.handle_text(q)
-    print(r)
+    while True:
+        try:
+            q = input("? ")
+            print()
+            r = await agent.handle_message(q)
+            print(r)
+        except KeyboardInterrupt:
+            exit(1)
     
     return agent
 

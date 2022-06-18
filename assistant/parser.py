@@ -1,9 +1,20 @@
+# -*- coding: utf-8 -*-
+"""Implements the xonsh parser."""
+from xonsh.lazyasd import lazyobject
+from xonsh.platform import PYTHON_VERSION_INFO
 from typing import List
 import attr
 from pygments.token import Token
 from pygments.lexers import BashLexer
 import pygments
 
+@lazyobject
+def Parser():
+    if PYTHON_VERSION_INFO > (3, 8):
+        from xonsh.parsers.v38 import Parser as p
+    else:
+        from xonsh.parsers.v36 import Parser as p
+    return p
 
 class BashParser():
     def __init__(self):
@@ -39,7 +50,6 @@ class BashParser():
             model_input_str = model_input_str[1:]
         return ParseResult(was_error=error, words=words, model_input_str = model_input_str,
                            has_force_modeling_escape=has_force_modeling_escape)
-
 
 @attr.s(frozen = True)
 class ParseResult():

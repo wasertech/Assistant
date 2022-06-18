@@ -8,6 +8,7 @@ import builtins
 import contextlib
 import signal
 import traceback
+#import asyncio
 
 from xonsh import __version__
 from xonsh.timings import setup_timings

@@ -1,4 +1,6 @@
 import attr
+import asyncio
+#from rasa.core.agent import load_agent
 
 @attr.s(auto_attribs=True, frozen=True)
 class PredictReturn:
@@ -18,7 +20,8 @@ class AgentRasaInterface():
         else:
             #self.interface = self.interpret_nlp_using_agent # this would require RASA and Py3.8
             self.interface = self.interpret_nlp_using_fallback
-        self.models_path = model_path
+            self.models_path = model_path
+            #self.agent = load_agent(model_path=self.models_path)
 
     def is_nlp_server_up(self):
         try:
@@ -43,8 +46,8 @@ class AgentRasaInterface():
     def interpret_nlp_using_fallback(self, question: str):
         return "Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:\n`systemctl enable --now rasa.[LANG] rasa.actions`"
 
-    def interpret_nlp_using_agent(self, question: str):
-        pass # return Agent(self.model_path).handle_message(question)
+    async def interpret_nlp_using_agent(self, question: str):
+        return await self.agent.handle_message(question)
 
     def interpret_nlp_using_server(self, question: str):
         response = None

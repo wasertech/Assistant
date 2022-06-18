@@ -1,5 +1,5 @@
 import sys, os
-
+import asyncio
 #from man_explain import print_man_page_explan
 
 #print("Preparing shell...")
@@ -7,11 +7,7 @@ sys.path.insert(0, os.path.abspath('..'))
 from typing import Tuple, Sequence, Optional
 from xonsh.ptk_shell.shell import PromptToolkitShell
 from xonsh.execer import Execer
-#from xonsh.built_ins import XSH
 import builtins
-#from ai_kernel.interfacing.shellinterface import Interface
-#from ai_common.parsing.ast_components import ObjectChoiceNode
-#from ai_common.parsing.stringparser import UnparseResult
 from assistant.execution_classifier import ExecutionClassifier
 from assistant.nlp.rasa_api import AgentRasaInterface
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
@@ -25,9 +21,6 @@ import math
 builtin_dict = {}
 exit_please = ["exit", "quit", ":q", "Q", "q", "exit()", "quit()", "terminate"]
 
-PROMPT_CONF_THRESHOLD = 0.8
-
-
 class AssistantShell(PromptToolkitShell):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -36,7 +29,8 @@ class AssistantShell(PromptToolkitShell):
         #print("Loading model...")
         #print("(NOTE, this currently super inefficient and takes quite a while.\n"
         #      " It could be optimized a lot).")
-        self.kernel_interface = AgentRasaInterface("/share/assistant/models/NLU/{I18N}")
+        self.language = builtins.__xonsh__.env.get('I18N', "en")
+        self.kernel_interface = AgentRasaInterface("/share/assistant/models/NLU/{self.language}")
         self.exec_classifier = ExecutionClassifier()
         self.exec_function = assistant.execer.execute
         #print("model loaded.")
@@ -45,31 +39,26 @@ class AssistantShell(PromptToolkitShell):
         parse = self.parser.parse(command)
         response = None
 
-        if not parse.was_error:
-            exec_type = self.exec_classifier.classify_string(parse)
-            try:
-                if exec_type.run_through_model: # not a valid shell we need nlp server
-                    if self.kernel_interface.is_nlp_server_up():
-                        if self.kernel_interface.is_action_server_up():
-                            response = self.kernel_interface.interpret_nlp(command)
-                        else:
-                            response = self.kernel_interface.interpret_nlp(command) or "[W] Action Server for NLP is down"
+        exec_type = self.exec_classifier.classify_string(parse)
+        try:
+            if exec_type.run_through_model: # not a valid shell we need nlp server
+                if self.kernel_interface.is_nlp_server_up():
+                    if self.kernel_interface.is_action_server_up():
+                        response = self.kernel_interface.interpret_nlp(command) + "\n"
                     else:
-                        response = "[W] NLP Server is down\n[W] Action Server for NLP is down"
-                else: # valid xonsh command
-                    response = str(self.exec_function(parse))
-            except Exception as e:
-                if builtins.__xonsh__.env.get('DEBUG', False):
-                    raise e
+                        response = "[W] Action Server for NLP is down!\n" + self.kernel_interface.interpret_nlp(command) + "\n"
                 else:
-                    response = str(e)
-        else:
-            response = "Error while parsing"
+                    response = f"Xonsh: Your input is not a valid command.\nAssistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N', 'en')} rasa.actions\nTo enable them.\n"
+            else: # valid xonsh command
+                return self.exec_function(parse)
+        except Exception as e:
+            if builtins.__xonsh__.env.get('DEBUG', False):
+                raise e
+            else:
+                raise e
+                response = str(e) + "\n"
         
         return response
-        #self.history.journalize(command, character=LOGNAME)
-        #if response:
-        #    self.history.journalize(response)
 
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
@@ -85,7 +74,7 @@ class AssistantShell(PromptToolkitShell):
                 if line in exit_please:
                     __xonsh__.exit = True
                     break
-                print(self.interpret_command(line))
+                print(self.interpret_command(line), end='')
                 #if not line:
                 #    self.emptyline()
                 #else:
