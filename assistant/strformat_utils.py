@@ -1,6 +1,7 @@
 import os
 import colorama
 import xonsh
+import builtins
 
 from pathlib import Path
 from prompt_toolkit.formatted_text.html import HTML
@@ -11,14 +12,25 @@ from assistant import history
 from assistant.icons import *
 #from assistant.nlp import *
 
+HEADLINE = """
+
+
+    ___              _      __              __ 
+   /   |  __________(_)____/ /_____ _____  / /_
+  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \/ __/
+ / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  
+/_/  |_/____/____/_/____/\__/\__,_/_/ /_/\__/  
+"""
+
 def centered(string_lines):
-	total_width = __xonsh__.env.get('WIDTH', 0)  # get_app().output.get_size().columns
-	centered_string_lines = ""
+    wxh = os.get_terminal_size()
+    total_width = int(wxh.lines) # builtins.__xonsh__.env.get('WIDTH', 0)  # get_app().output.get_size().columns
+    centered_string_lines = ""
 
-	for l in string_lines.split("\n"):
-		centered_string_lines += l.center(total_width) + "\n"
+    for l in string_lines.split("\n"):
+        centered_string_lines += l.center(total_width) + "\n"
 
-	return centered_string_lines
+    return centered_string_lines
 
 def is_in_dir(CWD, DIR):
 	return os.path.commonprefix([CWD, DIR]) == DIR
@@ -108,28 +120,9 @@ def get_only_text_in_intervals(
         out_str_builder.append(exclude_filler * (len(string) - cur_ind))
     return "".join(out_str_builder)
 
-def get_ftext_banner_and_current_conv():
+def get_ftext_banner():
     banner = "\n".join(centered("<orange>" + HEADLINE + "</orange>").split("\n"))
     
-    sid = history.get_current_xh_sessionid(Path(__xonsh__.env.get('XONSH_DATA_DIR')))
-    current_conv_from_history = history.XonshJsonHistory(sessionid=sid).items()
-
     stext = banner + "\n"
     
-    if not is_nlp_server_up():
-        stext += ("<orange>%s</orange>" % "NLP: Could not ping the server.") + "\n"
-    elif not is_action_server_up():
-        stext += ("<orange>%s</orange>" % "Action: Could not ping the server.") + "\n"
-
-    if current_conv_from_history:
-        for c in current_conv_from_history:
-            if c.inp:
-                stext += ("<grey>%s</grey>" % str(c.inp)) + "\n"
-            
-            if c.out:
-                stext += ("<orange>%s</orange>" % str(c.out)) + "\n"
-    else:
-        stext += ("<orange>%s</orange>" %
-                "Could not fetch our current conversation.") + "\n"
-
     return HTML(stext)

@@ -33,19 +33,12 @@ from xonsh import main as xmain
 
 from assistant.ptk_shell import shell
 from assistant import __version__ as __assistant_version__
+from assistant.strformat_utils import get_ftext_banner
 #from assistant.application import AssistantInteractiveApplication
 #from assistant.history import XonshJsonHistory
 
-HEADLINE = """
-
-
-    ___              _      __              __ 
-   /   |  __________(_)____/ /_____ _____  / /_
-  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \/ __/
- / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  
-/_/  |_/____/____/_/____/\__/\__,_/_/ /_/\__/  
-"""
-
+from datetime import date
+from prompt_toolkit import print_formatted_text
 
 events.transmogrify("on_post_init", "LoadEvent")
 events.doc(
@@ -325,10 +318,13 @@ def premain(argv=None):
         xonsh_version = "/".join(("xonsh", __version__))
         version = "#".join(("assistant", __assistant_version__))
         rasa_version = r.nlp_intent_hello_version()
+        print_formatted_text(get_ftext_banner())
         if rasa_version:
             print(rasa_version)
         print(xonsh_version)
         print(version)
+        print()
+        print(f"Copyright (c) {str(date.today().year)}, Danny Waser")
         parser.exit()
     shell_kwargs = {
         "shell_type": args.shell_type,
