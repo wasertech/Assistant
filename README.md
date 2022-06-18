@@ -12,7 +12,7 @@ You need `python38` with the following requirements:
 
    - `Python 3.8.13`
       - `prompt-toolkit==2.0.10` # no ptk3 because rasa doesn't support it
-      - `xonsh/0.9.27` # latest compatible with ptk2
+      - `xonsh/0.9.21` # latest compatible with ptk2
       - `Rasa 3.1.0` # requires <= py38 and < ptk3
       - `Rasa SDK 3.1.1` # use compatible version with rasa
       - [`Domain Management Tool (dmt)`](https://gitlab.com/waser-technologies/technologies/dmt)

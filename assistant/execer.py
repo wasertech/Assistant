@@ -23,7 +23,12 @@ def execute(parse: ParseResult):
     try:
         results = []
         for xonsh_cmd in xonsh_seq:
-            results.append(builtins.__xonsh__.subproc_captured_stdout(xonsh_cmd))
+            r = builtins.__xonsh__.subproc_captured_stdout(xonsh_cmd, )
+            if str(r) != f"xonsh: subprocess mode: command not found: {xonsh_cmd}":
+                results.append(r)
+            else:
+                return None
         return "".join(results)
     except Exception as e:
-        raise e
+        #raise e
+        return None
