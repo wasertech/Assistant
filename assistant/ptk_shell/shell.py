@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.abspath('..'))
 from typing import Tuple, Sequence, Optional
 from xonsh.ptk_shell.shell import PromptToolkitShell
 from xonsh.execer import Execer
+from xonsh.tools import XonshError
 import builtins
 #from assistant.execution_classifier import ExecutionClassifier
 from assistant.nlp.rasa_api import AgentRasaInterface
@@ -51,20 +52,21 @@ class AssistantShell(PromptToolkitShell):
         ) as error:
             return None
 
-    def xexec(self, code):
+    def xexec(self, parsed_code):
         # Some very dangerous code here.
-        try:
-            execx('global __pyexec_global__; __pyexec_global__ = %s' % code)
-            global __pyexec_global__
-            return f"{__pyexec_global__}\n"
-        except (
-            SyntaxError,
-            OverflowError,
-            ValueError,
-            NameError,
-            Exception
-        ) as error:
-            return None
+        # try:
+        #     execx('global __pyexec_global__; __pyexec_global__ = %s' % code)
+        #     global __xexec_global__
+        #     return f"{__xexec_global__}\n"
+        # except (
+        #     XonshError,
+        #     SyntaxError,
+        #     OverflowError,
+        #     ValueError,
+        #     NameError,
+        #     Exception
+        # ) as error:
+        return self.exec_function(parsed_code)
 
     def interpret_command(self, command: str):
         parse = self.parser.parse(command)
@@ -79,15 +81,15 @@ class AssistantShell(PromptToolkitShell):
                     if upr:
                         response = str(upr) + "\n"
                     else:
-                        response = self.pyexec(command) or self.xexec(command) or None
+                        response = self.pyexec(command) or self.xexec(parse) or None
                 else:
                     upr = self.kernel_interface.interpret_nlp(command).unparse
                     if upr:
                         response = "[W] Action Server for NLP is down!\n" + str(upr) + "\n"
                     else:
-                        response = f"[W] Action Server for NLP is down!\n{self.pyexec(command) or self.xexec(command) or ''}\n"
+                        response = f"[W] Action Server for NLP is down!\n{self.pyexec(command) or self.xexec(parse) or ''}\n"
             else:
-                response = f"Assistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N', 'en')} rasa.actions\nTo enable them.\n{self.pyexec(command) or self.xexec(command) or ''}"
+                response = f"Assistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N', 'en')} rasa.actions\nTo enable them.\n{self.pyexec(command) or self.xexec(parse) or ''}"
             #else: # valid xonsh command
             #    ef = self.exec_function(parse)
             #    if not ef.endswith("\n") and command != "clear":
