@@ -33,12 +33,12 @@ from xonsh import main as xmain
 
 from assistant.ptk_shell import shell
 from assistant import __version__ as __assistant_version__
-from assistant.strformat_utils import get_ftext_banner
+from assistant.nlp.rasa_api import AgentRasaInterface
 #from assistant.application import AssistantInteractiveApplication
 #from assistant.history import XonshJsonHistory
 
 from datetime import date
-from prompt_toolkit import print_formatted_text
+
 
 events.transmogrify("on_post_init", "LoadEvent")
 events.doc(
@@ -313,7 +313,10 @@ def premain(argv=None):
         parser.print_help()
         parser.exit()
     if args.version:
+        from prompt_toolkit import print_formatted_text
         from assistant.nlp import rasa_api
+        from assistant.strformat_utils import get_ftext_banner
+        
         r = rasa_api.AgentRasaInterface("/share/assistant/models/NLU/en")
         xonsh_version = "/".join(("xonsh", __version__))
         version = "#".join(("assistant", __assistant_version__))
@@ -421,7 +424,7 @@ def main_assistant(args):
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
-            
+
             try:
                 wxh = os.get_terminal_size()
                 env['is_terminal_simated'] = False
@@ -478,11 +481,18 @@ def main_assistant(args):
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            run_code_with_cache(args.command.lstrip(), shell.execer, glb=shell.ctx, mode='single')
-            if history is not None and history.last_cmd_rtn is not None:
-                exit_code = history.last_cmd_rtn
+            command = args.command.lstrip()
+            nlp = shell.shell.kernel_interface.interpret_nlp(command)
+            if nlp:
+                print(nlp.unparse)
+                exit_code = 0
+            else:
+                run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
+                if history is not None and history.last_cmd_rtn is not None:
+                    exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_file:
             # run a script contained in a file
+            # TODO: Enable NLP inside script files
             path = os.path.abspath(os.path.expanduser(args.file))
             if os.path.isfile(path):
                 sys.argv = [args.file] + args.args
@@ -493,15 +503,30 @@ def main_assistant(args):
                                       loc=None, mode='exec')
             else:
             # interpret as command instead
-            #    print('xonsh: {0}: No such file or directory.'.format(args.file))
-                command = f"{str(args.file)} {str(' '.join(args.args))}"
-                run_code_with_cache(command, shell.execer, glb=shell.ctx, loc=None,
-                                mode='exec')
+            #   print('xonsh: {0}: No such file or directory.'.format(args.file))
+                command = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
+                nlp = shell.shell.kernel_interface.interpret_nlp(command)
+                if nlp:
+                    print(nlp.unparse)
+                    exit_code = 0
+                else:
+                    run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
+                    if history is not None and history.last_cmd_rtn is not None:
+                        exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
-            run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
-                                mode='exec')
+            # We should not use the shell loop here; creates
+            ## Warning: Input is not to a terminal (fd=0).
+            # It's missing tty for prompt_toolkit.
+            # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
+            nlp = AgentRasaInterface("/usr/share/assistant/models/NLP/").interpret_nlp_using_server(str(code))
+            if nlp:
+                print(nlp)
+                exit_code = 0
+            else:
+                run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
+                                    mode='exec')
     finally:
         events.on_exit.fire()
     

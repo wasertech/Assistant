@@ -24,11 +24,16 @@ def execute(parse: ParseResult):
         results = []
         for xonsh_cmd in xonsh_seq:
             r = builtins.__xonsh__.subproc_captured_hiddenobject(xonsh_cmd)
-            if str(r) != f"xonsh: subprocess mode: command not found: {xonsh_cmd}":
+            if r:
                 results.append(r)
-            else:
-                return None
-        return "".join(results)
+
+        string_results = "".join(results)
+        if not string_results.find("xonsh: subprocess mode: command not found:"):
+            return string_results 
+        else:
+            return Exception(f"Assistant: {string_results}")
     except Exception as e:
-        #raise e
-        return None
+        if builtins.__xonsh__.eng.get('DEBUG', False):
+            raise e
+        else:
+            return None

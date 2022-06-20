@@ -21,7 +21,7 @@ import colorama
 import math
 
 builtin_dict = {}
-exit_please = ["exit", "quit", ":q", "Q", "q", "exit()", "quit()", "terminate"]
+exit_please = ["exit", "quit", ":q", "Q", "q", "exit()", "quit()", "stop", "stop()", "terminate"]
 
 class AssistantShell(PromptToolkitShell):
     def __init__(self, **kwargs):
@@ -133,9 +133,12 @@ class AssistantShell(PromptToolkitShell):
                 #    self.default(line)
             except (KeyboardInterrupt, SystemExit):
                 self.reset_buffer()
+                #print('Use allowed "exit words" to leave the shell.', file=sys.stderr)
+                #print(exit_please)
             except EOFError:
                 if __xonsh__.env.get("IGNOREEOF"):
-                    print('Use "exit" to leave the shell.', file=sys.stderr)
+                    print('Use allowed "exit words" to leave the shell.', file=sys.stderr)
+                    print(exit_please)
                 else:
                     break
 
