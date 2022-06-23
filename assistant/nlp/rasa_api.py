@@ -2,6 +2,7 @@ import attr
 import asyncio
 import builtins
 import requests
+import random
 #from rasa.core.agent import load_agent
 
 @attr.s(auto_attribs=True, frozen=True)
@@ -58,7 +59,24 @@ class AgentRasaInterface():
     def nlp_intent_hello(self):
         response = None
         headers = {'content-type': 'application/json'}
-        payload = { 'message': "Hello", 'sender': f"{builtins.__xonsh__.env.get('USERNAME', 'user')}" }
+        m = random.choice([f":n --{builtins.__xonsh__.env.get('I18N', 'en')}", "hello"])
+        payload = { 'message': m, 'sender': f"{builtins.__xonsh__.env.get('USERNAME', 'user')}" }
+        r = requests.post(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT')}/webhooks/rest/webhook", json=payload, headers=headers)
+        if r.status_code == 200:
+            rj = r.json()
+            if rj:
+                response = rj[0].get('text', None)
+            else:
+                pass
+        else:
+            pass
+        return response
+    
+    def nlp_intent_exit(self):
+        response = None
+        headers = {'content-type': 'application/json'}
+        m = random.choice([f":q -{builtins.__xonsh__.env.get('I18N', 'en')}", "bye"])
+        payload = { 'message': m, 'sender': f"{builtins.__xonsh__.env.get('USERNAME', 'user')}" }
         r = requests.post(f"http://{builtins.__xonsh__.env.get('ASSISTANT_NLP_HOST')}:{builtins.__xonsh__.env.get('ASSISTANT_NLP_PORT')}/webhooks/rest/webhook", json=payload, headers=headers)
         if r.status_code == 200:
             rj = r.json()

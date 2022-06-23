@@ -31,9 +31,6 @@ def execute(parse: ParseResult):
         if not string_results.find("xonsh: subprocess mode: command not found:"):
             return string_results 
         else:
-            return Exception(f"Assistant: {string_results}")
+            return Exception(f"Assistant: {string_results}\n")
     except Exception as e:
-        if builtins.__xonsh__.env.get('DEBUG', False):
-            raise e
-        else:
-            return None
+        return None

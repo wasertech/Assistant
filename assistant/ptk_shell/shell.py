@@ -118,6 +118,9 @@ class AssistantShell(PromptToolkitShell):
                 if not line:
                     self.emptyline()
                 elif line in exit_please:
+                    e = self.kernel_interface.nlp_intent_exit()
+                    if e:
+                        print(e)
                     __xonsh__.exit = True
                     break
                 elif line == "clear":
