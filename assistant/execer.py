@@ -33,7 +33,7 @@ def execute(parse: ParseResult):
         else:
             return Exception(f"Assistant: {string_results}")
     except Exception as e:
-        if builtins.__xonsh__.eng.get('DEBUG', False):
+        if builtins.__xonsh__.env.get('DEBUG', False):
             raise e
         else:
             return None

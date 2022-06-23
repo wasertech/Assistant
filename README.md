@@ -118,7 +118,23 @@ I'll take that as a yes.
 Using neovim to open your project Assistant.
 ```
 
-### Using voice
+### Exit the session
+
+To exit the current session, you can type pretty much anything. As long as `Assistant` can reasonnably understand your intent.
+
+*i.e.* :
+```assistant
+❯ exit
+❯ Q
+❯ :q
+❯ quit
+❯ stop()
+❯ terminate
+❯ This conversation is over.
+❯ Stop this session.
+```
+
+## Using voice
 
 You can also use your voice to talk with assistant and get a vocal response.
 
@@ -137,10 +153,21 @@ assistant | say || \ # Text Input from Keyboard
 assistant -c "Bye" | say # Tells assistant to say bye
 ```
 
+## Use Assistant as your default shell
+
+> **This is not recommended in alpha!**
+
+You sould be able to add the location of `assistant` at the end of `/etc/shells`. You'll then be able to set `Assistant` as your default shell using `chsh`.
+
+```bash
+sudo sh -c 'w=$(which assistant); echo $w >> /etc/shells'
+chsh -s $(which assistant)
+```
+Log out and when you come back, `Assistant` will be your default shell.
 
 ## Credits
 
-Thanks to all the projects which make this possible:
+Thanks to all the projects that make this possible:
 - [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
 - [RASA](https://github.com/RasaHQ/rasa): so Assistant can answer at all
 - [coqui-STT](https://githubb.com/coqui-ai/STT): so you can speak too
