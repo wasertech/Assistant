@@ -138,7 +138,7 @@ To exit the current session, you can type pretty much anything. As long as `Assi
 
 You can also use your voice to talk with assistant and get a vocal response.
 
-You'll need to install [listen](https://gitlab.com/waser-technologies/technologies/stt) and [say](https://gitlab.com/waser-technologies/technologies/say) beforehand.
+You'll need to install [listen](https://gitlab.com/waser-technologies/technologies/listen) and [say](https://gitlab.com/waser-technologies/technologies/say) beforehand.
 
 ```bash
 listen | assistant | say
