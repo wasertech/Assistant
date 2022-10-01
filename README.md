@@ -23,7 +23,7 @@ To install `Assistant` use `pip` from `python3.8`:
 
 ```bash
 pip install assistant
-# or: pip install -U git+https://github.com/wasertech/assistant
+# or: pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
 ```
 
 ## Usage
