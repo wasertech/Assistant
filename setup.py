@@ -14,8 +14,8 @@ except (IOError, OSError):
 version = __version__
 
 required_packages = [
-        'rasa~=3.1.0',
-        'rasa-sdk~=3.1.1',
+        'rasa~=3.2.10',
+        'rasa-sdk~=3.2.2',
         'dmt',
         'xonsh',
     ]
@@ -29,7 +29,7 @@ setuptools.setup(
     description=catchphrase,
     long_description=long_description,
     long_description_content_type='text/markdown',
-    python_requires='>=3.8,<3.9',
+    python_requires='>=3.8,<3.10',
     install_requires=required_packages,
     packages=['assistant', 'assistant.ptk_shell', 'assistant.nlp', 'xontrib'],
     package_dir={'xontrib': 'xontrib'},
@@ -50,7 +50,7 @@ setuptools.setup(
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.8",
         "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
+#        "Programming Language :: Python :: 3.10",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
         "Topic :: Assistant",
