@@ -32,7 +32,7 @@ If those mean are not suitable for you, [send me an email](mailto:danny@waser.te
 
 ### How is Assistant going to use those funds ?
 
-Transparency is important for this project to succed. So will be completly transparent with those funds.
+Transparency is important for this project to succeed. So will be completly transparent with those funds.
 
 Most of them are going to be used to enable talented people to spend more time working to improve Assistant. Rewarding our most active contributors is the best way to keep them engaged in the project and ensure the project's future.
 
