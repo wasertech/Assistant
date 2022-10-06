@@ -8,7 +8,7 @@ Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/twee
 
 ## Requirements
 
-You need `python38` with the following requirements:
+You need `python 3.8` with the following requirements:
 
    - `Python 3.8.13`
       - `prompt-toolkit==2.0.10` # no ptk3 because rasa doesn't support it
