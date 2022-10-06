@@ -43,9 +43,9 @@ setuptools.setup(
     },
     url='https://github.com/waser-technologies/technologies/assistant',
     project_urls={
-        "Documentation": "https://github.com/wasertech/assistant/blob/master/README.md",
-        "Code": "https://github.com/wasertech/assistant",
-        "Issue tracker": "https://github.com/wasertech/assistant/issues",
+        "Documentation": "https://github.com/waser-technologies/technologies/assistant/blob/master/README.md",
+        "Code": "https://github.com/waser-technologies/technologies/assistant",
+        "Issue tracker": "https://github.com/waser-technologies/technologies/assistant/issues",
     },
     classifiers=[
         "Programming Language :: Python :: 3",
