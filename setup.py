@@ -25,7 +25,7 @@ setuptools.setup(
     name='assistant',
     version=version,
     license='MIT',
-    author='Waser Technologies',
+    author='Danny Waser',
     author_email='danny@waser.tech',
     description=catchphrase,
     long_description=long_description,
