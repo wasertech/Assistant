@@ -25,7 +25,7 @@ setuptools.setup(
     name='assistant',
     version=version,
     license='MIT',
-    author='Danny Waser',
+    author='Waser Technologies',
     author_email='danny@waser.tech',
     description=catchphrase,
     long_description=long_description,
@@ -54,9 +54,10 @@ setuptools.setup(
 #        "Programming Language :: Python :: 3.10",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
-        "Topic :: Assistant",
+        "Natural Language :: English",
+        "Natural Language :: French",
         "Topic :: System :: Shells",
-        "Topic :: System :: System Shells",
+        "Programming Language :: Unix Shell",
         "Topic :: Terminals",
     ]
 )
