@@ -28,6 +28,8 @@ With ERC-20, you can leave a message to Assistant. We'll add the most popular ty
 
 > BTC: bc1qfd07dude5r95kgzcjkyujykketuxzlf0xh9n3d
 
+If you prefer to use cash, you can also become a sponsor thru the [GitHub' Sponsor Program](https://github.com/sponsors/wasertech) a recive exclusive rewards.
+
 If those means are not suitable for you, [send me an email](mailto:danny@waser.tech), I'm sure we'll be able to find a way that suits everyone.
 
 ### How is Assistant going to use those funds ?
