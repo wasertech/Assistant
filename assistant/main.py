@@ -520,7 +520,7 @@ def main_assistant(args):
             ## Warning: Input is not to a terminal (fd=0).
             # It's missing tty for prompt_toolkit.
             # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
-            nlp = AgentRasaInterface("/usr/share/assistant/models/NLP/").interpret_nlp_using_server(str(code))
+            nlp = AgentRasaInterface(f"{env.get('ASSISTANT_PATH')}/models/NLP/").interpret_nlp_using_server(str(code))
             if nlp:
                 print(nlp)
                 exit_code = 0

@@ -21,24 +21,21 @@ import colorama
 import math
 
 builtin_dict = {}
-exit_please = ["exit", "quit", ":q", "Q", "q", "exit()", "quit()", "stop", "stop()", "terminate"]
+exit_please = ["exit", "quit", ":q", "Q", "q", "exit()", "quit()", "stop", "stop()", "terminate", "bye", "bye-bye"]
 
 class AssistantShell(PromptToolkitShell):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
         self.parser = AssistantParser()
-        #print("Loading model...")
-        #print("(NOTE, this currently super inefficient and takes quite a while.\n"
-        #      " It could be optimized a lot).")
         self.language = builtins.__xonsh__.env.get('I18N', "en")
         self.kernel_interface = AgentRasaInterface("/share/assistant/models/NLU/{self.language}")
         #self.exec_classifier = ExecutionClassifier()
         self.exec_function = assistant.execer.execute
-        #print("model loaded.")
 
     def pyexec(self, code):
         # Some very dangerous code here.
+        # (tries to) execute python code straight from the user input
         try:
             exec('global __pyexec_global__; __pyexec_global__ = %s' % code)
             global __pyexec_global__
@@ -53,28 +50,13 @@ class AssistantShell(PromptToolkitShell):
             return None
 
     def xexec(self, parsed_code):
-        # Some very dangerous code here.
-        # try:
-        #     execx('global __pyexec_global__; __pyexec_global__ = %s' % code)
-        #     global __xexec_global__
-        #     return f"{__xexec_global__}\n"
-        # except (
-        #     XonshError,
-        #     SyntaxError,
-        #     OverflowError,
-        #     ValueError,
-        #     NameError,
-        #     Exception
-        # ) as error:
         return self.exec_function(parsed_code)
 
     def interpret_command(self, command: str):
         parse = self.parser.parse(command)
         response = None
 
-        #exec_type = self.exec_classifier.classify_string(parse)
         try:
-            #if exec_type.run_through_model: # not a valid shell we need nlp server
             if self.kernel_interface.is_nlp_server_up():
                 if self.kernel_interface.is_action_server_up():
                     upr = self.kernel_interface.interpret_nlp(command).unparse
@@ -89,12 +71,7 @@ class AssistantShell(PromptToolkitShell):
                     else:
                         response = f"[W] Action Server for NLP is down!\n{self.pyexec(command) or self.xexec(parse) or ''}\n"
             else:
-                response = f"Assistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl enable --now rasa.{builtins.__xonsh__.env.get('I18N', 'en')} rasa.actions\nTo enable them.\n{self.pyexec(command) or self.xexec(parse) or ''}"
-            #else: # valid xonsh command
-            #    ef = self.exec_function(parse)
-            #    if not ef.endswith("\n") and command != "clear":
-            #        ef = f"{ef}\n"
-            #    return ef.replace("\n\n", "\n")
+                response = f"Assistant: Both the NLP and the action server are unreachable.\nType:\n\tsystemctl --user enable --now dmt\nOr manually in another shell session using dmt:\n\tdmt --serve\nTo enable them.\n{self.pyexec(command) or self.xexec(parse) or ''}"
         except Exception as e:
             if builtins.__xonsh__.env.get('DEBUG', False):
                 raise e
@@ -112,9 +89,6 @@ class AssistantShell(PromptToolkitShell):
         while not __xonsh__.exit:
             try:
                 line = self.singleline(auto_suggest=auto_suggest)
-                #parse = self.parser.parse(line)
-                #if parse.was_error:
-                #    continue
                 if not line:
                     self.emptyline()
                 elif line in exit_please:
@@ -129,15 +103,8 @@ class AssistantShell(PromptToolkitShell):
                     r = self.interpret_command(line)
                     if r and r != "None":
                         print(r, end='')
-                #if not line:
-                #    self.emptyline()
-                #else:
-                #    line = self.precmd(line)
-                #    self.default(line)
             except (KeyboardInterrupt, SystemExit):
                 self.reset_buffer()
-                #print('Use allowed "exit words" to leave the shell.', file=sys.stderr)
-                #print(exit_please)
             except EOFError:
                 if __xonsh__.env.get("IGNOREEOF"):
                     print('Use allowed "exit words" to leave the shell.', file=sys.stderr)

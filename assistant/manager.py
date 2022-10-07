@@ -320,7 +320,7 @@ def checkIfServiceEnabled(servicePath):
 
 def get_speech_recognition_auth():
 	# check for sr service
-	is_proc = checkIfServiceEnabled(f'{HOME}/.config/systemd/user/default.target.wants/ear.service')
+	is_proc = checkIfServiceEnabled(f'{HOME}/.config/systemd/user/default.target.wants/listen.service')
 	if not is_proc:
 		print("SR Services down -> Manager:Assistant:Export:STT")
 		print("In order to export NLU data to STT, Manager needs access to the mic array.")
