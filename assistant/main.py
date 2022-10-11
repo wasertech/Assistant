@@ -327,7 +327,7 @@ def premain(argv=None):
         print(xonsh_version)
         print(version)
         print()
-        print(f"Copyright (c) {str(date.today().year)}, Danny Waser")
+        print(f"Copyright © {str(date.today().year)}, Danny Waser")
         parser.exit()
     shell_kwargs = {
         "shell_type": args.shell_type,
