@@ -21,7 +21,7 @@ HOME = os.environ.get('HOME')
 USERNAME = os.environ.get('USERNAME', 'root')
 ASSISTANT_PATH = f"{HOME}/.assistant" if USERNAME != "root" else "/usr/share/assistant"
 STT_SETTINGS_PATH = f"{ASSISTANT_PATH}/stt.toml"
-STT_TRAINER_PATH = os.environ.get('STT_TRAINER_PATH', f"{HOME}/.trainer") if USERNAME != "root" else "/usr/share/trainer"
+TRAINER_PATH = os.environ.get('TRAINER_PATH', f"{HOME}/.trainer") if USERNAME != "root" else "/usr/share/trainer"
 STYLE = Style.from_dict(
 	{
 		"window.border": "#FF7600",
@@ -163,11 +163,11 @@ def save_pickle(data, filepath):
 	return
 
 def load_transcribed_intents_examples():
-	ex = load_pickle(f"{STT_TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
+	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
 	return ex
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
-	save_pickle(transcribed_intents_examples, f"{STT_TRAINER_PATH}/STT/helpers/.stt.export.mangment")
+	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
 
 def get_latest_wav(wpd):
 	wav_files = glob.glob(f"{wpd}/*.wav")
@@ -181,7 +181,7 @@ def play_wav(wav_file_path):
 
 def record_wav(txt_to_rec):
 	print(f"{USERNAME}: Record Example -> Manager:Assistant:Export:STT")
-	sr_path = f"{STT_TRAINER_PATH}/STT/extracted/data/Assistant"
+	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
 	_last_modified = os.path.getmtime(sr_path)
 	last_modified = _last_modified
 	set_is_speech_recognition_enabled(True)
@@ -229,7 +229,7 @@ def update_csv(csv_path, audio_path, transcription):
 		fd.close()
 
 def save_transcription(transcription, wav_path, skip=False):
-	sr_path = f"{STT_TRAINER_PATH}/STT/extracted/data/Assistant"
+	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
 	if not skip:
 		update_csv(f"{sr_path}/train-all.csv", wav_path, transcription)
 	# save in pickle
