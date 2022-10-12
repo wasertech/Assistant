@@ -15,10 +15,6 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
 from pydub.playback import play
-
-import assistant
-
-XSH = __xonsh__
  
 STYLE = Style.from_dict(
 	{
@@ -119,7 +115,7 @@ def load_intents():
 	
 	intents_examples = []
 
-	data_path = f"{XSH.env.get('ASSISTANT_PATH')[0]}/data/{XSH.env.get('I18N', 'en')}/NLU"
+	data_path = f"{os.environ.get('ASSISTANT_PATH')[0]}/data/{os.environ.get('I18N', 'en')}/NLU"
 	nlu_path = f"{data_path}/nlu"
 	Path(nlu_path).mkdir(parents=True, exist_ok=True)
 	#print(f"Loading examples from {nlu_path}")
