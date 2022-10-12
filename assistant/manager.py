@@ -15,7 +15,12 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
 from pydub.playback import play
- 
+
+I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
+HOME = os.environ.get('HOME')
+ASSISTANT_PATH = f"{HOME}/.assistant" if USERNAME != "root" else "/usr/share/assistant"
+STT_SETTINGS_PATH = f"{ASSISTANT_PATH}/stt.toml"
+STT_TRAINER_PATH = os.environ.get('STT_TRAINER_PATH', f"{HOME}/.trainer") if USERNAME != "root" else "/usr/share/trainer"
 STYLE = Style.from_dict(
 	{
 		"window.border": "#FF7600",
@@ -85,13 +90,13 @@ def wait_till_ready_to_speak(text: str):
 
 def set_is_speech_recognition_enabled(is_speech_recognition_enabled: bool):
 	fr = open(SETTINGS_PATH, 'r')
-	SETTINGS = toml.load(fr)
+	STT_SETTINGS = toml.load(fr)
 	fr.close()
 
-	SETTINGS['stt']['is_allowed_listening'] = "true" if is_speech_recognition_enabled == True else "false"
+	STT_SETTINGS['stt']['is_allowed'] = "true" if is_speech_recognition_enabled == True else "false"
 
-	fw = open(SETTINGS_PATH, 'w')
-	toml.dump(SETTINGS, fw)
+	fw = open(STT_SETTINGS_PATH, 'w')
+	toml.dump(STT_SETTINGS, fw)
 	fw.close()
 
 def read_yaml(yaml_filepath):
@@ -115,7 +120,7 @@ def load_intents():
 	
 	intents_examples = []
 
-	data_path = f"{os.environ.get('ASSISTANT_PATH')[0]}/data/{os.environ.get('I18N', 'en')}/NLU"
+	data_path = f"{ASSISTANT_PATH}/data/{I18N}/NLU"
 	nlu_path = f"{data_path}/nlu"
 	Path(nlu_path).mkdir(parents=True, exist_ok=True)
 	#print(f"Loading examples from {nlu_path}")
@@ -157,11 +162,11 @@ def save_pickle(data, filepath):
 	return
 
 def load_transcribed_intents_examples():
-	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
+	ex = load_pickle(f"{STT_TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
 	return ex
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
-	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
+	save_pickle(transcribed_intents_examples, f"{STT_TRAINER_PATH}/STT/helpers/.stt.export.mangment")
 
 def get_latest_wav(wpd):
 	wav_files = glob.glob(f"{wpd}/*.wav")
@@ -175,7 +180,7 @@ def play_wav(wav_file_path):
 
 def record_wav(txt_to_rec):
 	print(f"{USERNAME}: Record Example -> Manager:Assistant:Export:STT")
-	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
+	sr_path = f"{STT_TRAINER_PATH}/STT/extracted/data/Assistant"
 	_last_modified = os.path.getmtime(sr_path)
 	last_modified = _last_modified
 	set_is_speech_recognition_enabled(True)
@@ -223,7 +228,7 @@ def update_csv(csv_path, audio_path, transcription):
 		fd.close()
 
 def save_transcription(transcription, wav_path, skip=False):
-	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
+	sr_path = f"{STT_TRAINER_PATH}/STT/extracted/data/Assistant"
 	if not skip:
 		update_csv(f"{sr_path}/train-all.csv", wav_path, transcription)
 	# save in pickle
@@ -306,7 +311,7 @@ def load_settings():
 
 def get_is_speech_recognition_enabled():
 	SETTINGS = load_settings()
-	return True if SETTINGS['stt'].get('is_allowed_listening', "false").lower() == "true" else False
+	return True if SETTINGS['stt'].get('is_allowed', "false").lower() == "true" else False
 
 
 def checkIfServiceEnabled(servicePath):
@@ -322,7 +327,7 @@ def get_speech_recognition_auth():
 		print("In order to export NLU data to STT, Manager needs access to the mic array.")
 		print("Start Speech Recognition Services using:")
 		print("")
-		print("[  systemctl --user enable --now ear  ]")
+		print("[  systemctl --user enable --now listen  ]")
 		print("")
 		return is_proc
 	# check for auth
