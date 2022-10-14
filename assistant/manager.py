@@ -20,7 +20,8 @@ from pydub import AudioSegment
 from pydub.playback import play
 
 try:
-	from listen import mic, utils
+	from listen import mic
+	from listen.STT import utils
 except ImportError as e:
 	explanation="""
 	Install listen using pip:\n
