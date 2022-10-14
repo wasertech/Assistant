@@ -546,7 +546,7 @@ def get_speech_recognition_auth():
 	# check for sr service
 	is_proc = checkIfServiceEnabled(f'{HOME}/.config/systemd/user/default.target.wants/listen.service') or checkIfServiceIsOK()
 	is_service = checkIfServiceIsOK()
-	if not any(is_proc, is_service):
+	if not any([is_proc, is_service]):
 		print("SR Services down -> Manager:Assistant:Export:STT")
 		print("In order to export NLU data to STT, Manager needs access to the mic array.")
 		print("Start Speech Recognition Services using:")
@@ -557,7 +557,7 @@ def get_speech_recognition_auth():
 	# check for auth
 	is_speech_recognition_enabled = get_is_speech_recognition_enabled()
 	# if not auth, last chance
-	if not is_speech_recognition_enabled and any(is_proc, is_service):
+	if not is_speech_recognition_enabled and any([is_proc, is_service]):
 		auth = not yes_no_dialog(
 			"Manager:Assistant:Export:STT ? [Mic]",
 			"Assistant: Would you grant me access to the microphone array?\n\n(?): How the microphone's data is going to be used?\n\n[!]: Your voice will be recorded and stored alongside the transcription.\n{i}: This data is only availible to you. You can use your data however you see fit.\n\n\n{i}: Checkout the ~/.trainer/STT/extracted/data/Assistant directory to see availible data.",
@@ -565,7 +565,7 @@ def get_speech_recognition_auth():
 			no_text="Grant",
 			style=STYLE
 		).run() #the not is there so that deny is the default
-	elif is_speech_recognition_enabled and any(is_proc, is_service):
+	elif is_speech_recognition_enabled and any([is_proc, is_service]):
 		auth = True
 		print("Access Mic Authorized -> Manager:Assistant:Export:STT")
 	else:
