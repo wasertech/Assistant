@@ -257,10 +257,12 @@ def get_nlu_examples():
 								u.startswith("!")
 							]):
 								intents_examples.append(u)
-								matched_entites = re.finditer(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]\([a-zàâçéèêëîïôûùüÿñæœ .-]+\)', u)
-								for matched_entity in matched_entites:# sentence has entity
-								# sentence has entity
-									matched_entity_raw = matched_entites.group()
+								for matched_entity in re.finditer(
+									r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]\([a-zàâçéèêëîïôûùüÿñæœ .-]+\)',
+									u
+								):
+									# sentence has entity
+									matched_entity_raw = matched_entity.group()
 									matched_entity_example = re.findall(r'\(([a-zàâçéèêëîïôûùüÿñæœ .-]+)\)', matched_entity_raw)[0]
 									matched_entity_type = re.findall(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]', matched_entity_raw)[0]
 									save_entity_example(matched_entity_type, matched_entity_example, u)
