@@ -185,29 +185,29 @@ def save_pickle(data, filepath):
 	return
 
 def load_verified_intents_examples():
-	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangment", or_else={})
+	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangement", or_else={})
 	return ex
 
 def get_loaded_entities():
-	en = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangment", or_else={})
+	en = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangement", or_else={})
 	return en
 
 def load_transcribed_intents_examples():
-	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.mangment", or_else={})
+	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.mangement", or_else={})
 	return inex
 
 def load_domains_lm():
-	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.mangment", or_else={})
+	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.mangement", or_else={})
 	return lm
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
-	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
+	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangement")
 
 def set_verified_intents_examples(verified_intents_examples):
-	save_pickle(verified_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangment")
+	save_pickle(verified_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangement")
 
 def set_loaded_entites(loaded_entites):
-	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangment")
+	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangement")
 
 def load_entities():
 	loaded_entites = get_loaded_entities()	
@@ -515,8 +515,7 @@ def export_intents_stt():
 	print(f"Manager:Assistant:Export:STT -> Language Model: {lm_size} sentences ({(1. - data_ratio)*100}%)")
 	print(f"Manager:Assistant:Export:STT -> Test Set: {test_set_size} sentences ({data_ratio*100}%)")
 	print("\n")
-	save_lm(domains_language_model)
-	print(f"Manager:Assistant:Export:STT -> Exported Language Model Data%)")
+	print(f"Manager:Assistant:Export:STT -> Language Model Data Ready for Importation%)")
 	print("\n")
 	print(f"Manager:Assistant:Export:STT -> Recording Test Set%)")
 	print(record_testset(domains_test_set) or "You have successfully recorded your test set -> Manager:Assistant:Export:STT")
@@ -565,7 +564,7 @@ def get_speech_recognition_auth():
 			no_text="Grant",
 			style=STYLE
 		).run() #the not is there so that deny is the default
-	elif is_speech_recognition_enabled and is_proc:
+	elif is_speech_recognition_enabled and any(is_proc, is_service):
 		auth = True
 		print("Access Mic Authorized -> Manager:Assistant:Export:STT")
 	else:

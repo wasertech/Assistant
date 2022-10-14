@@ -14,8 +14,8 @@ except (IOError, OSError):
 version = __version__
 
 required_packages = [
-        'rasa~=3.2.10',
-        'rasa-sdk~=3.2.2',
+        #'rasa~=3.2.10',
+        #'rasa-sdk~=3.2.2',
         'dmt',
         'pygments',
         'xonsh==0.9.21',
