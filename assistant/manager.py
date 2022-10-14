@@ -148,7 +148,7 @@ def set_is_speech_recognition_enabled(is_speech_recognition_enabled: bool):
 	STT_SETTINGS = toml.load(fr)
 	fr.close()
 
-	STT_SETTINGS['stt']['is_allowed'] = "true" if is_speech_recognition_enabled == True else "false"
+	STT_SETTINGS['stt']['is_allowed'] = is_speech_recognition_enabled
 
 	fw = open(STT_SETTINGS_PATH, 'w')
 	toml.dump(STT_SETTINGS, fw)
@@ -532,7 +532,9 @@ def load_settings():
 
 def get_is_speech_recognition_enabled():
 	STT_SETTINGS = load_settings()
-	return True if STT_SETTINGS['stt'].get('is_allowed', "false").lower() == "true" else False
+	if STT_SETTINGS.get('stt', False):
+		return STT_SETTINGS['stt'].get('is_allowed', False)
+	return False
 
 def checkIfServiceEnabled(servicePath):
 	if os.path.isfile(servicePath):
