@@ -36,7 +36,8 @@ I18N, L10N = utils.I18N, utils.L10N
 HOME = os.environ.get('HOME')
 USERNAME = utils.USERNAME
 ASSISTANT_PATH = utils.ASSISTANT_PATH
-STT_SETTINGS_PATH = utils.get_config_or_default()
+STT_SETTINGS_PATH = utils.CONFIG_PATH 
+STT_SETTINGS = utils.get_config_or_default()
 TRAINER_PATH = os.environ.get('TRAINER_PATH', f"{HOME}/.trainer") if USERNAME != "root" else "/usr/share/trainer"
 STYLE = Style.from_dict(
 	{
