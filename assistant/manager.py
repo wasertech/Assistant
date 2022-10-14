@@ -6,6 +6,9 @@ import toml
 import csv
 import subprocess #psutil
 import time
+import re
+import random
+import requests
 
 from pathlib import Path
 from halo import Halo
@@ -16,11 +19,23 @@ from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
 from pydub.playback import play
 
-I18N, L10N = (x for x in os.environ.get('LANG', "en_EN.UTF-8").split(".")[0].split("_"))
+try:
+	from listen import mic, utils
+except ImportError as e:
+	explanation="""
+	Install listen using pip:\n
+	pip install git+https://gitlab.com/waser-technologies/technologies/pyaudio.git git+https://gitlab.com/waser-technologies/technologies/listen.git\n
+	And start the server and wait for the models to load.
+	python -m listen.STT.as_service
+	You can now retry once you have given access to your microphone.
+	"""
+	raise ImportError(explanation)
+
+I18N, L10N = utils.I18N, utils.L10N
 HOME = os.environ.get('HOME')
-USERNAME = os.environ.get('USERNAME', 'root')
-ASSISTANT_PATH = f"{HOME}/.assistant" if USERNAME != "root" else "/usr/share/assistant"
-STT_SETTINGS_PATH = f"{ASSISTANT_PATH}/stt.toml"
+USERNAME = utils.USERNAME
+ASSISTANT_PATH = utils.ASSISTANT_PATH
+STT_SETTINGS_PATH = utils.get_config_or_default()
 TRAINER_PATH = os.environ.get('TRAINER_PATH', f"{HOME}/.trainer") if USERNAME != "root" else "/usr/share/trainer"
 STYLE = Style.from_dict(
 	{
@@ -69,6 +84,43 @@ def wait_till_ready_to_speak(text: str):
 	print(f"{USERNAME}: {v if v else 'Quit -> Manager:Assistant:Export:STT'}")
 	return v
 
+
+def is_sentence_admissible_for_stt_training(sentence: str):
+	explanation = """
+	Explanation:\n
+	Determine if the below sentence can be used for training.\n
+	Conditions for rejecting this sentence:\n
+		-	[] Ortograph is incorrect\n
+		-	[] Grammar is incorrect\n
+		-	[] Syntax is incorrect\n
+		-	[] You fear this sentence will hinder training results\n
+		-	[] This sentence does not meet the requirements to be used for training\n
+		If one of those is true, reject this sentence.\n
+	Conditions for this sentence to be used for training:\n
+		-	[] Must not meet any condition to be rejectable\n
+		-	[] Must be pronounceable\n
+		-	[] You agree it could be used either:\n
+				-	in written form in the language model,\n
+				-	or as a transcription of speech in the test set\n
+			\n
+		All of the below condition must be true for this sentence to be admissible for training.\n
+		Otherwise reject the sentence.
+	"""
+	v = radiolist_dialog(
+		values=[
+			("reject", "Flag for rejection"),
+			("accept", "Accept for training"),
+		],
+		title="Manager:Assistant:Export:STT",
+		text=f"Sentence: {sentence}\n{explanation}",
+		cancel_text="Quit",
+		ok_text="Confirm",
+		style=STYLE
+	).run()
+	print(f"{USERNAME}: {v if v else 'Quit -> Manager:Assistant:Export:STT'}")
+
+	return v
+
 # def export_history_stt():
 # 	history = load_history()
 # 	for c in history:
@@ -90,7 +142,7 @@ def wait_till_ready_to_speak(text: str):
 # 						return
 
 def set_is_speech_recognition_enabled(is_speech_recognition_enabled: bool):
-	fr = open(SETTINGS_PATH, 'r')
+	fr = open(STT_SETTINGS_PATH, 'r')
 	STT_SETTINGS = toml.load(fr)
 	fr.close()
 
@@ -117,36 +169,6 @@ def get_nlu_or_none(filepath):
 			return n
 	return None
 
-def load_intents():
-	
-	intents_examples = []
-
-	data_path = f"{ASSISTANT_PATH}/data/{I18N}/NLU"
-	nlu_path = f"{data_path}/nlu"
-	Path(nlu_path).mkdir(parents=True, exist_ok=True)
-	#print(f"Loading examples from {nlu_path}")
-	
-	nlu_files = glob.glob(nlu_path + "/*/*.yml", recursive=True)
-
-	#print(f"Found {str( len( nlu_files ) )} YAML files")
-
-	for f in nlu_files:
-		nlu = get_nlu_or_none(f)
-		if nlu:
-			for i in nlu:
-				e = i.get('examples', None)
-				if e:
-					_e = e.replace("- ", ",")
-					_e = _e.replace("\n", "")
-					_e = _e.split(",")
-					if _e:
-						for u in _e:
-							if not u.startswith(":") or not u.startswith("/") or not u.startswith(".") or not u.startswith("?") or not u.startswith("!"):
-								intents_examples.append(u)
-
-	return intents_examples
-
-
 def load_pickle(filepath, or_else=None):
 	if os.path.isfile(filepath):
 		with open(filepath, 'rb') as f:
@@ -162,18 +184,118 @@ def save_pickle(data, filepath):
 		f.close()
 	return
 
-def load_transcribed_intents_examples():
-	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment", or_else={})
+def load_verified_intents_examples():
+	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangment", or_else={})
 	return ex
+
+def get_loaded_entities():
+	en = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangment", or_else={})
+	return en
+
+def load_transcribed_intents_examples():
+	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.mangment", or_else={})
+	return inex
+
+def load_domains_lm():
+	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.mangment", or_else={})
+	return lm
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
 	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangment")
+
+def set_verified_intents_examples(verified_intents_examples):
+	save_pickle(verified_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangment")
+
+def set_loaded_entites(loaded_entites):
+	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangment")
+
+def load_entities():
+	loaded_entites = get_loaded_entities()	
+	return loaded_entites
+
+def save_entity_example(entity_type, entity_example, context):
+	loaded_entites = get_loaded_entities()
+	loaded_entity_type = loaded_entites.get(entity_type, {})
+	loaded_entity_examples = loaded_entity_type.get('examples', [])
+	loaded_entity_context = loaded_entity_type.get('context', [])
+	
+	if context not in loaded_entity_context:
+		if not loaded_entity_type:
+			loaded_entites[entity_type] = {}
+		if not loaded_entity_examples:
+			loaded_entites[entity_type]['examples'] = []
+		loaded_entites[entity_type]['examples'].append(entity_example)
+		if not loaded_entity_context:
+			loaded_entites[entity_type]['context'] = []
+		loaded_entites[entity_type]['context'].append(context)
+	set_loaded_entites(loaded_entites)
+
+def get_nlu_examples():
+	intents_examples = []
+	data_path = f"{ASSISTANT_PATH}/data/{I18N}/NLU"
+	nlu_path = f"{data_path}/nlu"
+	Path(nlu_path).mkdir(parents=True, exist_ok=True)
+	nlu_files = glob.glob(nlu_path + "/*/*.yml", recursive=True)
+	for f in nlu_files:
+		nlu = get_nlu_or_none(f)
+		if nlu:
+			for i in nlu:
+				e = i.get('examples', None)
+				if e:
+					_e = e.replace("- ", ",")
+					_e = _e.replace("\n", "")
+					_e = _e.split(",")
+					if _e:
+						for u in _e:
+							if not any([
+								u.startswith(":"),
+								u.startswith("/"),
+								u.startswith("."),
+								u.startswith("?"),
+								u.startswith("!")
+							]):
+								intents_examples.append(u)
+								matched_entites = re.finditer(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]\([a-zàâçéèêëîïôûùüÿñæœ .-]+\)', u)
+								for matched_entity in matched_entites:# sentence has entity
+								# sentence has entity
+									matched_entity_raw = matched_entites.group()
+									matched_entity_example = re.findall(r'\(([a-zàâçéèêëîïôûùüÿñæœ .-]+)\)', matched_entity_raw)[0]
+									matched_entity_type = re.findall(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]', matched_entity_raw)[0]
+									save_entity_example(matched_entity_type, matched_entity_example, u)
+								
+	return intents_examples
+
+def load_intent_and_entites():
+	intents_examples = get_nlu_examples()
+	entities = load_entities()
+	return intents_examples, entities
+
+def expanded_intents_examples():
+	intents_examples, entities = load_intent_and_entites()
+
+	expanded_intents_examples = intents_examples
+	
+	for entity_type, entity_dict in entities:
+		entity_context = entity_dict.get('context', [])
+		entity_examples = entity_dict.get('examples', [])
+		for context in entity_context:
+			_context = []
+			for entity_example in entity_examples:
+				_c = context.replace(f"[{entity_example}]({entity_type})", entity_example)
+				if _c not in _context:
+					_context.append(_c)
+			if _context not in expanded_intents_examples:
+				expanded_intents_examples.extend(context)
+	
+	return expanded_intents_examples
+
+def load_intents():
+	return expanded_intents_examples()
 
 def get_latest_wav(wpd):
 	wav_files = glob.glob(f"{wpd}/*.wav")
 	latest_wav_file = max(wav_files, key=os.path.getctime)
 	return latest_wav_file
-
 
 def play_wav(wav_file_path):
 	_wav = AudioSegment.from_wav(file=wav_file_path)
@@ -185,10 +307,11 @@ def record_wav(txt_to_rec):
 	_last_modified = os.path.getmtime(sr_path)
 	last_modified = _last_modified
 	set_is_speech_recognition_enabled(True)
-	print("Loading Models -> Manager:Assistant:Export:STT")
-	time.sleep(1.5)
+	print("Start Listening -> Manager:Assistant:Export:STT")
+	source = mic.Microphone(save_wav=sr_path)
 	print("\n")
 	print(f"Say: '{txt_to_rec}' now.")
+	transcription = source.transcribe()
 	while last_modified == _last_modified:
 		last_modified = os.path.getmtime(sr_path)
 	set_is_speech_recognition_enabled(False)
@@ -231,11 +354,17 @@ def update_csv(csv_path, audio_path, transcription):
 def save_transcription(transcription, wav_path, skip=False):
 	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
 	if not skip:
-		update_csv(f"{sr_path}/train-all.csv", wav_path, transcription)
+		update_csv(f"{sr_path}/train_test.csv", wav_path, transcription)
 	# save in pickle
 	transcribed_intents_examples = load_transcribed_intents_examples()
 	transcribed_intents_examples[f'{transcription}'] = wav_path
 	set_transcribed_intents_examples(transcribed_intents_examples)
+
+def save_verification(transcript, reject=False):
+	accepted = not reject
+	verified_intents_examples = load_verified_intents_examples()
+	verified_intents_examples[f'{transcript}'] = accepted
+	set_verified_intents_examples(verified_intents_examples)
 
 def _format_for_training(s: str):
 	s = s.lower()
@@ -260,84 +389,178 @@ def _format_for_training(s: str):
 
 	return s
 
-def export_intents_stt():
-	print("Manager:Assistant:Export:STT -> Exporting intents")
+def verify_intents_examples():
+	intent = load_intents()
 
-	intents = load_intents()
-
-	transcribed_intents_examples = load_transcribed_intents_examples()
+	verified_intents_examples = load_verified_intents_examples()
 
 	for i in intents:
 		i = _format_for_training(i)
-		if len(i) >= 2 and transcribed_intents_examples.get(i, False) == False:
+		if len(i) >= 2 and verified_intents_examples.get(i, False) == False:
 			print(f"Manager:Assistant:Export:STT ? \'{i}\'")
-			kp = wait_till_ready_to_speak(i)
+			kp = is_sentence_admissible_for_stt_training(i)
 			if kp:
 				c = str(kp)
-				if c == 'rec':
-					while c == 'rec':
-						w = record_wav(i)
-						c = 'play'
-						while c == 'play':
-							if c == 'play':
-								play_wav(w)
-							c = is_speech_correct(w, i)
-						if c == 'rec': # if user wants to discard recorded audio and record again
-							os.remove(w)
-							print(f"WavAudio Removed -> Manager:Assistant:Export:STT")
-					if c == 'accept':
-						save_transcription(i, w)
-						print(f"Transcript Saved -> Manager:Assistant:Export:STT")
-				elif c == 'next':
-					print(f"{USERNAME}: Skip Example -> Manager:Assistant:Export:STT")
-					save_transcription(i, "Skipped", skip=True)
+				if c == 'accept':
+					save_verification(i)
+					print(f"Transcript Saved -> Manager:Assistant:Export:STT")
+				elif c == 'reject':
+					save_verification(i, reject=True)
+					print(f"{USERNAME}: Reject Sentence -> Manager:Assistant:Export:STT")
 				else:
 					return "Interpution -> Manager:Assistant:Export:STT"
 			else:
 				return "Interpution -> Manager:Assistant:Export:STT"
 		elif not i:
 			pass #print(f"Manager:Assistant:Export:STT -> intent is invalid because null ")
-		elif transcribed_intents_examples.get(i, False) != False:
-			print(f"Manager:Assistant:Export:STT -> \'{i}\' is already transcribed ")
+		elif verified_intents_examples.get(i, False) != False:
+			print(f"Manager:Assistant:Export:STT -> \'{i}\' is already verified ")
 		else:
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is invalid because too short ")
+	
+	return load_verified_intents_examples()
+
+def load_expanded_intents_examples():
+	vie = verify_intents_examples()
+	print("Manager:Assistant:Export:STT -> NLU Data Report")
+	v, r = 0
+	for k, d in vie:
+		if d:
+			v+=1
+		else:
+			r+=1
+	r = float( v / r + v )
+	print(f"Manager:Assistant:Export:STT -> Validated {v} ({r}%) sentences from NLU data")
+	return vie
+
+def get_testset_size(test_set):
+	return len(test_set)
+
+def get_lm_size(lm):
+	return len(lm)
+
+def get_dataset_statistic(test_set, lm):
+	_ts = get_testset_size(test_set)
+	_lm = get_lm_size(lm)
+	_sum = _ts + _lm
+	return _ts, _lm, _sum, float(_t/_sum)
+
+def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
+	ts_size, lm_size, _total, _ratio = get_dataset_statistic(test_set, lm)
+	if _total < min_unit:
+		return min_unit - _total
+	elif _ratio < max_percent:
+		return max_percent - _ratio
+	else:
+		return True
+
+def add_to_test_set(test_set):
+	return test_set.append()
+
+def add_random_sentence_to_test_set(lm, test_set):
+	i = random.choice(range( get_lm_size(lm) - 1 ))
+	from_lm_to_ts = lm.pop(i)
+	test_set = add_to_test_set(from_lm_to_ts)
+	return lm, test_set
+
+def split_stt_data():
+	domains_language_model = load_domains_lm()
+
+	domains_test_set = load_transcribed_intents_examples()
+	
+	#TODO: pick one random example per intent instead
+	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
+		domains_language_model, domains_test_set = add_random_sentence_to_test_set(domains_language_model, domains_test_set)
+	
+	return domains_language_model, domains_test_set
+
+def record_testset(domains_test_set):
+	for sentence_to_record in domains_test_set:
+		kp = wait_till_ready_to_speak(sentence_to_record)
+		if kp:
+			c = str(kp)
+			if c == 'rec':
+				while c == 'rec':
+					w = record_wav(sentence_to_record)
+					c = 'play'
+					while c == 'play':
+						if c == 'play':
+							play_wav(w)
+						c = is_speech_correct(w, sentence_to_record)
+					if c == 'rec': # if user wants to discard recorded audio and record again
+						os.remove(w)
+						print(f"WavAudio Removed -> Manager:Assistant:Export:STT")
+				if c == 'accept':
+						save_transcription(sentence_to_record, w)
+						print(f"Transcript Saved -> Manager:Assistant:Export:STT")
+			elif c == 'next':
+				print(f"{USERNAME}: Skip Example -> Manager:Assistant:Export:STT")
+				save_transcription(sentence_to_record, "Skipped", skip=True)
+			else:
+				return "Interpution -> Manager:Assistant:Export:STT"
+		else:
+			return "Interpution -> Manager:Assistant:Export:STT"
+
+def export_intents_stt():
+	print("Manager:Assistant:Export:STT -> Exporting intents")
+
+	print("Manager:Assistant:Export:STT -> Preparing data")
+
+	intent_examples = load_expanded_intents_examples()
+	
+	domains_language_model, domains_test_set = split_stt_data()
+
+	test_set_size, lm_size, total_data, data_ratio = get_dataset_statistic(domains_test_set, domains_language_model)
+
+	print(f"Manager:Assistant:Export:STT -> Language Model: {lm_size} sentences ({(1. - data_ratio)*100}%)")
+	print(f"Manager:Assistant:Export:STT -> Test Set: {test_set_size} sentences ({data_ratio*100}%)")
+	print("\n")
+	save_lm(domains_language_model)
+	print(f"Manager:Assistant:Export:STT -> Exported Language Model Data%)")
+	print("\n")
+	print(f"Manager:Assistant:Export:STT -> Recording Test Set%)")
+	print(record_testset(domains_test_set) or "You have successfully recorded your test set -> Manager:Assistant:Export:STT")
 
 	return "Achieved -> Manager:Assistant:Export:STT"
 
 def load_settings():
-	with open(SETTINGS_PATH, 'r') as f:
-		SETTINGS = toml.load(f)
+	with open(STT_SETTINGS_PATH, 'r') as f:
+		STT_SETTINGS = toml.load(f)
 		f.close()
-		return SETTINGS
+		return STT_SETTINGS
 
 def get_is_speech_recognition_enabled():
-	SETTINGS = load_settings()
-	return True if SETTINGS['stt'].get('is_allowed', "false").lower() == "true" else False
-
+	STT_SETTINGS = load_settings()
+	return True if STT_SETTINGS['stt'].get('is_allowed', "false").lower() == "true" else False
 
 def checkIfServiceEnabled(servicePath):
 	if os.path.isfile(servicePath):
 		return True
 	return False
 
+def checkIfServiceIsOK(host="localhost", port="5063"):
+	r = requests.get(f'http://{host}:{port}')
+	return r.ok
+
 def get_speech_recognition_auth():
 	# check for sr service
-	is_proc = checkIfServiceEnabled(f'{HOME}/.config/systemd/user/default.target.wants/listen.service')
-	if not is_proc:
+	is_proc = checkIfServiceEnabled(f'{HOME}/.config/systemd/user/default.target.wants/listen.service') or checkIfServiceIsOK()
+	is_service = checkIfServiceIsOK()
+	if not any(is_proc, is_service):
 		print("SR Services down -> Manager:Assistant:Export:STT")
 		print("In order to export NLU data to STT, Manager needs access to the mic array.")
 		print("Start Speech Recognition Services using:")
 		print("")
 		print("[  systemctl --user enable --now listen  ]")
 		print("")
-		return is_proc
+		return any(is_proc, is_service)
 	# check for auth
 	is_speech_recognition_enabled = get_is_speech_recognition_enabled()
 	# if not auth, last chance
-	if not is_speech_recognition_enabled and is_proc:
+	if not is_speech_recognition_enabled and any(is_proc, is_service):
 		auth = not yes_no_dialog(
 			"Manager:Assistant:Export:STT ? [Mic]",
-			"Assistant: Would you grant me access to the microphone array?\n\n(?): How the microphone's data is going to be used?\n\n[!]: Your voice is been recorded and stored alongside the transcription.\n{i}: This data is only availible to you. You can use your data however you see fit.\n\n\n{i}: Checkout the ~/.trainer/STT/extracted/data/Assistant directory to see availible data.",
+			"Assistant: Would you grant me access to the microphone array?\n\n(?): How the microphone's data is going to be used?\n\n[!]: Your voice will be recorded and stored alongside the transcription.\n{i}: This data is only availible to you. You can use your data however you see fit.\n\n\n{i}: Checkout the ~/.trainer/STT/extracted/data/Assistant directory to see availible data.",
 			yes_text="Deny",
 			no_text="Grant",
 			style=STYLE
@@ -364,7 +587,6 @@ def export_nlu_stt():
 		print("Interuption -> Manager:Assistant:Export:STT")
 		return
 
-	#export_history_stt()
 	print(export_intents_stt())
 
 def main(ARGS):
