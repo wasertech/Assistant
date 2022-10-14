@@ -18,7 +18,7 @@ required_packages = [
         #'rasa-sdk~=3.2.2',
         'dmt',
         'pygments',
-        'xonsh==0.9.21',
+        'xonsh',
     ]
 
 setuptools.setup(
