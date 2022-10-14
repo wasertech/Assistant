@@ -181,7 +181,7 @@ def load_pickle(filepath, or_else=None):
 	return or_else
 
 def save_pickle(data, filepath):
-	with open(filepath, 'wb') as f:
+	with open(filepath, 'wb', ) as f:
 		pickle.dump(data, f)
 		f.close()
 	return
@@ -272,7 +272,7 @@ def get_nlu_examples():
 def load_intent_and_entites():
 	intents_examples = get_nlu_examples()
 	entities = load_entities()
-	return intents_examples, entities
+	return (intents_examples, entities)
 
 def expanded_intents_examples():
 	intents_examples, entities = load_intent_and_entites()
