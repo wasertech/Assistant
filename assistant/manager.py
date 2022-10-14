@@ -277,6 +277,8 @@ def load_intent_and_entites():
 def expanded_intents_examples():
 	intents_examples, entities = load_intent_and_entites()
 
+	print(entities)
+
 	expanded_intents_examples = intents_examples
 	
 	for entity_type, entity_dict in entities:
@@ -394,7 +396,7 @@ def _format_for_training(s: str):
 	return s
 
 def verify_intents_examples():
-	intent = load_intents()
+	intents = load_intents()
 
 	verified_intents_examples = load_verified_intents_examples()
 
