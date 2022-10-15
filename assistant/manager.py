@@ -415,10 +415,12 @@ def verify_intents_examples():
 				return "Interpution -> Manager:Assistant:Export:STT"
 		elif not i:
 			pass #print(f"Manager:Assistant:Export:STT -> intent is invalid because null ")
-		elif verified_intents_examples.get(i, False) != False:
+		elif verified_intents_examples.get(i, None) != None:
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is already verified ")
 		else:
+			save_verification(i, reject=True)
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is invalid because too short ")
+
 	
 	return load_verified_intents_examples()
 
