@@ -90,7 +90,7 @@ def wait_till_ready_to_speak(text: str):
 def is_sentence_admissible_for_stt_training(sentence: str):
 	explanation = """
 Explanation:
-    Determine if the below sentence can be used for training.
+    Determine if the above sentence can be used for training.
     Conditions for rejecting this sentence:
     -    [] Ortograph is incorrect
     -    [] Grammar is incorrect
@@ -104,7 +104,7 @@ Explanation:
     -    [] You agree it could be used either:
             -    in written form in the language model,
             -    or as a transcription of speech in the test set
-    All of the below condition must be true for this sentence to be admissible for training.
+    All of the above condition must be true for this sentence to be admissible for training.
     Otherwise reject the sentence."""
 	v = radiolist_dialog(
 		values=[
