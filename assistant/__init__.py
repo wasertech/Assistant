@@ -1,6 +1,6 @@
 #from xonsh.main import setup
 
-__version__="0.3.6a"
+__version__="0.3.7a"
 
 #setup()
 
