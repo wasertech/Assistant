@@ -429,7 +429,7 @@ def verify_intents_examples():
 def load_expanded_intents_examples():
 	vie = verify_intents_examples()
 	print("Manager:Assistant:Export:STT -> NLU Data Report")
-	v, r = 0
+	v, r = 0, 0
 	for k, d in vie:
 		if d:
 			v+=1
