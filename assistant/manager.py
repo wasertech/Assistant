@@ -398,7 +398,7 @@ def verify_intents_examples():
 
 	for i in intents:
 		i = _format_for_training(i)
-		if len(i) >= 2 and verified_intents_examples.get(i, None) != None:
+		if len(i) >= 2 and verified_intents_examples.get(i, None) == None:
 			print(f"Manager:Assistant:Export:STT ? \'{i}\'")
 			kp = is_sentence_admissible_for_stt_training(i)
 			if kp:
