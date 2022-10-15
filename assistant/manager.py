@@ -277,11 +277,11 @@ def load_intent_and_entites():
 def expanded_intents_examples():
 	intents_examples, entities = load_intent_and_entites()
 
-	print(entities)
+	print(entities.keys())
 
 	expanded_intents_examples = intents_examples
 	
-	for entity_type, entity_dict in entities:
+	for entity_type, entity_dict in entities.items():
 		entity_context = entity_dict.get('context', [])
 		entity_examples = entity_dict.get('examples', [])
 		for context in entity_context:
