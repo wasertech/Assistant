@@ -263,8 +263,8 @@ def get_nlu_examples():
 								):
 									# sentence has entity
 									matched_entity_raw = matched_entity.group()
-									matched_entity_example = re.findall(r'\(([a-zàâçéèêëîïôûùüÿñæœ .-]+)\)', matched_entity_raw)[0]
-									matched_entity_type = re.findall(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]', matched_entity_raw)[0]
+									matched_entity_type = re.findall(r'\(([a-zàâçéèêëîïôûùüÿñæœ .-]+)\)', matched_entity_raw)[0]
+									matched_entity_example = re.findall(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]', matched_entity_raw)[0]
 									save_entity_example(matched_entity_type, matched_entity_example, u)
 								
 	return intents_examples
