@@ -89,32 +89,30 @@ def wait_till_ready_to_speak(text: str):
 
 def is_sentence_admissible_for_stt_training(sentence: str):
 	explanation = """
-	Explanation:\n
-	Determine if the below sentence can be used for training.\n
-	Conditions for rejecting this sentence:\n
-		-	[] Ortograph is incorrect\n
-		-	[] Grammar is incorrect\n
-		-	[] Syntax is incorrect\n
-		-	[] You fear this sentence will hinder training results\n
-		-	[] This sentence does not meet the requirements to be used for training\n
-		If one of those is true, reject this sentence.\n
-	Conditions for this sentence to be used for training:\n
-		-	[] Must not meet any condition to be rejectable\n
-		-	[] Must be pronounceable\n
-		-	[] You agree it could be used either:\n
-				-	in written form in the language model,\n
-				-	or as a transcription of speech in the test set\n
-			\n
-		All of the below condition must be true for this sentence to be admissible for training.\n
-		Otherwise reject the sentence.
-	"""
+	Explanation:
+	Determine if the below sentence can be used for training.
+	Conditions for rejecting this sentence:
+		-	[] Ortograph is incorrect
+		-	[] Grammar is incorrect
+		-	[] Syntax is incorrect
+		-	[] You fear this sentence will hinder training results
+		-	[] This sentence does not meet the requirements to be used for training
+		If one of those is true, reject this sentence.
+	Conditions for this sentence to be used for training:
+		-	[] Must not meet any condition to be rejectable
+		-	[] Must be pronounceable
+		-	[] You agree it could be used either:
+				-	in written form in the language model,
+				-	or as a transcription of speech in the test set
+		All of the below condition must be true for this sentence to be admissible for training.
+		Otherwise reject the sentence."""
 	v = radiolist_dialog(
 		values=[
 			("reject", "Flag for rejection"),
 			("accept", "Accept for training"),
 		],
 		title="Manager:Assistant:Export:STT",
-		text=f"Sentence: {sentence}\n{explanation}",
+		text=f"Sentence: {sentence} {explanation}",
 		cancel_text="Quit",
 		ok_text="Confirm",
 		style=STYLE
@@ -277,8 +275,6 @@ def load_intent_and_entites():
 def expanded_intents_examples():
 	intents_examples, entities = load_intent_and_entites()
 
-	print(entities.keys())
-
 	expanded_intents_examples = intents_examples
 	
 	for entity_type, entity_dict in entities.items():
@@ -430,7 +426,7 @@ def load_expanded_intents_examples():
 	vie = verify_intents_examples()
 	print("Manager:Assistant:Export:STT -> NLU Data Report")
 	v, r = 0, 0
-	for k, d in vie:
+	for k, d in vie.items():
 		if d:
 			v+=1
 		else:
