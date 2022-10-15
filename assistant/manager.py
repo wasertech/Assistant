@@ -230,7 +230,7 @@ def save_entity_example(entity_type, entity_example, context):
 		if not loaded_entity_context:
 			loaded_entites[entity_type]['context'] = []
 		loaded_entites[entity_type]['context'].append(context)
-	set_loaded_entites(loaded_entites)
+		set_loaded_entites(loaded_entites)
 
 def get_nlu_examples():
 	intents_examples = []
@@ -263,8 +263,8 @@ def get_nlu_examples():
 								):
 									# sentence has entity
 									matched_entity_raw = matched_entity.group()
-									matched_entity_type = re.findall(r'\(([a-zàâçéèêëîïôûùüÿñæœ .-]+)\)', matched_entity_raw)[0]
-									matched_entity_example = re.findall(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-]+)\]', matched_entity_raw)[0]
+									matched_entity_type = re.findall(r'\(([a-zàâçéèêëîïôûùüÿñæœ .-_]+)\)', matched_entity_raw)[0]
+									matched_entity_example = re.findall(r'\[([a-zàâçéèêëîïôûùüÿñæœ .-_]+)\]', matched_entity_raw)[0]
 									save_entity_example(matched_entity_type, matched_entity_example, u)
 								
 	return intents_examples
