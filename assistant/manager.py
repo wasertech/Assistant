@@ -425,7 +425,7 @@ def verify_intents_examples():
 def load_expanded_intents_examples():
 	vie = verify_intents_examples()
 	if type(vie) == str:
-		raise Exception(vie) #User exited from recording
+		raise Exception(vie) #User exited the manager
 	elif type(vie) != dict:
 		raise Exception(f"Verified Intent: {vie}") # We have not recieved a complete list of verify intents examples
 	
