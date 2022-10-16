@@ -554,7 +554,7 @@ def load_expanded_intents_examples():
 	return vie
 
 def get_testset_size(test_set):
-	return len(test_set.keys())
+	return len(test_set)
 
 def get_lm_size(lm):
 	return len(lm)
