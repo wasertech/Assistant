@@ -280,9 +280,9 @@ def export_verified_intent_examples_to_toml(answers_path):
 					'true': 1 if vote == True else 0,
 					'false': 1 if vote == False else 0
 				}
-
+	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git switch develop")
 	save_toml(answers, answers_path)
-	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git switch develop; git add reviews.toml; git commit -m '{USERNAME} has voted' ")
+	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git add reviews.toml; git commit -m '{USERNAME} has voted' ")
 
 def create_pull_request(local_git_repo_path):
 	source = "wasertech/verified_sentences_stt"
