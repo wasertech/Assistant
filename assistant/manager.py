@@ -655,7 +655,7 @@ def add_random_sentence_to_test_set(sentence_pool, lm, test_set):
 	return (lm, test_set)
 
 def split_stt_data(data):
-	print({data=})
+	print("{data=}")
 
 	domains_language_model = load_domains_lm()
 
