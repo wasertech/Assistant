@@ -135,7 +135,7 @@ def user_wants_verified_from_answers():
 def user_wants_to_share_reviews():
 	return not yes_no_dialog(
 			"Manager:Assistant:Export:STT ? Data Export",
-			"Assistant: Do you want to share the sentences you verified to our repo?\n\n{i}: It can make it easier next time.\n   : Exporting your data is a good idea to spend less time validating sentences.\n\n\n{i}: Checkout the ~/.trainer/helpers/data/answers.toml directory to see availible data.",
+			"Assistant: Do you want to share the sentences you verified to our repo?\n\n{i}: It can make it easier next time.\n   : Exporting your data is a good idea to spend less time validating sentences.\n\n\n<a>: https://github.com/wasertech/verified_sentences_stt/pulls",
 			yes_text="No, don't share my work",
 			no_text="Yes, please make it easier next time",
 			style=STYLE
@@ -293,7 +293,7 @@ def create_pull_request(local_git_repo_path):
 	# pr = repo.create_pull(title=f"{USERNAME} has valided new sentences.", body=body, head="develop", base="main")
 	# return pr
 	title = f"{USERNAME} has valided new sentences."
-	os.system(f"cd {local_git_repo_path} && gh pr create --title '{title}' --body '{body}' --repo '{source}'")
+	os.system(f"cd {local_git_repo_path} && gh pr create --title '{title}' --body '{body}' ")
 
 def gh_auth_login():
 	return os.system("gh auth login")
