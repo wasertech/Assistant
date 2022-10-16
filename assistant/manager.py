@@ -584,7 +584,7 @@ def split_stt_data(data):
 	assert ld > 10, "Less than 10 sentences were found to export."
 	assert ld > 100, "Less than 100 sentences were found to export."
 
-	k = 0.1 * ld
+	k = int(0.1 * ld)
 
 	domains_test_set.extend(random.choices(data, k=k))
 
