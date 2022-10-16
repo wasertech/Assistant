@@ -635,7 +635,7 @@ def get_dataset_statistic(test_set, lm):
 
 def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
 	ts_size, lm_size, _total, _ratio = get_dataset_statistic(test_set, lm)
-	print(f"Assistant: You have a test set of size {ts_size} and a language model of size {lm_size} ({round(_ratio*100, ndigits=2)}%)")
+	#print(f"Assistant: You have a test set of size {ts_size} and a language model of size {lm_size} ({round(_ratio*100, ndigits=2)}%)")
 	if _total < min_unit:
 		return min_unit - _total
 	elif _ratio < max_percent:
@@ -666,11 +666,11 @@ def split_stt_data(data):
 	print(f"{domains_test_set=}")
 	
 	#TODO: pick one random example per intent instead
-	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
-		domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
+	#while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
+	#	domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
 	
 	print(f"{domains_language_model=}")
-	print(f"{domains_language_model=}")
+	print(f"{domains_test_set=}")
 
 	return (domains_language_model, domains_test_set)
 
