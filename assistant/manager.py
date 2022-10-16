@@ -665,9 +665,9 @@ def split_stt_data(data):
 
 	print(f"{domains_test_set=}")
 	
-	#TODO: pick one random example per intent instead
-	#while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
-	#	domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
+	TODO: pick one random example per intent instead
+	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
+		domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
 	
 	print(f"{domains_language_model=}")
 	print(f"{domains_test_set=}")
@@ -708,7 +708,13 @@ def export_intents_stt():
 
 	intent_examples = load_expanded_intents_examples()
 	
-	domains_language_model, domains_test_set = split_stt_data(list(intent_examples))
+	data = []
+	
+	for x, d in intent_examples:
+		if d == True:
+			data.append(x)
+	
+	domains_language_model, domains_test_set = split_stt_data(data)
 
 	test_set_size, lm_size, total_data, data_ratio = get_dataset_statistic(domains_test_set, domains_language_model)
 
