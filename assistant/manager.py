@@ -601,7 +601,7 @@ def load_expanded_intents_examples():
 		else:
 			t+=1
 	r = float( v / (t + v) )
-	print(f"Manager:Assistant:Export:STT -> Validated {v} ({r}%) sentences from NLU data")
+	print(f"Manager:Assistant:Export:STT -> Validated {v} ({str(round(r*100, ndigits=2))}%) sentences from NLU data")
 	return vie
 
 def get_testset_size(test_set):
@@ -614,7 +614,7 @@ def get_dataset_statistic(test_set, lm):
 	_ts = get_testset_size(test_set)
 	_lm = get_lm_size(lm)
 	_sum = _ts + _lm
-	
+	assert _sum > 1, f"{str(_sum)} is lower than 1"
 	return _ts, _lm, _sum, float(_ts/_sum)
 
 def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
