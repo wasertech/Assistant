@@ -655,14 +655,23 @@ def add_random_sentence_to_test_set(sentence_pool, lm, test_set):
 	return (lm, test_set)
 
 def split_stt_data(data):
+	print({data=})
+
 	domains_language_model = load_domains_lm()
 
+	print({domains_language_model=})
+
 	domains_test_set = load_transcribed_intents_examples()
+
+	print(domains_language_model=)
 	
 	#TODO: pick one random example per intent instead
 	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
 		domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
 	
+	print({domains_language_model=})
+	print(domains_language_model=)
+
 	return (domains_language_model, domains_test_set)
 
 def record_testset(domains_test_set):
