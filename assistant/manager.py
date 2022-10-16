@@ -575,7 +575,7 @@ def split_stt_data(data):
 
 	print(f"{domains_language_model=}")
 
-	domains_test_set = load_transcribed_intents_examples()
+	domains_test_set = load_transcribed_intents_examples().keys() or []
 
 	print(f"{domains_test_set=}")
 	
