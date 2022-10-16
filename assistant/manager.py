@@ -594,13 +594,13 @@ def load_expanded_intents_examples():
 	
 	# We have recieved a complete list of verify intents examples
 	print("Manager:Assistant:Export:STT -> NLU Data Report")
-	v, r = 0, 0
+	v, t = 0, 0
 	for k, d in vie.items():
 		if d:
 			v+=1
 		else:
-			r+=1
-	r = float( v / r + v )
+			t+=1
+	r = float( v / (t + v) )
 	print(f"Manager:Assistant:Export:STT -> Validated {v} ({r}%) sentences from NLU data")
 	return vie
 
@@ -614,6 +614,7 @@ def get_dataset_statistic(test_set, lm):
 	_ts = get_testset_size(test_set)
 	_lm = get_lm_size(lm)
 	_sum = _ts + _lm
+	
 	return _ts, _lm, _sum, float(_ts/_sum)
 
 def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
