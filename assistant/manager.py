@@ -253,8 +253,8 @@ def save_json(data, file_path):
 		json.dump(data, f)
 
 def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/data/reviews.toml"):
-	path = Path(reviews_path).parent.as_posix()
-	os.system("git clone https://github.com/wasertech/verified_sentences_stt.git ${path}")
+	posix_path = Path(reviews_path).parent.as_posix()
+	os.system("git clone 'https://github.com/wasertech/verified_sentences_stt.git' '${posix_path}' ")
 	return reviews_path
 
 def export_verified_intent_examples_to_toml(answers_path):
