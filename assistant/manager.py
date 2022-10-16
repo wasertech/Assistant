@@ -3,6 +3,7 @@ import os, glob
 import pickle
 import yaml
 import toml
+import json
 import csv
 import subprocess #psutil
 import time
@@ -13,11 +14,13 @@ import requests
 from pathlib import Path
 from halo import Halo
 from tqdm import tqdm
-from prompt_toolkit.shortcuts import clear, radiolist_dialog, set_title, yes_no_dialog
+from prompt_toolkit.shortcuts import clear, radiolist_dialog, set_title, input_dialog
 from prompt_toolkit.styles import Style
 from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
 from pydub.playback import play
+
+from github import Github
 
 try:
 	from listen import mic
@@ -121,6 +124,53 @@ Explanation:
 
 	return v
 
+def user_wants_verified_from_answers():
+	return yes_no_dialog(
+			"Manager:Assistant:Export:STT ? Data Import",
+			"Assistant: Do you want to import sentences from our repo of most verified sentences?\n\n{i}: It seams you have not verified any sentence yet.\n   : Importing your jumpstart data is a good idea to spend less time validating sentences.\n\n\n{i}: Checkout the ~/.trainer/helpers directory to see availible data.",
+			yes_text="Yes, data shall be imported",
+			no_text="No, start from the ground up",
+			style=STYLE
+		).run()
+
+def user_wants_to_share_reviews():
+	return not yes_no_dialog(
+			"Manager:Assistant:Export:STT ? Data Export",
+			"Assistant: Do you want to share the sentences you verified to our repo?\n\n{i}: It can make it easier next time.\n   : Exporting your data is a good idea to spend less time validating sentences.\n\n\n{i}: Checkout the ~/.trainer/helpers/data/answers.toml directory to see availible data.",
+			yes_text="No, don't share my work",
+			no_text="Yes, please make it easier next time",
+			style=STYLE
+		).run()
+
+# def ask_for_github_username(default_value=USERNAME):
+# 	return input_dialog(
+# 		"Manager:Assistant:Export:STT  ? GitHub Username",
+# 		"Assistant: What is your GitHub username?\n\n{i}: Create a free account if you don't have one.\n<a>: https://github.com/join\n",
+# 		ok_text="Confirm",
+# 		cancel_text="Cancel",
+# 		style=STYLE,
+# 		default=default_value
+# 		).run() or default_value
+
+# def ask_for_github_token():
+# 	return input_dialog(
+# 		"Manager:Assistant:Export:STT  ? GitHub Access Token",
+# 		"Assistant: What is your GitHub Access Token?\n\n{i}: Create a free token if you don't have one.\n<a>: https://github.com/settings/tokens\n",
+# 		ok_text="Confirm",
+# 		cancel_text="Cancel",
+# 		style=STYLE,
+# 		).run()
+
+# def ask_for_github_url(default_value="api.github.com"):
+# 	return input_dialog(
+# 		"Manager:Assistant:Export:STT  ? GitHub API",
+# 		"Assistant: What is your GitHub API?\n\n{i}: Either api.github.com (by default) or yourdomain.github.com.\n\n",
+# 		ok_text="Confirm",
+# 		cancel_text="Cancel",
+# 		style=STYLE,
+# 		default=default_value
+# 		).run() or default_value
+
 # def export_history_stt():
 # 	history = load_history()
 # 	for c in history:
@@ -160,6 +210,17 @@ def read_yaml(yaml_filepath):
 		return yml
 	return None
 
+def read_toml(toml_filepath):
+	with open(toml_filepath, 'r') as tf:
+		tml = toml.load(tf)
+		tf.close()
+		return tml
+	return None
+
+def save_toml(data, file_path):
+	with open(file_path, 'w') as tf:
+		toml.dump(data, tf)
+
 def get_nlu_or_none(filepath):
 	y = read_yaml(filepath)
 	if y:
@@ -184,9 +245,87 @@ def save_pickle(data, filepath):
 		f.close()
 	return
 
+def read_json(file_path):
+	with open(file_path, 'r') as f:
+		return json.load(f)
+
+def save_json(data, file_path):
+	with open(file_path, 'w') as f:
+		json.dump(data, f)
+
+def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/data/reviews.toml"):
+	path = Path(reviews_path).parent.as_posix()
+	os.system("git clone https://github.com/wasertech/verified_sentences_stt.git ${path}")
+	return reviews_path
+
+def export_verified_intent_examples_to_toml(answers_path):
+	answers=load_toml(answers_path)
+	for sentence, vote in verified_intents_examples:
+		answers[sentence]['true' if vote == True else 'false']+=1
+	save_toml(answers, answers_path)
+	os.system(f"cd {answers_path}/.. && git branch develop && git add answers.toml && git commit -m '{USERNAME} has voted' ")
+
+def create_pull_request(local_git_repo_path):
+	source = "wasertech/verified_sentences_stt"
+	body = f'''
+	Assistant: {USERNAME} has authorized me to pull this request.
+	'''
+	# # POST request API PULL PR
+	# pr = repo.create_pull(title=f"{USERNAME} has valided new sentences.", body=body, head="develop", base="main")
+	# return pr
+	title = f"{USERNAME} has valided new sentences."
+	os.system(f"cd {local_git_repo_path}/.. && gh pr create --title '{title}' --body '{body}' --head 'develop' --base 'main' --repo '{source}'")
+
+def gh_auth_login():
+	return os.system("gh auth login")
+	
+def export_answers():
+	# clone verified answer
+	answers_path = download_most_verified_answers()
+	# export_to_toml to replace clone answers
+	export_verified_intent_examples_to_toml(answers_path)
+	# push pr
+	gh_auth_login()
+	create_pull_request(answers_path)
+
+def upload_verified_answers():
+	export_answers()
+
+def import_reviews(reviews_path):
+	# import reviews_path as toml
+	reviews = read_toml(reviews_path)
+	for sentence, votes in reviews.items():
+		false_votecount = votes.get('false', 0)
+		true_votecount = votes.get('true', 0)
+		if true_votecount + false_votecount < 1:
+			# No vote on this sentence yet.
+			continue
+		elif true_votecount > false_votecount:
+			save_verification(sentence)
+		elif false_votecount > true_votecount:
+			save_verification(sentence, reject=True)
+		else:
+			# Tie or error dont save this sentence
+			continue
+	
+	return load_pickle(verified_sentences_path, or_else={})
+
+def get_verified_from_reviews(verified_sentences_path):
+	# git clone tmp pole repo if exists
+	reviews_path = download_most_verified_answers()
+	
+	return import_reviews(reviews_path)
+
 def load_verified_intents_examples():
-	ex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangement", or_else={})
-	return ex
+	verified_sentences_path = f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangement"
+	empty = {}
+	if os.path.isfile(verified_sentences_path):
+		ex = load_pickle(verified_sentences_path, or_else=empty)
+		return ex
+	elif user_wants_verified_from_pole():
+		return get_verified_from_reviews(verified_sentences_path)
+		
+	return empty
 
 def get_loaded_entities():
 	en = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangement", or_else={})
@@ -421,6 +560,9 @@ def verify_intents_examples():
 			save_verification(i, reject=True)
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is invalid because too short ")
 
+	# Share reviews?
+	if user_wants_to_share_reviews():
+		upload_verified_answers()
 	
 	return load_verified_intents_examples()
 
