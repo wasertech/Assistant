@@ -20,8 +20,6 @@ from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
 from pydub.playback import play
 
-from github import Github
-
 try:
 	from listen import mic
 	from listen.STT import utils
