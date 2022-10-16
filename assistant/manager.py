@@ -632,9 +632,10 @@ def add_to_test_set(test_set):
 	return test_set.append()
 
 def add_random_sentence_to_test_set(lm, test_set):
-	i = random.choice(list(lm))
-	from_lm_to_ts = lm.pop(i)
-	test_set = add_to_test_set(from_lm_to_ts)
+	if lm:
+		i = random.choice(list(lm))
+		from_lm_to_ts = lm.pop(i)
+		test_set = add_to_test_set(from_lm_to_ts)
 	return lm, test_set
 
 def split_stt_data():
