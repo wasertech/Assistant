@@ -272,7 +272,7 @@ def export_verified_intent_examples_to_toml(answers_path):
 				}
 
 	save_toml(answers, answers_path)
-	os.system(f"cd {answers_path}/.. && git branch develop && git add answers.toml && git commit -m '{USERNAME} has voted' ")
+	os.system(f"cd {Path(answers_path).parent.as_posix()}/.. && git branch develop && git add answers.toml && git commit -m '{USERNAME} has voted' ")
 
 def create_pull_request(local_git_repo_path):
 	source = "wasertech/verified_sentences_stt"
@@ -295,7 +295,7 @@ def export_answers():
 	export_verified_intent_examples_to_toml(answers_path)
 	# push pr
 	gh_auth_login()
-	create_pull_request(answers_path)
+	create_pull_request(Path(answers_path).parent.as_posix())
 
 def upload_verified_answers():
 	export_answers()
