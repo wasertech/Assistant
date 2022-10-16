@@ -293,7 +293,7 @@ def create_pull_request(local_git_repo_path):
 	# pr = repo.create_pull(title=f"{USERNAME} has valided new sentences.", body=body, head="develop", base="main")
 	# return pr
 	title = f"{USERNAME} has valided new sentences."
-	os.system(f"cd {local_git_repo_path} && gh pr create --title '{title}' --body '{body}' --head 'develop' --base 'main' --repo '{source}'")
+	os.system(f"cd {local_git_repo_path} && gh pr create --title '{title}' --body '{body}' --repo '{source}'")
 
 def gh_auth_login():
 	return os.system("gh auth login")
