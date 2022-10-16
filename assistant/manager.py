@@ -665,7 +665,7 @@ def split_stt_data(data):
 
 	print(f"{domains_test_set=}")
 	
-	TODO: pick one random example per intent instead
+	#TODO: pick one random example per intent instead
 	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
 		domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
 	
