@@ -280,7 +280,7 @@ def export_verified_intent_examples_to_toml(answers_path):
 					'true': 1 if vote == True else 0,
 					'false': 1 if vote == False else 0
 				}
-	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git switch develop")
+	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git branch develop && git switch develop")
 	save_toml(answers, answers_path)
 	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git add reviews.toml; git commit -m '{USERNAME} has voted' ")
 
