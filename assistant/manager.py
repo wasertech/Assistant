@@ -15,7 +15,7 @@ import requests
 from pathlib import Path
 from halo import Halo
 from tqdm import tqdm
-from prompt_toolkit.shortcuts import clear, radiolist_dialog, set_title, input_dialog
+from prompt_toolkit.shortcuts import clear, radiolist_dialog, set_title, input_dialog, yes_no_dialog
 from prompt_toolkit.styles import Style
 from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
