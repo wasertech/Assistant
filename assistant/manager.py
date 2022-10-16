@@ -1,5 +1,6 @@
 from asyncio.tasks import wait
 import os, glob
+import sys
 import pickle
 import yaml
 import toml
@@ -570,7 +571,8 @@ def load_expanded_intents_examples():
 		raise Exception(vie) #User exited the manager
 	elif type(vie) != dict:
 		raise Exception(f"Verified Intent: {vie}") # We have not recieved a complete list of verify intents examples
-	
+	else:
+		sys.exit(1)
 	# We have recieved a complete list of verify intents examples
 	print("Manager:Assistant:Export:STT -> NLU Data Report")
 	v, r = 0, 0
@@ -791,7 +793,7 @@ def main(ARGS):
 		print(f"Manager:Assistant -> Contratulate {USERNAME.capitalize()}")
 
 	print("Achieved -> Manager:Assistant")
-	exit
+	sys.exit(0)
 
 if __name__ == '__main__':
 	import argparse
@@ -814,4 +816,4 @@ if __name__ == '__main__':
 		main(ARGS)
 	except KeyboardInterrupt:
 		print(f"{USERNAME}: \'[Ctrl] + [C]\' as Keyboard Interupt -> Manager:Assistant")
-		exit
+		sys.exit(1)
