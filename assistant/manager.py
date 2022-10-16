@@ -259,18 +259,27 @@ def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/dat
 	return reviews_path
 
 def export_verified_intent_examples_to_toml(answers_path):
+	bad_apples = [
+		"no don\"t want this",
+		"[",
+		"]",
+		# Add more if needed.
+		# ""
+	]
 	answers = read_toml(answers_path) or {}
 	verified_intents_examples = load_verified_intents_examples()
 	for sentence, vote in verified_intents_examples.items():
-		if len(sentence) > 1 and "\\" not in sentence:
-			try:
-				answers[sentence]['true' if vote == True else 'false']+=1
-			except KeyError:
-				if not answers.get(sentence, False):
-					answers[sentence] = {
-						'true': 1 if vote == True else 0,
-						'false': 1 if vote == False else 0
-					}
+		if sentence in bad_apples:
+			continue
+
+		try:
+			answers[sentence]['true' if vote == True else 'false']+=1
+		except KeyError:
+			if not answers.get(sentence, False):
+				answers[sentence] = {
+					'true': 1 if vote == True else 0,
+					'false': 1 if vote == False else 0
+				}
 
 	save_toml(answers, answers_path)
 	os.system(f"cd {Path(answers_path).parent.as_posix()} && git branch develop && git add answers.toml && git commit -m '{USERNAME} has voted' ")
@@ -332,7 +341,7 @@ def load_verified_intents_examples():
 	if os.path.isfile(verified_sentences_path):
 		ex = load_pickle(verified_sentences_path, or_else=empty)
 		return ex
-	elif user_wants_verified_from_pole():
+	elif user_wants_verified_from_reviews():
 		return get_verified_from_reviews(verified_sentences_path)
 		
 	return empty
