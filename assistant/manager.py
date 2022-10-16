@@ -61,18 +61,6 @@ STYLE = Style.from_dict(
 	}
 )
 
-# HISTORY_FILEPATH = HOME + "/.history"
-
-# def load_history():
-# 	try:
-# 		with open(HISTORY_FILEPATH, 'rb') as f:
-# 			history = pickle.load(f)
-# 			f.close()
-# 			return history
-# 	except Exception as e:
-# 		return []
-
-
 def wait_till_ready_to_speak(text: str):
 	v = radiolist_dialog(
 		values=[
@@ -140,55 +128,6 @@ def user_wants_to_share_reviews():
 			no_text="Yes, please make it easier next time",
 			style=STYLE
 		).run()
-
-# def ask_for_github_username(default_value=USERNAME):
-# 	return input_dialog(
-# 		"Manager:Assistant:Export:STT  ? GitHub Username",
-# 		"Assistant: What is your GitHub username?\n\n{i}: Create a free account if you don't have one.\n<a>: https://github.com/join\n",
-# 		ok_text="Confirm",
-# 		cancel_text="Cancel",
-# 		style=STYLE,
-# 		default=default_value
-# 		).run() or default_value
-
-# def ask_for_github_token():
-# 	return input_dialog(
-# 		"Manager:Assistant:Export:STT  ? GitHub Access Token",
-# 		"Assistant: What is your GitHub Access Token?\n\n{i}: Create a free token if you don't have one.\n<a>: https://github.com/settings/tokens\n",
-# 		ok_text="Confirm",
-# 		cancel_text="Cancel",
-# 		style=STYLE,
-# 		).run()
-
-# def ask_for_github_url(default_value="api.github.com"):
-# 	return input_dialog(
-# 		"Manager:Assistant:Export:STT  ? GitHub API",
-# 		"Assistant: What is your GitHub API?\n\n{i}: Either api.github.com (by default) or yourdomain.github.com.\n\n",
-# 		ok_text="Confirm",
-# 		cancel_text="Cancel",
-# 		style=STYLE,
-# 		default=default_value
-# 		).run() or default_value
-
-# def export_history_stt():
-# 	history = load_history()
-# 	for c in history:
-# 		for u in c:
-# 			if u.get('character') != "assistant":
-# 				print("Please say:")
-# 				utter = u.get('utterance')
-# 				print(f"{utter if utter else 'Nothing'}")
-# 				if utter and len(utter) > 3:
-# 					kp = wait_till_ready_to_speak(utter)
-# 					if kp:
-# 						if str(kp) == 'rec':
-# 							print("recording...")
-# 						elif str(kp) == 'next':
-# 							print("next.")
-# 						else:
-# 							print("What?")
-# 					else:
-# 						return
 
 def set_is_speech_recognition_enabled(is_speech_recognition_enabled: bool):
 	fr = open(STT_SETTINGS_PATH, 'r')
@@ -354,16 +293,12 @@ def load_transcribed_intents_examples():
 	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
 	return inex
 
-def load_domains_lm():
-	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else={})
-	return lm
-
 def load_test_set():
 	ts = load_transcribed_intents_examples()
 	return ts
 
 def load_domains_lm():
-	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else={})
+	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else=[])
 	return lm
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
@@ -619,7 +554,7 @@ def load_expanded_intents_examples():
 	return vie
 
 def get_testset_size(test_set):
-	return len(test_set)
+	return len(test_set.keys())
 
 def get_lm_size(lm):
 	return len(lm)
@@ -633,29 +568,8 @@ def get_dataset_statistic(test_set, lm):
 	else:
 		return _ts, _lm, _sum, 0
 
-def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
-	ts_size, lm_size, _total, _ratio = get_dataset_statistic(test_set, lm)
-	#print(f"Assistant: You have a test set of size {ts_size} and a language model of size {lm_size} ({round(_ratio*100, ndigits=2)}%)")
-	if _total < min_unit:
-		return min_unit - _total
-	elif _ratio < max_percent:
-		return max_percent - _ratio
-	else:
-		return True
-
-def add_to_test_set(to_add, test_set, lm):
-	test_set.append(to_add)
-	return (test_set, lm)
-
-def add_random_sentence_to_test_set(sentence_pool, lm, test_set):
-	if lm:
-		i = random.choice(sentence_pool)
-		from_lm_to_ts = lm.pop(i)
-		test_set, lm = add_to_test_set(from_lm_to_ts, test_set, lm)
-	return (lm, test_set)
-
 def split_stt_data(data):
-	print("{data=}")
+	print(f"{data=}")
 
 	domains_language_model = load_domains_lm()
 
@@ -665,10 +579,22 @@ def split_stt_data(data):
 
 	print(f"{domains_test_set=}")
 	
-	#TODO: pick one random example per intent instead
-	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
-		domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
+	ld = len(data)
 	
+	assert ld > 10, "Less than 10 sentences were found to export."
+	assert ld > 100, "Less than 100 sentences were found to export."
+
+	k = 0.1 * ld
+
+	domains_test_set.extend(random.choices(data, k=k))
+
+	for item in data:
+		# its important to make sure that 
+		# test set and lm have no data in common
+		if item not in domains_test_set:
+			domains_language_model.append(item)
+	
+
 	print(f"{domains_language_model=}")
 	print(f"{domains_test_set=}")
 
