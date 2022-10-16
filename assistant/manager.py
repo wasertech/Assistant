@@ -261,7 +261,7 @@ def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/dat
 def export_verified_intent_examples_to_toml(answers_path):
 	answers = read_toml(answers_path) or {}
 	verified_intents_examples = load_verified_intents_examples()
-	for sentence, vote in verified_intents_examples:
+	for sentence, vote in verified_intents_examples.items():
 		answers[sentence]['true' if vote == True else 'false']+=1
 	save_toml(answers, answers_path)
 	os.system(f"cd {answers_path}/.. && git branch develop && git add answers.toml && git commit -m '{USERNAME} has voted' ")
