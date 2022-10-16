@@ -351,7 +351,7 @@ def get_loaded_entities():
 	return en
 
 def load_transcribed_intents_examples():
-	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.management", or_else={})
+	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
 	return inex
 
 def load_domains_lm():
@@ -359,7 +359,7 @@ def load_domains_lm():
 	return lm
 
 def load_test_set():
-	ts = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
+	ts = load_transcribed_intents_examples()
 	return ts
 
 def load_domains_lm():
@@ -367,7 +367,7 @@ def load_domains_lm():
 	return lm
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
-	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.management")
+	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management")
 
 def set_verified_intents_examples(verified_intents_examples):
 	save_pickle(verified_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.verified.management")
@@ -376,7 +376,7 @@ def set_loaded_entites(loaded_entites):
 	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.management")
 
 def set_test_set(test_set):
-	save_pickle(test_set, f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management")
+	set_transcribed_intents_examples(test_set)
 
 def set_domains_lm(lm):
 	save_pickle(lm, f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management")
@@ -647,21 +647,21 @@ def add_to_test_set(to_add, test_set, lm):
 	test_set.append(to_add)
 	return (test_set, lm)
 
-def add_random_sentence_to_test_set(lm, test_set):
+def add_random_sentence_to_test_set(sentence_pool, lm, test_set):
 	if lm:
-		i = random.choice(list(lm))
+		i = random.choice(sentence_pool)
 		from_lm_to_ts = lm.pop(i)
 		test_set, lm = add_to_test_set(from_lm_to_ts, test_set, lm)
 	return (lm, test_set)
 
-def split_stt_data():
+def split_stt_data(data):
 	domains_language_model = load_domains_lm()
 
 	domains_test_set = load_transcribed_intents_examples()
 	
 	#TODO: pick one random example per intent instead
 	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
-		domains_language_model, domains_test_set = add_random_sentence_to_test_set(domains_language_model, domains_test_set)
+		domains_language_model, domains_test_set = add_random_sentence_to_test_set(data, domains_language_model, domains_test_set)
 	
 	return (domains_language_model, domains_test_set)
 
@@ -699,7 +699,7 @@ def export_intents_stt():
 
 	intent_examples = load_expanded_intents_examples()
 	
-	domains_language_model, domains_test_set = split_stt_data()
+	domains_language_model, domains_test_set = split_stt_data(list(intent_examples))
 
 	test_set_size, lm_size, total_data, data_ratio = get_dataset_statistic(domains_test_set, domains_language_model)
 
