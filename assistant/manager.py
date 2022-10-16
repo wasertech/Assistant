@@ -573,12 +573,8 @@ def split_stt_data(data):
 
 	domains_language_model = load_domains_lm()
 
-	print(f"{domains_language_model=}")
-
 	domains_test_set = load_transcribed_intents_examples().keys() or []
 
-	print(f"{domains_test_set=}")
-	
 	ld = len(data)
 	
 	assert ld > 10, "Less than 10 sentences were found to export."
@@ -594,10 +590,6 @@ def split_stt_data(data):
 		if item not in domains_test_set:
 			domains_language_model.append(item)
 	
-
-	print(f"{domains_language_model=}")
-	print(f"{domains_test_set=}")
-
 	return (domains_language_model, domains_test_set)
 
 def record_testset(domains_test_set):
