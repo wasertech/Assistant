@@ -710,7 +710,7 @@ def export_intents_stt():
 	
 	data = []
 	
-	for x, d in intent_examples:
+	for x, d in intent_examples.items():
 		if d == True:
 			data.append(x)
 	
