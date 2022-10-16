@@ -351,8 +351,16 @@ def get_loaded_entities():
 	return en
 
 def load_transcribed_intents_examples():
-	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
+	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.management", or_else={})
 	return inex
+
+def load_domains_lm():
+	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else={})
+	return lm
+
+def load_test_set():
+	ts = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
+	return ts
 
 def load_domains_lm():
 	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else={})
@@ -366,6 +374,12 @@ def set_verified_intents_examples(verified_intents_examples):
 
 def set_loaded_entites(loaded_entites):
 	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.management")
+
+def set_test_set(test_set):
+	save_pickle(test_set, f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management")
+
+def set_domains_lm(lm):
+	save_pickle(lm, f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management")
 
 def load_entities():
 	loaded_entites = get_loaded_entities()	
@@ -629,14 +643,15 @@ def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
 	else:
 		return True
 
-def add_to_test_set(data, test_set):
-	return test_set.append(data)
+def add_to_test_set(to_add, test_set, lm):
+	test_set.append(to_add)
+	return (test_set, lm)
 
 def add_random_sentence_to_test_set(lm, test_set):
 	if lm:
 		i = random.choice(list(lm))
 		from_lm_to_ts = lm.pop(i)
-		test_set = add_to_test_set(from_lm_to_ts, test_set)
+		test_set, lm = add_to_test_set(from_lm_to_ts, test_set, lm)
 	return (lm, test_set)
 
 def split_stt_data():
