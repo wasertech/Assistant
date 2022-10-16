@@ -210,10 +210,11 @@ def read_yaml(yaml_filepath):
 	return None
 
 def read_toml(toml_filepath):
-	with open(toml_filepath, 'r') as tf:
-		tml = toml.load(tf)
-		tf.close()
-		return tml
+	if os.path.isfile(toml_filepath):
+		with open(toml_filepath, 'r') as tf:
+			tml = toml.load(tf)
+			tf.close()
+			return tml
 	return None
 
 def save_toml(data, file_path):
@@ -258,7 +259,7 @@ def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/dat
 	return reviews_path
 
 def export_verified_intent_examples_to_toml(answers_path):
-	answers=read_toml(answers_path)
+	answers=read_toml(answers_path) or {}
 	for sentence, vote in verified_intents_examples:
 		answers[sentence]['true' if vote == True else 'false']+=1
 	save_toml(answers, answers_path)
