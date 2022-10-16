@@ -614,8 +614,10 @@ def get_dataset_statistic(test_set, lm):
 	_ts = get_testset_size(test_set)
 	_lm = get_lm_size(lm)
 	_sum = _ts + _lm
-	assert _sum > 1, f"{str(_sum)} is lower than 1"
-	return _ts, _lm, _sum, float(_ts/_sum)
+	if _sum > 0:
+		return _ts, _lm, _sum, float(_ts/_sum)
+	else:
+		return _ts, _lm, _sum, 0
 
 def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
 	ts_size, lm_size, _total, _ratio = get_dataset_statistic(test_set, lm)
