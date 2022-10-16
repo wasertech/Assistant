@@ -135,7 +135,7 @@ def user_wants_verified_from_answers():
 def user_wants_to_share_reviews():
 	return not yes_no_dialog(
 			"Manager:Assistant:Export:STT ? Data Export",
-			"Assistant: Do you want to share the sentences you verified to our repo?\n\n{i}: It can make it easier next time.\n   : Exporting your data is a good idea to spend less time validating sentences.\n\n\n<a>: https://github.com/wasertech/verified_sentences_stt/pulls",
+			"Assistant: Do you want to share the sentences you verified to our repo?\n\n{i}: It can make it easier next time.\n   : Exporting your data is a good idea to spend less time validating sentences.\n\n\n<a>: https://github.com/wasertech/verified_sentences_stt",
 			yes_text="No, don't share my work",
 			no_text="Yes, please make it easier next time",
 			style=STYLE
@@ -336,7 +336,7 @@ def get_verified_from_reviews(verified_sentences_path):
 	return import_reviews(reviews_path)
 
 def load_verified_intents_examples():
-	verified_sentences_path = f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangement"
+	verified_sentences_path = f"{TRAINER_PATH}/STT/helpers/.stt.verified.management"
 	empty = {}
 	if os.path.isfile(verified_sentences_path):
 		ex = load_pickle(verified_sentences_path, or_else=empty)
@@ -347,25 +347,25 @@ def load_verified_intents_examples():
 	return empty
 
 def get_loaded_entities():
-	en = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangement", or_else={})
+	en = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.entites.management", or_else={})
 	return en
 
 def load_transcribed_intents_examples():
-	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.mangement", or_else={})
+	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
 	return inex
 
 def load_domains_lm():
-	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.mangement", or_else={})
+	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else={})
 	return lm
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
-	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.mangement")
+	save_pickle(transcribed_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.export.management")
 
 def set_verified_intents_examples(verified_intents_examples):
-	save_pickle(verified_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.verified.mangement")
+	save_pickle(verified_intents_examples, f"{TRAINER_PATH}/STT/helpers/.stt.verified.management")
 
 def set_loaded_entites(loaded_entites):
-	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.mangement")
+	save_pickle(loaded_entites, f"{TRAINER_PATH}/STT/helpers/.stt.entites.management")
 
 def load_entities():
 	loaded_entites = get_loaded_entities()	
@@ -621,6 +621,7 @@ def get_dataset_statistic(test_set, lm):
 
 def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
 	ts_size, lm_size, _total, _ratio = get_dataset_statistic(test_set, lm)
+	print(f"Assistant: You have a test set of size {ts_size} and a language model of size {lm_size} ({round(_ratio*100, ndigits=2)}%)")
 	if _total < min_unit:
 		return min_unit - _total
 	elif _ratio < max_percent:
@@ -628,15 +629,15 @@ def test_set_size_delta(test_set, lm, max_percent=0.1, min_unit=10):
 	else:
 		return True
 
-def add_to_test_set(test_set):
-	return test_set.append()
+def add_to_test_set(data, test_set):
+	return test_set.append(data)
 
 def add_random_sentence_to_test_set(lm, test_set):
 	if lm:
 		i = random.choice(list(lm))
 		from_lm_to_ts = lm.pop(i)
-		test_set = add_to_test_set(from_lm_to_ts)
-	return lm, test_set
+		test_set = add_to_test_set(from_lm_to_ts, test_set)
+	return (lm, test_set)
 
 def split_stt_data():
 	domains_language_model = load_domains_lm()
@@ -647,7 +648,7 @@ def split_stt_data():
 	while test_set_size_delta(domains_test_set, domains_language_model) != 0.:
 		domains_language_model, domains_test_set = add_random_sentence_to_test_set(domains_language_model, domains_test_set)
 	
-	return domains_language_model, domains_test_set
+	return (domains_language_model, domains_test_set)
 
 def record_testset(domains_test_set):
 	for sentence_to_record in domains_test_set:
