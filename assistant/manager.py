@@ -593,7 +593,7 @@ def split_stt_data(data):
 	assert ld > 10, "Less than 10 sentences were found to export."
 	assert ld > 100, "Less than 100 sentences were found to export."
 
-	current_ts_size = len(domains_test_set.items())
+	current_ts_size = len(domains_test_set)
 	current_lm_size = len(domains_language_model)
 
 	total_sentences = domains_language_model + domains_test_set
