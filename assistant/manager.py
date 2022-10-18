@@ -605,7 +605,7 @@ def split_stt_data(data):
 	for item in data:
 		# its important to make sure that 
 		# test set and lm have no data in common
-		if item not in domains_test_set:
+		if item not in domains_test_set and item not in domains_language_model:
 			domains_language_model.append(item)
 	
 	#lm[f'{I18N}'] = domains_language_model
