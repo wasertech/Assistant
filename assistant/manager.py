@@ -649,7 +649,7 @@ def show_data_statistics(test_set_size, lm_size, total_data, data_ratio):
 	print(f"Manager:Assistant:Export:STT -> Test Set: {test_set_size} sentences ({round(data_ratio*100, ndigits=2)}%)")
 	v = yes_no_dialog(
 			"Manager:Assistant:Export:STT ? Record Test Set",
-			f"Assistant: Are you ready to record the test set?\n\n{{i}}: You have exported {total_data} sentences in total.\n   : ({round(1. - data_ratio*100, ndigits=2)}%) {lm_size} sentences for the language model.\n   :  ({round(data_ratio*100, ndigits=2)}%) {test_set_size} sentences for the test set.\n\n\n(?): Are you ready record the test set out loud?\nPress [ENTER] or click on 'Ready' to continue otherwise click on 'Quit' or press [Ctrl] + [C] to abort.",
+			f"Assistant: Are you ready to record the test set?\n\n{{i}}: You have exported {total_data} sentences in total.\n   : ({int(round((1. - data_ratio)*100, ndigits=0))}%) {lm_size} sentences for the language model.\n   :  ({int(round(data_ratio*100, ndigits=0))}%) {test_set_size} sentences for the test set.\n\n\n(?): Are you ready record the test set out loud?\nPress [Enter] or click on 'Ready' to continue otherwise click on 'Quit' or press [Tab] and [Enter] to abort.",
 			yes_text="Ready",
 			no_text="Quit",
 			style=STYLE
