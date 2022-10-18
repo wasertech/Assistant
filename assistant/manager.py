@@ -585,17 +585,17 @@ def split_stt_data(data):
 	domains_language_model = lm.get(I18N, [])
 
 	ts = load_transcribed_intents_examples()
-	domains_test_set = ts.get(I18N, {}) or []
+	domains_test_set = ts.get(I18N, {}) or {}
 
 	ld = len(data)
 	
 	assert ld > 10, "Less than 10 sentences were found to export."
 	assert ld > 100, "Less than 100 sentences were found to export."
 
-	current_ts_size = len(domains_test_set)
+	current_ts_size = len(domains_test_set.items())
 	current_lm_size = len(domains_language_model)
 
-	total_sentences = domains_language_model + domains_test_set
+	total_sentences = domains_language_model + domains_test_set.keys()
 	for d in data:
 		if d not in total_sentences:
 			total_sentences.append(d)
