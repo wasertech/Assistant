@@ -591,8 +591,15 @@ def split_stt_data(data):
 	current_ts_size = len(domains_test_set)
 	current_lm_size = len(domains_language_model)
 
-	tagret_ratio = 0.1 # 10%
-	current_ratio = float( current_ts_size / int( current_lm_size + current_ts_size ) ) if (current_lm_size + current_ts_size) > 1 else 0.
+	total_sentences = domains_language_model + domains_test_set
+	for d in data:
+		if d not in total_sentences:
+			total_sentences.append(d)
+	
+	total_size = len(total_sentences)
+
+	tagret_ratio = 0.05 if total_size > 10_000 else 0.1 # 10% or 5%
+	current_ratio = float( current_ts_size / int( total_size ) ) if (total_size) > 1 else 0.
 
 	if tagret_ratio <= current_ratio:
 		print("TestSet/LM ratio already reached.")
@@ -644,9 +651,8 @@ def record_testset(domains_test_set):
 			return "Interpution -> Manager:Assistant:Export:STT"
 
 def show_data_statistics(test_set_size, lm_size, total_data, data_ratio):
-	print("\n")
 	print(f"Manager:Assistant:Export:STT -> Exported {total_data} sentences in total")
-	print(f"Manager:Assistant:Export:STT -> Language Model: {lm_size} sentences ({round(1. - data_ratio*100, ndigits=2)}%)")
+	print(f"Manager:Assistant:Export:STT -> Language Model: {lm_size} sentences ({round((1. - data_ratio)*100, ndigits=2)}%)")
 	print(f"Manager:Assistant:Export:STT -> Test Set: {test_set_size} sentences ({round(data_ratio*100, ndigits=2)}%)")
 	v = yes_no_dialog(
 			"Manager:Assistant:Export:STT ? Record Test Set",
@@ -677,9 +683,7 @@ def export_intents_stt():
 	test_set_size, lm_size, total_data, data_ratio = get_dataset_statistic(domains_test_set, domains_language_model)
 
 	show_data_statistics(test_set_size, lm_size, total_data, data_ratio)
-	print("\n")
 	print(f"Manager:Assistant:Export:STT -> Language Model Data Ready for Importation%)")
-	print("\n")
 	print(f"Manager:Assistant:Export:STT -> Prepare to record Test Set%)")
 	print(record_testset(domains_test_set) or "You have successfully recorded your test set -> Manager:Assistant:Export:STT")
 	
