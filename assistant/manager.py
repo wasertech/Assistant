@@ -124,8 +124,8 @@ def user_wants_to_share_reviews():
 	return not yes_no_dialog(
 			"Manager:Assistant:Export:STT ? Data Export",
 			"Assistant: Do you want to share the sentences you verified to our repo?\n\n{i}: It can make it easier next time.\n   : Exporting your data is a good idea to spend less time validating sentences.\n\n\n<a>: https://github.com/wasertech/verified_sentences_stt",
-			yes_text="No, don't share my work",
-			no_text="Yes, please make it easier next time",
+			yes_text="Deny",
+			no_text="Allow",
 			style=STYLE
 		).run()
 
@@ -473,7 +473,11 @@ def save_transcription(transcription, wav_path, skip=False):
 		update_csv(f"{sr_path}/train_test.csv", wav_path, transcription)
 	# save in pickle
 	transcribed_intents_examples = load_transcribed_intents_examples()
-	transcribed_intents_examples[f'{I18N}'][f'{transcription}'] = wav_path
+	tie_lang = transcribed_intents_examples.get(I18N, {})
+	if not tie_lang:
+		transcribed_intents_examples[f'{I18N}'] = {}
+	if not tie_lang.get(f'{transcription}', False):
+		transcribed_intents_examples[f'{I18N}'][f'{transcription}'] = wav_path
 	set_transcribed_intents_examples(transcribed_intents_examples)
 
 def save_verification(transcript, reject=False):
