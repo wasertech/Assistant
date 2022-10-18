@@ -792,6 +792,7 @@ def this_requires_sr():
 def export_nlu_stt():
 	# This requires speech recognition services
 	if not this_requires_sr():
+		print("Assistant: Manager requires access to the mic arrray.\nYou need to install listen.\nAuthorize listen to record and start the server.\nThen run this manager again.\nMore info about listen at https://gitlab.com/waser-technologies/technologies/listen.")
 		print("Interuption -> Manager:Assistant:Export:STT")
 		sys.exit(1)
 
