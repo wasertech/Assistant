@@ -193,7 +193,10 @@ def save_json(data, file_path):
 		json.dump(data, f)
 
 def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/data/reviews.toml"):
-	posix_path = Path(reviews_path).parent.as_posix()
+	path = Path(reviews_path).parent
+	posix_path = path.as_posix()
+	if path.exists():
+		os.system(f"rm -r '{posix_path}'")
 	os.system(f"git clone 'https://github.com/wasertech/verified_sentences_stt.git' '{posix_path}' ")
 	return reviews_path
 
@@ -207,7 +210,7 @@ def export_verified_intent_examples_to_toml(answers_path):
 	]
 	answers = read_toml(answers_path) or {}
 	verified_intents_examples = load_verified_intents_examples()
-	for sentence, vote in verified_intents_examples.items():
+	for sentence, vote in verified_intents_examples.get(f'{I18N}', {}).items():
 		if sentence in bad_apples:
 			continue
 
@@ -219,6 +222,8 @@ def export_verified_intent_examples_to_toml(answers_path):
 					'true': 1 if vote == True else 0,
 					'false': 1 if vote == False else 0
 				}
+			answers[sentence]['lang'] = I18N
+	
 	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git branch develop && git switch develop")
 	save_toml(answers, answers_path)
 	os.system(f"cd '{Path(answers_path).parent.as_posix()}' ; git add reviews.toml; git commit -m '{USERNAME} has voted' ")
@@ -253,6 +258,9 @@ def import_reviews(reviews_path):
 	# import reviews_path as toml
 	reviews = read_toml(reviews_path)
 	for sentence, votes in reviews.items():
+		if I18N not in votes.get('lang', []):
+			continue
+
 		false_votecount = votes.get('false', 0)
 		true_votecount = votes.get('true', 0)
 		if true_votecount + false_votecount < 1:
@@ -293,10 +301,6 @@ def load_transcribed_intents_examples():
 	inex = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.testset.management", or_else={})
 	return inex
 
-def load_test_set():
-	ts = load_transcribed_intents_examples()
-	return ts
-
 def load_domains_lm():
 	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else=[])
 	return lm
@@ -318,23 +322,26 @@ def set_domains_lm(lm):
 
 def load_entities():
 	loaded_entites = get_loaded_entities()	
-	return loaded_entites
+	return loaded_entites.get(f'{I18N}', {})
 
 def save_entity_example(entity_type, entity_example, context):
 	loaded_entites = get_loaded_entities()
-	loaded_entity_type = loaded_entites.get(entity_type, {})
+	loaded_entities_lang = loaded_entites.get(f'{I18N}', {})
+	loaded_entity_type = loaded_entities_lang.get(entity_type, {})
 	loaded_entity_examples = loaded_entity_type.get('examples', [])
 	loaded_entity_context = loaded_entity_type.get('context', [])
 	
 	if context not in loaded_entity_context:
+		if not loaded_entities_lang:
+			loaded_entites[I18N] = {}
 		if not loaded_entity_type:
-			loaded_entites[entity_type] = {}
+			loaded_entites[I18N][entity_type] = {}
 		if not loaded_entity_examples:
-			loaded_entites[entity_type]['examples'] = []
-		loaded_entites[entity_type]['examples'].append(entity_example)
+			loaded_entites[I18N][entity_type]['examples'] = []
+		loaded_entites[I18N][entity_type]['examples'].append(entity_example)
 		if not loaded_entity_context:
-			loaded_entites[entity_type]['context'] = []
-		loaded_entites[entity_type]['context'].append(context)
+			loaded_entites[I18N][entity_type]['context'] = []
+		loaded_entites[I18N][entity_type]['context'].append(context)
 		set_loaded_entites(loaded_entites)
 
 def get_nlu_examples():
@@ -412,7 +419,7 @@ def play_wav(wav_file_path):
 
 def record_wav(txt_to_rec):
 	print(f"{USERNAME}: Record Example -> Manager:Assistant:Export:STT")
-	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
+	sr_path = f"{TRAINER_PATH}/STT/extracted/{I18N}/data/Assistant"
 	_last_modified = os.path.getmtime(sr_path)
 	last_modified = _last_modified
 	set_is_speech_recognition_enabled(True)
@@ -461,18 +468,18 @@ def update_csv(csv_path, audio_path, transcription):
 		fd.close()
 
 def save_transcription(transcription, wav_path, skip=False):
-	sr_path = f"{TRAINER_PATH}/STT/extracted/data/Assistant"
+	sr_path = f"{TRAINER_PATH}/STT/extracted/{I18N}/data/Assistant"
 	if not skip:
 		update_csv(f"{sr_path}/train_test.csv", wav_path, transcription)
 	# save in pickle
 	transcribed_intents_examples = load_transcribed_intents_examples()
-	transcribed_intents_examples[f'{transcription}'] = wav_path
+	transcribed_intents_examples[f'{I18N}'][f'{transcription}'] = wav_path
 	set_transcribed_intents_examples(transcribed_intents_examples)
 
 def save_verification(transcript, reject=False):
 	accepted = not reject
 	verified_intents_examples = load_verified_intents_examples()
-	verified_intents_examples[f'{transcript}'] = accepted
+	verified_intents_examples[f'{I18N}'][f'{transcript}'] = accepted
 	set_verified_intents_examples(verified_intents_examples)
 
 def _format_for_training(s: str):
@@ -544,14 +551,14 @@ def load_expanded_intents_examples():
 	# We have recieved a complete list of verify intents examples
 	print("Manager:Assistant:Export:STT -> NLU Data Report")
 	v, t = 0, 0
-	for k, d in vie.items():
+	for k, d in vie.get(f'{I18N}', {}).items():
 		if d:
 			v+=1
 		else:
 			t+=1
 	r = float( v / (t + v) )
-	print(f"Manager:Assistant:Export:STT -> Validated {v} ({str(round(r*100, ndigits=2))}%) sentences from NLU data")
-	return vie
+	print(f"Manager:Assistant:Export:STT -> Validated {v} ({str(round(r*100, ndigits=2))}%) sentences from {I18N} NLU data")
+	return vie.get(f'{I18N}', {})
 
 def get_testset_size(test_set):
 	return len(test_set)
@@ -569,18 +576,26 @@ def get_dataset_statistic(test_set, lm):
 		return _ts, _lm, _sum, 0
 
 def split_stt_data(data):
-	print(f"{data=}")
+	lm = load_domains_lm()
+	domains_language_model = lm.get(I18N, [])
 
-	domains_language_model = load_domains_lm()
-
-	domains_test_set = load_transcribed_intents_examples().keys() or []
+	ts = load_transcribed_intents_examples()
+	domains_test_set = ts.get(I18N, {}).keys() or []
 
 	ld = len(data)
 	
 	assert ld > 10, "Less than 10 sentences were found to export."
 	assert ld > 100, "Less than 100 sentences were found to export."
 
-	k = int(0.1 * ld)
+	tagret_ratio = 0.1 # 10%
+	current_ratio = float( domains_test_set / int( len(domains_language_model) + len(domains_test_set) ) )
+	
+	if tagret_ratio <= current_ratio:
+		print("TestSet/LM ratio already reached.")
+		return (domains_language_model, domains_test_set)
+	
+	delta_ratio = float(tagret_ratio - current_ratio)
+	k = int(delta_ratio * ld)
 
 	domains_test_set.extend(random.choices(data, k=k))
 
@@ -589,6 +604,11 @@ def split_stt_data(data):
 		# test set and lm have no data in common
 		if item not in domains_test_set:
 			domains_language_model.append(item)
+	
+	lm[f'{I18N}'] = domains_language_model
+	set_domains_lm(lm)
+	ts[f'{I18N}'] = domains_test_set
+	set_test_set(ts)
 	
 	return (domains_language_model, domains_test_set)
 
@@ -619,6 +639,22 @@ def record_testset(domains_test_set):
 		else:
 			return "Interpution -> Manager:Assistant:Export:STT"
 
+def show_data_statistics(test_set_size, lm_size, total_data, data_ratio):
+	print("\n")
+	print(f"Manager:Assistant:Export:STT -> Exported {total_data} sentences in total")
+	print(f"Manager:Assistant:Export:STT -> Language Model: {lm_size} sentences ({round(1. - data_ratio*100, ndigits=2)}%)")
+	print(f"Manager:Assistant:Export:STT -> Test Set: {test_set_size} sentences ({round(data_ratio*100, ndigits=2)}%)")
+	v = yes_no_dialog(
+			"Manager:Assistant:Export:STT ? Record Test Set",
+			f"Assistant: Are you ready to record the test set?\n\n{i}: You have exported {total_data} sentences in total.\n   : ({round(1. - data_ratio*100, ndigits=2)}%) {lm_size} sentences for the language model.\n   :  ({round(data_ratio*100, ndigits=2)}%) {test_set_size} sentences for the test set.\n\n\n(?): Are you ready record the test set out loud?\nPress [ENTER] or click on 'Ready' to continue otherwise click on 'Quit' or press [Ctrl] + [C] to abort.",
+			yes_text="Ready",
+			no_text="Quit",
+			style=STYLE
+		).run()
+	
+	if not v:
+		sys.exit(1)
+
 def export_intents_stt():
 	print("Manager:Assistant:Export:STT -> Exporting intents")
 
@@ -636,12 +672,11 @@ def export_intents_stt():
 
 	test_set_size, lm_size, total_data, data_ratio = get_dataset_statistic(domains_test_set, domains_language_model)
 
-	print(f"Manager:Assistant:Export:STT -> Language Model: {lm_size} sentences ({(1. - data_ratio)*100}%)")
-	print(f"Manager:Assistant:Export:STT -> Test Set: {test_set_size} sentences ({data_ratio*100}%)")
+	show_data_statistics(test_set_size, lm_size, total_data, data_ratio)
 	print("\n")
 	print(f"Manager:Assistant:Export:STT -> Language Model Data Ready for Importation%)")
 	print("\n")
-	print(f"Manager:Assistant:Export:STT -> Recording Test Set%)")
+	print(f"Manager:Assistant:Export:STT -> Prepare to record Test Set%)")
 	print(record_testset(domains_test_set) or "You have successfully recorded your test set -> Manager:Assistant:Export:STT")
 
 	return "Achieved -> Manager:Assistant:Export:STT"
@@ -672,11 +707,15 @@ def get_speech_recognition_auth():
 	is_proc = checkIfServiceEnabled(f'{HOME}/.config/systemd/user/default.target.wants/listen.service') or checkIfServiceIsOK()
 	is_service = checkIfServiceIsOK()
 	if not any([is_proc, is_service]):
-		print("SR Services down -> Manager:Assistant:Export:STT")
+		print("STT Services down -> Manager:Assistant:Export:STT")
 		print("In order to export NLU data to STT, Manager needs access to the mic array.")
-		print("Start Speech Recognition Services using:")
+		print("Start Speech-To-Text Services using:")
 		print("")
 		print("[  systemctl --user enable --now listen  ]")
+		print("")
+		print("Or by using python in another shell session:")
+		print("")
+		print("[  python -m listen.STT.as_service  ]")
 		print("")
 		return any(is_proc, is_service)
 	# check for auth
