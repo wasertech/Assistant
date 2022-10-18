@@ -588,7 +588,7 @@ def split_stt_data(data):
 	assert ld > 100, "Less than 100 sentences were found to export."
 
 	tagret_ratio = 0.1 # 10%
-	current_ratio = float( domains_test_set / int( len(domains_language_model) + len(domains_test_set) ) )
+	current_ratio = float( len(domains_test_set) / int( len(domains_language_model) + len(domains_test_set) ) )
 	
 	if tagret_ratio <= current_ratio:
 		print("TestSet/LM ratio already reached.")
