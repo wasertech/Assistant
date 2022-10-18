@@ -712,8 +712,8 @@ def export_intents_stt():
 	test_set_size, lm_size, total_data, data_ratio = get_dataset_statistic(domains_test_set, domains_language_model)
 
 	show_data_statistics(test_set_size, lm_size, total_data, data_ratio)
-	print(f"Manager:Assistant:Export:STT -> Language Model Data Ready for Importation%)")
-	print(f"Manager:Assistant:Export:STT -> Prepare to record Test Set%)")
+	print(f"Manager:Assistant:Export:STT -> Language Model Data Ready for Importation")
+	print(f"Manager:Assistant:Export:STT -> Prepare to record Test Set")
 	print(record_testset(domains_test_set) or "You have successfully recorded your test set -> Manager:Assistant:Export:STT")
 	
 	lm = load_domains_lm()
