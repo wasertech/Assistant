@@ -597,7 +597,10 @@ def split_stt_data(data):
 	current_lm_size = len(domains_language_model)
 
 	total_sentences = domains_language_model + domains_test_set
+	_data = []
 	for d in data:
+		if d not in domains_test_set:
+			_data.append(d)
 		if d not in total_sentences:
 			total_sentences.append(d)
 	
@@ -613,18 +616,13 @@ def split_stt_data(data):
 	delta_ratio = float(tagret_ratio - current_ratio)
 	k = int(delta_ratio * ld)
 
-	domains_test_set.extend(random.choices(data, k=k))
+	domains_test_set.extend(random.choices(_data, k=k))
 
 	for item in data:
 		# its important to make sure that 
 		# test set and lm have no data in common
 		if item not in domains_test_set and item not in domains_language_model:
 			domains_language_model.append(item)
-	
-	#lm[f'{I18N}'] = domains_language_model
-	#set_domains_lm(lm)
-	#ts[f'{I18N}'] = domains_test_set
-	#set_test_set(ts)
 	
 	return (domains_language_model, domains_test_set)
 
@@ -652,8 +650,10 @@ def record_testset(domains_test_set):
 				save_transcription(sentence_to_record, "Skipped", skip=True)
 			else:
 				return "Interpution -> Manager:Assistant:Export:STT"
+				sys.exit(1)
 		else:
 			return "Interpution -> Manager:Assistant:Export:STT"
+			sys.exit(1)
 
 def show_data_statistics(test_set_size, lm_size, total_data, data_ratio):
 	print(f"Manager:Assistant:Export:STT -> Exported {total_data} sentences in total")
