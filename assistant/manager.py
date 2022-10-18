@@ -643,9 +643,11 @@ def is_sentence_already_recorded(sentence_to_record):
 	ts = load_transcribed_intents_examples()
 	_domains_test_set = ts.get(I18N, {}) or {}
 	domains_test_set = [x for x, y in _domains_test_set.items()]
-	if sentence_to_record is in domains_test_set:
-		
-
+	wfp = _domains_test_set.get(sentence_to_record)
+	if wfp and os.path.isfile(wfp):
+		return True
+	else:
+		return False
 
 def record_testset(domains_test_set):
 	for sentence_to_record in domains_test_set:
