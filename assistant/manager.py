@@ -595,7 +595,7 @@ def split_stt_data(data):
 	current_ts_size = len(domains_test_set.items())
 	current_lm_size = len(domains_language_model)
 
-	total_sentences = domains_language_model + domains_test_set.keys()
+	total_sentences = domains_language_model + [x for x, y in domains_test_set.items()]
 	for d in data:
 		if d not in total_sentences:
 			total_sentences.append(d)
