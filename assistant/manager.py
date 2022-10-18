@@ -384,7 +384,7 @@ def get_nlu_examples():
 def load_intent_and_entites():
 	intents_examples = get_nlu_examples()
 	entities = load_entities()
-	return (intents_examples, entities.get(I18N, {}))
+	return (intents_examples, entities)
 
 def expanded_intents_examples():
 	intents_examples, entities = load_intent_and_entites()
@@ -512,7 +512,7 @@ def verify_intents_examples():
 
 	for i in intents:
 		i = _format_for_training(i)
-		if len(i) >= 2 and verified_intents_examples.get(i, None) == None:
+		if len(i) >= 2 and verified_intents_examples.get(I18N, {}).get(i, None) == None:
 			print(f"Manager:Assistant:Export:STT ? \'{i}\'")
 			kp = is_sentence_admissible_for_stt_training(i)
 			if kp:
@@ -529,7 +529,7 @@ def verify_intents_examples():
 				return "Interpution -> Manager:Assistant:Export:STT"
 		elif not i:
 			pass #print(f"Manager:Assistant:Export:STT -> intent is invalid because null ")
-		elif verified_intents_examples.get(i, None) != None:
+		elif verified_intents_examples.get(I18N, {}).get(i, None) != None:
 			print(f"Manager:Assistant:Export:STT -> \'{i}\' is already verified ")
 		else:
 			save_verification(i, reject=True)
