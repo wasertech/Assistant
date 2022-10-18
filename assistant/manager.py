@@ -585,7 +585,8 @@ def split_stt_data(data):
 	domains_language_model = lm.get(I18N, [])
 
 	ts = load_transcribed_intents_examples()
-	domains_test_set = ts.get(I18N, {}) or {}
+	_domains_test_set = ts.get(I18N, {}) or {}
+	domains_test_set = [x for x, y in _domains_test_set.items()]
 
 	ld = len(data)
 	
@@ -595,7 +596,7 @@ def split_stt_data(data):
 	current_ts_size = len(domains_test_set.items())
 	current_lm_size = len(domains_language_model)
 
-	total_sentences = domains_language_model + [x for x, y in domains_test_set.items()]
+	total_sentences = domains_language_model + domains_test_set
 	for d in data:
 		if d not in total_sentences:
 			total_sentences.append(d)
