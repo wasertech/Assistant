@@ -732,7 +732,7 @@ def get_speech_recognition_auth():
 		print("")
 		print("[  python -m listen.STT.as_service  ]")
 		print("")
-		return any(is_proc, is_service)
+		return any([is_proc, is_service])
 	# check for auth
 	is_speech_recognition_enabled = get_is_speech_recognition_enabled()
 	# if not auth, last chance
