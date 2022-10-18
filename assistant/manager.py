@@ -384,7 +384,7 @@ def get_nlu_examples():
 def load_intent_and_entites():
 	intents_examples = get_nlu_examples()
 	entities = load_entities()
-	return (intents_examples, entities.get(I18N))
+	return (intents_examples, entities.get(I18N, {}))
 
 def expanded_intents_examples():
 	intents_examples, entities = load_intent_and_entites()
