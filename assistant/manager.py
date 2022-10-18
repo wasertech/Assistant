@@ -711,8 +711,11 @@ def checkIfServiceEnabled(servicePath):
 	return False
 
 def checkIfServiceIsOK(host="localhost", port="5063"):
-	r = requests.get(f'http://{host}:{port}')
-	return r.ok
+	try:
+		r = requests.get(f'http://{host}:{port}')
+		return r.ok
+	except (ConnectionError, Exception) as e:
+		return False
 
 def get_speech_recognition_auth():
 	# check for sr service
