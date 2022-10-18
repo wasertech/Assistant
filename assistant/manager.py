@@ -580,7 +580,7 @@ def split_stt_data(data):
 	domains_language_model = lm.get(I18N, [])
 
 	ts = load_transcribed_intents_examples()
-	domains_test_set = ts.get(I18N, {}).keys() or []
+	domains_test_set = ts.get(I18N, {}) or []
 
 	ld = len(data)
 	
@@ -608,10 +608,10 @@ def split_stt_data(data):
 		if item not in domains_test_set:
 			domains_language_model.append(item)
 	
-	lm[f'{I18N}'] = domains_language_model
-	set_domains_lm(lm)
-	ts[f'{I18N}'] = domains_test_set
-	set_test_set(ts)
+	#lm[f'{I18N}'] = domains_language_model
+	#set_domains_lm(lm)
+	#ts[f'{I18N}'] = domains_test_set
+	#set_test_set(ts)
 	
 	return (domains_language_model, domains_test_set)
 
@@ -681,6 +681,10 @@ def export_intents_stt():
 	print("\n")
 	print(f"Manager:Assistant:Export:STT -> Prepare to record Test Set%)")
 	print(record_testset(domains_test_set) or "You have successfully recorded your test set -> Manager:Assistant:Export:STT")
+	
+	lm = load_domains_lm()
+	lm[f'{I18N}'] = domains_language_model
+	set_domains_lm(lm)
 
 	return "Achieved -> Manager:Assistant:Export:STT"
 
