@@ -764,7 +764,7 @@ def export_nlu_stt():
 	# This requires speech recognition services
 	if not this_requires_sr():
 		print("Interuption -> Manager:Assistant:Export:STT")
-		return
+		sys.exit(1)
 
 	print(export_intents_stt())
 
