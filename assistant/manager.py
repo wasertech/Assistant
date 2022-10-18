@@ -74,6 +74,10 @@ def wait_till_ready_to_speak(text: str):
 		style=STYLE
 	).run()
 	print(f"{USERNAME}: {v if v else 'Quit -> Manager:Assistant:Export:STT'}")
+
+	if not v:
+		sys.exit(1)
+
 	return v
 
 
@@ -109,14 +113,17 @@ Explanation:
 	).run()
 	print(f"{USERNAME}: {v if v else 'Quit -> Manager:Assistant:Export:STT'}")
 
+	if not v:
+		sys.exit(1)
+
 	return v
 
 def user_wants_verified_from_answers():
 	return yes_no_dialog(
 			"Manager:Assistant:Export:STT ? Data Import",
 			"Assistant: Do you want to import sentences from our repo of most verified sentences?\n\n{i}: It seams you have not verified any sentence yet.\n   : Importing your jumpstart data is a good idea to spend less time validating sentences.\n\n\n{i}: Checkout the ~/.trainer/helpers directory to see availible data.",
-			yes_text="Yes, data shall be imported",
-			no_text="No, start from the ground up",
+			yes_text="Allow",
+			no_text="Deny",
 			style=STYLE
 		).run()
 
@@ -449,6 +456,10 @@ def is_speech_correct(wav_path, transcript):
 		style=STYLE
 	).run()
 	print(f"{USERNAME}: {v.capitalize() if v else 'Quit'} -> Manager:Assistant:Export:STT")
+
+	if not v:
+		sys.exit(1)
+
 	return v
 
 def get_file_byte_size(file):
@@ -614,7 +625,9 @@ def split_stt_data(data):
 		return (domains_language_model, domains_test_set)
 	
 	delta_ratio = float(tagret_ratio - current_ratio)
-	k = int(delta_ratio * ld)
+	k = int(delta_ratio * total_size)
+
+	assert k < len(_data), f"{k=} is bigger than availibe amount of data ({len(_data)})"
 
 	domains_test_set.extend(random.choices(_data, k=k))
 
@@ -626,34 +639,43 @@ def split_stt_data(data):
 	
 	return (domains_language_model, domains_test_set)
 
+def is_sentence_already_recorded(sentence_to_record):
+	ts = load_transcribed_intents_examples()
+	_domains_test_set = ts.get(I18N, {}) or {}
+	domains_test_set = [x for x, y in _domains_test_set.items()]
+	if sentence_to_record is in domains_test_set:
+		
+
+
 def record_testset(domains_test_set):
 	for sentence_to_record in domains_test_set:
-		kp = wait_till_ready_to_speak(sentence_to_record)
-		if kp:
-			c = str(kp)
-			if c == 'rec':
-				while c == 'rec':
-					w = record_wav(sentence_to_record)
-					c = 'play'
-					while c == 'play':
-						if c == 'play':
-							play_wav(w)
-						c = is_speech_correct(w, sentence_to_record)
-					if c == 'rec': # if user wants to discard recorded audio and record again
-						os.remove(w)
-						print(f"WavAudio Removed -> Manager:Assistant:Export:STT")
-				if c == 'accept':
-						save_transcription(sentence_to_record, w)
-						print(f"Transcript Saved -> Manager:Assistant:Export:STT")
-			elif c == 'next':
-				print(f"{USERNAME}: Skip Example -> Manager:Assistant:Export:STT")
-				save_transcription(sentence_to_record, "Skipped", skip=True)
+		if not is_sentence_already_recorded(sentence_to_record):
+			kp = wait_till_ready_to_speak(sentence_to_record)
+			if kp:
+				c = str(kp)
+				if c == 'rec':
+					while c == 'rec':
+						w = record_wav(sentence_to_record)
+						c = 'play'
+						while c == 'play':
+							if c == 'play':
+								play_wav(w)
+							c = is_speech_correct(w, sentence_to_record)
+						if c == 'rec': # if user wants to discard recorded audio and record again
+							os.remove(w)
+							print(f"WavAudio Removed -> Manager:Assistant:Export:STT")
+					if c == 'accept':
+							save_transcription(sentence_to_record, w)
+							print(f"Transcript Saved -> Manager:Assistant:Export:STT")
+				elif c == 'next':
+					print(f"{USERNAME}: Skip Example -> Manager:Assistant:Export:STT")
+					save_transcription(sentence_to_record, "Skipped", skip=True)
+				else:
+					return "Interpution -> Manager:Assistant:Export:STT"
+					sys.exit(1)
 			else:
 				return "Interpution -> Manager:Assistant:Export:STT"
 				sys.exit(1)
-		else:
-			return "Interpution -> Manager:Assistant:Export:STT"
-			sys.exit(1)
 
 def show_data_statistics(test_set_size, lm_size, total_data, data_ratio):
 	print(f"Manager:Assistant:Export:STT -> Exported {total_data} sentences in total")
