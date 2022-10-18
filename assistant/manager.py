@@ -302,7 +302,7 @@ def load_transcribed_intents_examples():
 	return inex
 
 def load_domains_lm():
-	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else=[])
+	lm = load_pickle(f"{TRAINER_PATH}/STT/helpers/.stt.export.lm.management", or_else={})
 	return lm
 
 def set_transcribed_intents_examples(transcribed_intents_examples):
