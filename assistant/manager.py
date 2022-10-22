@@ -281,7 +281,7 @@ def import_reviews(reviews_path):
 			# Tie or error dont save this sentence
 			continue
 	
-	return load_pickle(verified_sentences_path, or_else={})
+	return load_verified_intents_examples()
 
 def get_verified_from_reviews(verified_sentences_path):
 	# git clone tmp pole repo if exists
