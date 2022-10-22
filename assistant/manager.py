@@ -528,6 +528,7 @@ def _format_for_training(s: str):
 		'anytime': "any time",
 		'everybody': "every body"
 		'anywhere': "any where"
+		'anyone': "any one"
 	}
 
 	for w in s.split():
