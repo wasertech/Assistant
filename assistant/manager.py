@@ -652,16 +652,16 @@ def split_stt_data(data):
 	if tagret_ratio <= current_ratio:
 		print("TestSet/LM ratio already reached.")
 		return (domains_language_model, domains_test_set)
-	
-	delta_ratio = float(tagret_ratio - current_ratio)
-	k = int(delta_ratio * total_size)
-
-	assert k < len(_data), f"{k=} is bigger than availibe amount of data ({len(_data)})"
-
-	if k > 1:
-		domains_test_set.extend(random.choices(_data, k=k))
 	else:
-		print("Nothing to record.")
+		delta_ratio = float(tagret_ratio - current_ratio)
+		k = int(delta_ratio * total_size)
+
+		assert k < len(_data), f"{k=} is bigger than availibe amount of data ({len(_data)})"
+
+		if k > 1:
+			domains_test_set.extend(random.choices(_data, k=k))
+		else:
+			print("Nothing to record.")
 	
 	for item in data:
 		# its important to make sure that 
