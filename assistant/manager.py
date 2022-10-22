@@ -516,21 +516,31 @@ def _format_for_training(s: str):
 
 	s = s.replace("_", " ")
 	s = s.replace("-", " ")
+	s = s.replace("\"", "")
 	
-	s = s.replace("okay", " ok ")
-	s = s.replace(" ok ", "o k")
-	s = s.replace("nevermind", "never mind")
-	# s = s.replace("\'", " ")
+	# Set standards
+	_S = []
+	standards = {
+		'okay': "o k",
+		'ok': "o k",
+		'nevermind': "never mind",
+	}
 
+	for w in s.split():
+		if standards.get(w):
+			_S.append(standards.get(w))
+		else:
+			_S.append(w)
+
+	s = " ".join(_S)
+
+	# Remove whitespaces
 	s = s.replace("  ", " ")
-
 	if s.startswith(" "):
 		s = s[1:]
-
 	if s.endswith(" "):
 		s = s[:-1]
-
-	s = " ".join([w for w in s.split()])
+	s = " ".join([w.lower() for w in s.split()])
 
 	return s
 
