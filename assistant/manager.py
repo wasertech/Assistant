@@ -658,8 +658,11 @@ def split_stt_data(data):
 
 	assert k < len(_data), f"{k=} is bigger than availibe amount of data ({len(_data)})"
 
-	domains_test_set.extend(random.choices(_data, k=k))
-
+	if k > 1:
+		domains_test_set.extend(random.choices(_data, k=k))
+	else:
+		print("Nothing to record.")
+	
 	for item in data:
 		# its important to make sure that 
 		# test set and lm have no data in common
