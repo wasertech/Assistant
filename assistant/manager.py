@@ -289,13 +289,13 @@ def get_verified_from_reviews(verified_sentences_path):
 	
 	return import_reviews(reviews_path)
 
-def load_verified_intents_examples():
+def load_verified_intents_examples(from_reviews=False):
 	verified_sentences_path = f"{TRAINER_PATH}/STT/helpers/.stt.verified.management"
 	empty = {}
 	if os.path.isfile(verified_sentences_path):
 		ex = load_pickle(verified_sentences_path, or_else=empty)
 		return ex
-	elif user_wants_verified_from_answers():
+	elif from_reviews and user_wants_verified_from_answers():
 		return get_verified_from_reviews(verified_sentences_path)
 		
 	return empty
@@ -533,7 +533,7 @@ def _format_for_training(s: str):
 def verify_intents_examples():
 	intents = load_intents()
 
-	verified_intents_examples = load_verified_intents_examples()
+	verified_intents_examples = load_verified_intents_examples(from_reviews=True)
 
 	for i in intents:
 		i = _format_for_training(i)
