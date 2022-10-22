@@ -510,13 +510,23 @@ def _format_for_training(s: str):
 	
 	s = s.replace("$", " dollars ")
 	s = s.replace("€", " euros ")
-	s = s.replace("£", " livres sterling ")
+	s = s.replace("£", " pounds ")
 
 	s = s.replace("_", " ")
 	s = s.replace("-", " ")
-	s = s.replace("\'", " ")
+	
+	s = s.replace("okay", "ok")
+	s = s.replace("ok", "o k")
+	s = s.replace("nevermind", "never mind")
+	# s = s.replace("\'", " ")
 
 	s = s.replace("  ", " ")
+
+	if s.startswith(" "):
+		s = s[1:]
+
+	if s.endswith(" "):
+		s = s[:-1]
 
 	return s
 
@@ -562,9 +572,9 @@ def load_expanded_intents_examples():
 	if type(vie) == str:
 		raise Exception(vie) #User exited the manager
 	elif type(vie) != dict:
-		raise Exception(f"Verified Intent: {vie}") # We have not recieved a complete list of verify intents examples
+		raise Exception(f"Verified Intent: {vie}") # We have not recieved a complete list of verified intents examples
 	
-	# We have recieved a complete list of verify intents examples
+	# We have recieved a complete list of verified intents examples
 	print("Manager:Assistant:Export:STT -> NLU Data Report")
 	v, t = 0, 0
 	for k, d in vie.get(f'{I18N}', {}).items():
