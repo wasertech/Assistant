@@ -517,8 +517,8 @@ def _format_for_training(s: str):
 	s = s.replace("_", " ")
 	s = s.replace("-", " ")
 	
-	s = s.replace("okay", "ok")
-	s = s.replace("ok", "o k")
+	s = s.replace("okay", " ok ")
+	s = s.replace(" ok ", "o k")
 	s = s.replace("nevermind", "never mind")
 	# s = s.replace("\'", " ")
 
@@ -529,6 +529,8 @@ def _format_for_training(s: str):
 
 	if s.endswith(" "):
 		s = s[:-1]
+
+	s = " ".join([w for w in s.split()])
 
 	return s
 
