@@ -517,6 +517,7 @@ def _format_for_training(s: str):
 	s = s.replace("_", " ")
 	s = s.replace("-", " ")
 	s = s.replace("\"", "")
+	s = s.replace("\\", "")
 	
 	# Set standards
 	_S = []
