@@ -526,9 +526,9 @@ def _format_for_training(s: str):
 		'ok': "o k",
 		'nevermind': "never mind",
 		'anytime': "any time",
-		'everybody': "every body"
-		'anywhere': "any where"
-		'anyone': "any one"
+		'everybody': "every body",
+		'anywhere': "any where",
+		'anyone': "any one",
 	}
 
 	for w in s.split():
