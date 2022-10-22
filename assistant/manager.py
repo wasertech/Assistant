@@ -494,6 +494,8 @@ def save_transcription(transcription, wav_path, skip=False):
 def save_verification(transcript, reject=False):
 	accepted = not reject
 	verified_intents_examples = load_verified_intents_examples()
+	if not verified_intents_examples.get(I18N):
+		verified_intents_examples[f'{I18N}'] = {}
 	verified_intents_examples[f'{I18N}'][f'{transcript}'] = accepted
 	set_verified_intents_examples(verified_intents_examples)
 
