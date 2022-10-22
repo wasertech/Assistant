@@ -295,7 +295,7 @@ def load_verified_intents_examples():
 	if os.path.isfile(verified_sentences_path):
 		ex = load_pickle(verified_sentences_path, or_else=empty)
 		return ex
-	elif user_wants_verified_from_reviews():
+	elif user_wants_verified_from_answers():
 		return get_verified_from_reviews(verified_sentences_path)
 		
 	return empty
