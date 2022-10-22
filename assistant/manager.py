@@ -651,7 +651,6 @@ def split_stt_data(data):
 
 	if tagret_ratio <= current_ratio:
 		print("TestSet/LM ratio already reached.")
-		return (domains_language_model, domains_test_set)
 	else:
 		delta_ratio = float(tagret_ratio - current_ratio)
 		k = int(delta_ratio * total_size)
