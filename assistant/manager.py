@@ -470,6 +470,18 @@ def get_file_byte_size(file):
 		return r[0].decode('UTF8', 'ignore').replace("\n", "")
 	#stat -c%s "$f"
 
+def create_csv(csv_path, header=None):
+	with open(csv_path,'w') as fd:
+		writer = csv.writer(fd)
+		
+		if not header:
+			row = []
+		else:
+			row = header
+		
+		writer.writerow(row)
+		fd.close()
+
 def update_csv(csv_path, audio_path, transcription):
 	size = get_file_byte_size(audio_path)
 	with open(csv_path,'a') as fd:
@@ -481,6 +493,8 @@ def update_csv(csv_path, audio_path, transcription):
 def save_transcription(transcription, wav_path, skip=False):
 	sr_path = f"{TRAINER_PATH}/STT/extracted/{I18N}/data/Assistant"
 	if not skip:
+		if not os.path.exists(f"{sr_path}/train_test.csv"):
+			create_csv(csv_path, header=["wav_filename","wav_filesize","transcript"])
 		update_csv(f"{sr_path}/train_test.csv", wav_path, transcription)
 	# save in pickle
 	transcribed_intents_examples = load_transcribed_intents_examples()
