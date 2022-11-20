@@ -13,18 +13,28 @@ def _(event):
 	event.app.layout.focus(event.app.layout.container)
 
 
-@bindings.add("c-c")
-@bindings.add("c-q")
-def _(event):
-	"Quit when [Control] + ([Q] or [C]) is pressed."
-	#PROC.kill()
-	event.app.exit()
+# @bindings.add("c-c")
+# @bindings.add("c-q")
+# def _(event):
+# 	"Quit when [Control] + ([Q] or [C]) is pressed."
+# 	#PROC.kill()
+# 	event.app.exit()
 
 
 @bindings.add('escape')
 def _(event):
 	"Focus text input buffer on esc"
 	focus_previous(event)
+
+@bindings.add('c-s')
+def _(event):
+	"Toggle TTS"
+	event.app.do_toggle_speak()
+
+@bindings.add('c-l')
+def _(event):
+	"Toggle STT"
+	event.app.do_toggle_listen()
 
 # @bindings.add('space')
 # def _(event):

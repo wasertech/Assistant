@@ -1,7 +1,8 @@
 from prompt_toolkit.layout.containers import Float
 from prompt_toolkit.layout.menus import CompletionsMenu
 
-float_item_list = [
+def get_float_item_list():
+	return [
 		Float(
 			xcursor=True,
 			ycursor=True,

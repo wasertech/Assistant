@@ -2,11 +2,16 @@ import os
 import colorama
 import xonsh
 import builtins
+import requests
+import json
 
+from requests.exceptions import RequestException
 from pathlib import Path
 from prompt_toolkit.formatted_text.html import HTML
+from prompt_toolkit.formatted_text import FormattedText
 from typing import Sequence, Tuple
 
+from assistant.as_client import request_conversation
 from assistant import history
 #from assistant.environ import *
 from assistant.icons import *
@@ -17,14 +22,17 @@ HEADLINE = """
 
     ___              _      __              __ 
    /   |  __________(_)____/ /_____ _____  / /_
-  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \/ __/
+  / /| | / ___/ ___/ / ___/ __/ __ `/ __ \\/ __/
  / ___ |(__  |__  ) (__  ) /_/ /_/ / / / / /_  
-/_/  |_/____/____/_/____/\__/\__,_/_/ /_/\__/  
+/_/  |_/____/____/_/____/\\__/\\__,_/_/ /_/\\__/  
 """
+
+NLP_HOST, NLP_PORT = "0.0.0.0", "5068"
+USER = os.environ.get("USERNAME", 'user').lower()
 
 def centered(string_lines):
     wxh = os.get_terminal_size()
-    total_width = int(wxh.lines) # builtins.__xonsh__.env.get('WIDTH', 0)  # get_app().output.get_size().columns
+    total_width = int(wxh.lines) # XSH.env.get('WIDTH', 0)  # get_app().output.get_size().columns
     centered_string_lines = ""
 
     for l in string_lines.split("\n"):
@@ -126,3 +134,28 @@ def get_ftext_banner():
     stext = banner + "\n"
     
     return HTML(stext)
+
+def get_ftext_conversation():
+	# request conversation for user
+	user = os.environ.get("USERNAME", 'user').lower()
+	ftext_banner = [("class:agent_color", f"{h}\n") for h in HEADLINE.split("\n")]
+	data, text = request_conversation(user)
+
+	# format to string
+	if data:
+		conversations = data.get('conversation', [])
+		n = 0
+		text_array = ftext_banner
+		if conversations:
+			for c in conversations:
+				m = c.get('message', None)
+				if m and m not in [" ", "  ", "  ", "\n", "\n\n", "\t"] and len(m) > 1 and type(m) == str:
+					s = f"{str(m)}\n"
+					n+=len(s.split("\n")) - 1
+					if c.get('messenger', None) in ['user', user]:
+						text_array.append(("class:user_color", s))
+					else:
+						text_array.append(("class:agent_color", s))
+		# return list of html formatted string
+		return FormattedText(text_array), n - 1
+	return HTML(text), len(text.split("\n"))

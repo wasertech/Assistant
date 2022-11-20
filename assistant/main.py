@@ -8,7 +8,9 @@ import builtins
 import contextlib
 import signal
 import traceback
-#import asyncio
+import asyncio
+
+from prompt_toolkit.shortcuts import clear
 
 from xonsh import __version__
 from xonsh.timings import setup_timings
@@ -22,18 +24,21 @@ from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
 from xonsh.codecache import run_script_with_cache, run_code_with_cache
 from xonsh.xonfig import print_welcome_screen
-from xonsh.xontribs import xontribs_load
+from xonsh.xontribs import auto_load_xontribs_from_entrypoints, xontribs_load
 from xonsh.lazyimps import pygments, pyghooks
 from xonsh.imphooks import install_import_hooks
 from xonsh.events import events
 from xonsh.environ import xonshrc_context, make_args_env
-from xonsh.built_ins import XonshSession, load_builtins
+from xonsh.built_ins import XonshSession, XSH
 
 from xonsh import main as xmain
 
 from assistant.ptk_shell import shell
 from assistant import __version__ as __assistant_version__
-from assistant.nlp.rasa_api import AgentRasaInterface
+from assistant.rasa import enable_service_now as assistant_now
+from assistant.rasa.nlp import AgentRasaInterface
+from assistant.cli import interactive
+from assistant.as_client import nlp_intent_hello_version, nlp_intent_exit, query
 #from assistant.application import AssistantInteractiveApplication
 #from assistant.history import XonshJsonHistory
 
@@ -241,7 +246,7 @@ def _pprint_displayhook(value):
     #if isinstance(value, HiddenCommandPipeline):
     #    builtins._ = value
     #    return
-    env = builtins.__xonsh__.env
+    env = XSH.env
     printed_val = None
     if env.get("PRETTY_PRINT_RESULTS"):
         printed_val = pretty(value)
@@ -263,39 +268,82 @@ class XonshMode(enum.Enum):
     script_from_stdin = 2
     interactive = 3
 
-def start_services(shell_kwargs, args):
+def _get_rc_files(shell_kwargs: dict, args, env):
+    # determine which RC files to load, including whether any RC directories
+    # should be scanned for such files
+    rc_cli = shell_kwargs.get("rc")
+    if shell_kwargs.get("norc") or (
+        args.mode != XonshMode.interactive
+        and not args.force_interactive
+        and not args.login
+    ):
+        # if --no-rc was passed, or we're not in an interactive shell and
+        # interactive mode was not forced, then disable loading RC files and dirs
+        return (), ()
+
+    if rc_cli:
+        # if an explicit --rc was passed, then we should load only that RC
+        # file, and nothing else (ignore both XONSHRC and XONSHRC_DIR)
+        rc = tuple(r for r in rc_cli if os.path.isfile(r))
+        rcd = tuple(r for r in rc_cli if os.path.isdir(r))
+        return rc, rcd
+
+    # otherwise, get the RC files from XONSHRC, and RC dirs from XONSHRC_DIR
+    rc = env.get("XONSHRC")
+    rcd = env.get("XONSHRC_DIR")
+    return rc, rcd
+
+def _load_rc_files(shell_kwargs: dict, args, env, execer, ctx):
+    events.on_pre_rc.fire()
+    # load rc files
+    login = shell_kwargs.get("login", True)
+    rc, rcd = _get_rc_files(shell_kwargs, args, env)
+    XSH.rc_files = xonshrc_context(
+        rcfiles=rc, rcdirs=rcd, execer=execer, ctx=ctx, env=env, login=login
+    )
+    events.on_post_rc.fire()
+
+def _autoload_xontribs(env):
+    events.on_timingprobe.fire(name="pre_xontribs_autoload")
+    disabled = env.get("XONTRIBS_AUTOLOAD_DISABLED", False)
+    if disabled is True:
+        return
+    blocked_xontribs = disabled or ()
+    auto_load_xontribs_from_entrypoints(
+        blocked_xontribs, verbose=bool(env.get("XONSH_DEBUG", False))
+    )
+    events.on_xontribs_loaded.fire()
+    events.on_timingprobe.fire(name="post_xontribs_autoload")
+
+def start_services(shell_kwargs, args, pre_env=None):
     """Starts up the essential services in the proper order.
     This returns the environment instance as a convenience.
     """
-    install_import_hooks()
+    if pre_env is None:
+        pre_env = {}
     # create execer, which loads builtins
     ctx = shell_kwargs.get("ctx", {})
     debug = to_bool_or_int(os.getenv("XONSH_DEBUG", "0"))
     events.on_timingprobe.fire(name="pre_execer_init")
     execer = Execer(
-        xonsh_ctx=ctx,
+        filename="<stdin>",
         debug_level=debug,
         scriptcache=shell_kwargs.get("scriptcache", True),
         cacheall=shell_kwargs.get("cacheall", False),
     )
+    XSH.load(ctx=ctx, execer=execer)
     events.on_timingprobe.fire(name="post_execer_init")
-    # load rc files
-    login = shell_kwargs.get("login", True)
-    env = builtins.__xonsh__.env
-    rc = shell_kwargs.get("rc", None)
-    rc = env.get("XONSHRC") if rc is None else rc
-    if (
-        args.mode != XonshMode.interactive
-        and not args.force_interactive
-        and not args.login
-    ):
-        #  Don't load xonshrc if not interactive shell
-        rc = None
-    events.on_pre_rc.fire()
-    xonshrc_context(rcfiles=rc, execer=execer, ctx=ctx, env=env, login=login)
-    events.on_post_rc.fire()
+
+    install_import_hooks(execer)
+
+    env = XSH.env
+    for k, v in pre_env.items():
+        env[k] = v
+
+    #_autoload_xontribs(env)
+    #_load_rc_files(shell_kwargs, args, env, execer, ctx)
     # create shell
-    builtins.__xonsh__.shell = Shell(execer=execer, **shell_kwargs)
+    XSH.shell = Shell(execer=execer, **shell_kwargs)
     ctx["__name__"] = "__main__"
     return env
 
@@ -303,7 +351,7 @@ def premain(argv=None):
     """Setup for main xonsh entry point. Returns parsed arguments."""
     if argv is None:
         argv = sys.argv[1:]
-    builtins.__xonsh__ = XonshSession()
+    XSH = XonshSession()
     setup_timings(argv)
     setproctitle = get_setproctitle()
     if setproctitle is not None:
@@ -312,15 +360,16 @@ def premain(argv=None):
     if args.help:
         parser.print_help()
         parser.exit()
+    
+    assistant_now()
     if args.version:
         from prompt_toolkit import print_formatted_text
-        from assistant.nlp import rasa_api
+        from assistant.rasa import nlp
         from assistant.strformat_utils import get_ftext_banner
         
-        r = rasa_api.AgentRasaInterface("/share/assistant/models/NLU/en")
         xonsh_version = "/".join(("xonsh", __version__))
         version = "#".join(("assistant", __assistant_version__))
-        rasa_version = r.nlp_intent_hello_version()
+        rasa_version = nlp_intent_hello_version()
         print_formatted_text(get_ftext_banner())
         if rasa_version:
             print(rasa_version)
@@ -335,7 +384,7 @@ def premain(argv=None):
         "login": False,
         "scriptcache": args.scriptcache,
         "cacheall": args.cacheall,
-        "ctx": builtins.__xonsh__.ctx,
+        "ctx": XSH.ctx,
     }
     if args.login or sys.argv[0].startswith("-"):
         args.login = True
@@ -358,6 +407,7 @@ def premain(argv=None):
         args.mode = XonshMode.interactive
         shell_kwargs["completer"] = True
         shell_kwargs["login"] = True
+
     env = start_services(shell_kwargs, args)
     env["XONSH_LOGIN"] = shell_kwargs["login"]
     if args.defines is not None:
@@ -367,12 +417,12 @@ def premain(argv=None):
     )
     return args
 
-def main(argv=None):
+async def main(argv=None):
     #xmain.setup()
     #print(builtins.__xonsh__.shell)
     args = premain(argv)
-    builtins.__xonsh__.shell.shell = shell.AssistantShell(execer=builtins.__xonsh__.shell.execer, ctx=builtins.__xonsh__.shell.ctx)
-    sys.exit(main_assistant(args))
+    XSH.shell.shell = shell.AssistantShell()
+    sys.exit(await main_assistant(args))
     #realshell = builtins.__xonsh__.shell
     #import aish.shell
     #return main_aish(args)
@@ -380,7 +430,7 @@ def main(argv=None):
     ##    _failback_to_other_shells(args, err)
 
 
-def main_assistant(args):
+async def main_assistant(args):
     """Main entry point for assistant; replaces xonsh.main.main_xonsh"""
     if not ON_WINDOWS:
         def func_sig_ttin_ttou(n, f):
@@ -390,8 +440,8 @@ def main_assistant(args):
 
     events.on_post_init.fire()
 
-    env = builtins.__xonsh__.env
-    shell = builtins.__xonsh__.shell
+    env = XSH.env
+    shell = XSH.shell
     
     env['XONSH_CAPTURE_ALWAYS'] = True
     env['XONSH_STORE_STDOUT'] = True
@@ -410,7 +460,7 @@ def main_assistant(args):
     env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
     #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
     
-    history = builtins.__xonsh__.history
+    history = XSH.history
 
     exit_code = 0
 
@@ -446,45 +496,21 @@ def main_assistant(args):
             #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
             try:
-                if shell.shell.kernel_interface.is_nlp_server_up():
-                    shell.shell.cmdloop(intro=shell.shell.kernel_interface.nlp_intent_hello())
-                else:
-                    shell.shell.cmdloop()
-                # set_title("Assistant")
-                # app = AssistantInteractiveApplication(
-                #     full_screen=True,
-                #     mouse_support=True
-                #     )
-                
-                # from assistant import bindings
-                
-                # @Condition
-                # def buffer_has_focus():
-                #     if not app.state.active_menu_state and app.layout.buffer_has_focus:
-                #         return True
-                #     return False
-
-                # @bindings.bindings.add('c-m', filter=buffer_has_focus)  # [Enter]
-                # def _(event):
-                #     " Those keys play multiple roles trought the UI. "
-
-                #     prompt_buffer = event.app.layout.current_buffer
-
-                #     data = prompt_buffer.text
-
-                #     shell.interpret_command(data)
-                    
-                #     prompt_buffer.reset(append_to_history=True)
-
-                # app.run()
+                # if shell.shell.kernel_interface.is_nlp_server_up():
+                #     await shell.shell.cmdloop(intro=shell.shell.kernel_interface.nlp_intent_hello())
+                # else:
+                #     await shell.shell.cmdloop()
+                await interactive()
+            except (KeyboardInterrupt, Exception):
+                XSH.exit = True
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
             command = args.command.lstrip()
-            nlp = shell.shell.kernel_interface.interpret_nlp(command)
+            nlp = await query(command, XSH.env.get("USERNAME", os.environ.get('USERNAME', 'user'))) #shell.shell.kernel_interface.interpret_nlp(command)
             if nlp:
-                print(nlp.unparse)
+                print(nlp)
                 exit_code = 0
             else:
                 run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
@@ -505,9 +531,9 @@ def main_assistant(args):
             # interpret as command instead
             #   print('xonsh: {0}: No such file or directory.'.format(args.file))
                 command = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
-                nlp = shell.shell.kernel_interface.interpret_nlp(command)
+                nlp = await query(command, XSH.env.get("USERNAME", os.environ.get('USERNAME', 'user')))#shell.shell.kernel_interface.interpret_nlp(command)
                 if nlp:
-                    print(nlp.unparse)
+                    print(nlp)
                     exit_code = 0
                 else:
                     run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
@@ -520,7 +546,7 @@ def main_assistant(args):
             ## Warning: Input is not to a terminal (fd=0).
             # It's missing tty for prompt_toolkit.
             # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
-            nlp = AgentRasaInterface(f"{env.get('ASSISTANT_PATH')}/models/NLP/").interpret_nlp_using_server(str(code))
+            nlp = AgentRasaInterface().interpret_nlp_using_server(str(code))
             if nlp:
                 print(nlp)
                 exit_code = 0

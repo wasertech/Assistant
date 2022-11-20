@@ -16,9 +16,16 @@ version = __version__
 required_packages = [
         #'rasa~=3.2.10',
         #'rasa-sdk~=3.2.2',
-        'dmt',
+        'dmt>=1.4.83',
+        'ftfy',
+        'pydub',
         'pygments',
         'xonsh',
+        'attrs',
+        'questionary',
+#        'nest-asyncio',
+        'transformers',
+        'sentencepiece',
     ]
 
 setuptools.setup(
@@ -32,13 +39,14 @@ setuptools.setup(
     long_description_content_type='text/markdown',
     python_requires='>=3.8,<3.11',
     install_requires=required_packages,
-    packages=['assistant', 'assistant.ptk_shell', 'assistant.nlp', 'xontrib'],
+    packages=['assistant', 'assistant.ptk_shell', 'assistant.rasa', 'assistant.manager', 'assistant.predictor', 'assistant.responder', 'assistant.api', 'assistant.say', 'assistant.listen', 'assistant.entry_points', 'xontrib'],
     package_dir={'xontrib': 'xontrib'},
     package_data={'xontrib': ['*.xsh']},
     platforms='any',
     entry_points={
         'console_scripts': [
-            'assistant = assistant.main:main',
+            'assistant = assistant.entry_points.run_assistant:run',
+            'manager = assistant.manager.__main__:run'
         ]
     },
     url='https://github.com/waser-technologies/technologies/assistant',

@@ -18,6 +18,8 @@ def style_generator():
 		'dialog frame.label': 'bg:#FF7600 #000000',
 		'dialog.body':  'bg:#FF7600 #000000',
 		'dialog shadow': 'bg:#52006A',
+		'user_color': "#aaaaaa",
+		'agent_color': "#FF7600",
 	}
 
     return Style.from_dict(style)
