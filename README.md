@@ -2,10 +2,6 @@
 Your very own Assistant. Because you deserve it.
 </p>
 
-<p align="center">  
-Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/tweet?text=Assistant%20is%20my%20new%20favorite%20shell!&url=https://github.com/wasertech/assistant" target="_blank">tweet</a>.
-</p>
-
 ## Requirements
 
 You need `python 3.10.8` with the following requirements:
@@ -133,29 +129,30 @@ Hello World
 Hello $USERNAME.
 ```
 
-### List files
+### Navigate files
 
 ```assistant
+❯ Where am I
+You are at home.
+❯ Open Documents
+You are now in the Documents directory inside home.
 ❯ What do we have here?
-I found a couple dozen files and directories.
-Shall I care to print them all?
-❯ Please. You can omit the hidden ones though.
-Sure, there you go.
-[FILES]
+Listing the current working directory.
+...
 ```
 
-### Change directory
+### Get to the bottom of things
 
 ```assistant
-❯ Projects
-So rude.
-Warpping to your Projects/ now.
-❯ Thanks but I really wanted to open project Assistant to change that rude behavior.
-Whatever you say.
-Shall I use your editor to open this project?
-❯ You know me so well.
-I'll take that as a yes.
-Using neovim to open your project Assistant.
+❯ How many moons does Saturn have?
+I'll need a moment.
+❯ Take your time.
+I think I have found the answer to how many moons Saturn has.
+Saturn has 83 moons.
+❯ How old is the universe?
+Give me a moment.
+I know how old the universe is.
+The universe is 13.7 billion years old.
 ```
 
 ### Exit the session
@@ -178,7 +175,16 @@ To exit the current session, you can type pretty much anything. As long as `Assi
 
 ### Text-To-Speech
 
-Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/technologies/say), authorize the system to speak. Make sure the service is running and Assistant should be able to connect to it.
+Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/technologies/say) and authorize the system to speak. Make sure the service is running and Assistant should be able to connect to it.
+
+Within an interactve session with Assistant, you can toggle TTS using either:
+  - the `Interface` menu, 
+  - the keyboard shortcut `[Ctrl] + [S]`
+  - Assistant by authorizing it to speak (e.g. `assistant you can speak now`).
+
+```assistant
+assistant say Hello World and welcome to everyone.
+```
 
 ### Speech-To-Text
 
@@ -186,8 +192,12 @@ Assistant can also understand when you talk. Just install [`listen`](https://git
 
 By default, neither the accoustic model nor the language model are ajusted for Assistant, so it's a good idea to at least create a custom scorer using the STT Training Wizard.
 
-```bash
-~/.assistant/trainers/stt.train
+```zsh
+trainer=~/.assistant/trainers/stt.train
+git archive --remote=git@gitlab.com:waser-technologies/models/en/stt.git HEAD | tar xvf - model.train
+mv model.train $trainer
+chmod +x $trainer
+zsh $trainer
 ```
 
 ## Use Assistant as your default shell
