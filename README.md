@@ -54,7 +54,7 @@ Or manually from python:
 ```bash
 dmt -S & # load the NLP models #
 sleep 60 && # wait for the models to load #    
-python -m assistant.as_service # Assistance is a service #    
+python -m assistant.as_service & # Assistance is a service #    
 python -m listen.STT.as_service & # optional #   
 # let assistant listen when you speak #    
 python -m assistant.listen
