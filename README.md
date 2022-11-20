@@ -35,7 +35,7 @@ From local source
 ```bash
 git clone https://gitlab.com/waser-technologies/technologies/assistant.git ./assistant
 cd assistant
-python -m pip install -U .
+pip install -U .
 ```
 
 ## Start the service
