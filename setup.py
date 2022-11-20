@@ -49,11 +49,11 @@ setuptools.setup(
             'manager = assistant.manager.__main__:run'
         ]
     },
-    url='https://github.com/waser-technologies/technologies/assistant',
+    url='https://gitlab.com/waser-technologies/technologies/assistant',
     project_urls={
-        "Documentation": "https://github.com/waser-technologies/technologies/assistant/blob/master/README.md",
-        "Code": "https://github.com/waser-technologies/technologies/assistant",
-        "Issue tracker": "https://github.com/waser-technologies/technologies/assistant/issues",
+        "Documentation": "https://gitlab.com/waser-technologies/technologies/assistant/blob/master/README.md",
+        "Code": "https://gitlab.com/waser-technologies/technologies/assistant",
+        "Issue tracker": "https://gitlab.com/waser-technologies/technologies/assistant/issues",
     },
     classifiers=[
         "Programming Language :: Python :: 3",

@@ -12,6 +12,12 @@ You need `python 3.10.8` with the following requirements:
 
    - `Python 3.10.8`
       - [`Domain Management Tool`](https://gitlab.com/waser-technologies/technologies/dmt)
+      - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
+      - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
+   - min. 12 Gb RAM
+   - min. 30 Gb availible disk space
+   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU
+   - May require an internet connection to download the models initially
 
 ## Installation
 
@@ -19,17 +25,46 @@ To install `Assistant` use `pip`:
 
 ```bash
 pip install assistant
-# Or from source:
+```
+From source:
+```bash
 pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
+```
+
+From local source
+```bash
+git clone https://gitlab.com/waser-technologies/technologies/assistant.git ./assistant
+cd assistant
+python -m pip install -U .
 ```
 
 ## Start the service
 
-```zsh
+To talk with Assistant, you need to load the service up first.
+
+```bash
 cp ./assistant.service.example /usr/usr/lib/systemd/user/assistant.service
-cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
-systemctl --user enable --now assistant.service
+systemctl --user enable --now dmt assistant
 ```
+
+(optional) enable listen for assistant
+```bash
+cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
+systemctl --user enable --now assistant.listen
+```
+
+Or manually from python:
+
+```bash
+dmt -S & # load the NLP models #
+sleep 60 && # wait for the models to load #    
+python -m assistant.as_service # Assistance is a service #    
+python -m listen.STT.as_service & # optional #   
+# let assistant listen when you speak #    
+python -m assistant.listen
+```
+
+Once the service is up, you can type or say `assistant`.
 
 ## Usage
 
@@ -147,11 +182,11 @@ Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/t
 
 ### Speech-To-Text
 
-Assistant can also understand when you talk. Just install [`listen`](https://gitlab.com/waser-technologies/technologies/listen), authorize the system to listen. Make sure `listen.service`, `assistant.service` and `assistant.listen.service` are enabled for Assistant to be able to pick up what you say.
+Assistant can also understand when you talk. Just install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) and authorize the system to listen. Make sure `listen.service`, `assistant.service` and `assistant.listen.service` are enabled for Assistant to be able to pick up what you say.
 
-By default, neither the accoustic model not the language model are ajusted for assistant, so it's a good idea to create a custom scorer using the STT Training Wizard.
+By default, neither the accoustic model nor the language model are ajusted for Assistant, so it's a good idea to at least create a custom scorer using the STT Training Wizard.
 
-```zsh
+```bash
 ~/.assistant/trainers/stt.train
 ```
 
