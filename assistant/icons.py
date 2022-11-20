@@ -1,9 +1,9 @@
 KEYBOARD_ICON = ""
-KEYBOARD_ICON_ACTIVE = "<orange>%s</orange>" % KEYBOARD_ICON
+KEYBOARD_ICON_ACTIVE = KEYBOARD_ICON
 MIC_ICON = ""
-MIC_ICON_ACTIVE = "<orange>%s</orange>" % ""
+MIC_ICON_ACTIVE = ""
 SPEAK_ICON = "遼"
-SPEAK_ICON_ACTIVE = "<orange>%s</orange>" % "ﰝ"
+SPEAK_ICON_ACTIVE = "ﰝ"
 EXIT_ICON = ""
 SLEEP_ICON = "⏾"
 SHUTDOWN_ICON = ""

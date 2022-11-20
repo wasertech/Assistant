@@ -1,7 +1,3 @@
-import glob
-
-from assistant.manager import load_intents
-
 class Vocabulary:
 
     sentences_sources_dir = None
@@ -16,7 +12,7 @@ class Vocabulary:
         self.word_list = self.as_list()
 
     def collect_sentences(self):
-        return load_intents()
+        pass
 
     def as_list(self):
         word_list = []

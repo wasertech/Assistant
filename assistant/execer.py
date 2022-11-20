@@ -1,6 +1,11 @@
 #from xonsh.built_ins import XSH
+
 import builtins
+
+from xonsh.built_ins import XSH
+
 from assistant.parser import ParseResult
+
 
 def _convert_to_xonsh_subproc_string(parse : ParseResult):
     out = [[]]
@@ -23,13 +28,13 @@ def execute(parse: ParseResult):
     try:
         results = []
         for xonsh_cmd in xonsh_seq:
-            r = builtins.__xonsh__.subproc_captured_hiddenobject(xonsh_cmd)
+            r = XSH.subproc_captured_hiddenobject(xonsh_cmd)
             if r:
                 results.append(r)
 
-        string_results = "".join(results)
+        string_results = " ".join(results)
         if not string_results.find("xonsh: subprocess mode: command not found:"):
-            return string_results 
+            return string_results
         else:
             return Exception(f"Assistant: {string_results}\n")
     except Exception as e:

@@ -1,102 +1,88 @@
+import random
 import xonsh
+
 from pathlib import Path
 from prompt_toolkit.layout.controls import FormattedTextControl, BufferControl
-from prompt_toolkit.buffer import Buffer
+
 from prompt_toolkit.layout.scrollable_pane import ScrollablePane
 from prompt_toolkit.layout.containers import Window, HSplit
-from prompt_toolkit.formatted_text.html import HTML
+from prompt_toolkit.formatted_text import FormattedText
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.shortcuts import CompleteStyle
 
+from xonsh.built_ins import XSH
+
 from assistant.completer import word_completer
-from assistant.strformat_utils import get_ftext_banner_and_current_conv, centered
+from assistant.strformat_utils import get_ftext_conversation, centered
 from assistant.icons import *
 #from assistant.environ import *
-from assistant.conditions import is_nlp_server_up, is_action_server_up
-from assistant import history 
+#from assistant.conditions import is_nlp_server_up
+#from assistant import history 
 
-def agent_print(text):
-	return FormattedTextControl(
-		text=text + "\n",
-		style="class:orange",
-		focusable=False
-	)
-
-def user_print(text):
-	return FormattedTextControl(
-		text=text + "\n",
-		style="class:grey",
-		focusable=False
-	)
-
-def get_window(to_print):
-	return Window(to_print, dont_extend_height=True)
-
-buff = Buffer(
-	completer=word_completer,
-	complete_while_typing=True,
-	name="Input Buffer",
-	auto_suggest=AutoSuggestFromHistory(),
-	history=history.PtkHistoryFromXonsh(xhistory=history.XonshJsonHistory(sessionid=history.get_current_xh_sessionid(Path(__xonsh__.env['XONSH_DATA_DIR'])))),
-	enable_history_search=True,
-	)
-
-buffer_window = ScrollablePane(
-	Window(
-		BufferControl(
-			buffer=buff
+def get_buffer_window(buff):
+	return ScrollablePane(
+		Window(
+			BufferControl(
+				buffer=buff
+			),
+			dont_extend_height=True,
+			height=1,
+			style="class:right",
+			wrap_lines=True,
 		),
-		dont_extend_height=True,
 		height=1,
-		style="class:right",
-	),
-	height=1,
-	show_scrollbar=False
-)
+		show_scrollbar=False
+	)
 
-scrollable_content = ScrollablePane(
-	Window(
-		FormattedTextControl(
-			text=get_ftext_banner_and_current_conv,
-			focusable=False,
-		)
-	),
-	keep_cursor_visible=True,
-	keep_focused_window_visible=True,
-)
+def get_inner_scrollable_content(status_bar, buffer_window):
+	ftext_conversation, row_position = get_ftext_conversation()
+	#return HSplit(ftext_conversation)
+	return HSplit([
+				Window(FormattedTextControl(text=ftext_conversation, focusable=False, show_cursor=False), wrap_lines=True),
+				status_bar,
+				buffer_window
+			])
 
-def get_tip() -> str:
-	is_nlp = is_nlp_server_up()
-	is_action = is_action_server_up()
+def get_scrollable_content(inner_scrollable_content):
+	return ScrollablePane(
+		inner_scrollable_content,
+	)
 
-	if is_nlp and is_action:
-		tip = "Type something"
-	elif not is_action and is_nlp:
-		tip = "Type <orange>systemctl enable --now rasa.action<orange> to start the action server"
-	else:
-		tip = f"Type <orange>systemctl enable --now rasa.{I18N}</orange> to start the NLP server"
+def get_tip(is_nlp, is_listen) -> str:
+	if is_nlp and is_listen:
+		listening = random.choice(["You can speak now", "I'm listening.", "I'm listening ..", "I'm listening ..."])
+		tip = [("class:grey", f"{listening}")]
+	elif is_nlp:
+		typeing = random.choice(["You can type something", "You can type with your keyboard.", "You can type now.", "You can type now ..", "You can type now ..."])
+		tip = [("class:grey", typeing)]
+	elif not is_nlp:
+		waiting = random.choice(["Please wait", "Please wait for NLP models to load.", "NLP models are loading ..", "NLP models are loading ..."])
+		tip = [("class:grey", waiting)]
 	
-	return str(tip)
+	return tip
 
 
-def get_statusbar():
-	SB_KEYBOARD_ICON = KEYBOARD_ICON_ACTIVE if is_nlp_server_up() else KEYBOARD_ICON
-	tip = get_tip()
-	_sb = f"<grey>{SB_KEYBOARD_ICON}  {MIC_ICON}  {SPEAK_ICON} | {tip}</grey>"
-	return HTML( _sb )
+def get_statusbar(is_nlp, is_listen, is_speak):
+	SB_KEYBOARD_ICON = ("class:orange", KEYBOARD_ICON_ACTIVE) if is_nlp else ("class:grey", KEYBOARD_ICON)
+	SB_MIC_ICON = ("class:orange", MIC_ICON_ACTIVE) if is_listen else ("class:grey", MIC_ICON)
+	SB_SPEAK_ICON = ("class:orange", SPEAK_ICON_ACTIVE) if is_speak else ("class:grey", SPEAK_ICON)
+	SPACE = ("class:grey", "  ")
+	tip = get_tip(is_nlp, is_listen)
+	_sb = [SB_KEYBOARD_ICON, SPACE, SB_MIC_ICON, SPACE, SB_SPEAK_ICON, ("class:grey", " | ")] + tip
+	return FormattedText(_sb)
 
-status_bar = Window(
+def get_status_bar(is_nlp, is_listen, is_speak):
+	return Window(
 		FormattedTextControl(
-			text=get_statusbar
+			text=get_statusbar(is_nlp, is_listen, is_speak)
 		),
 		height=1
 	)
 
-body = HSplit(
-	[
-		scrollable_content,
-		status_bar,
-		buffer_window,
-		Window(FormattedTextControl(text=centered("[Tab] to open menu | [Ctrl] + [Q] or [C] to quit")), height=1, style="bg:#FF7600 #000000")
-	],
-)
+def get_body(scrollable_content):
+	return HSplit(
+			[
+				scrollable_content,
+				Window(FormattedTextControl(text=centered("[Tab] to open menu | [Ctrl] + [Q] or [C] to quit")), height=1, style="bg:#FF7600 #000000")
+			],
+		)

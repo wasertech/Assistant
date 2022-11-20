@@ -1,4 +1,8 @@
 from xonsh import shell
 
+from assistant.cli import interactive
+
 class AssistantShell(shell.Shell):
-    pass
+    def __init__(self, execer):
+
+        super().__init__(execer)

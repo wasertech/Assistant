@@ -8,22 +8,27 @@ Click the ⭐ if you like Assistant and <a href="https://twitter.com/intent/twee
 
 ## Requirements
 
-You need `python 3.8` with the following requirements:
+You need `python 3.10.8` with the following requirements:
 
-   - `Python 3.8.13`
-      - `prompt-toolkit==2.0.10` # no ptk3 because rasa doesn't support it
-      - `xonsh/0.9.21` # latest compatible with ptk2
-      - `Rasa 3.1.0` # requires <= py38 and < ptk3
-      - `Rasa SDK 3.1.1` # use compatible version with rasa
-      - [`Domain Management Tool (dmt)`](https://gitlab.com/waser-technologies/technologies/dmt)
+   - `Python 3.10.8`
+      - [`Domain Management Tool`](https://gitlab.com/waser-technologies/technologies/dmt)
 
 ## Installation
 
-To install `Assistant` use `pip` from `python3.8`:
+To install `Assistant` use `pip`:
 
 ```bash
 pip install assistant
-# or: pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
+# Or from source:
+pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
+```
+
+## Start the service
+
+```zsh
+cp ./assistant.service.example /usr/usr/lib/systemd/user/assistant.service
+cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
+systemctl --user enable --now assistant.service
 ```
 
 ## Usage
@@ -136,21 +141,18 @@ To exit the current session, you can type pretty much anything. As long as `Assi
 
 ## Using voice
 
-You can also use your voice to talk with assistant and get a vocal response.
+### Text-To-Speech
 
-You'll need to install [listen](https://gitlab.com/waser-technologies/technologies/listen) and [say](https://gitlab.com/waser-technologies/technologies/say) beforehand.
+Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/technologies/say), authorize the system to speak. Make sure the service is running and Assistant should be able to connect to it.
 
-```bash
-listen | assistant | say
-```
+### Speech-To-Text
 
-If you want to use text as well.
+Assistant can also understand when you talk. Just install [`listen`](https://gitlab.com/waser-technologies/technologies/listen), authorize the system to listen. Make sure `listen.service`, `assistant.service` and `assistant.listen.service` are enabled for Assistant to be able to pick up what you say.
 
-```bash
-assistant -c "Hello" | say && \ # Tells assistant to say Hi
-listen | assistant | say & \ # Audio Input from Voice
-assistant | say || \ # Text Input from Keyboard
-assistant -c "Bye" | say # Tells assistant to say bye
+By default, neither the accoustic model not the language model are ajusted for assistant, so it's a good idea to create a custom scorer using the STT Training Wizard.
+
+```zsh
+~/.assistant/trainers/stt.train
 ```
 
 ## Use Assistant as your default shell
@@ -179,6 +181,3 @@ Thanks to all the projects that make this possible:
 - [coqui-STT](https://github.com/coqui-ai/STT): so you can speak too
 - [coqui-TTS](https://github.com/coqui-ai/TTS): so Assistant can reply out-loud
 - And many many many more.
-
-
-
