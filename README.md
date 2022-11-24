@@ -1,12 +1,15 @@
-<p align="center">
-Your very own Assistant. Because you deserve it.
-</p>
+
+<p align="center" style="font-size: 500%">🧞‍♂️</p>
+
+# <p align="center">𝔸𝕤𝕤𝕚𝕤𝕥𝕒𝕟𝕥</p>
+
+<p align="center">Your very own Assistant. Because you deserve it.</p>
 
 ## Requirements
 
-You need `python 3.10.8` with the following requirements:
+You need `python 3` with the following requirements:
 
-   - `Python 3.10.8`
+   - `Python 3.x`
       - [`Domain Management Tool`](https://gitlab.com/waser-technologies/technologies/dmt)
       - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
       - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
@@ -22,6 +25,12 @@ To install `Assistant` use `pip`:
 ```bash
 pip install assistant
 ```
+
+Using an arch based distro. (Availible on the [AUR](https://aur.archlinux.org/packages/python-assistant) and pre-built on [Singularity](https://github.com/wasertech/singularity/releases/tag/x86_64))
+```zsh
+pacman -S assistant
+```
+
 From source:
 ```bash
 pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
@@ -61,6 +70,19 @@ python -m assistant.listen
 ```
 
 Once the service is up, you can type or say `assistant`.
+
+Note that you need the `dmt` service loaded up first. First time you use the `dmt` to serve NLP models with `rasa`, the `dmt` will download the latest pre-build models for your language and install the required domains.
+
+However it's recommended that you acually use the `dmt` to train your own models based on the domains you want to use and have installed.
+
+```
+# List installed domains
+dmt -L
+# Validate the data and train
+dmt -V -T
+# You now can serve your last trained model
+dmt -S
+```
 
 ## Usage
 
@@ -142,6 +164,8 @@ Listing the current working directory.
 ```
 
 ### Get to the bottom of things
+
+Using [WebSearch](https://gitlab.com/waser-technologies/data/nlu/en/web-search) domain, you can get pretty meaningful answers.
 
 ```assistant
 ❯ How many moons does Saturn have?

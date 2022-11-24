@@ -16,7 +16,7 @@ version = __version__
 required_packages = [
         #'rasa~=3.2.10',
         #'rasa-sdk~=3.2.2',
-        'dmt>=1.4.83',
+        'dmt>=1.4.9',
         'ftfy',
         'pydub',
         'pygments',
