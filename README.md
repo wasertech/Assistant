@@ -28,7 +28,7 @@ pip install assistant
 
 Using an arch based distro. (Availible on the [AUR](https://aur.archlinux.org/packages/python-assistant) and pre-built on [Singularity](https://github.com/wasertech/singularity/releases/tag/x86_64))
 ```zsh
-pacman -S assistant
+pacman -S python-assistant
 ```
 
 From source:
