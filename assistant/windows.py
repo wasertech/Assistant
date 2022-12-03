@@ -12,7 +12,7 @@ from prompt_toolkit.shortcuts import CompleteStyle
 
 from xonsh.built_ins import XSH
 
-from assistant.completer import word_completer
+#from assistant.completer import word_completer
 from assistant.strformat_utils import get_ftext_conversation, centered
 from assistant.icons import *
 #from assistant.environ import *

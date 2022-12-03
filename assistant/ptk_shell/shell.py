@@ -30,7 +30,7 @@ from prompt_toolkit.shortcuts import CompleteStyle
 from terminaltables import SingleTable
 
 from assistant import *
-from assistant.completer import word_completer
+#from assistant.completer import word_completer
 from assistant.bindings import bindings
 from assistant.rasa.nlp import AgentRasaInterface
 from assistant.parser import AssistantParser
@@ -38,7 +38,7 @@ from assistant.strformat_utils import get_highlighted_text, get_only_text_in_int
 from assistant.icons import *
 from assistant.windows import get_body, get_buffer_window, get_status_bar, get_inner_scrollable_content, get_scrollable_content
 from assistant.floats import get_float_item_list
-from assistant.completer import word_completer
+#from assistant.completer import word_completer
 from assistant.styles import style_generator
 from assistant.layout import get_layout
 from assistant.dialogs import MessageDialog, TextInputDialog
@@ -94,7 +94,7 @@ class AssistantShell(Application):
         ]
         self.status_bar = get_status_bar(is_assistant_up(), is_auth_to_listen(), is_allowed_to_speak())
         self.buff = Buffer(
-                completer=word_completer,
+                #completer=word_completer,
                 complete_while_typing=True,
                 name="Input Buffer",
                 auto_suggest=AutoSuggestFromHistory(),

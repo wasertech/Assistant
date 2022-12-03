@@ -17,7 +17,7 @@ from assistant.rasa.nlp import AgentRasaInterface
 from assistant.rasa.conversations import Conversations
 from assistant.say import TTS
 from assistant.api.responses import Conversation, Response, Error
-from assistant.predictor import Predictor
+#from assistant.predictor import Predictor
 from assistant.responder import Responder
 from assistant import *
 from domain.management import enable_service_now as dmt_now
@@ -56,7 +56,7 @@ conversations.add_conversation(USER, "agent", answer, stamptime())
 
 tts = TTS(host="localhost", port="5067", language=I18N, style_wav="/home/waser/.assistant/data/en/TTS/styles/default.wav")
 
-predictor = Predictor(I18N)
+#predictor = Predictor(I18N)
 
 fallback_response = Responder(I18N)
 
@@ -100,13 +100,13 @@ async def worker(name, queue):
 async def healthcheck(_):
     return response.text("Welcome to assistant.sock: Assistant as a Service!")
 
-@app.route("/api/v1/predict", methods=["GET"])
-async def predict(request):
-    logger.debug(f"Received {request.method} request at {request.path}")
-    to_predict = request.json.get('text')
-    data = {}
-    data['prediction'] = predictor.guess(to_predict)
-    return response.json(json.dumps(data))
+# @app.route("/api/v1/predict", methods=["GET"])
+# async def predict(request):
+#     logger.debug(f"Received {request.method} request at {request.path}")
+#     to_predict = request.json.get('text')
+#     data = {}
+#     data['prediction'] = predictor.guess(to_predict)
+#     return response.json(json.dumps(data))
 
 @app.route('/api/v1/conversation/<user:[A-z]+>', methods=["GET"])
 async def conversation(request, user):
