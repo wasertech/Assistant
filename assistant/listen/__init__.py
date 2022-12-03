@@ -2,7 +2,7 @@ import os, sys
 
 from assistant import HOME
 
-def checkIfServiceIsOK(host="localhost", port="5068"):
+def checkIfServiceIsOK(host="localhost", port="5063"):
 	try:
 		r = requests.get(f'http://{host}:{port}')
 		return r.ok
