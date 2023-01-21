@@ -1,6 +1,6 @@
 import sys
 
-from prompt_toolkit.shortcuts import clear
+from prompt_toolkit.shortcuts import clear, set_title
 from assistant.manager.nlu import *
 
 def main(ARGS):
