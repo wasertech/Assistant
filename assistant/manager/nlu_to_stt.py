@@ -33,8 +33,10 @@ from prompt_toolkit.styles import Style
 #from prompt_toolkit.formatted_text.html import HTML
 from pydub import AudioSegment
 from pydub.playback import play
-
-from assistant.manager.nlu import HOME, TRAINER_PATH, _format_for_training, load_intents, load_verified_intents_examples
+from assistant.manager.nlu import (
+ 	HOME, TRAINER_PATH, I18N,
+ 	_format_for_training, load_intents, load_verified_intents_examples
+)
 
 STT_SETTINGS_PATH = utils.CONFIG_PATH 
 STT_SETTINGS = utils.get_config_or_default()
