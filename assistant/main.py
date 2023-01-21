@@ -361,23 +361,7 @@ def premain(argv=None):
         parser.print_help()
         parser.exit()
     
-    assistant_now()
-    if args.version:
-        from prompt_toolkit import print_formatted_text
-        from assistant.rasa import nlp
-        from assistant.strformat_utils import get_ftext_banner
-        
-        xonsh_version = "/".join(("xonsh", __version__))
-        version = "#".join(("assistant", __assistant_version__))
-        rasa_version = nlp_intent_hello_version()
-        print_formatted_text(get_ftext_banner())
-        if rasa_version:
-            print(rasa_version)
-        print(xonsh_version)
-        print(version)
-        print()
-        print(f"Copyright © {str(date.today().year)}, Danny Waser")
-        parser.exit()
+    assistant_now(version=ARGS.version)
     shell_kwargs = {
         "shell_type": args.shell_type,
         "completer": False,
