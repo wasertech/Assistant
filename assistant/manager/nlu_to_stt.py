@@ -34,7 +34,7 @@ from prompt_toolkit.styles import Style
 from pydub import AudioSegment
 from pydub.playback import play
 from assistant.manager.nlu import (
- 	HOME, TRAINER_PATH, I18N,
+ 	HOME, TRAINER_PATH, I18N, USERNAME,
  	_format_for_training, load_intents, load_verified_intents_examples
 )
 
