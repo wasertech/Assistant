@@ -27,7 +27,7 @@ def main(ARGS):
 		print("\n") #clear()
 		print("Exporting NLU data to STT.")
 		set_title("Manager:Assistant:Export:STT")
-		from assistant.manager import export_nlu_stt
+		from assistant.manager.nlu_to_stt import export_nlu_stt
 		export_nlu_stt()
 
 	if ARGS.ex_tts or sync_all_flag:
