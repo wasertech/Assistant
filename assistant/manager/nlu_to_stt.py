@@ -34,7 +34,7 @@ from prompt_toolkit.styles import Style
 from pydub import AudioSegment
 from pydub.playback import play
 
-from assistant.manager.nlu import _format_for_training
+from assistant.manager.nlu import TRAINER_PATH, _format_for_training
 
 STT_SETTINGS_PATH = utils.CONFIG_PATH 
 STT_SETTINGS = utils.get_config_or_default()

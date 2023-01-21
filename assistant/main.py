@@ -12,13 +12,13 @@ import asyncio
 
 from prompt_toolkit.shortcuts import clear
 
-from xonsh import __version__
+# from xonsh import __version__
 from xonsh.timings import setup_timings
 from xonsh.lazyasd import lazyobject
 from xonsh.shell import Shell
 from xonsh.pretty import pretty
 from xonsh.execer import Execer
-#from xonsh.proc import HiddenCommandPipeline
+# from xonsh.proc import HiddenCommandPipeline
 from xonsh.jobs import ignore_sigtstp
 from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
@@ -34,15 +34,15 @@ from xonsh.built_ins import XonshSession, XSH
 from xonsh import main as xmain
 
 from assistant.ptk_shell import shell
-from assistant import __version__ as __assistant_version__
 from assistant.rasa import enable_service_now as assistant_now
 from assistant.rasa.nlp import AgentRasaInterface
 from assistant.cli import interactive
-from assistant.as_client import nlp_intent_hello_version, nlp_intent_exit, query
-#from assistant.application import AssistantInteractiveApplication
-#from assistant.history import XonshJsonHistory
+# from assistant.as_client import nlp_intent_hello_version, nlp_intent_exit, query$
+from assistant.as_client import query
+# from assistant.application import AssistantInteractiveApplication
+# from assistant.history import XonshJsonHistory
 
-from datetime import date
+# from datetime import date
 
 
 events.transmogrify("on_post_init", "LoadEvent")
@@ -360,8 +360,7 @@ def premain(argv=None):
     if args.help:
         parser.print_help()
         parser.exit()
-    
-    assistant_now(version=ARGS.version)
+    assistant_now(version=args.version)
     shell_kwargs = {
         "shell_type": args.shell_type,
         "completer": False,

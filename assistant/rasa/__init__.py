@@ -40,7 +40,7 @@ def checkIfServiceIsOK(host="localhost", port="5068"):
 	except (ConnectionError, Exception) as e:
 		return False
 
-def enable_service_now():
+def enable_service_now(version: False):
     #print("Preparing Assistant")
     #print("Please wait...")
 
@@ -95,6 +95,10 @@ def enable_service_now():
         os.path.exists("/usr/lib/systemd/user/default.target.wants/assistant.service"),
         checkIfServiceIsOK()
         ]):
+        if version:
+            from assistant.version import print_version
+            print_version()
+        
         print("Assistant Service is not enabled.")
         print("To enable it type")
         print("    systemctl enable --now assistant.service")
