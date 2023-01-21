@@ -35,7 +35,10 @@ from pydub import AudioSegment
 from pydub.playback import play
 from assistant.manager.nlu import (
  	HOME, TRAINER_PATH, I18N, USERNAME,
- 	_format_for_training, load_intents, load_verified_intents_examples
+ 	_format_for_training,
+	load_intents,
+	load_verified_intents_examples,
+	set_verified_intents_examples,
 )
 
 STT_SETTINGS_PATH = utils.CONFIG_PATH 
