@@ -39,7 +39,10 @@ from assistant.manager.nlu import (
 	load_intents,
 	load_verified_intents_examples,
 	set_verified_intents_examples,
-	upload_verified_answers
+	upload_verified_answers,
+	load_domains_lm,
+	load_transcribed_intents_examples,
+	set_transcribed_intents_examples,
 )
 
 STT_SETTINGS_PATH = utils.CONFIG_PATH 
