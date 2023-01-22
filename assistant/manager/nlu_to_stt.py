@@ -43,6 +43,7 @@ from assistant.manager.nlu import (
 	load_domains_lm,
 	load_transcribed_intents_examples,
 	set_transcribed_intents_examples,
+	set_domains_lm,
 )
 
 STT_SETTINGS_PATH = utils.CONFIG_PATH 
@@ -189,7 +190,7 @@ def is_speech_correct(wav_path, transcript):
 			("rec", "Discard & Record again"),
 		],
 		title=f"Manager:Assistant:Export:STT ? '{transcript}'",
-		text=f"Speech path: {wav_path}\n\nTranscript: {transcript}\n\n\n(?): Does the recorded audio is match the transcription?\n\n\nAssistant: What would you like to do?",
+		text=f"Speech path: {wav_path}\n\nTranscript: {transcript}\n\n\n(?): Does the recorded audio match the transcription?\n\n\nAssistant: What would you like to do?",
 		cancel_text="Quit",
 		ok_text="Decide",
 		style=STYLE
