@@ -140,14 +140,6 @@ def user_wants_to_share_reviews():
 			style=STYLE
 		).run()
 
-def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/data/reviews.toml"):
-	path = Path(reviews_path).parent
-	posix_path = path.as_posix()
-	if path.exists():
-		os.system(f"rm -r '{posix_path}'")
-	os.system(f"git clone 'https://github.com/wasertech/verified_sentences_stt.git' '{posix_path}' ")
-	return reviews_path
-
 def set_is_speech_recognition_enabled(is_speech_recognition_enabled: bool):
 	fr = open(STT_SETTINGS_PATH, 'r')
 	STT_SETTINGS = toml.load(fr)

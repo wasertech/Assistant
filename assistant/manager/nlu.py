@@ -109,7 +109,15 @@ def create_pull_request(local_git_repo_path):
 
 def gh_auth_login():
 	return os.system("gh auth login")
-	
+
+def download_most_verified_answers(reviews_path=f"{TRAINER_PATH}/STT/helpers/data/reviews.toml"):
+	path = Path(reviews_path).parent
+	posix_path = path.as_posix()
+	if path.exists():
+		os.system(f"rm -r '{posix_path}'")
+	os.system(f"git clone 'https://github.com/wasertech/verified_sentences_stt.git' '{posix_path}' ")
+	return reviews_path
+
 def export_answers():
 	# clone verified answer
 	answers_path = download_most_verified_answers()
