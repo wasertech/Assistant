@@ -55,7 +55,12 @@ systemctl --user enable --now dmt assistant
 (optional) enable listen for assistant
 ```bash
 cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
-systemctl --user enable --now assistant.listen
+systemctl --user enable --now listen assistant.listen
+```
+
+(optional) enable speech for assistant (using `say`)
+```bash
+systemctl --user enable --now speak
 ```
 
 Or manually from python:
@@ -63,10 +68,16 @@ Or manually from python:
 ```bash
 dmt -S & # load the NLP models #
 sleep 60 && # wait for the models to load #    
-python -m assistant.as_service & # Assistance is a service #    
-python -m listen.STT.as_service & # optional #   
+python -m assistant.as_service & # Assistance is a service #
+# Assistant is up now #
+# The rest is optional #
+python -m listen.STT.as_service &   
 # let assistant listen when you speak #    
-python -m assistant.listen
+python -m assistant.listen &
+# let assistant speak #
+say &
+# open the client interface #
+assistant
 ```
 
 Once the service is up, you can type or say `assistant`.
