@@ -28,7 +28,7 @@ With ERC-20, you can leave a message to Assistant. We'll add the most popular ty
 
 > BTC: bc1qfd07dude5r95kgzcjkyujykketuxzlf0xh9n3d
 
-If you prefer to use cash, you can also become a sponsor thru the [GitHub' Sponsor Program](https://github.com/sponsors/wasertech) a recive exclusive rewards.
+If you prefer to use cash, you can also become a sponsor thru the [GitHub' Sponsor Program](https://github.com/sponsors/wasertech) and recive exclusive rewards.
 
 If those means are not suitable for you, [send me an email](mailto:danny@waser.tech), I'm sure we'll be able to find a way that suits everyone.
 
@@ -40,7 +40,7 @@ Most of them are going to be used to enable talented people to spend more time w
 
 We'll also allocate resources to rent places for those talents to work in ideal conditions.
 
-Investing in the futur is also a priority, meaning acquiring more computing power and energy for Assistant to use.
+Investing in the futur is also a priority, meaning acquiring more computing power and energy for Assistant to compute.
 
 Marketing is not really a priority but it's important for every project success so we'll also setup a budget for promotion.
 
