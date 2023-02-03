@@ -42,6 +42,6 @@ We'll also allocate resources to rent places for those talents to work in ideal 
 
 Investing in the futur is also a priority, meaning acquiring more computing power and energy for Assistant to use.
 
-Marketing is not really a priority but it important for every project success so we'll also setup a budget for promotion.
+Marketing is not really a priority but it's important for every project success so we'll also setup a budget for promotion.
 
 We do things right or we don't do it at all so legal council and the creation of an open-source software foundation is the first milestone.
