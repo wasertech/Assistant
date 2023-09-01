@@ -2,7 +2,7 @@
 import asyncio
 #import xonsh
 #import six
-from builtins import input, __xonsh__
+#from builtins import input, __xonsh__
 from typing import Text
 
 #from rasa_core.channels import HttpInputChannel

@@ -26,6 +26,12 @@ required_packages = [
 #        'nest-asyncio',
         'transformers',
         'sentencepiece',
+        'bitsandbytes',
+        'accelerate',
+        'peft',
+        #'langchain',
+        'sanic',
+        'websockets',
     ]
 
 setuptools.setup(
@@ -37,9 +43,9 @@ setuptools.setup(
     description=catchphrase,
     long_description=long_description,
     long_description_content_type='text/markdown',
-    python_requires='>=3.8,<3.11',
+    python_requires='>=3.8,<3.12',
     install_requires=required_packages,
-    packages=['assistant', 'assistant.ptk_shell', 'assistant.rasa', 'assistant.manager', 'assistant.predictor', 'assistant.responder', 'assistant.api', 'assistant.say', 'assistant.listen', 'assistant.entry_points', 'xontrib'],
+    packages=['assistant', 'assistant.ptk_shell', 'assistant.rasa', 'assistant.manager', 'assistant.responder', 'assistant.api', 'assistant.say', 'assistant.listen', 'assistant.entry_points', 'xontrib'],
     package_dir={'xontrib': 'xontrib'},
     package_data={'xontrib': ['*.xsh']},
     platforms='any',
@@ -60,6 +66,7 @@ setuptools.setup(
         "Programming Language :: Python :: 3.8",
         "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
         "Natural Language :: English",

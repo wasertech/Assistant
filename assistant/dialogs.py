@@ -95,3 +95,27 @@ class MessageDialog:
 
 	def __pt_container__(self):
 		return self.dialog
+
+class ConfirmDialog:
+	def __init__(self, title, text, yes="Yes", no="No"):
+		self.future = Future()
+
+		def set_yes():
+			self.future.set_result(True)
+
+		def set_no():
+			self.future.set_result(False)
+
+		yes_button = Button(text=yes, handler=set_yes)
+		no_button = Button(text=no, handler=set_no)
+
+		self.dialog = Dialog(
+			title=title,
+			body=HSplit([Label(text=text)]),
+			buttons=[no_button, yes_button],
+			width=D(preferred=80),
+			modal=True,
+		)
+
+	def __pt_container__(self):
+		return self.dialog

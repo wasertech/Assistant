@@ -127,7 +127,7 @@ def path_argument(s):
 
 @lazyobject
 def parser():
-    p = argparse.ArgumentParser(description="Assistant: a clever shell implementation", add_help=False)
+    p = argparse.ArgumentParser(description="Assistant is the shell", add_help=False)
     p.add_argument(
         "-h",
         "--help",
@@ -479,11 +479,11 @@ async def main_assistant(args):
             #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
             try:
-                # if shell.shell.kernel_interface.is_nlp_server_up():
-                #     await shell.shell.cmdloop(intro=shell.shell.kernel_interface.nlp_intent_hello())
-                # else:
-                #     await shell.shell.cmdloop()
-                await interactive()
+                if shell.shell.kernel_interface.is_nlp_server_up():
+                    await shell.shell.cmdloop(intro=shell.shell.kernel_interface.get_intro())
+                else:
+                    await shell.shell.cmdloop(into="NLP server is not up. Only Bash and Python are interpreted.")
+                # await interactive()
             except (KeyboardInterrupt, Exception):
                 XSH.exit = True
             finally:

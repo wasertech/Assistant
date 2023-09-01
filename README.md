@@ -1,9 +1,15 @@
+<!-- ![Banner for Assistant](/assets/main-banner.png) -->
 
-<p align="center" style="font-size: 500%">🧞‍♂️</p>
-
-# <p align="center">𝔸𝕤𝕤𝕚𝕤𝕥𝕒𝕟𝕥</p>
-
-<p align="center">Your very own Assistant. Because you deserve it.</p>
+<div align="center">
+    <h1 align="center">🧞‍♂️ 𝔸𝕤𝕤𝕚𝕤𝕥𝕒𝕟𝕥</h1>
+    <a href="https://pypi.org/project/assistant">
+        <img src="https://img.shields.io/pypi/v/assistant.svg" alt="pypi_status" /></a>
+    <!-- </a><a href="https://gitlab.com/waser-technologies/technologies/assistant/actions/workflows/ci.yml">
+        <img src="https://gitlab.com/waser-technologies/technologies/assistant/actions/workflows/ci.yml/badge.svg?branch=main" alt="ci" />
+    </a> --><br>
+    <p>Your very own Assistant. Because you deserve it.</p>
+    <i></i>
+</div>
 
 ## Requirements
 

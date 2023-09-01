@@ -1,6 +1,8 @@
+import os
 import pickle
 
 from assistant import ASSISTANT_PATH
+from assistant.rasa.exceptions import InvalidMessengerError
 
 class Conversations:
     def __init__(self):
@@ -52,7 +54,7 @@ class Conversations:
         else:
             return []
 
-    def save_archive(archive, user):
+    def save_archive(self, archive, user):
         p = f"{self.db_path}/{user}"
         if os.path.exists(p):
             with open(p, 'r') as rf:
@@ -64,4 +66,4 @@ class Conversations:
             pickle.dump(a, p)
 
     def update_archive(self, user):
-        save_archive(self.get_history(user), user)
+        self.save_archive(self.get_history(user), user)

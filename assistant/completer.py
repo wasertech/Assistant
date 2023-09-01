@@ -3,7 +3,7 @@ import requests
 from prompt_toolkit.completion import Completion, Completer
 from prompt_toolkit.document import Document
 
-class BERTCompleter(Completer):
+class AssistantCompleter(Completer):
 
 	def predict_next_words(self, current_words, host="localhost", port="5068"):
 		try:
@@ -24,6 +24,4 @@ class BERTCompleter(Completer):
 			yield Completion(word, -len(word_before_cursor))
 
 
-
-
-word_completer = BERTCompleter()
+word_completer = AssistantCompleter()
