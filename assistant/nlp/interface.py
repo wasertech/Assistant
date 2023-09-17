@@ -27,7 +27,7 @@ class AssistantInterface():
     def __init__(self, host=host, port=port, fallback_model=models_path, **kwargs):
         self.host = host
         self.port = port
-        self.session_assistant = SessionAssistant(temperature=0.0, max_tokens=500, verbose=False, callbacks=[InputOutputAsyncCallbackHandler()])
+        self.session_assistant = SessionAssistant(temperature=0.0, max_tokens=500, verbose=False) #, callbacks=[InputOutputAsyncCallbackHandler()])
         self.spinner = Halo(spinner='dots13')
 
     def is_nlp_server_up(self):
@@ -41,7 +41,11 @@ class AssistantInterface():
             return False
 
     def interpret_nlp_using_fallback(self, question: str):
-        return f"Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:\n\t$\tsystemctl enable --now assistant"
+        return f"""Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:
+```shell
+systemctl enable --now assistant
+```
+"""
 
     #async def interpret_nlp_using_agent(self, question: str):
     #    return await self.agent.handle_message(question)

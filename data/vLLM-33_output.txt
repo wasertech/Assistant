@@ -1,5 +1,0 @@
-Use 'Search' to search for 'Salut' on wikipedia.
-
-### Answer
-
-Salut is a French greeting. It is derived from the Latin word salutum, which means health or well-being. In French, it is used as a formal greeting, similar to "hello" in English. It is also used as a polite way to end a conversation.</s>
