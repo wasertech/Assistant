@@ -75,24 +75,6 @@ class AssistantInterface():
             self.spinner.stop()
     
     def get_intro(self):
-        prompt_into = f"""This is the System, letting you know that the user has just entered a new shell session.
-You should probably take this opportunity to greet the user and ask them how can you be useful.
-
-### Environment Highlights
-
-You can always use tools like bash or python to get a more detailed view of the environment.
-
-```env
-LANG=en_US.UTF-8
-DATE=Sat Sep 2 23:35:36 CEST 2023
-LAST_SEEN=None
-USER=tom
-PWD=/home/tom
-```
-
-### Conversation Start
-
-Be ready, a new conversation with the user is about to begin.
-Be sure to use the appropriate (iternationalized and localized) language for the user during the conversation."""
+        prompt_into = f"""Assistant"""
         return self.assistant(prompt_into)
 
