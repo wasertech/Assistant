@@ -72,7 +72,7 @@ class AssistantShell:
         # self.exec_classifier = ExecutionClassifier()
         self.exec_function = aexecuta.execute
         self.word_completer = word_completer
-        self.prompter = PromptSession(message=XSH.env.get('USER', os.environ.get("USER", 'user')).capitalize() + ": ")
+        self.prompter = PromptSession(message=XSH.env.get('USER', os.environ.get("USER", 'user')).capitalize() + ": ", auto_suggest=AutoSuggestFromHistory(), complete_while_typing=True, history=XSH.history, enable_history_search=True)
 
         # self.float_item_list = get_float_item_list()
         # self.menu_items_list = [

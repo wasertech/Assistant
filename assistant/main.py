@@ -33,6 +33,8 @@ from xonsh.built_ins import XonshSession, XSH
 
 from xonsh import main as xmain
 
+from rich.markdown import Markdown
+
 from assistant.ptk_shell import shell
 # from assistant.rasa import enable_service_now as assistant_now
 # from assistant.rasa.nlp import AgentRasaInterface
@@ -487,7 +489,7 @@ def main_assistant(args):
 
             response = shell.shell.kernel_interface.assistant(user_input)
             if response:
-                print(response)
+                shell.shell.log_response(Markdown(response))
                 exit_code = 0
             else:
                 run_code_with_cache(user_input, shell.execer, glb=shell.ctx, mode='single')
@@ -510,7 +512,7 @@ def main_assistant(args):
                 user_input = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
                 response = shell.shell.kernel_interface.assistant(user_input)
                 if response:
-                    print(response)
+                    shell.shell.log_response(Markdown(response))
                     exit_code = 0
                 else:
                     run_code_with_cache(user_input, shell.execer, glb=shell.ctx, mode='single')
@@ -525,7 +527,7 @@ def main_assistant(args):
             # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
             response = shell.shell.kernel_interface.assistant(str(code))
             if response:
-                print(response)
+                shell.shell.log_response(Markdown(response))
                 exit_code = 0
             else:
                 run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
