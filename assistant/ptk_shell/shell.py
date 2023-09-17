@@ -305,13 +305,13 @@ class AssistantShell:
                 else:
                     r = self.interpret_command(line)
                     if r and r != "None":
-                        print(r) #, end='')
+                        self.log_response(Markdown(r)) #, end='')
             except (KeyboardInterrupt, SystemExit):
                 XSH.exit = True
             except EOFError:
                 if XSH.env.get("IGNOREEOF"):
-                    print('Use allowed "exit words" to leave the shell.', file=sys.stderr)
-                    print(exit_please)
+                    self.log_response('Use allowed "exit words" to leave the shell.', file=sys.stderr)
+                    self.log_response(exit_please)
                 else:
                     break
 

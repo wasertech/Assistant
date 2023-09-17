@@ -40,11 +40,18 @@ class AssistantInterface():
         except Exception as e:
             return False
 
-    def interpret_nlp_using_fallback(self, question: str):
-        return f"""Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the folowing command:
+    def interpret_nlp_using_fallback(self, query: str):
+        return f"""Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the following command:
 ```shell
 systemctl enable --now assistant
 ```
+
+If you are not using systemd, you can use python directly:
+```python
+python -m assistant.as_service
+```
+
+{XSH.shell.shell.xexec(XSH.shell.shell.parser.parse(query)) if not "None" else ""}
 """
 
     #async def interpret_nlp_using_agent(self, question: str):
@@ -79,6 +86,6 @@ systemctl enable --now assistant
             self.spinner.stop()
     
     def get_intro(self):
-        prompt_into = f"""Assistant"""
+        prompt_into = f"Assistant"
         return self.assistant(prompt_into)
 
