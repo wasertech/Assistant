@@ -5,7 +5,7 @@ from assistant.main import main
 
 def run():
     try:
-        sys.exit(asyncio.run(main()))
+        sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(1)
 

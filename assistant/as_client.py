@@ -10,7 +10,10 @@ import random
 from requests.exceptions import RequestException
 from websockets.exceptions import ConnectionClosedOK
 
-from assistant import *
+from assistant import (
+    USERNAME,
+    HOME,
+)
 
 ASSISTANT_HOST, ASSISTANT_PORT = "0.0.0.0", "5068"
 

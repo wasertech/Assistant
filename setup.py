@@ -14,9 +14,6 @@ except (IOError, OSError):
 version = __version__
 
 required_packages = [
-        #'rasa~=3.2.10',
-        #'rasa-sdk~=3.2.2',
-        'dmt>=1.5.1',
         'ftfy',
         'pydub',
         'pygments',
@@ -29,9 +26,41 @@ required_packages = [
         'bitsandbytes',
         'accelerate',
         'peft',
-        #'langchain',
+        'langchain',
         'sanic',
         'websockets',
+        'colorama',
+        'rich',
+        'halo',
+        'duckduckgo-search',
+        'wikipedia',
+        'pexpect',
+        'scipy',
+    ]
+
+packaged_modules = [
+    'assistant', 
+    'assistant.ptk_shell', 
+    'assistant.nlp', 
+    'assistant.nlp.chains', 
+    'assistant.nlp.chains.agents', 
+    'assistant.nlp.chains.callback_handlers', 
+    'assistant.nlp.chains.data_loaders', 
+    'assistant.nlp.chains.data_splitter',
+    'assistant.nlp.chains.embeddings',
+    'assistant.nlp.chains.memory',
+    'assistant.nlp.chains.models',
+    'assistant.nlp.chains.parsers',
+    'assistant.nlp.chains.prompts',
+    'assistant.nlp.chains.schema',
+    'assistant.nlp.chains.tools',
+    'assistant.nlp.chains.vectorstores',
+    'assistant.manager',
+    'assistant.responder', 
+    'assistant.api', 
+    'assistant.say', 
+    'assistant.listen', 
+    'assistant.entry_points'
     ]
 
 setuptools.setup(
@@ -45,14 +74,14 @@ setuptools.setup(
     long_description_content_type='text/markdown',
     python_requires='>=3.8,<3.12',
     install_requires=required_packages,
-    packages=['assistant', 'assistant.ptk_shell', 'assistant.rasa', 'assistant.manager', 'assistant.responder', 'assistant.api', 'assistant.say', 'assistant.listen', 'assistant.entry_points', 'xontrib'],
-    package_dir={'xontrib': 'xontrib'},
-    package_data={'xontrib': ['*.xsh']},
+    packages=packaged_modules,
+    # package_dir={'xontrib': 'xontrib'},
+    # package_data={'xontrib': ['*.xsh']},
     platforms='any',
     entry_points={
         'console_scripts': [
             'assistant = assistant.entry_points.run_assistant:run',
-            'manager = assistant.manager.__main__:run'
+            # 'manager = assistant.manager.__main__:run'
         ]
     },
     url='https://gitlab.com/waser-technologies/technologies/assistant',

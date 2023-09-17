@@ -34,11 +34,11 @@ from xonsh.built_ins import XonshSession, XSH
 from xonsh import main as xmain
 
 from assistant.ptk_shell import shell
-from assistant.rasa import enable_service_now as assistant_now
-from assistant.rasa.nlp import AgentRasaInterface
-from assistant.cli import interactive
+# from assistant.rasa import enable_service_now as assistant_now
+# from assistant.rasa.nlp import AgentRasaInterface
+# from assistant.cli import interactive
 # from assistant.as_client import nlp_intent_hello_version, nlp_intent_exit, query$
-from assistant.as_client import query
+# from assistant.as_client import query
 # from assistant.application import AssistantInteractiveApplication
 # from assistant.history import XonshJsonHistory
 
@@ -360,7 +360,6 @@ def premain(argv=None):
     if args.help:
         parser.print_help()
         parser.exit()
-    assistant_now(version=args.version)
     shell_kwargs = {
         "shell_type": args.shell_type,
         "completer": False,
@@ -400,20 +399,13 @@ def premain(argv=None):
     )
     return args
 
-async def main(argv=None):
-    #xmain.setup()
-    #print(builtins.__xonsh__.shell)
+def main(argv=None):
     args = premain(argv)
     XSH.shell.shell = shell.AssistantShell()
-    sys.exit(await main_assistant(args))
-    #realshell = builtins.__xonsh__.shell
-    #import aish.shell
-    #return main_aish(args)
-    ##except Exception as err:
-    ##    _failback_to_other_shells(args, err)
+    sys.exit(main_assistant(args))
 
 
-async def main_assistant(args):
+def main_assistant(args):
     """Main entry point for assistant; replaces xonsh.main.main_xonsh"""
     if not ON_WINDOWS:
         def func_sig_ttin_ttou(n, f):
@@ -457,17 +449,19 @@ async def main_assistant(args):
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
-
             try:
                 wxh = os.get_terminal_size()
-                env['is_terminal_simated'] = False
+                env['SIMULATED_TERM'] = False
                 env["XONSH_INTERACTIVE"] = True # Setted again here because it is possible to call main_assistant() without calling premain(), namely in the tests.
                 env['WIDTH'] = int(wxh.columns)
                 env['HEIGTH'] = int(wxh.lines)
             except OSError as ose:
-                print("You asked for an interactive session, yet your terminal has no size according to your OS:")
-                raise ose
-                exit(ose.exit_code)
+                #print("You asked for an interactive session, yet your terminal lacks size according to your OS:")
+                #raise ose
+                #exit(ose.exit_code)
+                #print("Switching off interactive mode.")
+                env["XONSH_INTERACTIVE"] = False
+                env['SIMULATED_TERM'] = True
             
             ignore_sigtstp()
             # if (
@@ -479,24 +473,24 @@ async def main_assistant(args):
             #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
             try:
-                if shell.shell.kernel_interface.is_nlp_server_up():
-                    await shell.shell.cmdloop(intro=shell.shell.kernel_interface.get_intro())
-                else:
-                    await shell.shell.cmdloop(into="NLP server is not up. Only Bash and Python are interpreted.")
+                shell.shell.cmdloop(intro=shell.shell.kernel_interface.get_intro())
                 # await interactive()
-            except (KeyboardInterrupt, Exception):
+            except (KeyboardInterrupt):
                 XSH.exit = True
+            except Exception as e:
+                raise e
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            command = args.command.lstrip()
-            nlp = await query(command, XSH.env.get("USERNAME", os.environ.get('USERNAME', 'user'))) #shell.shell.kernel_interface.interpret_nlp(command)
-            if nlp:
-                print(nlp)
+            user_input = args.command.strip()
+
+            response = shell.shell.kernel_interface.assistant(user_input)
+            if response:
+                print(response)
                 exit_code = 0
             else:
-                run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
+                run_code_with_cache(user_input, shell.execer, glb=shell.ctx, mode='single')
                 if history is not None and history.last_cmd_rtn is not None:
                     exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_file:
@@ -513,13 +507,13 @@ async def main_assistant(args):
             else:
             # interpret as command instead
             #   print('xonsh: {0}: No such file or directory.'.format(args.file))
-                command = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
-                nlp = await query(command, XSH.env.get("USERNAME", os.environ.get('USERNAME', 'user')))#shell.shell.kernel_interface.interpret_nlp(command)
-                if nlp:
-                    print(nlp)
+                user_input = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
+                response = shell.shell.kernel_interface.assistant(user_input)
+                if response:
+                    print(response)
                     exit_code = 0
                 else:
-                    run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
+                    run_code_with_cache(user_input, shell.execer, glb=shell.ctx, mode='single')
                     if history is not None and history.last_cmd_rtn is not None:
                         exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_stdin:
@@ -529,9 +523,9 @@ async def main_assistant(args):
             ## Warning: Input is not to a terminal (fd=0).
             # It's missing tty for prompt_toolkit.
             # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
-            nlp = AgentRasaInterface().interpret_nlp_using_server(str(code))
-            if nlp:
-                print(nlp)
+            response = shell.shell.kernel_interface.assistant(str(code))
+            if response:
+                print(response)
                 exit_code = 0
             else:
                 run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,

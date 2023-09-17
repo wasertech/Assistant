@@ -1,258 +1,214 @@
 import sys, os
-import asyncio
-import colorama
-import math
-import toml
+# import asyncio
+import warnings
+# import colorama
+# import math
+# import toml
 #from man_explain import print_man_page_explan
-import subprocess
+# import subprocess
 
 #print("Preparing shell...")
 sys.path.insert(0, os.path.abspath('..'))
-from time import sleep
+# from time import sleep
 from typing import Tuple, Sequence, Optional
-from xonsh.ptk_shell.shell import PromptToolkitShell
-from xonsh.execer import Execer
-from xonsh.tools import XonshError
+# from xonsh.ptk_shell.shell import PromptToolkitShell
+# from xonsh.execer import Execer
+# from xonsh.tools import XonshError
 from xonsh.built_ins import XSH
 #from xonsh import __xonsh__
 
-import builtins
+# import builtins
 from asyncio import Future, ensure_future
 #from assistant.execution_classifier import ExecutionClassifier
-from prompt_toolkit import HTML
-from prompt_toolkit.patch_stdout import patch_stdout
-from prompt_toolkit.layout.containers import HSplit, Float
+from prompt_toolkit.shortcuts import PromptSession
+# from prompt_toolkit import HTML
+# from prompt_toolkit.patch_stdout import patch_stdout
+# from prompt_toolkit.layout.containers import HSplit, Float
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.shortcuts import clear
-from prompt_toolkit.widgets import MenuItem
+# from prompt_toolkit.widgets import MenuItem
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.application import Application
-from prompt_toolkit.filters import Condition
-from prompt_toolkit.shortcuts import CompleteStyle
+# from prompt_toolkit.filters import Condition
+# from prompt_toolkit.shortcuts import CompleteStyle
 
 #from terminaltables import SingleTable
 
-from assistant import *
-#from assistant.completer import word_completer
-from assistant.bindings import bindings
-from assistant.completer import word_completer
-#from assistant.rasa.nlp import AgentRasaInterface
+from assistant import (__version__, ASSISTANT_PATH, USERNAME)
+from assistant.ptk_shell.bindings import bindings
+from assistant.ptk_shell.completer import word_completer
 from assistant.parser import AssistantParser
-#from assistant.strformat_utils import get_highlighted_text, get_only_text_in_intervals
+#from assistant.ptk_shell.strformat_utils import get_highlighted_text, get_only_text_in_intervals
 from assistant.icons import *
-from assistant.windows import get_body, get_buffer_window, get_status_bar, get_inner_scrollable_content, get_scrollable_content
-from assistant.floats import get_float_item_list
-#from assistant.completer import word_completer
-from assistant.styles import style_generator
-from assistant.layout import get_layout
-from assistant.dialogs import MessageDialog, TextInputDialog, RatioListDialog, ConfirmDialog
-from assistant.as_client import is_assistant_up, is_auth_to_listen, is_allowed_to_speak, query, nlp_intent_exit
+from assistant.ptk_shell.windows import get_body, get_buffer_window #, get_status_bar, get_inner_scrollable_content, get_scrollable_content
+# from assistant.ptk_shell.floats import get_float_item_list
+from assistant.ptk_shell.styles import style_generator
+from assistant.ptk_shell.layout import get_layout
+# from assistant.ptk_shell.dialogs import MessageDialog, TextInputDialog, RatioListDialog, ConfirmDialog
+from assistant.nlp.interface import AssistantInterface
 import assistant.execer as aexecuta
+from assistant.nlp.exit import exit_please
+
+from rich.console import Console
+from rich.markdown import Markdown
 
 
+# Suppress DeprecationWarning from halo package
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="halo")
 
 builtin_dict = {}
-exit_please = ["/exit", "exit", "exxit", "quit", ":q", "Q", "q", "exit()", "quit()", "stop", "stop()", "terminate", "bye", "bye-bye"]
 
-class AssistantShell(Application):
+class AssistantShell:
+    console = Console()
+    error_console = Console(stderr=True, style="bold red")
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        #self.full_screen = True
-        #self.refresh_interval = 1
+        # self.full_screen = True
+        # self.refresh_interval = 1
         self.parser = AssistantParser()
-        #self.language = XSH.env.get('I18N', "en")
-        #self.kernel_interface = AgentRasaInterface()
-        #self.exec_classifier = ExecutionClassifier()
+        # self.language = XSH.env.get('I18N', "en")
+        self.kernel_interface = AssistantInterface()
+        # self.exec_classifier = ExecutionClassifier()
         self.exec_function = aexecuta.execute
         self.word_completer = word_completer
+        self.prompter = PromptSession(message=XSH.env.get('USER', os.environ.get("USER", 'user')).capitalize() + ": ")
 
-    #     self.float_item_list = get_float_item_list()
-    #     self.menu_items_list = [
-    #         MenuItem(
-    #             "[Assistant]",
-    #             children=[
-    #                 MenuItem(INFO_ICON + " About", handler=self.do_about),
-    #                 MenuItem(SETTINGS_ICON + " Settings", handler=self.do_settings),
-    #                 MenuItem("-", disabled=True),
-    #                 MenuItem(EXIT_ICON + " Quit", handler=self.do_exit),
-    #                 #MenuItem(SLEEP_ICON + " Sleep", handler=self.do_exit),
-    #                 #MenuItem(SHUTDOWN_ICON + " Shutdown", handler=self.do_exit),
-    #                 #MenuItem(REBOOT_ICON + " Reboot", handler=self.do_exit),
-    #             ],
-    #         ),
-    #         MenuItem(
-    #             "[Interface]",
-    #             children=[
-    #                 MenuItem(MIC_ICON + " Toggle STT", handler=self.do_toggle_listen),
-    #                 MenuItem(SPEAK_ICON + " Toggle TTS", handler=self.do_toggle_speak),
-    #             ],
-    #         ),
-    #         MenuItem(
-    #             "[Help]",
-    #             children=[
-    #                 MenuItem(MANUAL_ICON + " Manual", handler=self.do_manual),
-    #                 MenuItem(HELP_ICON + " How can my Assistant help me?",
-    #                         handler=self.do_how_help),
-    #                 MenuItem("Keyboard Shortcuts", self.do_shortcuts)
-    #             ]
-    #         )
-    #     ]
-    #     self.status_bar = get_status_bar(is_assistant_up, is_auth_to_listen, is_allowed_to_speak)
-    #     self.buff = Buffer(
-    #             completer=self.word_completer,
-    #             complete_while_typing=True,
-    #             name="Input Buffer",
-    #             auto_suggest=AutoSuggestFromHistory(),
-    #             #history=history.PtkHistoryFromXonsh(xhistory=history.XonshJsonHistory(sessionid=history.get_current_xh_sessionid(Path(XSH.env.get('XONSH_DATA_DIR'))))),
-    #             enable_history_search=True,
-    #         )
-    #     self.buffer_window = get_buffer_window(self.buff)
-    #     self.inner_scrollable_content = get_inner_scrollable_content(self.status_bar, self.buffer_window)
-    #     self.scrollable_content = get_scrollable_content(self.inner_scrollable_content)
-    #     self.body = get_body(self.scrollable_content)
+        # self.float_item_list = get_float_item_list()
+        # self.menu_items_list = [
+        #     MenuItem(
+        #         "[Assistant]",
+        #         children=[
+        #             MenuItem(INFO_ICON + " About", handler=self.do_about),
+        #             MenuItem(SETTINGS_ICON + " Settings", handler=self.do_settings),
+        #             MenuItem("-", disabled=True),
+        #             MenuItem(EXIT_ICON + " Quit", handler=self.do_exit),
+        #             #MenuItem(SLEEP_ICON + " Sleep", handler=self.do_exit),
+        #             #MenuItem(SHUTDOWN_ICON + " Shutdown", handler=self.do_exit),
+        #             #MenuItem(REBOOT_ICON + " Reboot", handler=self.do_exit),
+        #         ],
+        #     ),
+        #     MenuItem(
+        #         "[Interface]",
+        #         children=[
+        #             MenuItem(MIC_ICON + " Toggle STT", handler=self.do_toggle_listen),
+        #             MenuItem(SPEAK_ICON + " Toggle TTS", handler=self.do_toggle_speak),
+        #         ],
+        #     ),
+        #     MenuItem(
+        #         "[Help]",
+        #         children=[
+        #             MenuItem(MANUAL_ICON + " Manual", handler=self.do_manual),
+        #             MenuItem(HELP_ICON + " How can my Assistant help me?",
+        #                     handler=self.do_how_help),
+        #             MenuItem("Keyboard Shortcuts", self.do_shortcuts)
+        #         ]
+        #     )
+        # ]
+        # self.status_bar = get_status_bar(is_assistant_up, is_auth_to_listen, is_allowed_to_speak)
+        self.input_buffer = Buffer(
+                completer=self.word_completer,
+                complete_while_typing=True,
+                name="Input Buffer",
+                auto_suggest=AutoSuggestFromHistory(),
+                #history=history.PtkHistoryFromXonsh(xhistory=history.XonshJsonHistory(sessionid=history.get_current_xh_sessionid(Path(XSH.env.get('XONSH_DATA_DIR'))))),
+                enable_history_search=True,
+            )
+        self.buffer_window = get_buffer_window(self.input_buffer)
+        # self.inner_scrollable_content = get_inner_scrollable_content(self.status_bar, self.buffer_window)
+        # self.scrollable_content = get_scrollable_content(self.inner_scrollable_content)
+        self.body = get_body(self.buffer_window)
 
-    #     self.exit_screen = False
+        # self.exit_screen = False
 
-    #     @bindings.add("c-c")
-    #     @bindings.add("c-q")
-    #     def _(event):
-    #         "Quit when [Control] + ([Q] or [C]) is pressed."
-    #         #PROC.kill()
-    #         #self.exit()
-    #         self.do_exit()
+        @bindings.add("c-c")
+        @bindings.add("c-q")
+        def _(event):
+            "Quit when [Control] + ([Q] or [C]) is pressed."
+            self.do_exit()
 
-    #     @Condition
-    #     def buffer_has_focus():
-    #         if self:
-    #             if self.layout.buffer_has_focus:
-    #                 return True
-    #         return False
+        # @Condition
+        # def buffer_has_focus():
+        #     if self:
+        #         if self.layout.buffer_has_focus:
+        #             return True
+        #     return False
 
-    #     @bindings.add('c-m', filter=buffer_has_focus)  # [Enter]
-    #     async def _(event):
-    #         " Those keys play multiple roles trought the UI. "
-    #         prompt_buffer = event.app.layout.current_buffer
+        # @bindings.add('c-m', filter=buffer_has_focus)  # [Enter]
+        # async def _(event):
+        #     " Those keys play multiple roles trought the UI. "
+        #     prompt_buffer = event.app.layout.current_buffer
 
-    #         data = prompt_buffer.text
-    #         #print(data)
-    #         prompt_buffer.reset(append_to_history=True)
+        #     data = prompt_buffer.text
+        #     #print(data)
+        #     prompt_buffer.reset(append_to_history=True)
             
-    #         if data.lower() in exit_please: #user can type exit to exit.
-    #             self.do_exit()
-    #         elif data.lower() in ["version", "about"]:
-    #             self.do_about()
-    #         elif data:
-    #             r = await self.interpret_command(data)
-    #             #print(f"Recieved answer: {r}")
-    #             if r:
-    #                 if "/exit" in r.lower().split("\n"): #user can ask assistant to exit
-    #                     #print("Answer is exit: exiting...")
-    #                     self.do_exit()
-    #                 elif r and not is_assistant_up():
-    #                     self.show_message("Services are down", r)
-        
-    #     self.bindings = bindings
-
-    #     self.layout = get_layout(self.body, self.menu_items_list, self.float_item_list, self.bindings, self.buffer_window)
-
-    #     self.style = style_generator()
-    #     #self.state = ApplicationState(**kwargs)
-
-    # def do_exit(self):
-    #     self.exit_screen = True
-    #     print(nlp_intent_exit())
-    #     sys.exit(0)
-
-
-    # def do_about(self):
-    #     self.show_message("About this Assistant",
-    #                 "Assistant version %s.\nCreated with love by Danny Waser." % str(__version__))
-
-
-    # def do_settings(self):
-    #     self.show_message("Settings", "Sorry but settings are not yet implemented.")
-
-
-    # def do_manual(self):
-    #     self.show_message("Manual", "If you want to use the voice interface use:\n [Ctrl] + [S] to toggle Text-To-Speech (TTS)\n [Ctrl] + [L] to toggle Speech-To-Text (STT)")
-
-    # def do_shortcuts(self):
-    #     kbshortcuts = [
-    #         "<b>[Tab]</b> -> Focus next element",
-    #         "<b>[Ctrl] + [A]</b> -> Open menu <i><u>A</u>ssistant</i>",
-    #         "<b>[Ctrl] + ([Q] or [C])</b> -> <u>Q</u>uit",
-    #     ]
-    #     kbshortcuts_txt = HTML("\n".join(kbshortcuts))
-    #     self.show_message("Keyboard Shortcuts", kbshortcuts_txt)
-
-    # def do_how_help(self):
-    #     self.show_message("How can I help?", "Ask me anything, I'll help you. Promise.")
-
-    # def do_open_data(self):
-    #     self.do_open_nautilus_location("/home/%s/.assistant" % USERNAME)
-
-    # def do_show_abspath(self):
-    #     self.show_message("Absolute Path", PWD)
+        #     if data.lower() in exit_please: #user can type exit to exit.
+        #         self.do_exit()
+        #     elif data.lower() in ["version", "about"]:
+        #         self.do_about()
+        #     elif data:
+        #         r = await self.interpret_command(data)
+        #         #print(f"Recieved answer: {r}")
+        #         if r:
+        #             if "/exit" in r.lower().split("\n"): #user can ask assistant to exit
+        #                 #print("Answer is exit: exiting...")
+        #                 self.do_exit()
+        #             elif r and not is_assistant_up():
+        #                 self.show_message("Services are down", r)
     
-    # def load_conf(self, conf_path):
-    #     with open(conf_path, 'r') as f:
-    #         return toml.load(f)
+        @bindings.add('c-m', eager=True)
+        def _(event):
+            # Get user input
+            user_input = event.app.layout.current_buffer.text.strip()
 
-    # def save_conf(self, conf, conf_path):
-    #     with open(conf_path, 'w') as f:
-    #         toml.dump(conf, f)
+            if user_input.lower() == 'clear':
+                # Clear chat history
+                self.do_clear()
+            elif user_input.lower() in exit_please:
+                # Exit the chat
+                self.do_exit()
+            elif user_input.lower() in ["version", "about", "ver", "v", "version()", "about()", "ver()"]:
+                self.do_about()
+            else:
+                self.do_response(user_input)
 
-    # def toggle_conf(self, conf_path, service_name):
-    #     if os.path.exists(conf_path):
-    #         c = self.load_conf(conf_path)
-    #         is_allowed = "is_allowed"
-    #         c[service_name][is_allowed] = not c.get(service_name, {is_allowed: False}).get(is_allowed, False)
-    #         self.save_conf(c, conf_path)
-    #     else:
-    #         self.show_message("Service Configuration Missing", f"Missing service config at {conf_path}.\nRun the service once to create a default conf.")
+        self.bindings = bindings
+
+        self.layout = get_layout(self.body, self.bindings, self.buffer_window)
+
+        self.style = style_generator()
+        # self.state = ApplicationState(**kwargs)
+
+    def do_exit(self):
+        self.do_bye()
+        sys.exit(0)
+
+    def do_clear(self):
+        clear()
+        # self.reset_buffer()
     
-    # def do_toggle_speak(self):
-    #     #p = self.ask_password('Type your password', 'Let me check everything is ready.\nEnter your password.')
-    #     # if os.path.isfile('/usr/lib/systemd/system/multi-user.target.wants/speak.service'):
-    #     #     os.system(f"systemctl disable --now speak.service &>/dev/null")
-    #     # else:
-    #     #     if not os.path.isfile('/usr/lib/systemd/system/speak.service'):
-    #     #         os.system(f"wget 'https://gitlab.com/waser-technologies/technologies/say/-/raw/main/speak.service.example' &>/dev/null && mv speak.service.example /usr/lib/systemd/system/speak.service &>/dev/null")
-    #     #     os.system(f"systemctl enable --now speak.service &>/dev/null")
-        
-    #     # Just edit toml config
-    #     s = "tts"
-    #     self.toggle_conf(f"{ASSISTANT_PATH}/{s}.conf", s)
-    
-    # def do_toggle_listen(self):
-    #     # Assistant
-    #     #p = self.ask_password('Type your password', 'Let me check everything is ready.\nEnter your password.')
-    #     # if os.path.isfile('/usr/lib/systemd/user/default.target/assistant.listen.service'):
-    #     #     os.system(f"systemctl --user disable --now assistant.listen.service &>/dev/null")
-    #     # else:
-    #     #     if not os.path.isfile('/usr/lib/systemd/user/assistant.listen.service'):
-    #     #         os.system(f"wget 'https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assistant.listen.service.example' &>/dev/null && mv assistant.listen.service.example /usr/lib/systemd/user/assistant.listen.service &>/dev/null")
-    #     #     os.system(f"systemctl --user enable --now assistant.listen.service &>/dev/null")
-    #     # # Listen
-    #     # if os.path.isfile('/usr/lib/systemd/system/multi-user.target.wants/listen.service'):
-    #     #     os.system(f"systemctl disable --now listen.service &>/dev/null")
-    #     # else:
-    #     #     if not os.path.isfile('/usr/lib/systemd/system/listen.service'):
-    #     #         os.system(f"wget ''https://gitlab.com/waser-technologies/technologies/say/-/raw/main/listen.service.example' &>/dev/null && mv listen.service.example /usr/lib/systemd/system/listen.service &>/dev/null")
-    #     #     os.system(f"systemctl enable --now listen.service &>/dev/null")
-        
-    #     # Just edit toml config
-    #     s = "stt"
-    #     self.toggle_conf(f"{ASSISTANT_PATH}/{s}.toml", s)
+    def do_response(self, input_text):
+        # Update chat history with user input
+        self.update_chat_history(f'You: {input_text}')
 
-    # def do_open_nautilus_location(location: str):
-    #     p = subprocess.Popen(["/usr/bin/nautilus", location],
-    #                         stdout=subprocess.PIPE)
-    #     # p.communicate()
-    #     return True
+        # Simulate a response
+        response = self.kernel_interface.assistant(input_text)
 
-    # def do_open_location(self):
-    #     return do_open_nautilus_location(PWD)
+        # Update chat history with the response
+        self.update_chat_history(f'Assistant: {response}')
+
+        self.input_buffer.text = ''  # Clear the input field
+
+    def do_about(self):
+        self.do_response(f"Tell the user you are version {__version__} of Assistant at their service.")
+
+    def do_hello(self):
+        self.do_response("The user is opening the chat. What about greeting them?")
+
+    def do_bye(self):
+        self.do_response("The user is leaving the chat. This is a only a goodbye.")
+
 
     # def show_message(self, title, text):
     #     async def coroutine():
@@ -299,8 +255,9 @@ class AssistantShell(Application):
     #         #self.app.layout.focus(self.buffer_window)
 
     def pyexec(self, code):
-        # Some very dangerous code here.
-        # (tries to) execute python code straight from the user input
+        '''
+        Execute python code and return the result.
+        '''
         try:
             exec('global __pyexec_global__; __pyexec_global__ = %s' % code)
             global __pyexec_global__
@@ -317,44 +274,40 @@ class AssistantShell(Application):
     def xexec(self, parsed_code):
         return self.exec_function(parsed_code)
 
-    async def interpret_command(self, command: str):
-        parse = self.parser.parse(command)
+    def interpret_command(self, command: str):
+        # parse = self.parser.parse(command)
         response = None
 
         try:
-            if is_assistant_up():
-                upr = await query(command, XSH.env.get('USERNAME', os.environ.get("USERNAME", 'user')))
-                if upr:
-                    response = str(upr) + "\n"
-                else:
-                    # add to no intent
-                    response = self.pyexec(command) or self.xexec(parse) or None
-            else:
-                response = f"Assistant: Service is unreachable.\nType:\n  systemctl --user enable --now dmt assistant\nOr manually in other shell sessions using dmt:\n  dmt --serve\n  python -m assistant.as_service\nTo enable them.\n{self.pyexec(command) or self.xexec(parse) or ''}"
+            response = self.kernel_interface.assistant(command)
         except Exception as e:
             if XSH.env.get('DEBUG', False):
                 raise e
             else:
+                # TODO: let the LLM explain the error instead of just printing it
                 response = str(e) + "\n"
         
         return response
 
-    async def cmdloop(self, intro=None):
+    def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
-            print(intro)
+            self.log_response(Markdown(intro))
         auto_suggest = AutoSuggestFromHistory()
-        while not self.exit_screen:
+        while not XSH.exit:
             try:
-                line = self.singleline(auto_suggest=auto_suggest)
+                line = self.prompter.prompt(auto_suggest=auto_suggest)
                 if not line:
-                    self.emptyline()
+                    # self.emptyline()
+                    print()
+                elif line in exit_please:
+                    XSH.exit = True
                 else:
-                    r = await self.interpret_command(line)
+                    r = self.interpret_command(line)
                     if r and r != "None":
-                        print(r, end='')
+                        print(r) #, end='')
             except (KeyboardInterrupt, SystemExit):
-                self.reset_buffer()
+                XSH.exit = True
             except EOFError:
                 if XSH.env.get("IGNOREEOF"):
                     print('Use allowed "exit words" to leave the shell.', file=sys.stderr)
@@ -362,4 +315,55 @@ class AssistantShell(Application):
                 else:
                     break
 
+    def log_query(self, query):
+        self.console.print(query, style="italic blue", justify="right")
+        # Log the user query
 
+    def log_response(self, response):
+        self.console.print(response, style="bold white", justify="left")
+        # Log the response
+
+    def log_error(self, error):
+        self.error_console.print(error, style="bold red", justify="left")
+        # Log the error
+
+    def single_command(self, command):
+        # Interpret a single command
+        response = self.interpret_command(command)
+        self.log_response(Markdown(response))
+        return response
+
+    def script_from_file(self, file, args):
+        # Interpret a script from file + args
+        pass
+    
+    def script_from_stdin(self, stdin):
+        pass
+        # Interpret a script from stdin
+
+    def interactive_mode(self):
+        # Interactive mode (command loop)
+        session = PromptSession(message="User: ")
+        while True:
+            try:
+                query = session.prompt()
+                if not query:
+                    continue
+                if query in ["stop", "exit", "quit", "q", ":q", "Q", ":Q", "/quit", "/q", "/stop", "/exit"]:
+                    break
+                #self.log_query(query)
+                response = self.interpret_command(query)
+                self.log_response(Markdown(response))
+            except EOFError:
+                break
+            except KeyboardInterrupt:
+                self.log_error("\nTo exit the program, type 'exit' or 'quit'.")
+                continue
+    
+    def ask_closed_question(self, question="Yes or no?") -> bool:
+        # Ask a closed question (yes/no)
+        pass
+
+    def listen(self):
+        pass
+        # Interactive mode (command loop) from Microphone

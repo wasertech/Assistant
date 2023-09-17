@@ -6,8 +6,8 @@ from xonsh.lexer import Lexer, LexToken
 #from xonsh.parsers.base import BaseParser
 from typing import List
 import attr
-#from pygments.token import Token
-#from pygments.lexers import BashLexer
+# from pygments.token import Token
+# from pygments.lexers import BashLexer
 import pygments
 
 @lazyobject
@@ -17,6 +17,7 @@ def Parser():
     else:
         from xonsh.parsers.v36 import Parser as p
     return p
+
 
 class AssistantParser():
     # def __init__(self):

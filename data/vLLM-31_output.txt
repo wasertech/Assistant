@@ -1,0 +1,165 @@
+Use the following conversation to answer appropriately the user query. If empty it means that the user query is the first one.
+
+If you have already taken some actions, use what you observed from them to answer the user. If empty it means that you have not taken any action yet.
+
+Your next action is the answer. User only sees the input of the 'final_answer' action. If you have taken the required actions (or if there was none to take) and feel ready to respond, use the 'final_answer' action with your answer as input.
+
+Example:
+```json
+{
+    'action': 'final_answer',
+    'action_input': 'The answer the user will see to their query.'
+}
+```
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello.
+
+### Answer
+
+Hello
