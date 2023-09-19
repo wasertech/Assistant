@@ -1,6 +1,8 @@
 import os
 
-model_id = "opencode/llama-2-7b-instruct-dolly"
+#model_id = "opencode/llama-2-7b-instruct-dolly"
+
+model_id = "TheBloke/Llama-2-7b-chat-fp16"
 
 mount_from = "~/.cache/huggingface/hub/"
 mount_to = "/root/.cache/huggingface/hub/"
