@@ -1,6 +1,7 @@
 #from xonsh.built_ins import XSH
 
 import builtins
+import subprocess
 
 from xonsh.built_ins import XSH
 
@@ -20,22 +21,15 @@ def _convert_to_xonsh_subproc_string(parse : ParseResult):
     return out
 
 
-def execute(parse: ParseResult):
-    xonsh_seq = _convert_to_xonsh_subproc_string(parse)
-    #xonsh_builtin.run_subproc(xonsh_seq)
-    #print(xonsh_seq)
-    #return __xonsh__.subproc_captured_stdout(xonsh_seq)
+def execute(command: str):
     try:
-        results = []
-        for xonsh_cmd in xonsh_seq:
-            r = XSH.subproc_captured_hiddenobject(xonsh_cmd)
-            if r:
-                results.append(r)
-
-        string_results = " ".join(results)
-        if not string_results.find("xonsh: subprocess mode: command not found:"):
-            return string_results
-        else:
-            return Exception(f"Assistant: {string_results}\n")
-    except Exception as e:
+        out, err = subprocess.Popen(command.split(), stdout=subprocess.PIPE, stderr=subprocess.PIPE).communicate()
+        r = out.decode("utf-8")
+        e = err.decode("utf-8")
+        if r and not e:
+            return str(r)
+    except FileNotFoundError:
         return None
+    except Exception as e:
+        raise e
+        return None #f"{e}"

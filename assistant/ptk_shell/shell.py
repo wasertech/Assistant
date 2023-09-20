@@ -20,12 +20,12 @@ from xonsh.built_ins import XSH
 # import builtins
 from asyncio import Future, ensure_future
 #from assistant.execution_classifier import ExecutionClassifier
-from prompt_toolkit.shortcuts import PromptSession
+from prompt_toolkit.shortcuts import PromptSession, clear
 # from prompt_toolkit import HTML
 # from prompt_toolkit.patch_stdout import patch_stdout
 # from prompt_toolkit.layout.containers import HSplit, Float
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
-from prompt_toolkit.shortcuts import clear
+from prompt_toolkit.shortcuts import clear, set_title
 # from prompt_toolkit.widgets import MenuItem
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.application import Application
@@ -48,6 +48,7 @@ from assistant.ptk_shell.layout import get_layout
 from assistant.nlp.interface import AssistantInterface
 import assistant.execer as aexecuta
 from assistant.nlp.exit import exit_please
+from assistant.nlp.clear import clear_please
 
 from rich.console import Console
 from rich.markdown import Markdown
@@ -254,25 +255,49 @@ class AssistantShell:
     #         self.invalidate()
     #         #self.app.layout.focus(self.buffer_window)
 
+    def settitle(self):
+        set_title("Assistant")
+
+    def restore_tty_sanity(self):
+        pass
+
     def pyexec(self, code):
         '''
         Execute python code and return the result.
         '''
+        global __print_out__
+        __print_out__ = ""
+
         try:
             exec('global __pyexec_global__; __pyexec_global__ = %s' % code)
             global __pyexec_global__
-            return f"{__pyexec_global__}\n"
+            __out__ = f"{str(__pyexec_global__)}" if __pyexec_global__ else None
+            # catch <*> outputs like <function clear at 0x7fa822537240>
+            if __out__ and __out__[0] == '<' and __out__[-1] == '>':
+                return None
+            elif __print_out__:
+                return __print_out__
+            return __out__
+        except NameError as name_error:
+            # catch NameError: name '...' is not defined
+            return None #f"{name_error}"
+        except SyntaxError as syntax_error:
+            # catch SyntaxError: invalid syntax
+            return None #f"{syntax_error}"
         except (
-            SyntaxError,
             OverflowError,
             ValueError,
-            NameError,
             Exception
         ) as error:
-            return None
+            #raise error
+            return f"{error}"
 
-    def xexec(self, parsed_code):
-        return self.exec_function(parsed_code)
+    def xexec(self, code):
+        try:
+            return self.exec_function(code)
+        except Exception as e:
+            raise e
+            return None #f"{e}"
 
     def interpret_command(self, command: str):
         # parse = self.parser.parse(command)
@@ -281,11 +306,8 @@ class AssistantShell:
         try:
             response = self.kernel_interface.assistant(command)
         except Exception as e:
-            if XSH.env.get('DEBUG', False):
-                raise e
-            else:
-                # TODO: let the LLM explain the error instead of just printing it
-                response = str(e) + "\n"
+            raise e
+            response = str(e) + "\n"
         
         return response
 
@@ -300,8 +322,10 @@ class AssistantShell:
                 if not line:
                     # self.emptyline()
                     print()
-                elif line in exit_please:
+                elif line.lower() in exit_please:
                     XSH.exit = True
+                elif line.lower() in clear_please:
+                    clear()
                 else:
                     r = self.interpret_command(line)
                     if r and r != "None":

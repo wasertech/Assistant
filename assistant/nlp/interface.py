@@ -41,18 +41,29 @@ class AssistantInterface():
             return False
 
     def interpret_nlp_using_fallback(self, query: str):
-        return f"""Assistant: Sorry, I can\'t reach the NLP services.\nEnable them by typing the following command:
-```shell
-systemctl enable --now assistant
-```
+        if query.lower() != "assistant":
+            fallback_output = None #"I\'m sorry, I can\'t reach the NLP services at the moment and neither the shell nor python could help with that.\nRun the following command in a concurrent process.\n```shell\npython -m assistant.as_service\n```\n"
+        elif query.lower() == "assistant":
+            fallback_output = "# Welcome!\nThe NLP services are not available at the moment.\nRun the following command in a concurrent process.\n```shell\npython -m assistant.as_service\n```\nOnly shell and python commands will be interpreted.\n"
+        python = XSH.shell.shell.pyexec(query)
+        shell = XSH.shell.shell.xexec(query)
+#         answer = f"""Assistant: Sorry, I can\'t reach the NLP services.
+# Enable them by typing the following command:
+# ```shell
+# systemctl enable --now assistant
+# ```
 
-If you are not using systemd, you can use python directly:
-```python
-python -m assistant.as_service
-```
-
-{XSH.shell.shell.xexec(XSH.shell.shell.parser.parse(query)) if not "None" else ""}
-"""
+# If you are not using systemd, you can use python directly:
+# ```python
+# python -m assistant.as_service
+# ```
+# """
+        answer = ""
+        if python:
+            answer += f"```text\n{python}\n```\n"
+        if shell:
+            answer += f"```text\n{shell}\n```\n"
+        return answer if answer != "" else fallback_output
 
     #async def interpret_nlp_using_agent(self, question: str):
     #    return await self.agent.handle_message(question)

@@ -1,5 +1,6 @@
-# import subprocess
-from langchain.prompts import StringPromptTemplate, ChatPromptTemplate, PromptTemplate, SystemMessagePromptTemplate, MessagesPlaceholder, HumanMessagePromptTemplate
+import os
+import subprocess
+from langchain.prompts import StringPromptTemplate #, ChatPromptTemplate, PromptTemplate, SystemMessagePromptTemplate, MessagesPlaceholder, HumanMessagePromptTemplate
 from typing import Callable
 
 from assistant.nlp.chains.tools import get_all_tools
@@ -38,14 +39,26 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         kwargs["tool_names"] = ", ".join([tool.name for tool in tools])
 
         # # Add environment variables from printenv
-        # kwargs["env"] = self.get_environ()
+        kwargs["env"] = self.get_environ()
 
         # Format the template
         return self.template.format(**kwargs)
 
-    # def get_environ(self):
-    #     # Get the environment variables from printenv
-    #     return subprocess.check_output(["printenv"]).decode("utf-8")
+    def get_environ(self):
+        # Get the environment variables from printenv
+        # return subprocess.check_output(["printenv"]).decode("utf-8")
+        LANG=os.environ.get("LANG", "en_US.UTF-8")
+        USER=os.environ.get("USER", "root")
+        HOME=os.environ.get("HOME", "/root")
+        PWD=os.environ.get("PWD", "/root")
+        DATE=subprocess.check_output(["date"]).decode("utf-8")
+        return f"""```shell
+{LANG=}
+{USER=}
+{HOME=}
+{PWD=}
+{DATE=}
+```"""
 
 template = get_structured_template()
 memory_template = get_structured_template_with_memory()
@@ -55,7 +68,7 @@ def get_prompt(template=template):
         template=template,
         tools_getter=get_all_tools,
         #tools_getter=get_relevant_tools_from_query,
-        # This omits the `agent_scratchpad`, `tools`, and `tool_names` variables because those are generated dynamically
+        # This omits the `agent_scratchpad`, `env`, `tools`, and `tool_names` variables because those are generated dynamically
         # This includes the `intermediate_steps` variable because that is needed
         input_variables=["input", "intermediate_steps"],
     )
@@ -65,7 +78,7 @@ def get_prompt_with_memory(template=memory_template, memory_key="chat_history"):
         template=template,
         tools_getter=get_all_tools,
         #tools_getter=get_relevant_tools_from_query,
-        # This omits the `agent_scratchpad`, `tools`, and `tool_names` variables because those are generated dynamically
+        # This omits the `agent_scratchpad`, `env`, `tools`, and `tool_names` variables because those are generated dynamically
         # This includes the `intermediate_steps` variable because that is needed
         input_variables=[memory_key, "input", "intermediate_steps"],
     )
