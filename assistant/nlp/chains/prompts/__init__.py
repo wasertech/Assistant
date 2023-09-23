@@ -3,6 +3,7 @@ import subprocess
 from langchain.prompts import StringPromptTemplate #, ChatPromptTemplate, PromptTemplate, SystemMessagePromptTemplate, MessagesPlaceholder, HumanMessagePromptTemplate
 from typing import Callable
 
+from assistant import ASSISTANT_PATH
 from assistant.nlp.chains.tools import get_all_tools
 from assistant.nlp.chains.prompts.markdown import get_structured_template, get_structured_template_with_memory
 # from assistant.nlp.chains.tools.retriever import get_relevant_tools_from_query
@@ -51,14 +52,28 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         USER=os.environ.get("USER", "root")
         HOME=os.environ.get("HOME", "/root")
         PWD=os.environ.get("PWD", "/root")
-        DATE=subprocess.check_output(["date"]).decode("utf-8")
+        date = subprocess.check_output(["date"]).decode("utf-8").strip()
+        os.environ['DATE'] = date
+        DATE=date
+        LAST_SEEN=self.last_seen()
         return f"""```shell
-{LANG=}
 {USER=}
 {HOME=}
 {PWD=}
+{LANG=}
 {DATE=}
+{LAST_SEEN=}
 ```"""
+
+    def last_seen(self):
+        # last saw the user
+        last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
+        if os.path.exists(last_seen_file):
+            with open(last_seen_file, "r") as f:
+                last_seen = f.read()
+            os.environ['LAST_SEEN'] = last_seen
+            return last_seen
+        return None
 
 template = get_structured_template()
 memory_template = get_structured_template_with_memory()

@@ -5,7 +5,7 @@ import warnings
 # import math
 # import toml
 #from man_explain import print_man_page_explan
-# import subprocess
+import subprocess
 
 #print("Preparing shell...")
 sys.path.insert(0, os.path.abspath('..'))
@@ -265,18 +265,15 @@ class AssistantShell:
         '''
         Execute python code and return the result.
         '''
-        global __print_out__
-        __print_out__ = ""
 
         try:
-            exec('global __pyexec_global__; __pyexec_global__ = %s' % code)
-            global __pyexec_global__
-            __out__ = f"{str(__pyexec_global__)}" if __pyexec_global__ else None
+            _code = code.replace("print(", "__print_out__ += '%s' % str(")
+            exec('global __print_out__; global __pyexec_global__; __print_out__ = ""; __pyexec_global__ = %s' % _code)
+            global __pyexec_global__, __print_out__
+            __out__ = f"{str(__pyexec_global__)}" if __pyexec_global__ else __print_out__ if __print_out__ else None
             # catch <*> outputs like <function clear at 0x7fa822537240>
             if __out__ and __out__[0] == '<' and __out__[-1] == '>':
                 return None
-            elif __print_out__:
-                return __print_out__
             return __out__
         except NameError as name_error:
             # catch NameError: name '...' is not defined
@@ -318,18 +315,24 @@ class AssistantShell:
         auto_suggest = AutoSuggestFromHistory()
         while not XSH.exit:
             try:
-                line = self.prompter.prompt(auto_suggest=auto_suggest)
-                if not line:
-                    # self.emptyline()
-                    print()
-                elif line.lower() in exit_please:
-                    XSH.exit = True
-                elif line.lower() in clear_please:
-                    clear()
-                else:
-                    r = self.interpret_command(line)
-                    if r and r != "None":
-                        self.log_response(Markdown(r)) #, end='')
+                for line in self.prompter.prompt(auto_suggest=auto_suggest).split(" && "):
+                    if not line:
+                        # self.emptyline()
+                        print()
+                    elif line.lower() in exit_please:
+                        XSH.exit = True
+                    elif line.lower() in clear_please:
+                        clear()
+                    elif line.lower().split(" ")[0] in ['echo', 'say', 'dit']:
+                        to_echo = " ".join(line.split(" ")[1:]).strip()
+                        echoed = self.xexec(f"echo {to_echo}").strip()
+                        self.log_response(Markdown(f"> {echoed}"))
+                    elif line.lower().strip() in ["which echo", "which say", "which dit"]:
+                        self.log_response(Markdown(f"Using builtin function."))
+                    else:
+                        r = self.interpret_command(line)
+                        if r and r != "None":
+                            self.log_response(Markdown(r)) #, end='')
             except (KeyboardInterrupt, SystemExit):
                 XSH.exit = True
             except EOFError:
@@ -338,6 +341,18 @@ class AssistantShell:
                     self.log_response(exit_please)
                 else:
                     break
+        
+        self.set_last_seen()
+    
+    def set_last_seen(self):
+        last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
+        try:
+            os.mkdir(os.path.join(ASSISTANT_PATH, "history"))
+        except FileExistsError:
+            pass
+        with open(last_seen_file, "w") as f:
+            f.write(subprocess.check_output(["date"]).decode("utf-8").strip())
+    
 
     def log_query(self, query):
         self.console.print(query, style="italic blue", justify="right")
@@ -364,25 +379,6 @@ class AssistantShell:
     def script_from_stdin(self, stdin):
         pass
         # Interpret a script from stdin
-
-    def interactive_mode(self):
-        # Interactive mode (command loop)
-        session = PromptSession(message="User: ")
-        while True:
-            try:
-                query = session.prompt()
-                if not query:
-                    continue
-                if query in ["stop", "exit", "quit", "q", ":q", "Q", ":Q", "/quit", "/q", "/stop", "/exit"]:
-                    break
-                #self.log_query(query)
-                response = self.interpret_command(query)
-                self.log_response(Markdown(response))
-            except EOFError:
-                break
-            except KeyboardInterrupt:
-                self.log_error("\nTo exit the program, type 'exit' or 'quit'.")
-                continue
     
     def ask_closed_question(self, question="Yes or no?") -> bool:
         # Ask a closed question (yes/no)

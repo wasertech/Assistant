@@ -104,6 +104,15 @@ class SessionAssistant:
     
     def __str__(self):
         return f"{self.name}: {self.max_tokens} tokens @{self.temperature}°"
+    
+    def export_conversation(self):
+        """
+        Export the conversation from the memory buffer.
+
+        Returns:
+            str: The conversation from the memory buffer.
+        """
+        return None #self.memory.export_conversation()
 
 if __name__ == "__main__":
     assistant = SessionAssistant(temperature=0.0, max_tokens=200, verbose=False, callbacks=[InputOutputAsyncCallbackHandler()])
