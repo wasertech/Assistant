@@ -3,7 +3,7 @@ import re
 
 from langchain.agents import AgentOutputParser
 from langchain.agents.conversational_chat.prompt import FORMAT_INSTRUCTIONS
-# from langchain.output_parsers.json import parse_json_markdown
+from langchain.output_parsers.json import parse_json_markdown as _parse_jsonmd
 from langchain.schema import AgentAction, AgentFinish
 
 from json.decoder import JSONDecodeError
@@ -60,7 +60,18 @@ class MarkdownOutputParser(AgentOutputParser):
                 return AgentAction(action, action_input, _text)
         
         except Exception as e:
-            return AgentFinish({"output": _text}, _text)
+            try:
+                response = _parse_jsonmd(_text)
+                action, action_input = response["action"], response["action_input"]
+                # print(f"Detected Aciton: {action} with input: {action_input}")
+                if action == "Final Answer":
+                    # this means the agent is finished so we call AgentFinish
+                    return AgentFinish({"output": action_input}, _text)
+                else:
+                    # otherwise the agent wants to use an action, so we call AgentAction
+                    return AgentAction(action, action_input, _text)
+            except Exception as _e:
+                return AgentFinish({"output": _text}, _text)
 
     def handle_model_specifics(self, text):
         #text = text.split("\n\n### ")[0]
