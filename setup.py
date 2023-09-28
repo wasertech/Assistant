@@ -26,6 +26,7 @@ required_packages = [
         'bitsandbytes',
         'accelerate',
         'peft',
+        'einops',
         'langchain',
         'sanic',
         'websockets',

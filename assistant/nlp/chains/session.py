@@ -1,7 +1,7 @@
 import os
 from langchain import PromptTemplate, LLMChain
 from langchain.agents import LLMSingleActionAgent, AgentExecutor
-from langchain.memory import ConversationBufferMemory
+
 
 from assistant.nlp.chains.agents import get_initialized_agent
 from assistant.nlp.chains.prompts import get_prompt_with_memory
@@ -9,6 +9,7 @@ from assistant.nlp.chains.tools import get_all_tools
 from assistant.nlp.chains.models import get_llm
 from assistant.nlp.chains.parsers import get_output_parser
 from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler
+from assistant.nlp.chains.memory.conversation_buffer import AssistantConversationBufferMemory
 
 class SessionAssistant:
     def __init__(
@@ -46,7 +47,7 @@ class SessionAssistant:
         self.output_parser = get_output_parser()
     
     def _initialize_memory(self):
-        self.memory = ConversationBufferMemory(memory_key=self.memory_key, input_key="input", output_key="output", human_prefix="User", ai_prefix="Assistant")
+        self.memory = AssistantConversationBufferMemory(memory_key=self.memory_key, input_key="input", output_key="output", human_prefix="User", ai_prefix="Assistant")
 
     def _initialize_chain(self):
         self.llm_chain = LLMChain(llm=self.llm, prompt=self.prompt)
@@ -59,7 +60,7 @@ class SessionAssistant:
         self.agent = LLMSingleActionAgent(
             llm_chain=self.llm_chain,
             output_parser=self.output_parser,
-            stop=["\n```\n", "</s>", "\n### ", "\n## "],
+            stop=["```", "</s>", "<s>", "<s>[INST] ", "[INST]", "[/INST]", "[/s]"],
             allowed_tools=tool_names
         )
         self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=20, memory=self.memory)
@@ -96,11 +97,12 @@ class SessionAssistant:
         Returns:
             str: The processed output.
         """
-        output = output.replace("<|im_end|>", "")
-        output = output.replace("<|endoftext|>", "")
-        output = output.strip("</s>")
+        #output = output.split("```")[0]
+        output = output.split("</s>")[0]
+        # dirty hack remove once model is ready
+        #output = output.replace("Use the following input to take an action:", "")
         # Add other pre-processing steps here
-        return output
+        return output.strip("\n")
     
     def __str__(self):
         return f"{self.name}: {self.max_tokens} tokens @{self.temperature}°"
@@ -115,7 +117,7 @@ class SessionAssistant:
         return None #self.memory.export_conversation()
 
 if __name__ == "__main__":
-    assistant = SessionAssistant(temperature=0.0, max_tokens=200, verbose=False, callbacks=[InputOutputAsyncCallbackHandler()])
+    assistant = SessionAssistant(temperature=0.0, max_tokens=200, verbose=True, callbacks=[InputOutputAsyncCallbackHandler()])
     
     while True:
         query = input(">>> ")

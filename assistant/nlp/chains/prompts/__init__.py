@@ -18,14 +18,19 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         # Get the intermediate steps (AgentAction, Observation tuples)
         # Format them in a particular way
         intermediate_steps = kwargs.pop("intermediate_steps")
-        
+        user_input = kwargs["input"]
+
         if intermediate_steps:
-            thoughts = "```json\n[\n"
+            _thoughts = []
             for action, observation in intermediate_steps:
-                thoughts += f"\t{{ 'action': '{action.tool}',  'action_input': '{action.tool_input}', 'observation': '{observation}' }},\n"
-            thoughts += "]\n```"
+                _thoughts.append(f"""<s>[INST] {user_input} [/INST] ```json
+{{"action": "{action.tool}",
+"action_input": "{action.tool_input}",
+"observation": "{observation}"}}
+```</s>""")
+            thoughts = "& ".join(_thoughts) + "& "
         else:
-            thoughts = "```json\n[]\n```"
+            thoughts = ""
 
         # Set the agent_scratchpad variable to that value
         kwargs["agent_scratchpad"] = thoughts
@@ -48,14 +53,14 @@ class MarkdownPromptTemplate(StringPromptTemplate):
     def get_environ(self):
         # Get the environment variables from printenv
         # return subprocess.check_output(["printenv"]).decode("utf-8")
-        LANG=os.environ.get("LANG", "en_US.UTF-8")
-        USER=os.environ.get("USER", "root")
-        HOME=os.environ.get("HOME", "/root")
+        LANG = os.environ.get("LANG", "en_US.UTF-8")
+        USER = os.environ.get("USER", "root")
+        HOME = os.environ.get("HOME", "/root")
         PWD=os.environ.get("PWD", "/root")
         date = subprocess.check_output(["date"]).decode("utf-8").strip()
         os.environ['DATE'] = date
-        DATE=date
-        LAST_SEEN=self.last_seen()
+        DATE = date
+        LAST_SEEN = self.last_seen()
         return f"""```shell
 {USER=}
 {HOME=}

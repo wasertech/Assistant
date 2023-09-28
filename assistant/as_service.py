@@ -1,11 +1,17 @@
 import os
+import torch
 
-model_id = "wasertech/assistant-llama2-7b-merge-bf16" #"TheBloke/Llama-2-7b-chat-fp16"
+# model_id = "wasertech/assistant-llama2-7b-merge-bf16"
+# model_id = "wasertech/assistant-llama2-7b-chat-fp16"
+# model_id = "TheBloke/Llama-2-7b-chat-fp16"
+model_id = "Photolens/llama-2-7b-langchain-chat"
 
 mount_from = "~/.cache/huggingface/hub/"
 mount_to = "/root/.cache/huggingface/hub/"
 
 port = 5085
+
+ngpus = torch.cuda.device_count()
 
 s = f"""docker run \
 -it \
@@ -18,6 +24,8 @@ s = f"""docker run \
 --mount type=bind,src=`echo {mount_from}`,dst={mount_to} \
 --env MODEL_ID="{model_id}" \
 --env PORT="{port}" \
+--env N_GPUS="{ngpus}" \
+--env DTYPE="half" \
 wasertech/vllm-inference-api:latest
 """
 
