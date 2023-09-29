@@ -60,7 +60,7 @@ class SessionAssistant:
         self.agent = LLMSingleActionAgent(
             llm_chain=self.llm_chain,
             output_parser=self.output_parser,
-            stop=["\n```", "</s>", "<s>", "<s>[INST] ", "[INST]", "[/INST]", "[/s]"],
+            stop=["```", "```\n```", "</s>", "<s>", "<s>[INST] ", "[INST]", "[/INST]", "[/s]", "[s]"],
             allowed_tools=tool_names
         )
         self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=20, memory=self.memory)
@@ -99,9 +99,10 @@ class SessionAssistant:
         """
         #output = output.split("```")[0]
         output = output.split("</s>")[0]
-        output = output.split("[/s]")[0]
+        output = output.replace("```\n\n```", "```</s> | <s>[INST] This hallucination will be discarded [/INST] ```").split(" | ")[0].removesuffix('<s>')
+        output = output.split("[/INST]")[0]
         # dirty hack remove once model is ready
-        #output = output.replace("Use the following input to take an action:", "")
+        # output = output.replace("Use the following input to take an action:", "")
         # Add other pre-processing steps here
         return output.strip("\n")
     

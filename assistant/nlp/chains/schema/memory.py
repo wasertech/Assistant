@@ -55,16 +55,15 @@ def get_buffer_string(
             assistant_message = f"""```json
 {{"action": "Final Answer",
 "action_input": "{m.content}",
-"observation": "User has seen this message."
-}}
+"observation": "User has seen this message."}}
 ```"""
         #message = f"{role}: {m.content}"
         # if isinstance(m, AIMessage) and "function_call" in m.additional_kwargs:
         #     message += f"{m.additional_kwargs['function_call']}"
         if user_message and assistant_message:
-            string_messages.append(f"<s>{user_message} {assistant_message}</s>")
+            string_messages.append(f"<s>{user_message} {assistant_message} </s>")
             user_message = None
             assistant_message = None
         #string_messages.append(f"{message}")
 
-    return str("\\ ".join(string_messages) + "\\ ") if string_messages else ""
+    return str(" \\ ".join(string_messages) + " \\ ") if string_messages else ""

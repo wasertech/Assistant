@@ -27,7 +27,7 @@ class AssistantInterface():
     def __init__(self, host=host, port=port, fallback_model=models_path, **kwargs):
         self.host = host
         self.port = port
-        self.session_assistant = SessionAssistant(temperature=0.0, max_tokens=250, verbose=True, callbacks=[InputOutputAsyncCallbackHandler()])
+        self.session_assistant = SessionAssistant(temperature=0.0, max_tokens=250, verbose=False, callbacks=[InputOutputAsyncCallbackHandler()])
         self.spinner = Halo(spinner='dots13')
 
     def is_nlp_server_up(self):
@@ -97,6 +97,6 @@ class AssistantInterface():
             self.spinner.stop()
     
     def get_intro(self):
-        prompt_into = f"Assistant"
+        prompt_into = f"Assistant?"
         return self.assistant(prompt_into)
 

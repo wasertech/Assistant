@@ -27,8 +27,8 @@ class MarkdownPromptTemplate(StringPromptTemplate):
 {{"action": "{action.tool}",
 "action_input": "{action.tool_input}",
 "observation": "{observation}"}}
-```</s>""")
-            thoughts = "& ".join(_thoughts) + "& "
+``` </s>""")
+            thoughts = "| ".join(_thoughts) + "| "
         else:
             thoughts = ""
 

@@ -15,22 +15,6 @@ Use the following tools to help you answer the user query:
 
 {tools}
 
-Here is an example of a conversation between you and the user:
-
-<s>[INST] Assistant [/INST] ```json{{"action": "Final Answer",
-"action_input": "Plaît-il, Monsieur?",
-"observation: "User has seen this message."}}</s>\\ <s>[INST] Je suis l'utilisateur adresse moi avec respect et appelle moi Monsieur, Capitaine ou Maître. [/INST] ```json{{"action": "Final Answer",
-"action_input": "Très bien, Monsieur. Si tel est votre désir, je vous appellerai ainsi.",
-"observation: "User has seen this message."}}</s>\\ <s>[INST] Qui suis-je? [/INST] ```json{{"action": "Final Answer",
-"action_input": "Monsieur, vous êtes l'utilisateur. Le capitaine de ce vaisseau et le maître de cette machine.",
-"observation: "User has seen this message."}}</s>\\ <s>[INST] liste ce dossier [/INST] ```json{{"action": "Shell",
-"action_input": "ls",
-"observation: "README.md"}}</s>& <s>[INST] liste ce dossier [/INST] ```json{{"action": "Final Answer",
-"action_input": "Il ne contient qu'un seul fichier lisez-moi.",
-"observation: "User has seen this message."}}</s>\\ <s>[INST] This program is exiting. Say goodbye to the user. [/INST] ```json{{"action": "Exit",
-"action_input": "Au revoir, Monsieur.",
-"observation: "User has seen this message."}}</s>
-
 Below is your latest conversation with the user."""
 
 instruction_prompt = f"""{{agent_scratchpad}}{BOS}{BOI} {{input}} {EOI}"""

@@ -53,9 +53,11 @@ class MarkdownOutputParser(AgentOutputParser):
             action, action_input = response["action"], response["action_input"]
             # print(f"Detected Aciton: {action} with input: {action_input}")
             if action == "Final Answer":
+                # print("Final Answer:")
                 # this means the agent is finished so we call AgentFinish
                 return AgentFinish({"output": action_input}, _text)
             else:
+                # print(f"Running action {action} with input {action_input}.")
                 # otherwise the agent wants to use an action, so we call AgentAction
                 return AgentAction(action, action_input, _text)
         
@@ -65,17 +67,24 @@ class MarkdownOutputParser(AgentOutputParser):
                 action, action_input = response["action"], response["action_input"]
                 # print(f"Detected Aciton: {action} with input: {action_input}")
                 if action == "Final Answer":
+                    # print("Final Answer:")
                     # this means the agent is finished so we call AgentFinish
                     return AgentFinish({"output": action_input}, _text)
                 else:
                     # otherwise the agent wants to use an action, so we call AgentAction
                     return AgentAction(action, action_input, _text)
             except Exception as _e:
+                # print("Not a final answer:")
                 return AgentFinish({"output": _text}, _text)
 
     def handle_model_specifics(self, text):
         #text = text.split("\n\n### ")[0]
-        text = text.split(" <s>[INST] ")[0]
+        text = text.split("<s>[INST]")[0]
+        text = text.split("</s>")[0]
+        text = text.replace(
+            "```\n\n```", "```</s> | <s>[INST] This hallucination will be discarded [/INST] ```"
+            ).split(" | ")[0].removesuffix('<s>')
+        text = text.split("[/INST]")[0].strip()
         #text = text.replace("""</s>""", "")
         # text = text.replace("\n", '')
         # text = text.replace("\t", '')
@@ -83,7 +92,7 @@ class MarkdownOutputParser(AgentOutputParser):
         # text = text.replace(" ", '')
         # text = text.replace("```json", '')
         # text = text.replace("```", '')
-        text = text.strip()
+        text = text.strip("\n")
         return text
 
     @property
