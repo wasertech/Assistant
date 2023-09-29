@@ -43,7 +43,7 @@ class AssistantInterface():
     def interpret_nlp_using_fallback(self, query: str):
         if query.lower() != "assistant":
             fallback_output = None #"I\'m sorry, I can\'t reach the NLP services at the moment and neither the shell nor python could help with that.\nRun the following command in a concurrent process.\n```shell\npython -m assistant.as_service\n```\n"
-        elif query.lower() == "assistant":
+        elif query.lower() in "assistant":
             fallback_output = "# Welcome!\nThe NLP services are not available at the moment.\nRun the following command in a concurrent process.\n```shell\npython -m assistant.as_service\n```\nOnly shell and python commands will be interpreted.\n"
         python = XSH.shell.shell.pyexec(query)
         shell = XSH.shell.shell.xexec(query)
@@ -82,7 +82,7 @@ class AssistantInterface():
         return response
     
     def run(self, query):
-        return query if not query else self.session(query)
+        return query if not query else self.session_assistant(query)
     
     def load_agent(self, model_path):
         pass
