@@ -85,6 +85,7 @@ class MarkdownOutputParser(AgentOutputParser):
             "```\n\n```", "```</s> | <s>[INST] This hallucination will be discarded [/INST] ```"
             ).split(" | ")[0].removesuffix('<s>')
         text = text.split("[/INST]")[0].strip()
+        text = text.split("[INST]")[0].strip()
         #text = text.replace("""</s>""", "")
         # text = text.replace("\n", '')
         # text = text.replace("\t", '')
