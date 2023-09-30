@@ -18,7 +18,7 @@ ngpus = torch.cuda.device_count()
 s = f"""docker run \
 -it \
 -p {port}:{port} \
---gpus=all \
+--gpus=1 \
 --privileged \
 --shm-size=8g \
 --ulimit memlock=-1 \
@@ -27,6 +27,7 @@ s = f"""docker run \
 --env MODEL_ID="{model_id}" \
 --env PORT="{port}" \
 --env DTYPE="auto" \
+--env GPU_MEM="0.65" \
 wasertech/vllm-inference-api:latest
 """
 
