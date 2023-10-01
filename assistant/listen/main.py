@@ -53,7 +53,7 @@ HOST = "0.0.0.0"
 PORT = "5068"
 
 USER = os.environ.get("USERNAME", 'user').lower()
-
+I18N = os.environ.get("LANG", 'en_US').split("_")[0].lower()
 
 console = Console()
 
@@ -78,7 +78,7 @@ def main():
                 response = answer_with_natural_language(query)
                 # console.print(Markdown(f"Assistant said:\n**{response}**"))
                 try:
-                    asyncio.run(_say(response.split("\n"), language="fr-fr", style_wav=f"{TTS_CONFIG['tts']['speaker_wav']}", enable_interpretation=False, disable_interpretation=True))
+                    asyncio.run(_say(response.split("\n"), language=f"{I18N.lower()}-{I18N.lower()}", style_wav=f"{TTS_CONFIG['tts']['speaker_wav']}", enable_interpretation=False, disable_interpretation=True))
                     sleep(0.5)
                 except Exception as e:
                     print(e)
