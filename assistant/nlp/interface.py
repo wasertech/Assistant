@@ -31,7 +31,7 @@ class AssistantInterface():
         self.set_assistant(verbose=verbose, callbacks=callbacks)
 
     def set_assistant(self, verbose=False, callbacks=[]):
-        self.session_assistant = SessionAssistant(temperature=0.0, max_tokens=500, verbose=verbose, callbacks=callbacks) #, callbacks=[InputOutputAsyncCallbackHandler()])
+        self.session_assistant = SessionAssistant(temperature=0.0, max_tokens=1000, verbose=verbose, callbacks=callbacks) #, callbacks=[InputOutputAsyncCallbackHandler()])
 
     def is_nlp_server_up(self):
         try:
