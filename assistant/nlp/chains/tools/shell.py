@@ -1,8 +1,13 @@
+
 from langchain.tools import Tool, BaseTool
 # from langchain.utilities import BashProcess
 
 from prompt_toolkit.shortcuts import clear
 from xonsh.built_ins import XSH
+
+from rich.markdown import Markdown
+
+from assistant.execer import user_input_match_builtin_commands, os_system_user_input
 
 ASSISTANT = "Assistant"
 
@@ -35,7 +40,22 @@ class ShellTool(BaseTool):
 
     def _run(self, input: str, **kwargs):
         # input_parse = XSH.shell.shell.parser.parse(input)
-        return XSH.shell.shell.xexec(input)
+        try:
+            shell = XSH.shell.shell
+            shell.kernel_interface.spinner.info(f"Executing shell command: {input}")
+            output = shell.xexec(input)
+            if output:
+                shell.log_response(Markdown(output))
+        except Exception as e:
+            print(f"Executing shell command: {input}")
+            output = user_input_match_builtin_commands(input)
+            if output:
+                print(output)
+                return output
+            output = os_system_user_input(input)
+            if output:
+                print(output)
+        return output or ""
     
     async def _arun(self):
         #spinner.stop()

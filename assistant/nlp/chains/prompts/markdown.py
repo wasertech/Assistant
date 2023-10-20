@@ -43,10 +43,7 @@ Here are some previous conversations between the Assistant and User:
 ```</s>
 <s>[INST] Shell observation: assistant                         data            README.md [/INST] ```json
 {{"action": "Final Answer",
-"action_input": "Voici la liste du répértoire demandé:
-- `assistant/`
-- `data/`
-- `README.md`"}}
+"action_input": "Voici la liste du répértoire demandé."}}
 ```</s>
 
 
