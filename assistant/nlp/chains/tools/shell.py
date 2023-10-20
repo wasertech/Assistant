@@ -34,8 +34,8 @@ class ShellTool(BaseTool):
     description = "useful when you need to use the system to achieve something; input must be valid bash code"
 
     def _run(self, input: str, **kwargs):
-        input_parse = XSH.shell.shell.parser.parse(input)
-        return XSH.shell.shell.xexec(input_parse)
+        # input_parse = XSH.shell.shell.parser.parse(input)
+        return XSH.shell.shell.xexec(input)
     
     async def _arun(self):
         #spinner.stop()
@@ -49,7 +49,7 @@ def get_tool():
             Tool(
                 name="Shell",
                 func=shell.run,
-                description="useful when you need to use the system to achieve something; input must be valid bash code; implemented using subprocess so no tty support.",
+                description="useful when you need to use the system to achieve something; input must be valid bash code.",
             ),
             Tool(
                 name="Exit",

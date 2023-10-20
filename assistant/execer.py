@@ -36,17 +36,17 @@ def user_input_match_builtin_commands(input_text):
     elif lowercase_input_text == "clear":
         return clear()
     elif lowercase_input_text.split()[0] == "help":
-        return "Help is not available yet."
-    elif os.path.exists(input_text) and os.path.isfile(input_text):
-        print(f"cat {input_text}")
-        try:
-            with open(input_text) as f:
-                return f.read()
-        except FileNotFoundError:
-            return f"You want to read a file but there is no such file named {input_text}."
-        except Exception as e:
-            return e
-            return None
+        return "To get help, ask Assistant."
+    # elif os.path.exists(input_text) and os.path.isfile(input_text):
+    #     print(f"cat {input_text}")
+    #     try:
+    #         with open(input_text) as f:
+    #             return f.read()
+    #     except FileNotFoundError:
+    #         return f"You want to read a file but there is no such file named {input_text}."
+    #     except Exception as e:
+    #         return e
+    #         return None
     elif os.path.exists(input_text) and os.path.isdir(input_text):
         print(f"cd {input_text}")
         try:
@@ -66,15 +66,15 @@ def user_input_match_builtin_commands(input_text):
         except Exception as e:
             return e
             return None
-    elif input_text.lower().split()[0] == "ls":
-        try:
-            target_dir = input_text.split()[1] if len(input_text.split()) > 1 else "."
-            list_dir = os.listdir(target_dir)
-            return "\n".join([f"- `{f}`" for f in list_dir])
-        except FileNotFoundError:
-            return f"You want to list files in a directory but there is no such file or directory named {target_dir}."
-        except Exception as e:
-            return e
+    # elif input_text.lower().split()[0] == "ls":
+    #     try:
+    #         target_dir = input_text.split()[1] if len(input_text.split()) > 1 else "."
+    #         list_dir = os.listdir(target_dir)
+    #         return "\n".join([f"- `{f}`" for f in list_dir])
+    #     except FileNotFoundError:
+    #         return f"You want to list files in a directory but there is no such file or directory named {target_dir}."
+    #     except Exception as e:
+    #         return e
 
 def execute_user_input(input_text):
     output = None

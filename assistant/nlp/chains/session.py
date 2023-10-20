@@ -1,7 +1,7 @@
 import os
 from langchain import PromptTemplate, LLMChain
-from langchain.agents import LLMSingleActionAgent, AgentExecutor
-
+from langchain.agents import LLMSingleActionAgent, AgentExecutor, initialize_agent
+from langchain.memory import ConversationBufferMemory
 
 from assistant.nlp.chains.agents import get_initialized_agent
 from assistant.nlp.chains.prompts import get_prompt_with_memory
@@ -64,7 +64,7 @@ class SessionAssistant:
             allowed_tools=tool_names
         )
         self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=20, memory=self.memory)
-    
+
     def __call__(self, query):
         return self.process_output(self.agent_executor.run(input=query))
     

@@ -10,7 +10,7 @@ class PythonTool(BaseTool):
     description = "useful when you need to use logic in your answer. Input must be valid python code."
     
     def _run(self, input: str, **kwargs):
-        return XSH.shell.shell.pyexec(input)
+        return XSH.shell.shell.xexec(input)
     
     async def _arun(self):
         pass
@@ -22,6 +22,6 @@ def get_tool():
         Tool(
             name="Python",
             func=python.run,
-            description="useful when you need to use logic in your answer. Input must be valid python code. You should always use print to output what you need to see."
+            description="useful when you need to use logic in your answer. Input must be valid python code."
             )
         ]

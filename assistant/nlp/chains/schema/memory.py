@@ -52,7 +52,10 @@ def get_buffer_string(
         if role == human_prefix:
             user_message = f"[INST] {m.content} [/INST]"
         elif role == ai_prefix:
-            assistant_message = f"""{m.content}"""
+            assistant_message = f"""```json
+{{"action": "Final Answer",
+"action_input": "{m.content}"}}
+```"""
         #message = f"{role}: {m.content}"
         # if isinstance(m, AIMessage) and "function_call" in m.additional_kwargs:
         #     message += f"{m.additional_kwargs['function_call']}"
@@ -62,4 +65,4 @@ def get_buffer_string(
             assistant_message = None
         #string_messages.append(f"{message}")
 
-    return str(" / ".join(string_messages) + " ") if string_messages else ""
+    return str("\n".join(string_messages) + "\n") if string_messages else ""

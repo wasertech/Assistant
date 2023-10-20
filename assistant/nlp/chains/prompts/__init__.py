@@ -25,10 +25,10 @@ class MarkdownPromptTemplate(StringPromptTemplate):
             for action, observation in intermediate_steps:
                 _thoughts.append(f"""```json
 {{"action": "{action.tool}",
-"action_input": "{action.tool_input}",
-"observation": "{observation}"}}
-```""")
-            thoughts = " | " + " | ".join(_thoughts) + " | "
+"action_input": "{action.tool_input}"}}
+```
+[INST] {action.tool} observation: {observation} [/INST]""")
+            thoughts = " " + " ".join(_thoughts) + " "
         else:
             thoughts = ""
 
