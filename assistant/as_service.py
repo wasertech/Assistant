@@ -5,29 +5,32 @@ import torch
 # model_id = "wasertech/assistant-llama2-7b-chat-fp16"
 # model_id = "TheBloke/Llama-2-7b-chat-fp16"
 # model_id = "Photolens/llama-2-7b-langchain-chat"
-model_id = "wasertech/assistant-llama2-7b-chat"
-
+# model_id = "wasertech/assistant-llama2-chat-rlhf-awq"
+model_id = "mistralai/Mistral-7B-Instruct-v0.1"
+tokenizer_id = "mistralai/Mistral-7B-Instruct-v0.1"
 mount_from = "~/.cache/huggingface/hub/"
+
+# VLLM
 mount_to = "/root/.cache/huggingface/hub/"
-
 port = 5085
-
 ngpus = torch.cuda.device_count()
 # --env N_GPUS="{ngpus}" \
-
+# --env DTYPE="half" \
+# --env QUANT="awq" \
+# --env GPU_MEM="0.35" \
 s = f"""docker run \
 -it \
 -p {port}:{port} \
---gpus=1 \
+--gpus=all \
 --privileged \
 --shm-size=8g \
 --ulimit memlock=-1 \
 --ulimit stack=67108864 \
 --mount type=bind,src=`echo {mount_from}`,dst={mount_to} \
 --env MODEL_ID="{model_id}" \
+--env TOKENIZER_ID="{tokenizer_id}" \
 --env PORT="{port}" \
---env DTYPE="auto" \
---env GPU_MEM="0.65" \
+--env DTYPE="half" \
 wasertech/vllm-inference-api:latest
 """
 

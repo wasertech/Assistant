@@ -17,9 +17,9 @@ Use the following tools to help you answer the user query:
 
 Below is your latest conversation with the user."""
 
-instruction_prompt = f"""{{agent_scratchpad}}{BOS}{BOI} {{input}} {EOI}"""
+instruction_prompt = f"""{{agent_scratchpad}}{BOS}{BOI} {{input}} {EOI} """
 
-instruction_prompt_with_memory = f"""{{chat_history}}{{agent_scratchpad}}{BOS}{BOI} {{input}} {EOI}"""
+instruction_prompt_with_memory = f"""{{chat_history}}{{agent_scratchpad}}{BOS}{BOI} {{input}} {EOI} """
 
 training_template = """{BOSYS}
 

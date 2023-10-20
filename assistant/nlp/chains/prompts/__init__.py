@@ -23,12 +23,12 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         if intermediate_steps:
             _thoughts = []
             for action, observation in intermediate_steps:
-                _thoughts.append(f"""<s>[INST] {user_input} [/INST] ```json
+                _thoughts.append(f"""```json
 {{"action": "{action.tool}",
 "action_input": "{action.tool_input}",
 "observation": "{observation}"}}
-``` </s>""")
-            thoughts = "| ".join(_thoughts) + "| "
+```""")
+            thoughts = " | " + " | ".join(_thoughts) + " | "
         else:
             thoughts = ""
 

@@ -7,7 +7,7 @@ from xonsh.built_ins import XSH
 
 class PythonTool(BaseTool):
     name = "Python"
-    description = "useful when you need to use logic in your answer. Input must be valid python code. You should always use print to output what you need to see."
+    description = "useful when you need to use logic in your answer. Input must be valid python code."
     
     def _run(self, input: str, **kwargs):
         return XSH.shell.shell.pyexec(input)

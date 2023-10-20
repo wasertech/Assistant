@@ -63,9 +63,17 @@ class vLLM(LLM):
                 yield output
 
     def get_response(self, response: Response) -> List[str]:
-        data = json.loads(response.content)
-        output = data["text"]
-        return output
+        try:
+            data = json.loads(response.content)
+            output = data["text"]
+            return output
+        except json.decoder.JSONDecodeError as e:
+            print("The server was not able to reply to the request.")
+            print(f"Failed with error: {e}")
+            print("This can happen if the server was running before hibernation and is now unable to access the GPU.")
+            print("To fix this issue, restart the system.")
+            print("I'm sure we all are sorry for the inconvenience.")
+            return [None]
 
     async def get_streaming_response_async(self, response: Response):
         _response = ""

@@ -1,5 +1,7 @@
+import cProfile
+import pstats
 import sys
-import asyncio
+# import asyncio
 
 from assistant.main import main
 
