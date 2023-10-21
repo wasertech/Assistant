@@ -1,4 +1,4 @@
-
+import sys
 from langchain.tools import Tool, BaseTool
 # from langchain.utilities import BashProcess
 
@@ -18,8 +18,12 @@ def exit_shell(tool_input: str | dict,
     callbacks = None,
     **kwargs):
     #spinner.stop()
-    if tool_input and tool_input != "None": print(f"[{ASSISTANT}] {tool_input}")
-    exit(0)
+    if hasattr(XSH.shell.shell, 'kernel_interface'):
+        if hasattr(XSH.shell.shell.kernel_interface, "spinner"):
+            XSH.shell.shell.kernel_interface.spinner.info(f"Exiting shell...")
+            XSH.shell.shell.kernel_interface.spinner.stop()
+    if tool_input and tool_input != "None": XSH.shell.shell.log_response(Markdown(tool_input))
+    sys.exit(0)
 
 class ClearScreenTool(BaseTool):
     name = "Clear"
@@ -27,8 +31,18 @@ class ClearScreenTool(BaseTool):
     
     def _run(self, input: str, **kwargs):
         #spinner.stop()
-        clear()
-        if input and input != "None": print(f"{ASSISTANT}: {input}")
+        try:
+            shell = XSH.shell.shell
+            if hasattr(shell, 'kernel_interface'):
+                if hasattr(shell.kernel_interface, "spinner"):
+                    shell.kernel_interface.spinner.info(f"Clearning screen...")
+                    shell.kernel_interface.spinner.stop()
+            clear()
+            if input and input != "None": shell.log_response(Markdown(input))
+        except Exception as e:
+            print(f"Clearning screen...")
+            clear()
+            if input and input != "None": print(input)
     
     async def _arun(self):
         #spinner.stop()

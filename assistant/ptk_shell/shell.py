@@ -78,7 +78,7 @@ class AssistantShell(PromptToolkitShell):
         # self.exec_classifier = ExecutionClassifier()
         self.exec_function = aexecuta.execute
         self.word_completer = AssistantCompleter()
-        self.prompter = PromptSession(message=XSH.env.get('USER', os.environ.get("USER", 'user')).capitalize() + ": ", auto_suggest=AutoSuggestFromHistory(), complete_while_typing=True, history=XSH.history, enable_history_search=True, completer=self.word_completer)
+        self.prompter = PromptSession(message=XSH.env.get('USER', os.environ.get("USER", 'user')).capitalize() + ": ", auto_suggest=AutoSuggestFromHistory(), complete_while_typing=True, history=XSH.history, enable_history_search=False, completer=self.word_completer, complete_style="readline", complete_in_thread=True)
 
         # self.float_item_list = get_float_item_list()
         # self.menu_items_list = [
