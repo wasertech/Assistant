@@ -10,7 +10,7 @@ class AssistantCompleter(Completer):
     def format_query(self, query):
         formatted_query = f"""<<SYS>>
 
-You are to complete/finish given sentence(s) or phrase(s) with the most appropriate word(s) or phrase(s) that best fits the context.
+You are to complete/finish given sentence(s), phrase(s) or command(s) with the most appropriate word(s) or phrase(s) that best fits the context.
 
 <</SYS>>
 
@@ -80,7 +80,7 @@ You are to complete/finish given sentence(s) or phrase(s) with the most appropri
         )
         for pred in preds:
             word = pred
-            yield Completion(text_before_cursor + word, -len(text_before_cursor))
+            yield Completion(word, display_meta="🔮")
 
 
 if __name__ == "__main__":
