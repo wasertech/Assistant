@@ -135,3 +135,8 @@ def execute(command: str):
     # if output: return output
     output = os_system_user_input(command)
     return output
+
+if __name__ == "__main__":
+    while True:
+        command = input(">>> ")
+        print(execute(command))
