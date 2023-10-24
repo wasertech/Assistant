@@ -478,6 +478,8 @@ def main_assistant(args):
                 shell.shell.cmdloop(intro=shell.shell.kernel_interface.get_intro())
                 # await interactive()
             except (KeyboardInterrupt):
+                print("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\nTry to ask nicely with exit or be rude: [Ctrl] + [D]")
+            except EOFError:
                 XSH.exit = True
             except Exception as e:
                 raise e

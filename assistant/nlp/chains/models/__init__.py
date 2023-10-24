@@ -1,5 +1,5 @@
 from .vllm import vLLM
-from .hf import get_hf_llm
+# from .hf import get_hf_llm
 
 def get_llm(max_tokens=500, temperature=0.0, streaming=False, callbacks=[]):
     vllm = vLLM(max_tokens=max_tokens, temperature=temperature, streaming=streaming, callbacks=callbacks)

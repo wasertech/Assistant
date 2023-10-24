@@ -51,7 +51,6 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
         except ConnectionError as e:
             return []
         except Exception as e:
-            raise e
             return []
 
     def format_completion(self, completion: str):

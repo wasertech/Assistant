@@ -317,14 +317,15 @@ class AssistantShell(PromptToolkitShell):
                         if r and r != "None":
                             self.log_response(Markdown(r)) #, end='')
             except (KeyboardInterrupt, SystemExit):
-                XSH.exit = True
-            except EOFError:
+                print("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\nTry to ask nicely with exit or be rude: [Ctrl] + [D]")
+                continue
+            except (EOFError):
                 if XSH.env.get("IGNOREEOF"):
                     self.log_response('Use allowed "exit words" to leave the shell.', file=sys.stderr)
                     self.log_response(exit_please)
                 else:
+                    XSH.exit = True
                     break
-        
         self.set_last_seen()
     
     def set_last_seen(self):

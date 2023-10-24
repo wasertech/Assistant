@@ -1,31 +1,37 @@
-import os
+import os, sys
+import io
+import traceback
 # import builtins
 import subprocess
+import contextlib
 
 from xonsh.built_ins import XSH
 
 from assistant.parser import ParseResult
 
 
-def _convert_to_xonsh_subproc_string(parse : ParseResult):
+def _convert_to_xonsh_subproc_string(parse: ParseResult):
     out = [[]]
-    WORDS_THAT_SHOULD_BE_ALONE = ('|', '>>', '>', '<', '<<', '&&', '||')
+    WORDS_THAT_SHOULD_BE_ALONE = ("|", ">>", ">", "<", "<<", "&&", "||")
     for word in parse.words:
         if word in WORDS_THAT_SHOULD_BE_ALONE:
             out.append(word)
             out.append([])
         else:
             out[-1].append(word)
-    
+
     return out
 
+
 HOME = os.environ.get("HOME", "~")
+
 
 def clear(intro=None):
     os.system("clear")
     if intro:
         print(intro)
     return intro
+
 
 def user_input_match_builtin_commands(input_text):
     # match builtin commands
@@ -76,22 +82,45 @@ def user_input_match_builtin_commands(input_text):
     #     except Exception as e:
     #         return e
 
+
+# def execute_user_input(input_text):
+#     output = None
+#     try:
+#         output = eval(input_text, globals())
+#     except Exception as eval_e:
+#         try:
+#             # Attempt to execute the input text as Python code
+#             with io.StringIO() as buf, \
+#             contextlib.redirect_stdout(buf):#, \
+#             # contextlib.redirect_stderr(buf):
+#                 exec(input_text, globals())
+#                 output = buf.getvalue().strip()
+#             return output
+#         except (SyntaxError, NameError) as exec_e:
+#             output = None
+#         except Exception as exec_e:
+#             output = exec_e
+
+#     return output
+
 def execute_user_input(input_text):
     output = None
+
     try:
-        output = eval(input_text, globals())
-    except Exception:
+        # Try to execute the input as Python code using eval
+        output = str(eval(input_text, globals()))
+    except Exception as eval_e:
         try:
-            # Attempt to execute the input text as Python code
-            with io.StringIO() as buf, contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            # Attempt to execute the input text as Python code using exec
+            with io.StringIO() as buf, \
+            contextlib.redirect_stdout(buf):
                 exec(input_text, globals())
                 output = buf.getvalue().strip()
-            return output
-        except (SyntaxError, NameError): # as py_exec_e:
+        except (SyntaxError, NameError):
             output = None
-        except Exception as e:
-            output = e
-    
+        except Exception as exec_e:
+            output = str(exec_e)
+
     return output
 
 def os_system_user_input(input_text):
@@ -120,6 +149,7 @@ def os_system_user_input(input_text):
     except subprocess.CalledProcessError as sh_exec_e:
         return f"{input_text}: {sh_exec_e}"
 
+
 def execute(command: str):
     output = None
 
@@ -131,10 +161,11 @@ def execute(command: str):
     output = execute_user_input(command)
     if output:
         return output
-    # output = evaluate_user_input(command)
-    # if output: return output
+    # elif logs:
+    #     return "\n".join(logs)
     output = os_system_user_input(command)
     return output
+
 
 if __name__ == "__main__":
     while True:
