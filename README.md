@@ -11,6 +11,10 @@
     <i></i>
 </div>
 
+[![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
+[![coverage report](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/coverage.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
+[![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
+
 ## Requirements
 
 You need `python 3` with the following requirements:
@@ -38,11 +42,13 @@ pacman -S python-assistant
 ```
 
 From source:
+
 ```bash
 pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
 ```
 
 From local source
+
 ```bash
 git clone https://gitlab.com/waser-technologies/technologies/assistant.git ./assistant
 cd assistant
@@ -59,12 +65,14 @@ systemctl --user enable --now dmt assistant
 ```
 
 (optional) enable listen for assistant
+
 ```bash
 cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
 systemctl --user enable --now listen assistant.listen
 ```
 
 (optional) enable speech for assistant (using `say`)
+
 ```bash
 systemctl --user enable --now speak
 ```
