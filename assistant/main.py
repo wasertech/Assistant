@@ -492,12 +492,13 @@ def main_assistant(args):
             # run a single command and exit
             user_input = args.command.strip()
 
-            response = shell.shell.kernel_interface.assistant(user_input)
-            if response:
+            
+            if shell.shell.kernel_interface.is_nlp_server_up():
+                response = shell.shell.kernel_interface.assistant(user_input)
                 shell.shell.log_response(Markdown(response))
                 exit_code = 0
             else:
-                run_code_with_cache(user_input, shell.execer, glb=shell.ctx, mode='single')
+                run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
                 if history is not None and history.last_cmd_rtn is not None:
                     exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_file:
@@ -509,7 +510,7 @@ def main_assistant(args):
                 env['ARGS'] = sys.argv[:]  # $ARGS is not sys.argv
                 env['XONSH_SOURCE'] = path
                 shell.ctx.update({'__file__': args.file, '__name__': '__main__'})
-                run_script_with_cache(args.file, shell.execer, glb=shell.ctx,
+                run_script_with_cache(args.file, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx,
                                       loc=None, mode='exec')
             else:
             # interpret as command instead
@@ -520,7 +521,7 @@ def main_assistant(args):
                     shell.shell.log_response(Markdown(response))
                     exit_code = 0
                 else:
-                    run_code_with_cache(user_input, shell.execer, glb=shell.ctx, mode='single')
+                    run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
                     if history is not None and history.last_cmd_rtn is not None:
                         exit_code = history.last_cmd_rtn
         elif args.mode == XonshMode.script_from_stdin:
@@ -535,7 +536,7 @@ def main_assistant(args):
                 shell.shell.log_response(Markdown(response))
                 exit_code = 0
             else:
-                run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
+                run_code_with_cache(code, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, loc=None,
                                     mode='exec')
     finally:
         events.on_exit.fire()
