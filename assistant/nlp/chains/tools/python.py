@@ -1,9 +1,10 @@
 from langchain.tools import Tool, BaseTool
 # from langchain.utilities import PythonREPL
-
+from io import StringIO
+from contextlib import redirect_stderr, redirect_stdout
 from xonsh.built_ins import XSH
 
-from assistant.execer import execute_user_input
+from assistant.codecache import run_code_with_cache
 from rich.markdown import Markdown
 
 #python_repl = PythonREPL()
@@ -16,16 +17,22 @@ class PythonTool(BaseTool):
         try:
             shell = XSH.shell.shell
             shell.kernel_interface.spinner.info(f"Executing python command: {input}")
-            output = execute_user_input(input)
-            if output:
-                shell.log_response(Markdown(output))
+            output = []
+            with StringIO() as stdout_buf, \
+            StringIO() as stderrr_buf, \
+            redirect_stdout(stdout_buf), \
+            redirect_stderr(stderrr_buf):
+                exc_info = run_code_with_cache(input, None, execer=shell.execer, glb=shell.ctx, mode='single')
+                stdout, stderr = stdout_buf.getvalue(), stderrr_buf.getvalue()
+            if exc_info != (None, None, None):
+                output.append(str(exc_info[1]).strip())
+            if stdout:
+                output.append(stdout.strip())
+            if stderr:
+                output.append(f"{stderr.strip()}")
         except Exception as e:
-            print(f"Executing python command: {input}")
-            output = execute_user_input(input)
-            if output:
-                print(output)
-                return output
-        return output or ""
+            output.append(e)
+        return "\n".join(output) if output else ""
     
     async def _arun(self):
         pass

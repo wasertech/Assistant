@@ -1,4 +1,6 @@
 import sys
+from io import StringIO
+from contextlib import redirect_stderr, redirect_stdout 
 from langchain.tools import Tool, BaseTool
 # from langchain.utilities import BashProcess
 
@@ -7,7 +9,7 @@ from xonsh.built_ins import XSH
 
 from rich.markdown import Markdown
 
-from assistant.execer import user_input_match_builtin_commands, os_system_user_input
+from assistant.codecache import run_code_with_cache
 
 ASSISTANT = "Assistant"
 
@@ -57,19 +59,23 @@ class ShellTool(BaseTool):
         try:
             shell = XSH.shell.shell
             shell.kernel_interface.spinner.info(f"Executing shell command: {input}")
-            output = shell.xexec(input)
-            if output:
-                shell.log_response(Markdown(output))
+            output = []
+            with StringIO() as stdout_buf, \
+            StringIO() as stderrr_buf, \
+            redirect_stdout(stdout_buf), \
+            redirect_stderr(stderrr_buf):
+                exc_info = run_code_with_cache(input, display_filename="<xonsh-stdin>", execer=shell.execer, glb=shell.ctx, mode='single')
+                stdout, stderr = stdout_buf.getvalue(), stderrr_buf.getvalue()
+            if exc_info != (None, None, None):
+                output.append(str(exc_info[1]).strip())
+            if stdout:
+                output.append(stdout.strip())
+            if stderr:
+                output.append(f"{stderr.strip()}")
         except Exception as e:
-            print(f"Executing shell command: {input}")
-            output = user_input_match_builtin_commands(input)
-            if output:
-                print(output)
-                return output
-            output = os_system_user_input(input)
-            if output:
-                print(output)
-        return output or ""
+            # print(str(e).strip())
+            output.append(str(e).strip())
+        return "\n".join(output) if output else ""
     
     async def _arun(self):
         #spinner.stop()

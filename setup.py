@@ -61,7 +61,9 @@ packaged_modules = [
     'assistant.api', 
     'assistant.say', 
     'assistant.listen', 
-    'assistant.entry_points'
+    'assistant.entry_points',
+    'assistant.procs',
+    'xontrib',
     ]
 
 setuptools.setup(
@@ -76,8 +78,8 @@ setuptools.setup(
     python_requires='>=3.8,<3.12',
     install_requires=required_packages,
     packages=packaged_modules,
-    # package_dir={'xontrib': 'xontrib'},
-    # package_data={'xontrib': ['*.xsh']},
+    package_dir={'xontrib': 'xontrib'},
+    package_data={'xontrib': ['*.xsh']},
     platforms='any',
     entry_points={
         'console_scripts': [

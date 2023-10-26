@@ -110,7 +110,7 @@ def get_setproctitle():
     """Proxy function for loading process title"""
     try:
         from setproctitle import setproctitle as spt
-    except ImportError:
+    except (ImportError,  ModuleNotFoundError):
         return
     return spt
 
@@ -403,7 +403,7 @@ def premain(argv=None):
 
 def main(argv=None):
     args = premain(argv)
-    XSH.shell.shell = shell.AssistantShell()
+    XSH.shell.shell = shell.AssistantShell(execer=XSH.execer, ctx=XSH.ctx)
     sys.exit(main_assistant(args))
 
 
@@ -420,8 +420,8 @@ def main_assistant(args):
     env = XSH.env
     shell = XSH.shell
     
-    env['XONSH_CAPTURE_ALWAYS'] = True
-    env['XONSH_STORE_STDOUT'] = True
+    # env['XONSH_CAPTURE_ALWAYS'] = True
+    # env['XONSH_STORE_STDOUT'] = True
     #env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
 
     #env['USERNAME'] = env.get('USERNAME', os.environ.get('USERNAME', 'Unknown'))
@@ -436,7 +436,9 @@ def main_assistant(args):
     env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
     env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
     #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
-    
+    env['RAISE_SUBPROC_ERROR'] = False
+    env['XONSH_APPEND_NEWLINE'] = False
+
     history = XSH.history
 
     exit_code = 0
@@ -457,6 +459,7 @@ def main_assistant(args):
                 env["XONSH_INTERACTIVE"] = True # Setted again here because it is possible to call main_assistant() without calling premain(), namely in the tests.
                 env['WIDTH'] = int(wxh.columns)
                 env['HEIGTH'] = int(wxh.lines)
+                
             except OSError as ose:
                 #print("You asked for an interactive session, yet your terminal lacks size according to your OS:")
                 #raise ose

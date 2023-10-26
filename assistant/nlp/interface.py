@@ -3,6 +3,7 @@ import asyncio
 import builtins
 import requests
 import random
+import warnings
 
 from xonsh.built_ins import XSH
 from rich.console import Console
@@ -11,6 +12,10 @@ from halo import Halo
 
 from assistant.nlp.chains.session import SessionAssistant
 from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler
+
+
+# Filter out DeprecationWarning messages
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 @attr.s(auto_attribs=True, frozen=True)
 class PredictReturn:
@@ -40,8 +45,8 @@ class AssistantInterface():
                 return True
             else:
                 raise Exception("NLP Server is not up.")
-        except Exception as e:
-            return False    
+        except (requests.ConnectionError, Exception) as e:
+            return False
     
     def assistant(self, query):
         try:
