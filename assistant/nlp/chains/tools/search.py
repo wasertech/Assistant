@@ -13,10 +13,10 @@ class SearchTool(BaseTool):
             shell = XSH.shell.shell
             shell.kernel_interface.spinner.info(f"Searching the Web for: {input}")
             output = self.engine.run(input)
-            if output:
-                shell.log_response(Markdown(f"""```text
-{output}
-```"""))
+#             if output:
+#                 shell.log_response(Markdown(f"""```text
+# {output}
+# ```"""))
         except Exception as e:
             print(f"Searching the Web for: {input}")
             output = self.engine.run(input)

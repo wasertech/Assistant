@@ -20,11 +20,9 @@ class WikipediaTool(BaseTool):
         try:
             shell = XSH.shell.shell
             shell.kernel_interface.spinner.info(f"Searching Wikipedia for: {input}")
-            output = encyclopedia.run(f"""```text
-{input}
-```""")
-            if output:
-                shell.log_response(Markdown(output))
+            output = encyclopedia.run(f"{input}")
+            # if output:
+            #     shell.log_response(Markdown(output))
         except Exception as e:
             print(f"Searching Wikipedia for: {input}")
             output = encyclopedia.run(input)
