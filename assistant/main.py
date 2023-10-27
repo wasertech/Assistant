@@ -11,8 +11,9 @@ import signal
 # import asyncio
 # import warnings
 
+from io import StringIO
+from contextlib import redirect_stderr, redirect_stdout
 from prompt_toolkit.shortcuts import clear
-
 # from xonsh import __version__
 from xonsh.timings import setup_timings
 from xonsh.lazyasd import lazyobject
@@ -490,16 +491,29 @@ def main_assistant(args):
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
             user_input = args.command.strip()
-
-            
-            if shell.shell.kernel_interface.is_nlp_server_up():
-                response = shell.shell.kernel_interface.assistant(user_input)
-                shell.shell.log_response(Markdown(response))
-                exit_code = 0
-            else:
+            with StringIO() as stdout_buf, \
+            StringIO() as stderr_buf, \
+            redirect_stdout(stdout_buf), \
+            redirect_stderr(stderr_buf):
                 run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
-                if history is not None and history.last_cmd_rtn is not None:
-                    exit_code = history.last_cmd_rtn
+                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
+            tee_out = stdout + stderr
+            if history is not None and history.last_cmd_rtn is not None:
+                exit_code = history.last_cmd_rtn
+                
+                if history.last_cmd_rtn == 0:
+                    print(tee_out.strip())
+                else:
+                    # Subproc command failed check stdout/err to find why.
+                    t = tee_out.split(": ")
+                    if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                        # Xonsh: subprocess mode: did not found command
+                        if shell.shell.kernel_interface.is_nlp_server_up():
+                            # Assistant: LM is up
+                            tee_out = shell.shell.kernel_interface.assistant(user_input.strip())
+                            if tee_out:
+                                shell.shell.log_response(Markdown(tee_out.strip()))
+                                exit_code = 0
         elif args.mode == XonshMode.script_from_file:
             # run a script contained in a file
             # TODO: Enable NLP inside script files
@@ -512,31 +526,58 @@ def main_assistant(args):
                 run_script_with_cache(args.file, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx,
                                       loc=None, mode='exec')
             else:
-            # interpret as command instead
+            #   interpret as command instead
             #   print('xonsh: {0}: No such file or directory.'.format(args.file))
                 user_input = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
-                response = shell.shell.kernel_interface.assistant(user_input)
-                if response:
-                    shell.shell.log_response(Markdown(response))
-                    exit_code = 0
-                else:
+                with StringIO() as stdout_buf, \
+                StringIO() as stderr_buf, \
+                redirect_stdout(stdout_buf), \
+                redirect_stderr(stderr_buf):
                     run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
-                    if history is not None and history.last_cmd_rtn is not None:
-                        exit_code = history.last_cmd_rtn
+                    stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
+                tee_out = stdout + stderr
+                if history is not None and history.last_cmd_rtn is not None:
+                    exit_code = history.last_cmd_rtn
+                    
+                    if history.last_cmd_rtn == 0:
+                        print(tee_out.strip())
+                    else:
+                        # Subproc command failed check stdout/err to find why.
+                        t = tee_out.split(": ")
+                        if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                            # Xonsh: subprocess mode: did not found command
+                            if shell.shell.kernel_interface.is_nlp_server_up():
+                                # Assistant: LM is up
+                                tee_out = shell.shell.kernel_interface.assistant(user_input.strip())
+                                if tee_out:
+                                    shell.shell.log_response(Markdown(tee_out.strip()))
+                                    exit_code = 0
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
-            # We should not use the shell loop here; creates
-            ## Warning: Input is not to a terminal (fd=0).
-            # It's missing tty for prompt_toolkit.
-            # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
-            response = shell.shell.kernel_interface.assistant(str(code))
-            if response:
-                shell.shell.log_response(Markdown(response))
-                exit_code = 0
-            else:
-                run_code_with_cache(code, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, loc=None,
-                                    mode='exec')
+            with StringIO() as stdout_buf, \
+            StringIO() as stderr_buf, \
+            redirect_stdout(stdout_buf), \
+            redirect_stderr(stderr_buf):
+                run_code_with_cache(code, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
+            tee_out = stdout + stderr
+            if history is not None and history.last_cmd_rtn is not None:
+                exit_code = history.last_cmd_rtn
+                
+                if history.last_cmd_rtn == 0:
+                    print(tee_out.strip())
+                else:
+                    # Subproc command failed check stdout/err to find why.
+                    t = tee_out.split(": ")
+                    if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                        # Xonsh: subprocess mode: did not found command
+                        if shell.shell.kernel_interface.is_nlp_server_up():
+                            # Assistant: LM is up
+                            tee_out = shell.shell.kernel_interface.assistant(code.strip())
+                            if tee_out:
+                                shell.shell.log_response(Markdown(tee_out.strip()))
+                                exit_code = 0
     finally:
         events.on_exit.fire()
     
