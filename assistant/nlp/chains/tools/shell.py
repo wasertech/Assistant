@@ -1,4 +1,5 @@
 import sys
+import subprocess
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout 
 from langchain.tools import Tool, BaseTool
@@ -61,21 +62,21 @@ class ShellTool(BaseTool):
             shell.kernel_interface.spinner.info(f"Executing shell command: {input}")
             output = []
             with StringIO() as stdout_buf, \
-            StringIO() as stderrr_buf, \
+            StringIO() as stderr_buf, \
             redirect_stdout(stdout_buf), \
-            redirect_stderr(stderrr_buf):
-                exc_info = run_code_with_cache(input, display_filename="<xonsh-stdin>", execer=shell.execer, glb=shell.ctx, mode='single')
-                stdout, stderr = stdout_buf.getvalue(), stderrr_buf.getvalue()
+            redirect_stderr(stderr_buf):
+                exc_info = run_code_with_cache(input + "\n", display_filename="<xonsh-stdin>", execer=shell.execer, glb=shell.ctx, mode='single')
+                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
             if exc_info != (None, None, None):
                 output.append(str(exc_info[1]).strip())
-            if stdout:
+            if stdout != "":
                 output.append(stdout.strip())
-            if stderr:
-                output.append(f"{stderr.strip()}")
+            if stderr != "":
+                output.append(stderr.strip())
         except Exception as e:
             # print(str(e).strip())
             output.append(str(e).strip())
-        return "\n".join(output) if output else ""
+        return "\n".join(output) if output != [] else subprocess.run(input, shell=True, capture_output=True).stdout.decode("utf-8")
     
     async def _arun(self):
         #spinner.stop()

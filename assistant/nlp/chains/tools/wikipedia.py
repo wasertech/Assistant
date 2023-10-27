@@ -41,4 +41,4 @@ def get_tool():
                 func=wiki.run,
                 description="useful when you need to use an encyclopedia to answer a question; input will be used to search on wikipedia"
                 )
-        ]
+            ]

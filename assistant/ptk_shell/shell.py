@@ -1,6 +1,7 @@
 import os, sys
 import time
 import xonsh.tools as xt
+import subprocess
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
@@ -13,6 +14,7 @@ from xonsh.jobs import jobs
 from xonsh.ptk_shell.shell import PromptToolkitShell
 from xonsh.base_shell import Tee
 from xonsh.built_ins import XSH
+from assistant import ASSISTANT_PATH
 from assistant.nlp.interface import AssistantInterface
 from assistant.ptk_shell.completer import AssistantCompleter
 from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler
@@ -85,7 +87,10 @@ class AssistantShell(PromptToolkitShell):
             ts1 = ts1 or time.time()
             tee_out = tee.getvalue() or _out
             if hist.last_cmd_rtn == 0:
-                print(tee_out.strip())
+                if tee_out != "":
+                    self.log_response(Markdown(f"""```text
+{tee_out.strip()}
+```"""))
             else:
                 # Subbproc command failed check stdout/err to find why.
                 t = tee_out.split(": ")
@@ -93,8 +98,9 @@ class AssistantShell(PromptToolkitShell):
                     # Xonsh: subprocess mode: did not found command
                     if self.kernel_interface.is_nlp_server_up():
                         # Assistant: LM is up
-                        tee_out = self.kernel_interface.assistant(src.strip())
-                        if tee_out:
+                        tee_out = self.kernel_interface.assistant(raw_line.strip())
+                        if tee_out != "":
+                            hist.last_cmd_rtn = 0
                             self.log_response(Markdown(tee_out.strip()))
             self._append_history(
                 inp=src,
@@ -104,21 +110,22 @@ class AssistantShell(PromptToolkitShell):
                 cwd=self.precwd,
             )
             self.accumulated_inputs += src
-            if (
-                tee_out
-                and env.get("XONSH_APPEND_NEWLINE")
-                and not tee_out.endswith(os.linesep)
-            ):
-                print(os.linesep, end="")
+            # if (
+            #     tee_out
+            #     and env.get("XONSH_APPEND_NEWLINE")
+            #     and not tee_out.endswith(os.linesep)
+            # ):
+            #     print(os.linesep, end="")
             tee.close()
             self._fix_cwd()
         if XSH.exit:  # pylint: disable=no-member
+            self.set_last_seen()
             return True
 
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
-            print(intro)
+            self.log_response(Markdown(intro))
         auto_suggest = AutoSuggestFromHistory()
         while not XSH.exit:
             try:
@@ -129,6 +136,17 @@ class AssistantShell(PromptToolkitShell):
                     raw_line = line
                     line = self.precmd(line)
                     self.default(line, raw_line)
+            except SystemExit:
+                self.reset_buffer()
+            except KeyboardInterrupt:
+                self.reset_buffer()
+                self.log_error(Markdown("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\n\nTry to ask nicely with exit or be rude: [Ctrl] + [D]"))
+                continue
+            except EOFError:
+                if XSH.env.get("IGNOREEOF"):
+                    print('Use "exit" to leave the shell.', file=sys.stderr)
+                else:
+                    break
             except (xt.XonshError, xt.XonshCalledProcessError) as xe:
                 self.handle_xonsh_error(xe, raw_line)
             except NameError as ne:
@@ -140,15 +158,7 @@ class AssistantShell(PromptToolkitShell):
             except Exception as e:
                 # Handle other exceptions as needed.
                 self.handle_other_exceptions(e, raw_line) 
-            except (KeyboardInterrupt, SystemExit):
-                self.reset_buffer()
-                self.log_error(Markdown("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\n\nTry to ask nicely with exit or be rude: [Ctrl] + [D]"))
-                continue
-            except EOFError:
-                if XSH.env.get("IGNOREEOF"):
-                    print('Use "exit" to leave the shell.', file=sys.stderr)
-                else:
-                    break
+            
 
     def set_last_seen(self):
         last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
@@ -170,17 +180,17 @@ class AssistantShell(PromptToolkitShell):
 
     def handle_xonsh_error(self, error, raw_line):
         # Handle the NameError here using your LLM or any other logic.
-        print(f"Xonsh: You said '{raw_line}' but {error}")
+        self.log_error(f"# Xonsh\nYou said '{raw_line}' but {error}")
 
     def handle_name_error(self, error, raw_line):
         # Handle the NameError here using your LLM or any other logic.
-        print(f"NameError: You said '{raw_line}' but {error}")
+        self.log_error(f"# NameError\nYou said '{raw_line}' but {error}")
 
     def handle_syntax_error(self, error, raw_line):
         # Handle the SyntaxError here using your LLM or provide guidance.
-        print(f"SyntaxError: You said '{raw_line}' but {error}")
+        self.log_error(f"# SyntaxError\nYou said '{raw_line}' but {error}")
 
     def handle_other_exceptions(self, error, raw_line):
         # Handle other exceptions as needed using your logic.
-        print(f"Exception: You said '{raw_line}' but {error}")
+        self.log_error(f"# Exception\nYou said '{raw_line}' but {error}")
 
