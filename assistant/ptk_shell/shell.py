@@ -74,7 +74,8 @@ class AssistantShell(PromptToolkitShell):
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 0  # returncode for success
         except xt.XonshError as e:
-            print(e.args[0], file=sys.stderr)
+            if str(e.args[0]).strip() != "":
+                self.log_error(str(e.args[0]).strip())
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
         except (SystemExit, KeyboardInterrupt) as err:
@@ -87,7 +88,7 @@ class AssistantShell(PromptToolkitShell):
             ts1 = ts1 or time.time()
             tee_out = tee.getvalue() or _out
             if hist.last_cmd_rtn == 0:
-                if tee_out != "":
+                if tee_out.strip() != "":
                     self.log_response(Markdown(f"""```text
 {tee_out.strip()}
 ```"""))
