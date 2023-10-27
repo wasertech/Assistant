@@ -20,8 +20,8 @@ class SearchTool(BaseTool):
         except Exception as e:
             print(f"Searching the Web for: {input}")
             output = self.engine.run(input)
-            if output:
-                print(output)
+            # if output:
+            #     print(output)
         return output or ""
     
     async def _arun(self):

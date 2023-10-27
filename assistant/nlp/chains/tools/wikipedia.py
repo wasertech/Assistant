@@ -28,8 +28,8 @@ class WikipediaTool(BaseTool):
         except Exception as e:
             print(f"Searching Wikipedia for: {input}")
             output = encyclopedia.run(input)
-            if output:
-                print(output)
+            # if output:
+            #     print(output)
         return output or ""
     
     async def _arun(self):
