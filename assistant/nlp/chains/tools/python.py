@@ -31,7 +31,7 @@ class PythonTool(BaseTool):
             if stderr:
                 output.append(f"{stderr.strip()}")
         except Exception as e:
-            output.append(e)
+            output.append(str(e).strip())
         return "\n".join(output) if output else ""
     
     async def _arun(self):
