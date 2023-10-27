@@ -1,18 +1,20 @@
 import os, sys
 import time
 import xonsh.tools as xt
+
+from io import StringIO
+from contextlib import redirect_stderr, redirect_stdout
 from rich.console import Console
 from rich.markdown import Markdown
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+from prompt_toolkit.completion import merge_completers
+from xonsh.events import events
+from xonsh.jobs import jobs
 from xonsh.ptk_shell.shell import PromptToolkitShell
 from xonsh.base_shell import Tee
 from xonsh.built_ins import XSH
 from assistant.nlp.interface import AssistantInterface
 from assistant.ptk_shell.completer import AssistantCompleter
-from xonsh.events import events
-from xonsh.jobs import jobs
-from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler
 from assistant.execer import AssistantExecer
 from assistant import codecache
@@ -30,8 +32,7 @@ class AssistantShell(PromptToolkitShell):
         if is_debug:
             callbacks.append(InputOutputAsyncCallbackHandler())
         self.kernel_interface = AssistantInterface(verbose=is_debug, callbacks=callbacks)
-        self.word_completer = AssistantCompleter()
-        self.prompter.completer = self.word_completer
+        self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
         self.execer = AssistantExecer()
         self.subproc_spec_cls = AssistantSubprocSpec
         jobs.pipeline_class = AssistantCommandPipeline
@@ -141,6 +142,8 @@ class AssistantShell(PromptToolkitShell):
                 self.handle_other_exceptions(e, raw_line) 
             except (KeyboardInterrupt, SystemExit):
                 self.reset_buffer()
+                self.log_error(Markdown("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\n\nTry to ask nicely with exit or be rude: [Ctrl] + [D]"))
+                continue
             except EOFError:
                 if XSH.env.get("IGNOREEOF"):
                     print('Use "exit" to leave the shell.', file=sys.stderr)

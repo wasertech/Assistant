@@ -63,6 +63,7 @@ packaged_modules = [
     'assistant.listen', 
     'assistant.entry_points',
     'assistant.procs',
+    'assistant.pytest',
     'xontrib',
     ]
 

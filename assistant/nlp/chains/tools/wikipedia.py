@@ -7,6 +7,8 @@ from rich.markdown import Markdown
 
 # Filter out the GuessedAtParserWarning warning
 warnings.filterwarnings("ignore", category=UserWarning, module='wikipedia')
+
+
 encyclopedia = WikipediaAPIWrapper()
 
 class WikipediaTool(BaseTool):

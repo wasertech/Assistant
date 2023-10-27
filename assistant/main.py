@@ -5,10 +5,11 @@ import sys
 import enum
 import argparse
 import builtins
-import contextlib
+# import contextlib
 import signal
-import traceback
-import asyncio
+# import traceback
+# import asyncio
+# import warnings
 
 from prompt_toolkit.shortcuts import clear
 
@@ -23,12 +24,12 @@ from xonsh.jobs import ignore_sigtstp
 from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
 from xonsh.codecache import run_script_with_cache, run_code_with_cache
-from xonsh.xonfig import print_welcome_screen
+# from xonsh.xonfig import print_welcome_screen
 from xonsh.xontribs import auto_load_xontribs_from_entrypoints, xontribs_load
 from xonsh.lazyimps import pygments, pyghooks
 from xonsh.imphooks import install_import_hooks
 from xonsh.events import events
-from xonsh.environ import xonshrc_context, make_args_env
+from xonsh.environ import xonshrc_context #, make_args_env
 from xonsh.built_ins import XonshSession, XSH
 
 from xonsh import main as xmain
@@ -36,12 +37,7 @@ from xonsh import main as xmain
 from rich.markdown import Markdown
 
 from assistant.ptk_shell import shell
-# from assistant.rasa import enable_service_now as assistant_now
-# from assistant.rasa.nlp import AgentRasaInterface
-# from assistant.cli import interactive
-# from assistant.as_client import nlp_intent_hello_version, nlp_intent_exit, query$
-# from assistant.as_client import query
-# from assistant.application import AssistantInteractiveApplication
+from assistant.version import print_version
 # from assistant.history import XonshJsonHistory
 
 # from datetime import date
@@ -438,18 +434,21 @@ def main_assistant(args):
     #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
     env['RAISE_SUBPROC_ERROR'] = False
     env['XONSH_APPEND_NEWLINE'] = False
+    env['XONSH_SHOW_COMPLETIONS'] = True
+    env['COMPLETIONS_CONFIRM'] = False # True
+    env['COMPLETIONS_DISPLAY'] = 'single' # 'readline' # 'multi'
+    env['COMPLETION_IN_THREAD'] = True
+    env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
+    env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
 
     history = XSH.history
 
     exit_code = 0
 
-    #if shell and not env["XONSH_INTERACTIVE"]:
-        #shell.ctx.update({"exit": sys.exit})
+    if args.version:
+        print_version()
+        return exit_code
 
-    # store a sys.exc_info() tuple to record any exception that might occur in the user code that we are about to execute
-    # if this does not change, no exceptions were thrown. Otherwise, print a traceback that does not expose xonsh internals
-    #exc_info = (None, None, None)
-    
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
