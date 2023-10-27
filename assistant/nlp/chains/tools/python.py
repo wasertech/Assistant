@@ -22,11 +22,12 @@ class PythonTool(BaseTool):
             StringIO() as stderrr_buf, \
             redirect_stdout(stdout_buf), \
             redirect_stderr(stderrr_buf):
-                _, code = shell.compile(input, mode='single')
-                exc_info = run_code_with_cache(code, None, execer=shell.execer, glb=shell.ctx, mode='single')
+                # _, code = shell.compile(input)
+                exc_info = run_code_with_cache(input, display_filename="<xonsh-stdin>", execer=shell.execer, glb=shell.ctx, mode='single')
                 stdout, stderr = stdout_buf.getvalue(), stderrr_buf.getvalue()
             if exc_info != (None, None, None):
-                output.append(str(exc_info[1]).strip())
+                if exc_info[1] is not None:
+                    output.append(str(exc_info[1]).strip())
             if stdout != "":
                 output.append(stdout.strip())
             if stderr != "":

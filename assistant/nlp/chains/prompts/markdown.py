@@ -31,7 +31,7 @@ Here are some previous conversations between the Assistant and User:
 ```</s>
 <s>[INST] neuf fois trois [/INST] ```json
 {{"action": "Python",
-"action_input": "9*3"}}
+"action_input": "print(9*3)"}}
 ```</s>
 <s>[INST] Python observation: 27 [/INST] ```json
 {{"action": "Final Answer",
