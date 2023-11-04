@@ -6,8 +6,11 @@ import torch
 # model_id = "TheBloke/Llama-2-7b-chat-fp16"
 # model_id = "Photolens/llama-2-7b-langchain-chat"
 # model_id = "wasertech/assistant-llama2-chat-rlhf-awq"
-model_id = "mistralai/Mistral-7B-Instruct-v0.1"
-tokenizer_id = "mistralai/Mistral-7B-Instruct-v0.1"
+# model_id = "mistralai/Mistral-7B-Instruct-v0.1"
+# tokenizer_id = "mistralai/Mistral-7B-Instruct-v0.1"
+model_id = "ehartford/dolphin-2.2.1-mistral-7b"
+tokenizer_id = "ehartford/dolphin-2.2.1-mistral-7b"
+
 mount_from = "~/.cache/huggingface/hub/"
 
 # VLLM
