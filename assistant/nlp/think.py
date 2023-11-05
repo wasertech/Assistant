@@ -14,3 +14,13 @@ let_me_think_about_it =  [
     "Let me see",
     "Let me see what I can do",
 ]
+
+sorry_unable_to_think = [
+    "Sorry, I am unable to reach the language model.",
+    "My apologizes but it seems that I cannot reach the language model at this very moment.",
+    "I'm sorry, I cannot reach the language model.",
+    "The language model is not available at this time.",
+    "Unfortunately, I cannot reach the language model.",
+    "Unreachable language model, please excuse this inconvenience.",
+    "My deepest apologizes, but I cannot reach the language model.",
+]

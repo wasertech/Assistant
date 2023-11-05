@@ -9,7 +9,7 @@ from halo import Halo
 
 from assistant.nlp.chains.session import SessionAssistant
 from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler
-from assistant.nlp.think import let_me_think_about_it
+from assistant.nlp.think import let_me_think_about_it, sorry_unable_to_think
 
 class ModernHalo(Halo):
     def start(self, text=None):
@@ -50,6 +50,12 @@ def get_random_thinking_sentence():
     Returns a random sentence to indicate that the assistant is thinking about a response.
     """
     return random.choice(let_me_think_about_it)
+
+def get_random_sorry_sentence():
+    """
+    Returns a random sentence to indicate that the assistant is unable to think about a response.
+    """
+    return random.choice(sorry_unable_to_think)
 
 class AssistantInterface:
     host = "localhost"
@@ -101,5 +107,5 @@ class AssistantInterface:
         
         return (
             self.assistant(prompt_into)
-            or "Sorry, I am unable to reach the language model."
+            or get_random_sorry_sentence()
         )
