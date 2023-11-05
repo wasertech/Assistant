@@ -94,7 +94,7 @@ class AssistantInterface:
                 return None
         except requests.exceptions.ConnectionError:
             return None
-        finally:
+        else:
             self.spinner.stop()
 
     def get_intro(self, prompt_into = "Assistant?"):
