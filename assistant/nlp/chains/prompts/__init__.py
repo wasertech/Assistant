@@ -5,10 +5,10 @@ from typing import Callable
 
 from assistant import ASSISTANT_PATH
 from assistant.nlp.chains.tools import get_all_tools
-from assistant.nlp.chains.prompts.markdown import get_structured_template, get_structured_template_with_memory
+from assistant.nlp.chains.prompts.json import get_structured_template, get_structured_template_with_memory
 # from assistant.nlp.chains.tools.retriever import get_relevant_tools_from_query
 
-class MarkdownPromptTemplate(StringPromptTemplate):
+class AgentPromptTemplate(StringPromptTemplate):
     # The template to use
     template: str
     # The list of tools available
@@ -23,12 +23,14 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         if intermediate_steps:
             _thoughts = []
             for action, observation in intermediate_steps:
-                _thoughts.append(f"""```json
-{{"action": "{action.tool}",
-"action_input": "{action.tool_input}"}}
-```
-[INST] {action.tool} observation: {observation} [/INST]""")
-            thoughts = " " + " ".join(_thoughts) + " "
+                _thoughts.append(f"""<|im_start|>assistant
+{{
+    "action": "{action.tool}",
+    "action_input": "{action.tool_input}"
+}}<|im_end|>
+<|im_start|>observation
+{action.tool} observation: {observation}<|im_end|>""")
+            thoughts = "\n" + "\n".join(_thoughts) + "\n"
         else:
             thoughts = ""
 
@@ -38,9 +40,9 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         tools = self.tools_getter()
         # tools = self.tools_getter(kwargs["input"])
         # Create a tools variable from the list of tools provided
-        kwargs["tools"] = "```json\n{\n" + "".join(
-            [f"\t'{tool.name}': '{tool.description}',\n" for tool in tools]
-        ) + "}\n```"
+        kwargs["tools"] = "\n".join(
+            [f"{tool.name}:\n{tool.description}" for tool in tools]
+        )
         # Create a list of tool names for the tools provided
         kwargs["tool_names"] = ", ".join([tool.name for tool in tools])
 
@@ -61,7 +63,7 @@ class MarkdownPromptTemplate(StringPromptTemplate):
         os.environ['DATE'] = date
         DATE = date
         LAST_SEEN = self.last_seen()
-        return f"""```shell
+        return f"""```env
 {USER=}
 {HOME=}
 {PWD=}
@@ -84,7 +86,7 @@ template = get_structured_template()
 memory_template = get_structured_template_with_memory()
 
 def get_prompt(template=template):
-    return MarkdownPromptTemplate(
+    return AgentPromptTemplate(
         template=template,
         tools_getter=get_all_tools,
         #tools_getter=get_relevant_tools_from_query,
@@ -94,7 +96,7 @@ def get_prompt(template=template):
     )
 
 def get_prompt_with_memory(template=memory_template, memory_key="chat_history"):
-    return MarkdownPromptTemplate(
+    return AgentPromptTemplate(
         template=template,
         tools_getter=get_all_tools,
         #tools_getter=get_relevant_tools_from_query,

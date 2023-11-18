@@ -12,8 +12,12 @@ warnings.filterwarnings("ignore", category=UserWarning, module='wikipedia')
 encyclopedia = WikipediaAPIWrapper()
 
 class WikipediaTool(BaseTool):
-    name = "Wikipedia"
-    description = "useful when you need to use an encyclopedia to answer a question; input will be used to search on wikipedia"
+    name = "search_wikipedia"
+    description = """\
+    description: This tool performs search on Wikipedia (only in english).
+    parameters:
+        terms: The word or phrase we want to search for (only in english).\
+"""
     
 
     def _run(self, input: str, **kwargs):
@@ -39,8 +43,12 @@ def get_tool():
     wiki = WikipediaTool()
     return [
             Tool(
-                name="Wikipedia",
+                name="search_wikipedia",
                 func=wiki.run,
-                description="useful when you need to use an encyclopedia to answer a question; input will be used to search on wikipedia"
+                description="""\
+    description: This tool performs search on Wikipedia (only in english).
+    parameters:
+        terms: The word or phrase we want to search for (only in english).\
+"""
                 )
             ]

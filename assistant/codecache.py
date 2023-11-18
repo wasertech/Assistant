@@ -123,8 +123,8 @@ def compile_code(filename, code, execer, glb, loc, mode):
     try:
         execer.filename = filename
         ccode = execer.compile(code, glbs=glb, locs=loc, mode=mode, filename=filename)
-    except Exception:
-        raise
+    except Exception as e:
+        raise e
     finally:
         execer.filename = old_filename
     return ccode

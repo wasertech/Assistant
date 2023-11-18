@@ -1,7 +1,7 @@
 from assistant.nlp.chains.parsers import (
     # column_csv,
-    markdown_json,
+    json as json_parser,
 )
 
 def get_output_parser():
-    return markdown_json.MarkdownOutputParser()
+    return json_parser.JsonOutputParser()

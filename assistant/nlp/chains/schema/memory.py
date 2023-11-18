@@ -11,7 +11,7 @@ def get_buffer_string(
     Args:
         messages: Messages to be converted to strings.
         human_prefix: The prefix to prepend to contents of HumanMessages.
-        ai_prefix: THe prefix to prepend to contents of AIMessages.
+        ai_prefix: The prefix to prepend to contents of AIMessages.
 
     Returns:
         A single string concatenation of all input messages.
@@ -26,12 +26,6 @@ def get_buffer_string(
                 AIMessage(content="Good, how are you?"),
             ]
             get_buffer_string(messages)
-            >>> <s>[INST] Hi, how are you? [/INST] ```json
-            {"action": "Final Answer",
-            "action_input": "Good, how are you?",
-            "observation": "User has seen this message."
-            }
-            ```</s>
     """
     user_message = None
     assistant_message = None
@@ -50,17 +44,14 @@ def get_buffer_string(
         else:
             raise ValueError(f"Got unsupported message type: {m}")
         if role == human_prefix:
-            user_message = f"[INST] {m.content} [/INST]"
+            user_message = f"<|im_start|>user\n{m.content}<|im_stop|>"
         elif role == ai_prefix:
-            assistant_message = f"""```json
-{{"action": "Final Answer",
-"action_input": "{m.content}"}}
-```"""
+            assistant_message = f"<|im_start|>assistant\n{m.content}<|im_stop|>"
         #message = f"{role}: {m.content}"
         # if isinstance(m, AIMessage) and "function_call" in m.additional_kwargs:
         #     message += f"{m.additional_kwargs['function_call']}"
         if user_message and assistant_message:
-            string_messages.append(f"{user_message} {assistant_message}")
+            string_messages.append(f"{user_message}\n{assistant_message}")
             user_message = None
             assistant_message = None
         #string_messages.append(f"{message}")

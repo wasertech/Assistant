@@ -24,7 +24,6 @@ from xonsh.execer import Execer
 from xonsh.jobs import ignore_sigtstp
 from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
-from xonsh.codecache import run_script_with_cache, run_code_with_cache
 # from xonsh.xonfig import print_welcome_screen
 from xonsh.xontribs import auto_load_xontribs_from_entrypoints, xontribs_load
 from xonsh.lazyimps import pygments, pyghooks
@@ -39,6 +38,7 @@ from rich.markdown import Markdown
 
 from assistant.ptk_shell import shell
 from assistant.version import print_version
+from assistant.codecache import run_script_with_cache, run_code_with_cache
 # from assistant.history import XonshJsonHistory
 
 # from datetime import date
@@ -525,8 +525,12 @@ def main_assistant(args):
                 env['ARGS'] = sys.argv[:]  # $ARGS is not sys.argv
                 env['XONSH_SOURCE'] = path
                 shell.ctx.update({'__file__': args.file, '__name__': '__main__'})
-                run_script_with_cache(args.file, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx,
-                                      loc=None, mode='exec')
+                run_script_with_cache(
+                                    args.file,
+                                    display_filename="<xonsh-input>",
+                                    execer=shell.execer, glb=shell.ctx,
+                                    loc=None, mode='exec'
+                                )
             else:
             #   interpret as command instead
             #   print('xonsh: {0}: No such file or directory.'.format(args.file))

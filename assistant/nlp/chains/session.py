@@ -1,7 +1,7 @@
 import os
 from langchain import PromptTemplate, LLMChain
 from langchain.agents import LLMSingleActionAgent, AgentExecutor, initialize_agent
-from langchain.memory import ConversationBufferMemory
+# from langchain.memory import ConversationBufferMemory
 
 from assistant.nlp.chains.agents import get_initialized_agent
 from assistant.nlp.chains.prompts import get_prompt_with_memory
@@ -55,31 +55,31 @@ class SessionAssistant:
     def _initialize_tools(self):
         self.tools = get_all_tools()
 
-    def _initialize_agent(self):
+    def _initialize_agent(self, max_iterations=20):
         tool_names = [tool.name for tool in self.tools]
         self.agent = LLMSingleActionAgent(
             llm_chain=self.llm_chain,
             output_parser=self.output_parser,
-            stop=["```", "```\n```", "</s>", "<s>", "<s>[INST] ", "[INST]", "[/INST]", "[/s]", "[s]"],
+            stop=["<|im_stop|>", "<|im_start|>"],
             allowed_tools=tool_names
         )
-        self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=20, memory=self.memory)
+        self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=max_iterations, memory=self.memory)
 
-    def __call__(self, query):
-        return self.process_output(self.agent_executor.run(input=query))
+    def __call__(self, message: str):
+        return self.process_output(self.agent_executor.run(input=message))
     
-    def prompt_llm(self, query, raw=False):
+    def prompt_llm(self, promt_query: str, raw=False):
         """
-        Execute the `llm` method with the given `query` and process the output based on the `raw` flag.
+        Execute the `llm` method with the given `promt_query` and process the output based on the `raw` flag.
 
         Parameters:
-            query (str): The query string to be passed to the `llm` method.
+            promt_query (str): The prompt query string to be passed to the `llm` method.
             raw (bool, optional): If True, returns the raw output from `llm`. If False (default), processes the output using `process_output`.
 
         Returns:
             str: The processed output if it exists and `raw` is False. If `raw` is True, returns the raw output. Returns an empty string if no output is available.
         """
-        txt = self.llm(query)
+        txt = self.llm(promt_query)
         if txt and not raw:
             return self.process_output(txt)
         elif raw and txt:
@@ -98,13 +98,15 @@ class SessionAssistant:
             str: The processed output.
         """
         #output = output.split("```")[0]
-        output = output.split("</s>")[0]
-        output = output.replace("```\n\n```", "```</s> | <s>[INST] This hallucination will be discarded [/INST] ```").split(" | ")[0].removesuffix('<s>')
-        output = output.split("[/INST]")[0]
+        # output = output.split("</s>")[0]
+        # output = output.replace("```\n\n```", "```</s> | <s>[INST] This hallucination will be discarded [/INST] ```").split(" | ")[0].removesuffix('<s>')
+        # output = output.split("[/INST]")[0]
+        # output = output.split("<|im_stop|>")[0]
         # dirty hack remove once model is ready
         # output = output.replace("Use the following input to take an action:", "")
         # Add other pre-processing steps here
-        return output.strip("\n")
+        #return output.strip("\n")
+        return output
     
     def __str__(self):
         return f"{self.name}: {self.max_tokens} tokens @{self.temperature}°"

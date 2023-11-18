@@ -10,20 +10,24 @@ from rich.markdown import Markdown
 #python_repl = PythonREPL()
 
 class PythonTool(BaseTool):
-    name = "Python"
-    description = "useful when you need to use logic in your answer. Input must be valid python code."
+    name = "python"
+    description = """\
+    description: This tool allows you to execute and evaluate python code.
+    parameters:
+        code: String of valid python code we want to execute or evaluate.\
+"""
     
-    def _run(self, input: str, **kwargs):
+    def _run(self, code: str, **kwargs):
         try:
             shell = XSH.shell.shell
-            shell.kernel_interface.spinner.info(f"Executing python command: {input}")
+            shell.kernel_interface.spinner.info(f"Executing python command: {code}")
             output = []
             with StringIO() as stdout_buf, \
             StringIO() as stderrr_buf, \
             redirect_stdout(stdout_buf), \
             redirect_stderr(stderrr_buf):
-                # _, code = shell.compile(input)
-                exc_info = run_code_with_cache(input, display_filename="<xonsh-stdin>", execer=shell.execer, glb=shell.ctx, mode='single')
+                # _, code = shell.compile(code)
+                exc_info = run_code_with_cache(code, display_filename="<xonsh-stdin>", execer=shell.execer, glb=shell.ctx, mode='single')
                 stdout, stderr = stdout_buf.getvalue(), stderrr_buf.getvalue()
             if exc_info != (None, None, None):
                 if exc_info[1] is not None:
@@ -44,8 +48,12 @@ python = PythonTool()
 def get_tool():
     return [
         Tool(
-            name="Python",
+            name="python",
             func=python.run,
-            description="useful when you need to use logic in your answer. Input must be valid python code."
-            )
+            description="""\
+    description: This tool allows you to execute and evaluate python code.
+    parameters:
+        code: String of valid python code we want to execute or evaluate.\
+"""
+            ),
         ]
