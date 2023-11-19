@@ -63,12 +63,11 @@ vous pouvez utiliser la fonction 'exit'.
 You need `python 3` with the following requirements:
 
    - `Python 3.x`
-      - [`Domain Management Tool`](https://gitlab.com/waser-technologies/technologies/dmt)
       - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
       - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
    - min. 12 Gb RAM
    - min. 30 Gb availible disk space
-   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU
+   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capanility of at least 7.0 or above
    - May require an internet connection to download the models initially
 
 ## Installation
@@ -104,7 +103,7 @@ To talk with Assistant, you need to load the service up first.
 
 ```bash
 cp ./assistant.service.example /usr/usr/lib/systemd/user/assistant.service
-systemctl --user enable --now dmt assistant
+systemctl --user enable --now assistant
 ```
 
 (optional) enable listen for assistant
@@ -123,34 +122,16 @@ systemctl --user enable --now speak
 Or manually from python:
 
 ```bash
-dmt -S & # load the NLP models #
-sleep 60 && # wait for the models to load #    
 python -m assistant.as_service & # Assistance is a service #
+sleep 60 && # wait for the models to load #
 # Assistant is up now #
 # The rest is optional #
-python -m listen.STT.as_service &   
+python -m listen.STT.as_service &
 # let assistant listen when you speak #    
-python -m assistant.listen &
-# let assistant speak #
-say &
-# open the client interface #
-assistant
+python -m assistant.listen
 ```
 
-Once the service is up, you can type or say `assistant`.
-
-Note that you need the `dmt` service loaded up first. First time you use the `dmt` to serve NLP models with `rasa`, the `dmt` will download the latest pre-build models for your language and install the required domains.
-
-However it's recommended that you acually use the `dmt` to train your own models based on the domains you want to use and have installed.
-
-```
-# List installed domains
-dmt -L
-# Validate the data and train
-dmt -V -T
-# You now can serve your last trained model
-dmt -S
-```
+Once the service is up and running, you can say anything to `Assistant`.
 
 ## Usage
 
@@ -216,19 +197,29 @@ Hello
 ❯ say Hello World # This requires say to be installed
 Hello World
 ❯ Hi Assistant.
-Hello $USERNAME.
+Hello! How can I assist you today?
 ```
 
 ### Navigate files
 
 ```assistant
-❯ Where am I
-You are at home.
-❯ Open Documents
-You are now in the Documents directory inside home.
-❯ What do we have here?
-Listing the current working directory.
+❯ What is the current working directory?
+
+ℹ Executing shell command: echo $PWD
+/home/waser/Projets/Assistant/src3
+
+You are currently in the directory '/home/waser/Projets/Assistant/src3'.
+❯ Go in ~/Documents
+
+ℹ Executing shell command: cd ~/Documents
+
+You are now in the Documents directory.
+❯ List the files in the current directory.
+
+ℹ Executing shell command: ls
 ...
+
+Here are the files in the Documents directory.
 ```
 
 ### Get to the bottom of things

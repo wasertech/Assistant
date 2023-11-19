@@ -126,7 +126,7 @@ def path_argument(s):
 
 @lazyobject
 def parser():
-    p = argparse.ArgumentParser(description="Assistant is the shell", add_help=False)
+    p = argparse.ArgumentParser(description="Assistant: a clever shell for your system", add_help=False)
     p.add_argument(
         "-h",
         "--help",
