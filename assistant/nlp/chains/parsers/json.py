@@ -78,7 +78,7 @@ class JsonOutputParser(AgentOutputParser):
         # text = text.replace("```json", '')
         # text = text.replace("```", '')
         # model_output = model_output.strip("\n")
-        return model_output
+        return model_output.strip("\n").removesuffix("<|im_stop|>")
 
     @property
     def _type(self) -> str:

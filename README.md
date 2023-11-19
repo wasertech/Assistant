@@ -271,7 +271,6 @@ Checkout [`CONTRIBUTING.md`](CONTRIBUTING.md) to see how you might be able to he
 
 Thanks to all the projects that make this possible:
 - [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
-- [RASA](https://github.com/RasaHQ/rasa): so Assistant can answer at all
-- [coqui-STT](https://github.com/coqui-ai/STT): so you can speak too
+- [Transformers](https://huggingface.co/): so Assistant can answer at all
 - [coqui-TTS](https://github.com/coqui-ai/TTS): so Assistant can reply out-loud
 - And many many many more.

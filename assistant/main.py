@@ -441,6 +441,8 @@ def main_assistant(args):
     env['COMPLETION_IN_THREAD'] = True
     env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
     env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
+    env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
+    env['XONSH_COLOR_STYLE'] = 'github-dark'
 
     history = XSH.history
 
@@ -460,7 +462,7 @@ def main_assistant(args):
                 env['WIDTH'] = int(wxh.columns)
                 env['HEIGTH'] = int(wxh.lines)
                 
-            except OSError as ose:
+            except OSError:
                 #print("You asked for an interactive session, yet your terminal lacks size according to your OS:")
                 #raise ose
                 #exit(ose.exit_code)
