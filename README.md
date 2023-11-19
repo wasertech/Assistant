@@ -15,6 +15,50 @@
 [![coverage report](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/coverage.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
 [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
 
+
+## Meet Assistant
+
+This is still an early _beta_ version of Assistant. It's not yet ready for production. But it's already pretty good at what it does.
+
+```text
+❯ assistant
+Assistant? I'm here to help. What would you like me to do?                      
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Where are we? In which dir?
+
+ℹ Executing shell command: echo $PWD
+/home/waser/Projets/Assistant/src3
+
+Great! We are currently in the directory "/home/waser/Projets/Assistant/src3".  
+If you need any help or have any questions, feel free to ask.                   
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ can you count how many files there are in the dir?
+
+ℹ Executing shell command: ls -l | wc -l
+20
+
+There you have it! There are 20 files in the directory                          
+"/home/waser/Projets/Assistant/src3". If you need any further assistance or have
+any other questions, feel free to ask.                                          
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Yeah can you count the total number of words in ./README.md please?
+
+ℹ Executing shell command: wc -w < ./README.md
+1116
+
+Great! The total number of words in the file "./README.md" is 1116. If you need 
+any further assistance or have any other questions, feel free to ask.           
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Thank you Assistant you serve me well.
+
+Merci d'avoir utilisé mon assistance, je suis là pour vous aider si vous avez   
+besoin de quelque chose d'autre. Si vous souhaitez terminer la conversation,    
+vous pouvez utiliser la fonction 'exit'.                                        
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ exit
+
+```
+
 ## Requirements
 
 You need `python 3` with the following requirements:
