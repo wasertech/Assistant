@@ -21,8 +21,10 @@ required_packages = [
         'attrs',
         'questionary',
 #        'nest-asyncio',
+        'datasets',
         'transformers',
         'sentencepiece',
+        'sentence-transformers',
         'bitsandbytes',
         'accelerate',
         'peft',
@@ -37,6 +39,7 @@ required_packages = [
         'wikipedia',
         'pexpect',
         'scipy',
+        'chromadb',
     ]
 
 packaged_modules = [

@@ -9,11 +9,11 @@ import builtins
 import signal
 # import traceback
 # import asyncio
-# import warnings
+
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
-from prompt_toolkit.shortcuts import clear
+# from prompt_toolkit.shortcuts import clear
 # from xonsh import __version__
 from xonsh.timings import setup_timings
 from xonsh.lazyasd import lazyobject
@@ -42,7 +42,6 @@ from assistant.codecache import run_script_with_cache, run_code_with_cache
 # from assistant.history import XonshJsonHistory
 
 # from datetime import date
-
 
 events.transmogrify("on_post_init", "LoadEvent")
 events.doc(

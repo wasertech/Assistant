@@ -16,9 +16,9 @@ Environment highlights:
 {env}
 """
 
-instruction_prompt = f"""{BOI}{JSON_FUNC.format(query='{input}', functions='{tools}')}{EOI}{{agent_scratchpad}}{BOS}"""
+instruction_prompt = f"""{BOI}{JSON_FUNC.format(query='{input}', functions='{tools}', guide='{guide}')}{EOI}{{agent_scratchpad}}{BOS}"""
 
-instruction_prompt_with_memory = f"""{{chat_history}}{BOI}{JSON_FUNC.format(query='{input}', functions='{tools}')}{EOI}{{agent_scratchpad}}{BOS}"""
+instruction_prompt_with_memory = f"""{{chat_history}}{BOI}{JSON_FUNC.format(query='{input}', functions='{tools}', guide='{guide}')}{EOI}{{agent_scratchpad}}{BOS}"""
 
 training_template = "{BOSYS}{system_prompt}{EOSYS}{instruction_prompt}"
 

@@ -22,4 +22,8 @@ final_answer:
     description: User only sees your final answers. Use this tool to talk with the User. Always consider the `$LANG` environment variable to make sure to answer in the User language.
         parameters:
             answer: Anything you want to say to the User.
+
+Guidebook:
+Use the following guide if relevant.
+{{guide}}
 """
