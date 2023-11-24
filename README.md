@@ -74,24 +74,24 @@ You need `python 3` with the following requirements:
 
 To install `Assistant` use `pip`:
 
-```bash
+```shell
 pip install assistant
 ```
 
 Using an arch based distro. (Availible on the [AUR](https://aur.archlinux.org/packages/python-assistant) and pre-built on [Singularity](https://github.com/wasertech/singularity/releases/tag/x86_64))
-```zsh
+```shell
 pacman -S python-assistant
 ```
 
 From source:
 
-```bash
+```shell
 pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
 ```
 
 From local source
 
-```bash
+```shell
 git clone https://gitlab.com/waser-technologies/technologies/assistant.git ./assistant
 cd assistant
 pip install -U .
@@ -101,14 +101,14 @@ pip install -U .
 
 To talk with Assistant, you need to load the service up first.
 
-```bash
+```shell
 cp ./assistant.service.example /usr/usr/lib/systemd/user/assistant.service
 systemctl --user enable --now assistant
 ```
 
 (optional) enable listen for assistant
 
-```bash
+```shell
 cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
 systemctl --user enable --now listen assistant.listen
 ```
@@ -121,7 +121,7 @@ systemctl --user enable --now speak
 
 Or manually from python:
 
-```bash
+```shell
 python -m assistant.as_service & # Assistance is a service #
 sleep 60 && # wait for the models to load #
 # Assistant is up now #
@@ -137,7 +137,7 @@ Once the service is up and running, you can say anything to `Assistant`.
 
 Just call `Assistant` like any other shell.
 
-```bash
+```shell
 ❯ assistant --help
 usage: assistant [-h] [-V] [-c COMMAND] [-i] [-l] [--rc RC [RC ...]] [--no-rc]
                  [--no-script-cache] [--cache-everything] [-D ITEM]
