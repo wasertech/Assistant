@@ -67,7 +67,7 @@ You need `python 3` with the following requirements:
       - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
    - min. 12 Gb RAM
    - min. 30 Gb availible disk space
-   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capanility of at least 7.0 or above
+   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capability of at least 7.0 or above
    - May require an internet connection to download the models initially
 
 ## Installation
@@ -224,18 +224,22 @@ Here are the files in the Documents directory.
 
 ### Get to the bottom of things
 
-Using [WebSearch](https://gitlab.com/waser-technologies/data/nlu/en/web-search) domain, you can get pretty meaningful answers.
+Using its tools, Assistant can get pretty meaningful answers to your queries.
 
 ```assistant
 ❯ How many moons does Saturn have?
-I'll need a moment.
-❯ Take your time.
-I think I have found the answer to how many moons Saturn has.
-Saturn has 83 moons.
+
+ℹ Searching the Web for: How many moons does Saturn have?
+
+Saturn has 145 moons that we know of so far.
+
 ❯ How old is the universe?
-Give me a moment.
-I know how old the universe is.
-The universe is 13.7 billion years old.
+
+ℹ Searching the Web for: how old is the universe
+
+The universe is approximately 13.8 billion years old, but its exact age is  
+not yet clear. It was born 13.787 ± 0.020 billion years ago and has been expanding ever   
+since.
 ```
 
 ### Exit the session
@@ -260,11 +264,6 @@ To exit the current session, you can type pretty much anything. As long as `Assi
 
 Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/technologies/say) and authorize the system to speak. Make sure the service is running and Assistant should be able to connect to it.
 
-Within an interactve session with Assistant, you can toggle TTS using either:
-  - the `Interface` menu, 
-  - the keyboard shortcut `[Ctrl] + [S]`
-  - Assistant by authorizing it to speak (e.g. `assistant you can speak now`).
-
 ```assistant
 assistant say Hello World and welcome to everyone.
 ```
@@ -273,19 +272,11 @@ assistant say Hello World and welcome to everyone.
 
 Assistant can also understand when you talk. Just install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) and authorize the system to listen. Make sure `listen.service`, `assistant.service` and `assistant.listen.service` are enabled for Assistant to be able to pick up what you say.
 
-By default, neither the accoustic model nor the language model are ajusted for Assistant, so it's a good idea to at least create a custom scorer using the STT Training Wizard.
-
-```zsh
-trainer=~/.assistant/trainers/stt.train
-git archive --remote=git@gitlab.com:waser-technologies/models/en/stt.git HEAD | tar xvf - model.train
-mv model.train $trainer
-chmod +x $trainer
-zsh $trainer
-```
+By default, neither the accoustic model nor the language model are ajusted for Assistant.
 
 ## Use Assistant as your default shell
 
-> **This is not recommended in alpha!**
+> **This is not recommended in beta!**
 
 You sould be able to add the location of `assistant` at the end of `/etc/shells`. You'll then be able to set `Assistant` as your default shell using `chsh`.
 
@@ -293,7 +284,7 @@ You sould be able to add the location of `assistant` at the end of `/etc/shells`
 sudo sh -c 'w=$(which assistant); echo $w >> /etc/shells'
 chsh -s $(which assistant)
 ```
-Log out and when you come back, `Assistant` will be your default shell.
+Log out and when you come back, `Assistant` should be your default shell.
 
 ## Contributions
 
