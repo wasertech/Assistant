@@ -420,10 +420,6 @@ def main_assistant(args):
     # env['XONSH_STORE_STDOUT'] = True
     #env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
 
-    #env['USERNAME'] = env.get('USERNAME', os.environ.get('USERNAME', 'Unknown'))
-    #env['LOGNAME'] = env.get('LOGNAME', os.environ.get('LOGNAME', 'anymus'))
-    #env['HOME'] = "/home/%s" % env.get('USERNAME')
-    #env['PWD'] = os.environ.get('PWD', env.get('HOME'))
     env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
     env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
     env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
@@ -442,6 +438,13 @@ def main_assistant(args):
     env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
     env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
     env['XONSH_COLOR_STYLE'] = 'github-dark'
+    
+    # HotFix: huggingface/tokenizers: The current process just got forked, after parallelism has already been used. Disabling parallelism to avoid deadlocks...
+    # To disable this warning, you can either:
+    #         - Avoid using `tokenizers` before the fork if possible
+    #         - Explicitly set the environment variable TOKENIZERS_PARALLELISM=(true | false)
+    os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
+    env['TOKENIZERS_PARALLELISM'] = "false"
 
     history = XSH.history
 

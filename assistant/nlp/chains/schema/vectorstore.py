@@ -5,6 +5,8 @@ from langchain.schema.vectorstore import VectorStoreRetriever
 # from langchain.pydantic_v1 import Field
 from langchain.vectorstores import Chroma
 
+from assistant.utils import say
+
 try:
     from datasets import load_dataset
 except ImportError as exce:
@@ -96,7 +98,7 @@ def get_or_ingest_vectorstore(embeddings, vectorstore_path="vectorstore"):
     if Path(vectorstore_path).exists():
         vectorstore = Chroma(persist_directory=vectorstore_path, embedding_function=embeddings)
     else:
-        print("Ingesting vectorstore...")
+        say("Ingesting vectorstore...")
         guidebook_docs = get_guidebook_docs()
         intent_examples_sources = list(get_guides_intent_examples_docs(guidebook_docs))
         vectorstore = Chroma.from_documents(intent_examples_sources, embeddings, persist_directory=vectorstore_path)
