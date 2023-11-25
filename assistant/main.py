@@ -345,6 +345,38 @@ def start_services(shell_kwargs, args, pre_env=None):
     ctx["__name__"] = "__main__"
     return env
 
+def update_env(env):
+    env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
+    env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
+    env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
+    env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
+    env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
+    env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
+    env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
+    # env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
+    # env['XONSH_CAPTURE_ALWAYS'] = True
+    # env['XONSH_STORE_STDOUT'] = True
+    # env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
+    env['RAISE_SUBPROC_ERROR'] = False
+    env['XONSH_APPEND_NEWLINE'] = False
+    env['XONSH_SHOW_COMPLETIONS'] = True
+    env['COMPLETIONS_CONFIRM'] = False # True
+    env['COMPLETIONS_DISPLAY'] = 'single' # 'readline' # 'multi'
+    env['COMPLETION_IN_THREAD'] = True
+    env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
+    env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
+    env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
+    env['XONSH_COLOR_STYLE'] = 'github-dark'
+    
+    # HotFix: huggingface/tokenizers: The current process just got forked, after parallelism has already been used. Disabling parallelism to avoid deadlocks...
+    # To disable this warning, you can either:
+    #         - Avoid using `tokenizers` before the fork if possible
+    #         - Explicitly set the environment variable TOKENIZERS_PARALLELISM=(true | false)
+    os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
+    env['TOKENIZERS_PARALLELISM'] = "false"
+
+    return env
+
 def premain(argv=None):
     """Setup for main xonsh entry point. Returns parsed arguments."""
     if argv is None:
@@ -395,6 +427,7 @@ def premain(argv=None):
     env["XONSH_INTERACTIVE"] = args.force_interactive or (
         args.mode == XonshMode.interactive
     )
+    env = update_env(env)
     return args
 
 def main(argv=None):
@@ -415,37 +448,6 @@ def main_assistant(args):
 
     env = XSH.env
     shell = XSH.shell
-    
-    # env['XONSH_CAPTURE_ALWAYS'] = True
-    # env['XONSH_STORE_STDOUT'] = True
-    #env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
-
-    env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
-    env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
-    env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
-    env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
-    env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
-    env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
-    env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
-    #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
-    env['RAISE_SUBPROC_ERROR'] = False
-    env['XONSH_APPEND_NEWLINE'] = False
-    env['XONSH_SHOW_COMPLETIONS'] = True
-    env['COMPLETIONS_CONFIRM'] = False # True
-    env['COMPLETIONS_DISPLAY'] = 'single' # 'readline' # 'multi'
-    env['COMPLETION_IN_THREAD'] = True
-    env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
-    env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
-    env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
-    env['XONSH_COLOR_STYLE'] = 'github-dark'
-    
-    # HotFix: huggingface/tokenizers: The current process just got forked, after parallelism has already been used. Disabling parallelism to avoid deadlocks...
-    # To disable this warning, you can either:
-    #         - Avoid using `tokenizers` before the fork if possible
-    #         - Explicitly set the environment variable TOKENIZERS_PARALLELISM=(true | false)
-    os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
-    env['TOKENIZERS_PARALLELISM'] = "false"
-
     history = XSH.history
 
     exit_code = 0
