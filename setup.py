@@ -40,6 +40,7 @@ required_packages = [
         'pexpect',
         'scipy',
         'chromadb',
+        'pydantic<2.0' # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
     ]
 
 packaged_modules = [
