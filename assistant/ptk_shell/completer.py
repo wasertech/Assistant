@@ -8,13 +8,10 @@ from prompt_toolkit.document import Document
 
 class AssistantCompleter(Completer):
     def format_query(self, query):
-        formatted_query = f"""<<SYS>>
-
-You are to complete/finish given sentence(s), phrase(s) or command(s) with the most appropriate word(s) or phrase(s) that best fits the context.
-
-<</SYS>>
-
-<s>[INST] {query}"""
+        formatted_query = f"""<|im_start|>system
+You are to complete/finish given sentence(s), phrase(s) or command(s) with the most appropriate word(s) or phrase(s) that best fits the context. Do not answer the query yet.<|im_end|>
+<|im_start|>user
+{query}"""
 
         return formatted_query
 
@@ -26,7 +23,7 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
         n: int = 5,
         max_tokens: int = 3,
         stream: bool = False,
-        stop: List[str] | None = ["[/INST]", "</s>"],
+        stop: List[str] | None = ["<|im_end|>", "<|im_start|>"],
     ):
         try:
             headers = {"User-Agent": "completer"}
@@ -40,7 +37,8 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
                 "stop": stop,
             }
             r = requests.post(
-                f"http://{host}:{port}/generate", json=payload, headers=headers
+                f"http://{host}:{port}/generate", json=payload, headers=headers,
+                timeout=2
             )
             if r.status_code == 200:
                 rj = r.json()  # json.loads(r.content)
