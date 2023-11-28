@@ -62,13 +62,13 @@ vous pouvez utiliser la fonction 'exit'.
 
 You need `python 3` with the following requirements:
 
-   - `Python 3.x`
-      - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
-      - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
-   - min. 12 Gb RAM
-   - min. 30 Gb availible disk space
-   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capability of at least 7.0 or above
-   - May require an internet connection to download the models initially
+- `Python 3.x`
+  - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
+  - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
+- min. 12 Gb RAM
+- min. 30 Gb availible disk space
+- (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capability of at least 7.0 or above
+- May require an internet connection to download the models initially
 
 ## Installation
 
@@ -79,6 +79,7 @@ pip install assistant
 ```
 
 Using an arch based distro. (Availible on the [AUR](https://aur.archlinux.org/packages/python-assistant) and pre-built on [Singularity](https://github.com/wasertech/singularity/releases/tag/x86_64))
+
 ```shell
 pacman -S python-assistant
 ```
@@ -247,6 +248,7 @@ since.
 To exit the current session, you can type pretty much anything. As long as `Assistant` can reasonnably understand your intent.
 
 *i.e.* :
+
 ```assistant
 ❯ exit
 ❯ Q
@@ -284,6 +286,7 @@ You sould be able to add the location of `assistant` at the end of `/etc/shells`
 sudo sh -c 'w=$(which assistant); echo $w >> /etc/shells'
 chsh -s $(which assistant)
 ```
+
 Log out and when you come back, `Assistant` should be your default shell.
 
 ## Contributions
@@ -295,6 +298,7 @@ Checkout [`CONTRIBUTING.md`](CONTRIBUTING.md) to see how you might be able to he
 ## Credits
 
 Thanks to all the projects that make this possible:
+
 - [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
 - [Transformers](https://huggingface.co/): so Assistant can answer at all
 - [coqui-TTS](https://github.com/coqui-ai/TTS): so Assistant can reply out-loud
