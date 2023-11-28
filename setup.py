@@ -61,7 +61,6 @@ packaged_modules = [
     'assistant.nlp.chains.tools',
     'assistant.nlp.chains.vectorstores',
     'assistant.manager',
-    'assistant.responder', 
     'assistant.api', 
     'assistant.say', 
     'assistant.listen', 
