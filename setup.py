@@ -41,6 +41,7 @@ required_packages = [
         'scipy',
         'chromadb',
         'pydantic<2.0' # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
+        'fsspec>=2023.10.0' # See https://github.com/huggingface/huggingface_hub/issues/1872
     ]
 
 packaged_modules = [
