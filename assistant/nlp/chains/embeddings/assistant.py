@@ -52,7 +52,7 @@ but model served is {served_model_name}.
             return r["model_name"]
         elif isinstance(r, dict) and "error" in r:
             raise requests.RequestException(r["error"])
-        return r.decode("utf-8")
+        return r.decode("utf-8").strip()
 
     def send_request(
         self,
