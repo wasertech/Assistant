@@ -1,4 +1,4 @@
-from langchain.embeddings import HuggingFaceEmbeddings #, SentenceTransformerEmbeddings
+from assistant.nlp.chains.embeddings.assistant import AssistantEmbeddings
 
-def get_embeddings(model_name = "intfloat/e5-large-v2"):
-    return HuggingFaceEmbeddings(model_name=model_name)
+def get_embeddings(model_name="intfloat/e5-large-v2"):
+    return AssistantEmbeddings(model_name=model_name)
