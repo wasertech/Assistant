@@ -36,11 +36,9 @@ class ClearScreenTool(BaseTool):
     name = "clear"
     description = """\
     description: This tool allows you to clear the screen / start a new fresh conversation.
-    parameters:
-        fortune: String of a message you would like to tell the User after the screen has been cleared.\
 """
 
-    def _run(self, fortune: str, **kwargs):
+    def _run(self, fortune: str | None = None, **kwargs):
         #spinner.stop()
         try:
             shell = XSH.shell.shell
@@ -49,11 +47,11 @@ class ClearScreenTool(BaseTool):
                     shell.kernel_interface.spinner.info(f"Clearning screen...")
                     shell.kernel_interface.spinner.stop()
             clear()
-            if fortune and fortune != "None": shell.log_response(Markdown(fortune))
+            # if fortune and fortune != "None": shell.log_response(Markdown(fortune))
         except Exception:
             print(f"Clearning screen...")
             clear()
-            if fortune and fortune != "None": print(fortune)
+            # if fortune and fortune != "None": print(fortune)
     
     async def _arun(self):
         #spinner.stop()
@@ -121,8 +119,6 @@ def get_tool():
                 func=clear_tool.run,
                 description="""\
     description: This tool allows you to clear the screen / start a new fresh conversation. Use it only if the User ask you to.
-    parameters:
-        fortune: String of a message you would like to tell the User after the screen has been cleared.\
 """,
             ),
         ]

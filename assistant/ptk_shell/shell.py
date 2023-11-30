@@ -181,17 +181,17 @@ class AssistantShell(PromptToolkitShell):
 
     def handle_xonsh_error(self, error, raw_line):
         # Handle the NameError here using your LLM or any other logic.
-        self.log_error(f"# Xonsh\nYou said '{raw_line}' but {error}")
+        self.log_error(Markdown(f"# Xonsh\nYou said '{raw_line}' but {error}"))
 
     def handle_name_error(self, error, raw_line):
         # Handle the NameError here using your LLM or any other logic.
-        self.log_error(f"# NameError\nYou said '{raw_line}' but {error}")
+        self.log_error(Markdown(f"# NameError\nYou said '{raw_line}' but {error}"))
 
     def handle_syntax_error(self, error, raw_line):
         # Handle the SyntaxError here using your LLM or provide guidance.
-        self.log_error(f"# SyntaxError\nYou said '{raw_line}' but {error}")
+        self.log_error(Markdown(f"# SyntaxError\nYou said '{raw_line}' but {error}"))
 
     def handle_other_exceptions(self, error, raw_line):
         # Handle other exceptions as needed using your logic.
-        self.log_error(f"# Exception\nYou said '{raw_line}' but {error}")
+        self.log_error(Markdown(f"# Exception\nYou said '{raw_line}' but {error}"))
 

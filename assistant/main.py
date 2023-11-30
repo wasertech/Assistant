@@ -372,8 +372,8 @@ def update_env(env):
     # To disable this warning, you can either:
     #         - Avoid using `tokenizers` before the fork if possible
     #         - Explicitly set the environment variable TOKENIZERS_PARALLELISM=(true | false)
-    os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
-    env['TOKENIZERS_PARALLELISM'] = "false"
+    # os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
+    # env['TOKENIZERS_PARALLELISM'] = "false"
 
     return env
 
