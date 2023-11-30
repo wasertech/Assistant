@@ -7,9 +7,9 @@ test:
 	@python -m pytest tests
 
 release:
-	@python -m build
-	@python -m twine upload dist/*
-	@rm dist/*
+	@python -m build || echo "Build failed: install build tools with 'pip install build'"
+	@python -m twine upload dist/* || echo "Upload failed: install twine with 'pip install twine'"
+	@rm dist/* || echo "Failed to remove dist files"
 
 TODO.md: $(PYTHON_FILES)
 	@npx leasot --reporter markdown $^ > $@ || true
