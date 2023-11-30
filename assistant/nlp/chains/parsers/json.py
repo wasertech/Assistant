@@ -58,10 +58,27 @@ class JsonOutputParser(AgentOutputParser):
                 params = json_resp
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
-                    return AgentFinish({"output": params["answer"] or params}, _text)
+                    return AgentFinish({"output": params["answer"] if isinstance(params, dict) and hasattr(params, "answer") else params},
+                                       f"KeyError: Missing key: {_ke}\nLLM Response: {_text}")
                 # otherwise the agent wants to use an action, so we call AgentAction
                 return AgentAction(
-                    func, params, f"KeyError: Missing key: {_ke}\nLLM Response: {_text}"
+                    func, params,
+                    f"KeyError: Missing key: {_ke}\nLLM Response: {_text}"
+                )
+            elif isinstance(json_resp, dict) and _ke == "'function'":
+                # LLM did manage to respond a json parsable dict but failed to generate the expected format
+                # lets try to handle it any way
+                js_keys = list(json_resp.keys())
+                func = js_keys[0]
+                params = json_resp[func]
+                if func.lower().replace(" ", "_") == "final_answer":
+                    # this means the agent is finished so we call AgentFinish
+                    return AgentFinish({"output": params["answer"] if isinstance(params, dict) and hasattr(params, "answer") else params },
+                                       f"KeyError: Missing key: {_ke}\nLLM Response: {_text}")
+                # otherwise the agent wants to use an action, so we call AgentAction
+                return AgentAction(
+                    func, params,
+                    f"KeyError: Missing key: {_ke}\nLLM Response: {_text}"
                 )
         except JSONDecodeError as jsde:
             # LLM failed to respond a json parsable dict
