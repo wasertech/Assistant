@@ -1,7 +1,7 @@
 #from xonsh.main import setup
 import os
 
-__version__="1.0.0b1"
+__version__="1.0.0b2"
 
 USERNAME = os.environ.get("USER", 'root')
 HOME = os.environ.get('HOME', f'/home/{USERNAME}' if USERNAME != 'root' else '/root')
