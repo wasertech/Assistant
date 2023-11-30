@@ -158,6 +158,7 @@ class AssistantShell(PromptToolkitShell):
                 self.handle_syntax_error(se, raw_line)
             except Exception as e:
                 # Handle other exceptions as needed.
+                # raise e
                 self.handle_other_exceptions(e, raw_line) 
             
 
