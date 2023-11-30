@@ -24,6 +24,6 @@ final_answer:
             answer: Anything you want to say to the User.
 
 Guidebook:
-Use the following guide if relevant.
+Use the following guide only if relevant to the Input from the User.
 {{guide}}
 """
