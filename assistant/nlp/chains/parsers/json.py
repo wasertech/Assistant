@@ -34,6 +34,7 @@ def parse_json(json_string: str) -> dict:
 
 
 class JsonOutputParser(AgentOutputParser):
+    """Parses JSON output."""
     def get_format_instructions(self) -> str:
         return FORMAT_INSTRUCTIONS
 
@@ -55,7 +56,11 @@ class JsonOutputParser(AgentOutputParser):
                 # LLM did manage to respond a json parsable dict but failed to generate the expected format
                 # lets try to handle it any way
                 func = json_resp.pop("function")
+                if hasattr(json_resp, "final_answer"):
+                    # Cannot contain function and final_answer...
+                    json_resp.pop("final_answer")
                 params = json_resp
+                
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
                     return AgentFinish({"output": params["answer"] if isinstance(params, dict) and hasattr(params, "answer") else params},
@@ -70,6 +75,8 @@ class JsonOutputParser(AgentOutputParser):
                 # lets try to handle it any way
                 js_keys = list(json_resp.keys())
                 func = js_keys[0]
+                if func.lower().replace(" ", "_") != "final_answer":
+                    json_resp.pop("final_answer")
                 params = json_resp[func]
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
@@ -117,17 +124,34 @@ class JsonOutputParser(AgentOutputParser):
 
 
 if __name__ == "__main__":
+    # Lets try to parse various forms or output from the llm
     js_text = [
         """{ "function": "final_answer", "answer": "L'écran a été effacé. Je suis prêt à vous aider si vous avez besoin d'aide ou de questions." }""",
         """{ "function": "final_answer", "parameters": {"answer": "L'écran a été effacé. Je suis prêt à vous aider si vous avez besoin d'aide ou de questions."} }""",
+        """ {
+  "function": "final_answer",
+  "parameters": {
+    "answer": "Hello! It's good to see you again. I'm here to assist you. What can I help you with today?"
+  }
+}""",
+    """{
+    "function": "shell",
+    "parameters": {
+        "code": "cd $HOME && ls"
+    }
+}<|im_stop|>""",
+        """ {
+  "function": "final_answer",
+  "answer": "I apologize for the confusion earlier. I understand that you wanted me to change the directory using the 'cd' command instead of listing the files in the parent directory. I have acknowledged your request and will make sure to follow your instructions in the future. Please let me know if you need any further assistance."
+}""",
+    """{
+    "final_answer": "I have executed the 'ls' command in the shell, and the output shows the files and directories present in your current directory. You can observe the list of files and directories yourself."
+}<|im_stop|>"""
     ]
+    output_parser = JsonOutputParser()
+    print("\n"*3, end="\n\n" + "=" * 50 + "\n\n",)
     for text in js_text:
-        json_dict = parse_json(text)
-        try:
-            function, parameters = json_dict["function"], json_dict["parameters"]
-        except KeyError:
-            function = json_dict.pop("function")
-            parameters = json_dict
-        
-        print(f"{function=}")
-        print(f"{parameters=}")
+        print(
+            output_parser.parse(text),
+            end="\n\n" + "=" * 50 + "\n\n",
+        )
