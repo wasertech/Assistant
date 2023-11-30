@@ -22,16 +22,20 @@ def exit_shell(salutation: str,
     **kwargs):
     #spinner.stop()
     try:
+        XSH.exit = True
         if hasattr(XSH.shell.shell, 'kernel_interface'):
             if hasattr(XSH.shell.shell.kernel_interface, "spinner"):
                 XSH.shell.shell.kernel_interface.spinner.info(f"Exiting shell...")
                 XSH.shell.shell.kernel_interface.spinner.stop()
-        if tool_input and tool_input != "None": XSH.shell.shell.log_response(Markdown(salutation))
+        if tool_input and tool_input != "None" and salutation and salutation != "None" and salutation.lower().strip() != "exiting shell...":
+            XSH.shell.shell.log_response(Markdown(salutation))
     except Exception:
-        print(f"Exiting shell...")
-        if fortune and fortune != "None": print(salutation)
+        # print(f"Exiting shell...")
+        if salutation and salutation != "None" and salutation.lower().strip() != "exiting shell...":
+            print(salutation)
     finally:
         sys.exit(0)
+        
 class ClearScreenTool(BaseTool):
     name = "clear"
     description = """\
