@@ -11,7 +11,5 @@ release:
 	@python -m twine upload dist/*
 	@rm dist/*
 
-
-
 TODO.md: $(PYTHON_FILES)
 	@npx leasot --reporter markdown $^ > $@ || true
