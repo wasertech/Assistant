@@ -21,22 +21,21 @@ This is still an early _beta_ version of Assistant. It's not yet ready for produ
 
 ```text
 ❯ assistant
-Assistant? I'm here to help. What would you like me to do?                      
+Hello! It's good to see you again. I'm here to assist you. What can I help you with today?
 (venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
-❯ Where are we? In which dir?
+❯ Where are we?
 
 ℹ Executing shell command: echo $PWD
-/home/waser/Projets/Assistant/src3
+/home/waser
 
-Great! We are currently in the directory "/home/waser/Projets/Assistant/src3".  
-If you need any help or have any questions, feel free to ask.                   
+You are currently in your home directory.                                                
 (venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
 ❯ can you count how many files there are in the dir?
 
 ℹ Executing shell command: ls -l | wc -l
 20
 
-There you have it! There are 20 files in the directory                          
+There you have it! There are 20 files in the directory                                   
 "/home/waser/Projets/Assistant/src3". If you need any further assistance or have
 any other questions, feel free to ask.                                          
 (venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
