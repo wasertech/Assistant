@@ -6,6 +6,31 @@ import subprocess
 
 G = 1000
 
+model_id = "ehartford/dolphin-2.2.1-mistral-7b"
+tokenizer_id = "ehartford/dolphin-2.2.1-mistral-7b"
+
+mount_from = "~/.cache/huggingface/"
+
+# VLLM
+mount_to = "/root/.cache/huggingface/"
+port = 5085
+
+# --env N_GPUS="{gp}" \
+# --env DTYPE="half" \
+# --env QUANT="awq" \
+# --env GPU_MEM="0.35" \
+# --env MODEL_ID="{model_id}" \
+# --env TOKENIZER_ID="{tokenizer_id}" \
+# --env PORT="{port}" \
+# --env DTYPE="half" \
+# --env CUDA_VISIBLE_DEVICES="{gpu}" \
+denv = {
+    'MODEL_ID': model_id,
+    'TOKENIZER_ID': tokenizer_id,
+    'PORT': port,
+    'DTYPE': 'half',
+}
+
 print("Checking for CUDA GPU...", end="")
 
 def get_gpu_info():
@@ -102,9 +127,11 @@ def check_cuda_gpu():
     r = ",".join(_ids)
     return r
 
-gpu = check_cuda_gpu()
+GPU = check_cuda_gpu()
 
-print(f"Using GPU(s)#{gpu}.")
+denv['CUDA_VISIBLE_DEVICES'] = GPU
+
+print(f"Using GPU#{GPU}.")
 
 # Make sure docker is installed and configured for gpu passthrough
 print("Checking for Docker GPU support...", end="")
@@ -139,47 +166,28 @@ def check_nvidia_container_toolkit():
     
     docker_gpu_runtime = get_nvctr()
     assert docker_gpu_runtime
+    
+    return docker_bin
 
-check_nvidia_container_toolkit()
+DOCKER = check_nvidia_container_toolkit()
 print("Done.")
 
 print("Starting Assistant as a service...")
 
-# model_id = "wasertech/assistant-llama2-7b-merge-bf16"
-# model_id = "wasertech/assistant-llama2-7b-chat-fp16"
-# model_id = "TheBloke/Llama-2-7b-chat-fp16"
-# model_id = "Photolens/llama-2-7b-langchain-chat"
-# model_id = "wasertech/assistant-llama2-chat-rlhf-awq"
-# model_id = "mistralai/Mistral-7B-Instruct-v0.1"
-# tokenizer_id = "mistralai/Mistral-7B-Instruct-v0.1"
+CONTAINED_ENV = "--env " + " --env ".join([
+    f'{k}="{v}"' for k,v in denv.items()
+    ])
 
-model_id = "ehartford/dolphin-2.2.1-mistral-7b"
-tokenizer_id = "ehartford/dolphin-2.2.1-mistral-7b"
-
-mount_from = "~/.cache/huggingface/"
-
-# VLLM
-mount_to = "/root/.cache/huggingface/"
-port = 5085
-# --env N_GPUS="{gp}" \
-# --env DTYPE="half" \
-# --env QUANT="awq" \
-# --env GPU_MEM="0.35" \
-
-s = f"""docker run \
+s = f"""{DOCKER} run \
 -it \
 -p {port}:{port} \
---gpus=all \
+--gpus={GPU} \
 --privileged \
 --shm-size=8g \
 --ulimit memlock=-1 \
 --ulimit stack=67108864 \
 --mount type=bind,src=`echo {mount_from}`,dst={mount_to} \
---env MODEL_ID="{model_id}" \
---env TOKENIZER_ID="{tokenizer_id}" \
---env PORT="{port}" \
---env DTYPE="half" \
---env CUDA_VISIBLE_DEVICES="{gpu}" \
+{CONTAINED_ENV} \
 wasertech/vllm-inference-api:latest
 """
 
