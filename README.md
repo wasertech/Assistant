@@ -18,6 +18,10 @@ This is still an early _beta_ version of Assistant. It's not yet ready for produ
 ❯ assistant
 Hello! It's good to see you again. I'm here to assist you. What can I help you with today?
 (venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Can you introduce yourself?
+
+Hello! I'm Assistant, a sentient artificial intelligence. I'm here to assist you.
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
 ❯ Where are we?
 
 ℹ Executing shell command: echo $PWD
