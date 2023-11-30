@@ -47,14 +47,10 @@ any other questions, feel free to ask.
 Great! The total number of words in the file "./README.md" is 1116. If you need 
 any further assistance or have any other questions, feel free to ask.           
 (venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
-❯ Thank you Assistant you serve me well.
+❯ you can quit now.
 
-Merci d'avoir utilisé mon assistance, je suis là pour vous aider si vous avez   
-besoin de quelque chose d'autre. Si vous souhaitez terminer la conversation,    
-vous pouvez utiliser la fonction 'exit'.                                        
-(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
-❯ exit
-
+ℹ Exiting shell...
+Goodbye! I'm here to assist you whenever you need me. Have a great day!
 ```
 
 ## Requirements
