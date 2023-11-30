@@ -2,17 +2,12 @@
 
 <div align="center">
     <h1 align="center">🧞‍♂️ 𝔸𝕤𝕤𝕚𝕤𝕥𝕒𝕟𝕥</h1>
-    <a href="https://pypi.org/project/assistant">
-        <img src="https://img.shields.io/pypi/v/assistant.svg" alt="pypi_status" /></a>
-    <!-- </a><a href="https://gitlab.com/waser-technologies/technologies/assistant/actions/workflows/ci.yml">
-        <img src="https://gitlab.com/waser-technologies/technologies/assistant/actions/workflows/ci.yml/badge.svg?branch=main" alt="ci" />
-    </a> --><br>
     <p>Your very own Assistant. Because you deserve it.</p>
-    <i></i>
 
   [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
   [![coverage report](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/coverage.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
   [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
+  [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant)
 </div>
 
 ## Meet Assistant
