@@ -27,13 +27,13 @@ but model served is {served_model_name}.
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         """Embed search docs."""
-        return self.embed_sentences(texts)
+        return self.embed_sentences(texts, timeout=60)
     
     def embed_query(self, text: str) -> List[float]:
         """Embed query text."""
         return self.embed_sentences(text)
 
-    def embed_sentences(self, input_sentences: str or list):
+    def embed_sentences(self, input_sentences: str or list, timeout=2):
         """Call Assistant API to get embeddings for sentences"""
         embed = self.send_request(
             "post", "embed", query=input_sentences
@@ -108,5 +108,8 @@ but model served is {served_model_name}.
 
 if __name__ == "__main__":
     embeddings = AssistantEmbeddings("intfloat/e5-large-v2")
-    sentences = ["hello"]
-    print(f"{embeddings.embed_sentences(sentences)=}")
+    sentences = ["hello", "world"]
+    embedded_sentences = embeddings.embed_sentences(sentences)
+    assert len(embedded_sentences) == len(sentences), f"{len(embedded_sentences) != len(sentences)=}"
+    for sentence, embedded_sentence in zip(sentences, embedded_sentences):
+        print(f"{sentence}:\n{embedded_sentence=}", end="\n" + ("-"*24) + "\n")
