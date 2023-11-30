@@ -368,13 +368,6 @@ def update_env(env):
     env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
     env['XONSH_COLOR_STYLE'] = 'github-dark'
     
-    # HotFix: huggingface/tokenizers: The current process just got forked, after parallelism has already been used. Disabling parallelism to avoid deadlocks...
-    # To disable this warning, you can either:
-    #         - Avoid using `tokenizers` before the fork if possible
-    #         - Explicitly set the environment variable TOKENIZERS_PARALLELISM=(true | false)
-    # os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
-    # env['TOKENIZERS_PARALLELISM'] = "false"
-
     return env
 
 def premain(argv=None):
