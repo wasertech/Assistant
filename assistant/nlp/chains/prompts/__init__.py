@@ -31,11 +31,18 @@ class AgentPromptTemplate(StringPromptTemplate):
             for action, observation in intermediate_steps:
                 _thoughts.append(f"""<|im_start|>assistant
 {{
-    "action": "{action.tool}",
-    "action_input": "{action.tool_input}"
+    "function": "{action.tool}",
+    "parameters": "{action.tool_input}"
 }}<|im_end|>
 <|im_start|>observation
-{action.tool} observation: {observation}<|im_end|>""")
+You and the User have observed the following from {action.tool}.
+
+```{action.tool}
+{observation}
+```
+
+Use this information to comment it in context of the User input.
+<|im_end|>""")
             thoughts = "\n" + "\n".join(_thoughts) + "\n"
         else:
             thoughts = ""

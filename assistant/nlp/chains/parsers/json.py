@@ -46,7 +46,7 @@ class JsonOutputParser(AgentOutputParser):
             func, params = json_resp["function"], json_resp["parameters"]
             if func.lower().replace(" ", "_") == "final_answer":
                 # this means the agent is finished so we call AgentFinish
-                return AgentFinish({"output": params["answer"]}, _text)
+                return AgentFinish({"output": params["answer"] or params}, _text)
             # otherwise the agent wants to use an action, so we call AgentAction
             return AgentAction(func, params, _text)
         except KeyError as ke:
@@ -58,7 +58,7 @@ class JsonOutputParser(AgentOutputParser):
                 params = json_resp
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
-                    return AgentFinish({"output": params["answer"]}, _text)
+                    return AgentFinish({"output": params["answer"] or params}, _text)
                 # otherwise the agent wants to use an action, so we call AgentAction
                 return AgentAction(
                     func, params, f"KeyError: Missing key: {_ke}\nLLM Response: {_text}"
