@@ -1,216 +1,189 @@
-#!/usr/bin/env python
-import os, sys
-import json
-import requests
-import websockets
-import asyncio
-import ftfy
-import yaml
+"""LLM genaration and embedding service."""
 
-from time import perf_counter, mktime
-from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor
-from sanic import Sanic, response
-from sanic.log import logger
+import os
+import torch
+import subprocess
 
-from assistant.rasa.nlp import AgentRasaInterface
-from assistant.rasa.conversations import Conversations
-from assistant.say import TTS
-from assistant.api.responses import Conversation, Response, Error
-#from assistant.predictor import Predictor
-from assistant.responder import Responder
-from assistant import *
-from domain.management import enable_service_now as dmt_now
+G = 1000
 
-dmt_now()
+print("Checking for CUDA GPU...", end="")
 
-USER = USERNAME.lower()
-
-HOST, PORT = "0.0.0.0", "5068"
-
-def stamptime():
-    return str(mktime(datetime.now().timetuple()))
-
-class InvalidMessengerError(Exception):
-    def __init__(self, messenger, user, message=None):
-        self.messenger = messenger
-        self.user = user
-        self.message = message or f"Messenger: {messenger} is neither [agent, assistant] or [user, {user}]"
-        super().__init__(self.message)
-
-# Initialze Sanic and ThreadPoolExecutor
-executor = ThreadPoolExecutor(max_workers=4)
-app = Sanic("assistant_service")
-
-app.ctx.is_q_locked = False
-
-nlp = AgentRasaInterface(host="localhost", port="5005")
-
-if not nlp.is_nlp_server_up():
-    sys.exit(1)
-
-conversations = Conversations()
-
-answer = nlp.interpret_nlp_using_server("hello")
-conversations.add_conversation(USER, "agent", answer, stamptime())
-
-tts = TTS(host="localhost", port="5067", language=I18N, style_wav="/home/waser/.assistant/data/en/TTS/styles/default.wav")
-
-#predictor = Predictor(I18N)
-
-fallback_response = Responder(I18N)
-
-# try:
-#     asyncio.run(tts.say([answer,]))
-# except (ConnectionRefusedError, OSError, Exception):
-#     pass
-
-def load_nointent():
-    yf = f"{ASSISTANT_PATH}/nointent.yml"
-    if os.path.exists(yf):
-        with open(yf, 'r') as f:
-            return yaml.load(f)
-    else:
-        return {}
-
-def save_nointent(nointent):
-    yf = f"{ASSISTANT_PATH}/nointent.yml"
-    with open(yf, 'w') as f:
-        yaml.dump(nointent, f)
-
-def add_to_nointent(sentence):
-    ni = load_nointent()
-    if sentence not in ni.get('nointent', []):
-        ni['nointent'].append(sentence)
-        save_nointent(ni)
-
-async def worker(name, queue):
-    while True:
-        job = await queue.get()
-        size = queue.qsize()
-        try:
-            await tts.say([job,])
-        except ConnectionRefusedError:
-            pass
-        queue.task_done()
-        print(f"{name} just said {job}. {size} sentence(s) remaining")
-
-
-@app.route("/", methods=["GET"])
-async def healthcheck(_):
-    return response.text("Welcome to assistant.sock: Assistant as a Service!")
-
-# @app.route("/api/v1/predict", methods=["GET"])
-# async def predict(request):
-#     logger.debug(f"Received {request.method} request at {request.path}")
-#     to_predict = request.json.get('text')
-#     data = {}
-#     data['prediction'] = predictor.guess(to_predict)
-#     return response.json(json.dumps(data))
-
-@app.route('/api/v1/conversation/<user:[A-z]+>', methods=["GET"])
-async def conversation(request, user):
-    logger.debug(f"Received {request.method} request at {request.path}")
-
+def get_gpu_info():
+    """Get GPU info."""
     try:
-        conv = conversations.get_conversation(user)
-        return response.json(json.dumps(Conversation(conv, user).__dict__))
-    except Exception as e:  # pylint: disable=broad-except
-        logger.debug(f"Failed to process {request.method} request at {request.path}. The exception is: {str(e)}.")
-        raise e
-        return response.text(f"Someting went wrong: {str(e)}")
+        output = subprocess.check_output(
+            "nvidia-smi --query-gpu=memory.total,memory.used --format=csv,nounits,noheader",
+            shell=True,
+        )
+        _gpu_memory = output.decode("utf-8").strip().split("\n")
+        _gpu_memory = [
+            int(mem) for gpu_mem in _gpu_memory for mem in gpu_mem.split(", ")
+        ]
+        gpu_memory = dict(zip(range(len(_gpu_memory)), _gpu_memory))
+    except subprocess.CalledProcessError:
+        gpu_memory = None
+    return gpu_memory  # in MB
 
-@app.route('/api/v1/say/<user:[A-z]+>', methods=["POST"])
-async def say(request, user):
-    while app.ctx.is_q_locked:
-        logger.debug("Waiting for queue...")
-        await asyncio.sleep(0.2)
-    logger.debug("Locking queue...")
-    app.ctx.is_q_locked = True
-    logger.debug(f"Received {request.method} request at {request.path}")
-    to_say = request.json.get('text')
-    inference_start = perf_counter()
-    if to_say:
-        _s = stamptime()
-        conversations.add_conversation(user, "agent", to_say, _s)
-        await app.ctx.queue.put(to_say)
-        app.add_task(worker(f"Worker-{app.ctx.queue.qsize()}-{_s}", app.ctx.queue))
-    app.ctx.is_q_locked = False
-    inference_end = perf_counter() - inference_start
-    logger.debug(f"Completed {request.method} request at {request.path} in {inference_end} seconds")
-    return response.text(to_say)
+def get_gpu_memory():
+    """Get GPU memory."""
+    gpu_memory = get_gpu_info()
+    if gpu_memory is None:
+        return None
+    return int(gpu_memory[0]) - int(gpu_memory[1])  # in MB
 
+# assert we have at least 1 GPU w/ at least 12 Gb of VRAM and a compute score of 6.0 or above.
 
-@app.websocket("/api/v1/assistant")
-async def assistant(request, ws):
-    logger.debug(f"Received {request.method} request at {request.path}")
+def get_gpu_count():
+    """Get GPU count."""
+    gpu_memory = get_gpu_info()
+    if gpu_memory is None:
+        return None
+    return torch.cuda.device_count()
 
-    try:
-        query = await ws.recv()
-        query_json = json.loads(query.decode('utf-8'))
+def get_gpu_memory_usage():
+    """Get GPU memory usage."""
+    gpu_memory = get_gpu_info()
+    if gpu_memory is None:
+        return None
+    return gpu_memory[1] # in MB
 
-        user = query_json.get('user')
-        q = query_json.get('query')
+def check_cuda_gpu():
+    """Check CUDA GPU and return active GPU ID."""
+    
+    gpu_count = get_gpu_count()
 
-        if q:
-            conversations.add_conversation(user, "user", q, stamptime())
+    assert gpu_count is not None, "No CUDA GPUs available!"
+    assert gpu_count >= 1, "No CUDA GPUs available!"
 
-            inference_start = perf_counter()
-            answer = await app.loop.run_in_executor(executor, lambda: nlp.run(q))
-            inference_end = perf_counter() - inference_start
-            if answer:
-                _a = ftfy.fix_text(answer)
-                if "/clear" in _a: # user can ask assistant to clear the screen
-                    conversations.archive_conversation(user)
-                elif "/exit" in _a:
-                    conversations.archive_conversation(user)
-                else:
-                    _s = stamptime()
-                    conversations.add_conversation(user, "agent", _a, _s)
-                    while app.ctx.is_q_locked:
-                        await asyncio.sleep(0.2)
-                    app.ctx.is_q_locked = True
-                    await app.ctx.queue.put(_a)
-                    app.add_task(worker(f"Worker-{app.ctx.queue.qsize()}-{_s}", app.ctx.queue))
-                    app.ctx.is_q_locked = False
+    print(f"\nFound {gpu_count} CUDA GPU{'s' if gpu_count > 1 else ''} available.")
 
-                await ws.send(json.dumps(Response(_a, inference_end).__dict__))
-            else:
-                # add to nointent list
-                add_to_nointent(q)
-                # fallback response
-                a = fallback_response.answer(q)
-                _s = stamptime()
-                conversations.add_conversation(user, "agent", a, _s)
-                while app.ctx.is_q_locked:
-                    await asyncio.sleep(0.2)
-                app.ctx.is_q_locked = True
-                await app.ctx.queue.put(_a)
-                app.add_task(worker(f"Worker-{app.ctx.queue.qsize()}-{_s}", app.ctx.queue))
-                app.ctx.is_q_locked = False
+    gpu_mem = get_gpu_memory()
 
-                await ws.send(json.dumps(Response(_a, inference_end).__dict__))
-            logger.debug(f"Completed {request.method} request at {request.path} in {inference_end} seconds")
+    assert gpu_mem is not None, "No CUDA GPUs available!"
+    assert gpu_mem >= 12*G, f"Not enough memory available on GPU! (12 Gb required but only {gpu_mem/G} Gb available.)"
+
+    def get_gpu_id():
+        """Get GPU id."""
+        # if we have more than 2 GPU, we can use all GPUS (most likely a server)
+        # but if we only have 2, use the second one as the first is probably being used by the display
+        if not gpu_count:
+            return None
+        if gpu_count > 2:
+            gpu_memory = get_gpu_info()
+            if not gpu_memory:
+                return None
+            max_mem_id = ",".join(range(gpu_count - 1, 0))
+            return max_mem_id
+        elif gpu_count == 2:
+            return str(1)
         else:
-            logger.debug(f"Completed {request.method} request at {request.path} without query")
-    except Exception as e:  # pylint: disable=broad-except
-        app.ctx.is_q_locked = False
-        logger.debug(f"Failed to process {request.method} request at {request.path}. The exception is: {str(e)}.")
-        await ws.send(json.dumps(Error("Something went wrong").__dict__))
-        raise e
+            return str(gpu_count - 1)
 
-    await ws.close()
+    gpu_id = get_gpu_id()
 
-@app.listener('after_server_start')
-def create_task_queue(app):
-    app.ctx.queue = asyncio.Queue(3)
-    app.add_task(tts.pronounce())
+    assert gpu_id and gpu_id != str(0), f"No CUDA GPUs available! ({gpu_id=})"
 
+    print(f"Trying to use GPU#{gpu_id}.")
+
+    def get_gpu_compute_score(gid: int):
+        """Get GPU compute score by ID."""
+        gpu_compute_score = torch.cuda.get_device_capability()
+        return gpu_compute_score
+
+    _ids = []
+    for gid in gpu_id.split(","):
+        c_score = get_gpu_compute_score(int(gid))
+
+        if c_score >= (6, 0):
+            _ids.append(gid)
+    
+    assert _ids, f"No CUDA GPUs available! ({_ids=})"
+    
+    r = ",".join(_ids)
+    return r
+
+gpu = check_cuda_gpu()
+
+print(f"Using GPU(s)#{gpu}.")
+
+# Make sure docker is installed and configured for gpu passthrough
+print("Checking for Docker GPU support...", end="")
+
+def get_nvctr():
+    """Get NVCTR."""
+    nvctr = subprocess.check_output(
+        "nvidia-container-cli --load-kmods info",
+        shell=True,
+    )
+    runtime_dict = {}
+    for line in nvctr.decode("utf-8").strip().split("\n"):
+        lsplt = line.split(":")
+        if ":" in line and len(lsplt) == 2:
+            k, v = lsplt
+            runtime_dict[k.strip()] = v.strip()
+    return runtime_dict
+
+def get_docker():
+    docker_bin = subprocess.check_output(
+        "which docker",
+        shell=True,
+    )
+    return docker_bin.decode("utf-8").strip()
+
+
+def check_nvidia_container_toolkit():
+    """Check GPU in docker container."""
+    
+    docker_bin = get_docker()
+    assert docker_bin
+    
+    docker_gpu_runtime = get_nvctr()
+    assert docker_gpu_runtime
+
+check_nvidia_container_toolkit()
+print("Done.")
+
+print("Starting Assistant as a service...")
+
+# model_id = "wasertech/assistant-llama2-7b-merge-bf16"
+# model_id = "wasertech/assistant-llama2-7b-chat-fp16"
+# model_id = "TheBloke/Llama-2-7b-chat-fp16"
+# model_id = "Photolens/llama-2-7b-langchain-chat"
+# model_id = "wasertech/assistant-llama2-chat-rlhf-awq"
+# model_id = "mistralai/Mistral-7B-Instruct-v0.1"
+# tokenizer_id = "mistralai/Mistral-7B-Instruct-v0.1"
+
+model_id = "ehartford/dolphin-2.2.1-mistral-7b"
+tokenizer_id = "ehartford/dolphin-2.2.1-mistral-7b"
+
+mount_from = "~/.cache/huggingface/"
+
+# VLLM
+mount_to = "/root/.cache/huggingface/"
+port = 5085
+# --env N_GPUS="{gp}" \
+# --env DTYPE="half" \
+# --env QUANT="awq" \
+# --env GPU_MEM="0.35" \
+
+s = f"""docker run \
+-it \
+-p {port}:{port} \
+--gpus=all \
+--privileged \
+--shm-size=8g \
+--ulimit memlock=-1 \
+--ulimit stack=67108864 \
+--mount type=bind,src=`echo {mount_from}`,dst={mount_to} \
+--env MODEL_ID="{model_id}" \
+--env TOKENIZER_ID="{tokenizer_id}" \
+--env PORT="{port}" \
+--env DTYPE="half" \
+--env CUDA_VISIBLE_DEVICES="{gpu}" \
+wasertech/vllm-inference-api:latest
+"""
 
 if __name__ == "__main__":
-    app.run(
-        host=HOST,
-        port=PORT,
-        access_log=True,
-        debug=True,
-    )
+    print("Launching container...")
+    os.system(s)
+

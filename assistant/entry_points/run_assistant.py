@@ -1,11 +1,11 @@
 import sys
-import asyncio
+# import asyncio
 
 from assistant.main import main
 
 def run():
     try:
-        sys.exit(asyncio.run(main()))
+        sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(1)
 

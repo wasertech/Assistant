@@ -1,43 +1,98 @@
+<!-- ![Banner for Assistant](/assets/main-banner.png) -->
 
-<p align="center" style="font-size: 500%">🧞‍♂️</p>
+<div align="center">
+    <h1 align="center">🧞‍♂️ 𝔸𝕤𝕤𝕚𝕤𝕥𝕒𝕟𝕥</h1>
+    <a href="https://pypi.org/project/assistant">
+        <img src="https://img.shields.io/pypi/v/assistant.svg" alt="pypi_status" /></a>
+    <!-- </a><a href="https://gitlab.com/waser-technologies/technologies/assistant/actions/workflows/ci.yml">
+        <img src="https://gitlab.com/waser-technologies/technologies/assistant/actions/workflows/ci.yml/badge.svg?branch=main" alt="ci" />
+    </a> --><br>
+    <p>Your very own Assistant. Because you deserve it.</p>
+    <i></i>
 
-# <p align="center">𝔸𝕤𝕤𝕚𝕤𝕥𝕒𝕟𝕥</p>
+  [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
+  [![coverage report](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/coverage.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
+  [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
+</div>
 
-<p align="center">Your very own Assistant. Because you deserve it.</p>
+## Meet Assistant
+
+This is still an early _beta_ version of Assistant. It's not yet ready for production. But it's already pretty good at what it does.
+
+```text
+❯ assistant
+Assistant? I'm here to help. What would you like me to do?                      
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Where are we? In which dir?
+
+ℹ Executing shell command: echo $PWD
+/home/waser/Projets/Assistant/src3
+
+Great! We are currently in the directory "/home/waser/Projets/Assistant/src3".  
+If you need any help or have any questions, feel free to ask.                   
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ can you count how many files there are in the dir?
+
+ℹ Executing shell command: ls -l | wc -l
+20
+
+There you have it! There are 20 files in the directory                          
+"/home/waser/Projets/Assistant/src3". If you need any further assistance or have
+any other questions, feel free to ask.                                          
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Yeah can you count the total number of words in ./README.md please?
+
+ℹ Executing shell command: wc -w < ./README.md
+1116
+
+Great! The total number of words in the file "./README.md" is 1116. If you need 
+any further assistance or have any other questions, feel free to ask.           
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ Thank you Assistant you serve me well.
+
+Merci d'avoir utilisé mon assistance, je suis là pour vous aider si vous avez   
+besoin de quelque chose d'autre. Si vous souhaitez terminer la conversation,    
+vous pouvez utiliser la fonction 'exit'.                                        
+(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+❯ exit
+
+```
 
 ## Requirements
 
 You need `python 3` with the following requirements:
 
-   - `Python 3.x`
-      - [`Domain Management Tool`](https://gitlab.com/waser-technologies/technologies/dmt)
-      - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
-      - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
-   - min. 12 Gb RAM
-   - min. 30 Gb availible disk space
-   - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU
-   - May require an internet connection to download the models initially
+- `Python 3.x`
+  - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
+  - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
+- min. 12 Gb RAM
+- min. 30 Gb availible disk space
+- (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capability of at least 7.0 or above
+- May require an internet connection to download the models initially
 
 ## Installation
 
 To install `Assistant` use `pip`:
 
-```bash
+```shell
 pip install assistant
 ```
 
 Using an arch based distro. (Availible on the [AUR](https://aur.archlinux.org/packages/python-assistant) and pre-built on [Singularity](https://github.com/wasertech/singularity/releases/tag/x86_64))
-```zsh
+
+```shell
 pacman -S python-assistant
 ```
 
 From source:
-```bash
+
+```shell
 pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
 ```
 
 From local source
-```bash
+
+```shell
 git clone https://gitlab.com/waser-technologies/technologies/assistant.git ./assistant
 cd assistant
 pip install -U .
@@ -47,59 +102,43 @@ pip install -U .
 
 To talk with Assistant, you need to load the service up first.
 
-```bash
+```shell
 cp ./assistant.service.example /usr/usr/lib/systemd/user/assistant.service
-systemctl --user enable --now dmt assistant
+systemctl --user enable --now assistant
 ```
 
 (optional) enable listen for assistant
-```bash
+
+```shell
 cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
 systemctl --user enable --now listen assistant.listen
 ```
 
 (optional) enable speech for assistant (using `say`)
+
 ```bash
 systemctl --user enable --now speak
 ```
 
 Or manually from python:
 
-```bash
-dmt -S & # load the NLP models #
-sleep 60 && # wait for the models to load #    
+```shell
 python -m assistant.as_service & # Assistance is a service #
+sleep 60 && # wait for the models to load #
 # Assistant is up now #
 # The rest is optional #
-python -m listen.STT.as_service &   
+python -m listen.STT.as_service &
 # let assistant listen when you speak #    
-python -m assistant.listen &
-# let assistant speak #
-say &
-# open the client interface #
-assistant
+python -m assistant.listen
 ```
 
-Once the service is up, you can type or say `assistant`.
-
-Note that you need the `dmt` service loaded up first. First time you use the `dmt` to serve NLP models with `rasa`, the `dmt` will download the latest pre-build models for your language and install the required domains.
-
-However it's recommended that you acually use the `dmt` to train your own models based on the domains you want to use and have installed.
-
-```
-# List installed domains
-dmt -L
-# Validate the data and train
-dmt -V -T
-# You now can serve your last trained model
-dmt -S
-```
+Once the service is up and running, you can say anything to `Assistant`.
 
 ## Usage
 
 Just call `Assistant` like any other shell.
 
-```bash
+```shell
 ❯ assistant --help
 usage: assistant [-h] [-V] [-c COMMAND] [-i] [-l] [--rc RC [RC ...]] [--no-rc]
                  [--no-script-cache] [--cache-everything] [-D ITEM]
@@ -159,35 +198,49 @@ Hello
 ❯ say Hello World # This requires say to be installed
 Hello World
 ❯ Hi Assistant.
-Hello $USERNAME.
+Hello! How can I assist you today?
 ```
 
 ### Navigate files
 
 ```assistant
-❯ Where am I
-You are at home.
-❯ Open Documents
-You are now in the Documents directory inside home.
-❯ What do we have here?
-Listing the current working directory.
+❯ What is the current working directory?
+
+ℹ Executing shell command: echo $PWD
+/home/waser/Projets/Assistant/src3
+
+You are currently in the directory '/home/waser/Projets/Assistant/src3'.
+❯ Go in ~/Documents
+
+ℹ Executing shell command: cd ~/Documents
+
+You are now in the Documents directory.
+❯ List the files in the current directory.
+
+ℹ Executing shell command: ls
 ...
+
+Here are the files in the Documents directory.
 ```
 
 ### Get to the bottom of things
 
-Using [WebSearch](https://gitlab.com/waser-technologies/data/nlu/en/web-search) domain, you can get pretty meaningful answers.
+Using its tools, Assistant can get pretty meaningful answers to your queries.
 
 ```assistant
 ❯ How many moons does Saturn have?
-I'll need a moment.
-❯ Take your time.
-I think I have found the answer to how many moons Saturn has.
-Saturn has 83 moons.
+
+ℹ Searching the Web for: How many moons does Saturn have?
+
+Saturn has 145 moons that we know of so far.
+
 ❯ How old is the universe?
-Give me a moment.
-I know how old the universe is.
-The universe is 13.7 billion years old.
+
+ℹ Searching the Web for: how old is the universe
+
+The universe is approximately 13.8 billion years old, but its exact age is  
+not yet clear. It was born 13.787 ± 0.020 billion years ago and has been expanding ever   
+since.
 ```
 
 ### Exit the session
@@ -195,6 +248,7 @@ The universe is 13.7 billion years old.
 To exit the current session, you can type pretty much anything. As long as `Assistant` can reasonnably understand your intent.
 
 *i.e.* :
+
 ```assistant
 ❯ exit
 ❯ Q
@@ -212,11 +266,6 @@ To exit the current session, you can type pretty much anything. As long as `Assi
 
 Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/technologies/say) and authorize the system to speak. Make sure the service is running and Assistant should be able to connect to it.
 
-Within an interactve session with Assistant, you can toggle TTS using either:
-  - the `Interface` menu, 
-  - the keyboard shortcut `[Ctrl] + [S]`
-  - Assistant by authorizing it to speak (e.g. `assistant you can speak now`).
-
 ```assistant
 assistant say Hello World and welcome to everyone.
 ```
@@ -225,19 +274,11 @@ assistant say Hello World and welcome to everyone.
 
 Assistant can also understand when you talk. Just install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) and authorize the system to listen. Make sure `listen.service`, `assistant.service` and `assistant.listen.service` are enabled for Assistant to be able to pick up what you say.
 
-By default, neither the accoustic model nor the language model are ajusted for Assistant, so it's a good idea to at least create a custom scorer using the STT Training Wizard.
-
-```zsh
-trainer=~/.assistant/trainers/stt.train
-git archive --remote=git@gitlab.com:waser-technologies/models/en/stt.git HEAD | tar xvf - model.train
-mv model.train $trainer
-chmod +x $trainer
-zsh $trainer
-```
+By default, neither the accoustic model nor the language model are ajusted for Assistant.
 
 ## Use Assistant as your default shell
 
-> **This is not recommended in alpha!**
+> **This is not recommended in beta!**
 
 You sould be able to add the location of `assistant` at the end of `/etc/shells`. You'll then be able to set `Assistant` as your default shell using `chsh`.
 
@@ -245,7 +286,8 @@ You sould be able to add the location of `assistant` at the end of `/etc/shells`
 sudo sh -c 'w=$(which assistant); echo $w >> /etc/shells'
 chsh -s $(which assistant)
 ```
-Log out and when you come back, `Assistant` will be your default shell.
+
+Log out and when you come back, `Assistant` should be your default shell.
 
 ## Contributions
 
@@ -256,8 +298,8 @@ Checkout [`CONTRIBUTING.md`](CONTRIBUTING.md) to see how you might be able to he
 ## Credits
 
 Thanks to all the projects that make this possible:
+
 - [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
-- [RASA](https://github.com/RasaHQ/rasa): so Assistant can answer at all
-- [coqui-STT](https://github.com/coqui-ai/STT): so you can speak too
+- [Transformers](https://huggingface.co/): so Assistant can answer at all
 - [coqui-TTS](https://github.com/coqui-ai/TTS): so Assistant can reply out-loud
 - And many many many more.

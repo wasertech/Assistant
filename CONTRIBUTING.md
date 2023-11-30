@@ -14,7 +14,7 @@ While using Assistant or its related technologies, you might stumble upon a bug 
 
 ## Code contributions
 
-If you have the time and skills, we always enjoy to review your implementations. Just open a pull request on the appropriate repository and share your contributions for everyone to enjoy. From translating [SmallTalk](https://gitlab.com/waser-technologies/data/nlu/en/smalltalk) to your favorite language, [creating new domains from scratch](https://gitlab.com/waser-technologies/technologies/dmt/-/blob/main/README.md#creating-your-own-domains), fixing open issues or proposing new features, nothing is off the table when it comes to improving Assistant.
+If you have the time and skills, we always enjoy to review your implementations. Just open a pull request on the appropriate repository and share your contributions for everyone to enjoy. From fixing open issues or proposing new features, nothing is off the table when it comes to improving Assistant.
 
 ## Financial contributions
 

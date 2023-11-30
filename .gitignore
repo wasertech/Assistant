@@ -127,3 +127,12 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# history tmp files
+/.*_history
+
+# Data
+/data/
+
+# VS Code
+.vscode/

@@ -5,13 +5,15 @@ import sys
 import enum
 import argparse
 import builtins
-import contextlib
+# import contextlib
 import signal
-import traceback
-import asyncio
+# import traceback
+# import asyncio
 
-from prompt_toolkit.shortcuts import clear
 
+from io import StringIO
+from contextlib import redirect_stderr, redirect_stdout
+# from prompt_toolkit.shortcuts import clear
 # from xonsh import __version__
 from xonsh.timings import setup_timings
 from xonsh.lazyasd import lazyobject
@@ -22,28 +24,24 @@ from xonsh.execer import Execer
 from xonsh.jobs import ignore_sigtstp
 from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
-from xonsh.codecache import run_script_with_cache, run_code_with_cache
-from xonsh.xonfig import print_welcome_screen
+# from xonsh.xonfig import print_welcome_screen
 from xonsh.xontribs import auto_load_xontribs_from_entrypoints, xontribs_load
 from xonsh.lazyimps import pygments, pyghooks
 from xonsh.imphooks import install_import_hooks
 from xonsh.events import events
-from xonsh.environ import xonshrc_context, make_args_env
+from xonsh.environ import xonshrc_context #, make_args_env
 from xonsh.built_ins import XonshSession, XSH
 
 from xonsh import main as xmain
 
+from rich.markdown import Markdown
+
 from assistant.ptk_shell import shell
-from assistant.rasa import enable_service_now as assistant_now
-from assistant.rasa.nlp import AgentRasaInterface
-from assistant.cli import interactive
-# from assistant.as_client import nlp_intent_hello_version, nlp_intent_exit, query$
-from assistant.as_client import query
-# from assistant.application import AssistantInteractiveApplication
+from assistant.version import print_version
+from assistant.codecache import run_script_with_cache, run_code_with_cache
 # from assistant.history import XonshJsonHistory
 
 # from datetime import date
-
 
 events.transmogrify("on_post_init", "LoadEvent")
 events.doc(
@@ -108,7 +106,7 @@ def get_setproctitle():
     """Proxy function for loading process title"""
     try:
         from setproctitle import setproctitle as spt
-    except ImportError:
+    except (ImportError,  ModuleNotFoundError):
         return
     return spt
 
@@ -127,7 +125,7 @@ def path_argument(s):
 
 @lazyobject
 def parser():
-    p = argparse.ArgumentParser(description="Assistant: a clever shell implementation", add_help=False)
+    p = argparse.ArgumentParser(description="Assistant: a clever shell for your system", add_help=False)
     p.add_argument(
         "-h",
         "--help",
@@ -347,6 +345,38 @@ def start_services(shell_kwargs, args, pre_env=None):
     ctx["__name__"] = "__main__"
     return env
 
+def update_env(env):
+    env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
+    env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
+    env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
+    env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
+    env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
+    env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
+    env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
+    # env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
+    # env['XONSH_CAPTURE_ALWAYS'] = True
+    # env['XONSH_STORE_STDOUT'] = True
+    # env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
+    env['RAISE_SUBPROC_ERROR'] = False
+    env['XONSH_APPEND_NEWLINE'] = False
+    env['XONSH_SHOW_COMPLETIONS'] = True
+    env['COMPLETIONS_CONFIRM'] = False # True
+    env['COMPLETIONS_DISPLAY'] = 'single' # 'readline' # 'multi'
+    env['COMPLETION_IN_THREAD'] = True
+    env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
+    env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
+    env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
+    env['XONSH_COLOR_STYLE'] = 'github-dark'
+    
+    # HotFix: huggingface/tokenizers: The current process just got forked, after parallelism has already been used. Disabling parallelism to avoid deadlocks...
+    # To disable this warning, you can either:
+    #         - Avoid using `tokenizers` before the fork if possible
+    #         - Explicitly set the environment variable TOKENIZERS_PARALLELISM=(true | false)
+    # os.environ.setdefault('TOKENIZERS_PARALLELISM', "false")
+    # env['TOKENIZERS_PARALLELISM'] = "false"
+
+    return env
+
 def premain(argv=None):
     """Setup for main xonsh entry point. Returns parsed arguments."""
     if argv is None:
@@ -360,7 +390,6 @@ def premain(argv=None):
     if args.help:
         parser.print_help()
         parser.exit()
-    assistant_now(version=args.version)
     shell_kwargs = {
         "shell_type": args.shell_type,
         "completer": False,
@@ -398,22 +427,16 @@ def premain(argv=None):
     env["XONSH_INTERACTIVE"] = args.force_interactive or (
         args.mode == XonshMode.interactive
     )
+    env = update_env(env)
     return args
 
-async def main(argv=None):
-    #xmain.setup()
-    #print(builtins.__xonsh__.shell)
+def main(argv=None):
     args = premain(argv)
-    XSH.shell.shell = shell.AssistantShell()
-    sys.exit(await main_assistant(args))
-    #realshell = builtins.__xonsh__.shell
-    #import aish.shell
-    #return main_aish(args)
-    ##except Exception as err:
-    ##    _failback_to_other_shells(args, err)
+    XSH.shell.shell = shell.AssistantShell(execer=XSH.execer, ctx=XSH.ctx)
+    sys.exit(main_assistant(args))
 
 
-async def main_assistant(args):
+def main_assistant(args):
     """Main entry point for assistant; replaces xonsh.main.main_xonsh"""
     if not ON_WINDOWS:
         def func_sig_ttin_ttou(n, f):
@@ -425,49 +448,31 @@ async def main_assistant(args):
 
     env = XSH.env
     shell = XSH.shell
-    
-    env['XONSH_CAPTURE_ALWAYS'] = True
-    env['XONSH_STORE_STDOUT'] = True
-    #env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
-
-    #env['USERNAME'] = env.get('USERNAME', os.environ.get('USERNAME', 'Unknown'))
-    #env['LOGNAME'] = env.get('LOGNAME', os.environ.get('LOGNAME', 'anymus'))
-    #env['HOME'] = "/home/%s" % env.get('USERNAME')
-    #env['PWD'] = os.environ.get('PWD', env.get('HOME'))
-    env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
-    env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
-    env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
-    env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
-    env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
-    env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
-    env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
-    #env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
-    
     history = XSH.history
 
     exit_code = 0
 
-    #if shell and not env["XONSH_INTERACTIVE"]:
-        #shell.ctx.update({"exit": sys.exit})
+    if args.version:
+        print_version()
+        return exit_code
 
-    # store a sys.exc_info() tuple to record any exception that might occur in the user code that we are about to execute
-    # if this does not change, no exceptions were thrown. Otherwise, print a traceback that does not expose xonsh internals
-    #exc_info = (None, None, None)
-    
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
-
             try:
                 wxh = os.get_terminal_size()
-                env['is_terminal_simated'] = False
+                env['SIMULATED_TERM'] = False
                 env["XONSH_INTERACTIVE"] = True # Setted again here because it is possible to call main_assistant() without calling premain(), namely in the tests.
                 env['WIDTH'] = int(wxh.columns)
                 env['HEIGTH'] = int(wxh.lines)
-            except OSError as ose:
-                print("You asked for an interactive session, yet your terminal has no size according to your OS:")
-                raise ose
-                exit(ose.exit_code)
+                
+            except OSError:
+                #print("You asked for an interactive session, yet your terminal lacks size according to your OS:")
+                #raise ose
+                #exit(ose.exit_code)
+                #print("Switching off interactive mode.")
+                env["XONSH_INTERACTIVE"] = False
+                env['SIMULATED_TERM'] = True
             
             ignore_sigtstp()
             # if (
@@ -479,26 +484,44 @@ async def main_assistant(args):
             #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
             try:
-                # if shell.shell.kernel_interface.is_nlp_server_up():
-                #     await shell.shell.cmdloop(intro=shell.shell.kernel_interface.nlp_intent_hello())
-                # else:
-                #     await shell.shell.cmdloop()
-                await interactive()
-            except (KeyboardInterrupt, Exception):
+                shell.shell.cmdloop(intro=shell.shell.kernel_interface.get_intro())
+                # await interactive()
+            except (KeyboardInterrupt):
+                print("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\nTry to ask nicely with exit or be rude: [Ctrl] + [D]")
+            except EOFError:
                 XSH.exit = True
+            except Exception as e:
+                raise e
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            command = args.command.lstrip()
-            nlp = await query(command, XSH.env.get("USERNAME", os.environ.get('USERNAME', 'user'))) #shell.shell.kernel_interface.interpret_nlp(command)
-            if nlp:
-                print(nlp)
-                exit_code = 0
-            else:
-                run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
-                if history is not None and history.last_cmd_rtn is not None:
-                    exit_code = history.last_cmd_rtn
+            user_input = args.command.strip()
+            with StringIO() as stdout_buf, \
+            StringIO() as stderr_buf, \
+            redirect_stdout(stdout_buf), \
+            redirect_stderr(stderr_buf):
+                run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
+            tee_out = stdout + stderr
+            if history is not None and history.last_cmd_rtn is not None:
+                exit_code = history.last_cmd_rtn
+                
+                if history.last_cmd_rtn == 0:
+                    shell.shell.log_response(Markdown(f"""```text
+{tee_out.strip()}
+```"""))
+                else:
+                    # Subproc command failed check stdout/err to find why.
+                    t = tee_out.split(": ")
+                    if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                        # Xonsh: subprocess mode: did not found command
+                        if shell.shell.kernel_interface.is_nlp_server_up():
+                            # Assistant: LM is up
+                            tee_out = shell.shell.kernel_interface.assistant(user_input.strip())
+                            if tee_out:
+                                shell.shell.log_response(Markdown(tee_out.strip()))
+                                exit_code = 0
         elif args.mode == XonshMode.script_from_file:
             # run a script contained in a file
             # TODO: Enable NLP inside script files
@@ -508,34 +531,69 @@ async def main_assistant(args):
                 env['ARGS'] = sys.argv[:]  # $ARGS is not sys.argv
                 env['XONSH_SOURCE'] = path
                 shell.ctx.update({'__file__': args.file, '__name__': '__main__'})
-                run_script_with_cache(args.file, shell.execer, glb=shell.ctx,
-                                      loc=None, mode='exec')
+                run_script_with_cache(
+                                    args.file,
+                                    display_filename="<xonsh-input>",
+                                    execer=shell.execer, glb=shell.ctx,
+                                    loc=None, mode='exec'
+                                )
             else:
-            # interpret as command instead
+            #   interpret as command instead
             #   print('xonsh: {0}: No such file or directory.'.format(args.file))
-                command = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
-                nlp = await query(command, XSH.env.get("USERNAME", os.environ.get('USERNAME', 'user')))#shell.shell.kernel_interface.interpret_nlp(command)
-                if nlp:
-                    print(nlp)
-                    exit_code = 0
-                else:
-                    run_code_with_cache(command, shell.execer, glb=shell.ctx, mode='single')
-                    if history is not None and history.last_cmd_rtn is not None:
-                        exit_code = history.last_cmd_rtn
+                user_input = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
+                with StringIO() as stdout_buf, \
+                StringIO() as stderr_buf, \
+                redirect_stdout(stdout_buf), \
+                redirect_stderr(stderr_buf):
+                    run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+                    stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
+                tee_out = stdout + stderr
+                if history is not None and history.last_cmd_rtn is not None:
+                    exit_code = history.last_cmd_rtn
+                    
+                    if history.last_cmd_rtn == 0:
+                        shell.shell.log_response(Markdown(f"""```text
+{tee_out.strip()}
+```"""))
+                    else:
+                        # Subproc command failed check stdout/err to find why.
+                        t = tee_out.split(": ")
+                        if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                            # Xonsh: subprocess mode: did not found command
+                            if shell.shell.kernel_interface.is_nlp_server_up():
+                                # Assistant: LM is up
+                                tee_out = shell.shell.kernel_interface.assistant(user_input.strip())
+                                if tee_out:
+                                    shell.shell.log_response(Markdown(tee_out.strip()))
+                                    exit_code = 0
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
-            # We should not use the shell loop here; creates
-            ## Warning: Input is not to a terminal (fd=0).
-            # It's missing tty for prompt_toolkit.
-            # TODO: add custom nlp_interpreter for stdin (no TTY, no prompt_toolkit)
-            nlp = AgentRasaInterface().interpret_nlp_using_server(str(code))
-            if nlp:
-                print(nlp)
-                exit_code = 0
-            else:
-                run_code_with_cache(code, shell.execer, glb=shell.ctx, loc=None,
-                                    mode='exec')
+            with StringIO() as stdout_buf, \
+            StringIO() as stderr_buf, \
+            redirect_stdout(stdout_buf), \
+            redirect_stderr(stderr_buf):
+                run_code_with_cache(code, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
+            tee_out = stdout + stderr
+            if history is not None and history.last_cmd_rtn is not None:
+                exit_code = history.last_cmd_rtn
+                
+                if history.last_cmd_rtn == 0:
+                    shell.shell.log_response(Markdown(f"""```text
+{tee_out.strip()}
+```"""))
+                else:
+                    # Subproc command failed check stdout/err to find why.
+                    t = tee_out.split(": ")
+                    if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                        # Xonsh: subprocess mode: did not found command
+                        if shell.shell.kernel_interface.is_nlp_server_up():
+                            # Assistant: LM is up
+                            tee_out = shell.shell.kernel_interface.assistant(code.strip())
+                            if tee_out:
+                                shell.shell.log_response(Markdown(tee_out.strip()))
+                                exit_code = 0
     finally:
         events.on_exit.fire()
     
