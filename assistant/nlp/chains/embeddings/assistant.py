@@ -33,7 +33,7 @@ but model served is {served_model_name}.
         """Embed query text."""
         return self.embed_sentences(text)
 
-    def embed_sentences(self, input_sentences: str or list, timeout=2):
+    def embed_sentences(self, input_sentences: str or list, timeout=30):
         """Call Assistant API to get embeddings for sentences"""
         embed = self.send_request(
             "post", "embed", query=input_sentences

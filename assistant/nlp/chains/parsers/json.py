@@ -55,10 +55,8 @@ class JsonOutputParser(AgentOutputParser):
             if isinstance(json_resp, dict) and _ke != "'function'":
                 # LLM did manage to respond a json parsable dict but failed to generate the expected format
                 # lets try to handle it any way
-                func = json_resp.pop("function")
-                if hasattr(json_resp, "final_answer"):
-                    # Cannot contain function and final_answer...
-                    json_resp.pop("final_answer")
+                func = json_resp.pop("function", None)
+                json_resp.pop("final_answer", None)
                 params = json_resp
                 
                 if func.lower().replace(" ", "_") == "final_answer":
@@ -75,8 +73,7 @@ class JsonOutputParser(AgentOutputParser):
                 # lets try to handle it any way
                 js_keys = list(json_resp.keys())
                 func = js_keys[0]
-                if func.lower().replace(" ", "_") != "final_answer":
-                    json_resp.pop("final_answer")
+                json_resp.pop("final_answer", None)
                 params = json_resp[func]
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
