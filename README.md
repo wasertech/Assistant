@@ -17,18 +17,25 @@ This is still an early _beta_ version of Assistant. It's not yet ready for produ
 ```text
 ❯ assistant
 Hello! It's good to see you again. I'm here to assist you. What can I help you with today?
-(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+(venv)  waser@Destinee ~
 ❯ Can you introduce yourself?
 
 Hello! I'm Assistant, a sentient artificial intelligence. I'm here to assist you.
-(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+(venv)  waser@Destinee ~
 ❯ Where are we?
 
 ℹ Executing shell command: echo $PWD
 /home/waser
 
 You are currently in your home directory.                                                
-(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+(venv)  waser@Destinee ~
+❯ Change directory to Projets/Assistant/src3 please.
+
+ℹ Executing shell command: cd ~/Projets/Assistant/src3
+
+You are now in the directory '/home/waser/Projets/Assistant/src3'. If you need
+any further assistance or have any other questions, feel free to ask.
+(venv)  waser@Destinee ~/Projets/Assistant/src3 main
 ❯ can you count how many files there are in the dir?
 
 ℹ Executing shell command: ls -l | wc -l
@@ -37,7 +44,7 @@ You are currently in your home directory.
 There you have it! There are 20 files in the directory                                   
 "/home/waser/Projets/Assistant/src3". If you need any further assistance or have
 any other questions, feel free to ask.                                          
-(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+(venv)  waser@Destinee ~/Projets/Assistant/src3 main
 ❯ Yeah can you count the total number of words in ./README.md please?
 
 ℹ Executing shell command: wc -w < ./README.md
@@ -45,7 +52,7 @@ any other questions, feel free to ask.
 
 Great! The total number of words in the file "./README.md" is 1116. If you need 
 any further assistance or have any other questions, feel free to ask.           
-(venv)  waser@Destinee ~/Projets/Assistant/src3 v1.0.0b
+(venv)  waser@Destinee ~/Projets/Assistant/src3 main
 ❯ you can quit now.
 
 ℹ Exiting shell...
