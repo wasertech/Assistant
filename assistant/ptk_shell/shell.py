@@ -149,18 +149,32 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     break
             except (xt.XonshError, xt.XonshCalledProcessError) as xe:
-                self.handle_xonsh_error(xe, raw_line)
+                if XSH.env.get("DEBUG",
+                               True if os.environ.get("DEBUG", "False").lower() == "true" \
+                                   else False
+                                ):
+                    raise xe
+                else:
+                    self.handle_xonsh_error(xe, raw_line)
             except NameError as ne:
                 # Handle the NameError, you can use your LLM here to answer the query.
-                self.handle_name_error(ne, raw_line)
+                if XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False):
+                    raise ne
+                else:
+                    self.handle_name_error(ne, raw_line)
             except SyntaxError as se:
                 # Handle the SyntaxError, you can use your LLM here to provide guidance.
-                self.handle_syntax_error(se, raw_line)
+                if XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False):
+                    raise se
+                else:
+                    self.handle_syntax_error(se, raw_line)
             except Exception as e:
                 # Handle other exceptions as needed.
-                # raise e
-                self.handle_other_exceptions(e, raw_line) 
-            
+                if XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False):
+                    raise e
+                else:
+                    _e = f"""{type(e).__name__}: {str(e)}"""
+                    self.handle_other_exceptions(_e, raw_line)
 
     def set_last_seen(self):
         last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
@@ -194,5 +208,5 @@ class AssistantShell(PromptToolkitShell):
 
     def handle_other_exceptions(self, error, raw_line):
         # Handle other exceptions as needed using your logic.
-        self.log_error(Markdown(f"# Exception\nYou said '{raw_line}' but {error}"))
+        self.log_error(Markdown(f"# Exception\nYou said '{raw_line}' but assistant raised {error}.\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."))
 
