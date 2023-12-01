@@ -41,17 +41,17 @@ any further assistance or have any other questions, feel free to ask.
 ℹ Executing shell command: ls -l | wc -l
 20
 
-There you have it! There are 20 files in the directory                                   
-"/home/waser/Projets/Assistant/src3". If you need any further assistance or have
-any other questions, feel free to ask.                                          
+Based on your input, I have executed the shell command "ls | wc -l" to count the
+number of files in the current directory. The output shows that there are 20    
+files in the directory.                                          
 (venv)  waser@Destinee ~/Projets/Assistant/src3 main
-❯ Yeah can you count the total number of words in ./README.md please?
+❯ Now can you count the total number of words in ./README.md please?
 
 ℹ Executing shell command: wc -w < ./README.md
-1116
+1235
 
-Great! The total number of words in the file "./README.md" is 1116. If you need 
-any further assistance or have any other questions, feel free to ask.           
+The shell command to count the total number of words in the file "./README.md"  
+was executed successfully, and the result is 1235 words.           
 (venv)  waser@Destinee ~/Projets/Assistant/src3 main
 ❯ you can quit now.
 
