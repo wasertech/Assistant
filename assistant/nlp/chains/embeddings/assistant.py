@@ -62,7 +62,7 @@ but model served is {served_model_name}.
         host: str = "localhost",
         port: int = 5085,
         user_agent: str = "embedder",
-        timeout: int = 2,
+        timeout: int = 10,
     ):
         """Send request to Assistant API (only for embedding models)"""
         try:
