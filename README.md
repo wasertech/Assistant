@@ -281,7 +281,7 @@ By default, neither the accoustic model nor the language model are ajusted for A
 
 > **This is not recommended in beta!**
 
-You sould be able to add the location of `assistant` at the end of `/etc/shells`. You'll then be able to set `Assistant` as your default shell using `chsh`.
+You should be able to add the location of `assistant` at the end of `/etc/shells`. You'll then be able to set `Assistant` as your default shell using `chsh`.
 
 ```bash
 sudo sh -c 'w=$(which assistant); echo $w >> /etc/shells'
