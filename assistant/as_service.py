@@ -100,13 +100,13 @@ def check_cuda_gpu():
             max_mem_id = ",".join(range(gpu_count - 1, 0))
             return max_mem_id
         elif gpu_count == 2:
-            return str(1)
+            return str(0) #str(1)
         else:
             return str(gpu_count - 1)
 
     gpu_id = get_gpu_id()
 
-    assert gpu_id and gpu_id != str(0), f"No CUDA GPUs available! ({gpu_id=})"
+    assert gpu_id, f"No CUDA GPUs available! ({gpu_id=})"
 
     print(f"Trying to use GPU#{gpu_id}.")
 
