@@ -73,7 +73,6 @@ class JsonOutputParser(AgentOutputParser):
                 # lets try to handle it any way
                 js_keys = list(json_resp.keys())
                 func = js_keys[0]
-                json_resp.pop("final_answer", None)
                 params = json_resp[func]
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
