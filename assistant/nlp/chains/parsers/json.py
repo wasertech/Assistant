@@ -61,7 +61,7 @@ class JsonOutputParser(AgentOutputParser):
                 
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
-                    return AgentFinish({"output": params["answer"] if isinstance(params, dict) and hasattr(params, "answer") else params},
+                    return AgentFinish({"output": params["answer"] if isinstance(params, dict) and 'answer' in params else params if isinstance(params, str) else json_resp[func]},
                                        f"KeyError: Missing key: {_ke}\nLLM Response: {_text}")
                 # otherwise the agent wants to use an action, so we call AgentAction
                 return AgentAction(
@@ -76,7 +76,7 @@ class JsonOutputParser(AgentOutputParser):
                 params = json_resp[func]
                 if func.lower().replace(" ", "_") == "final_answer":
                     # this means the agent is finished so we call AgentFinish
-                    return AgentFinish({"output": params["answer"] if isinstance(params, dict) and hasattr(params, "answer") else params },
+                    return AgentFinish({"output": params["answer"] if isinstance(params, dict) and 'answer' in params else params if isinstance(params, str) else json_resp[func] },
                                        f"KeyError: Missing key: {_ke}\nLLM Response: {_text}")
                 # otherwise the agent wants to use an action, so we call AgentAction
                 return AgentAction(
@@ -142,12 +142,17 @@ if __name__ == "__main__":
 }""",
     """{
     "final_answer": "I have executed the 'ls' command in the shell, and the output shows the files and directories present in your current directory. You can observe the list of files and directories yourself."
-}<|im_stop|>"""
+}<|im_stop|>""",
+    """ {
+  "final_answer": {
+    "answer": "Je suis désolé, je ne peux pas déterminer quelle fonction convient le mieux à cette phrase. Pourriez-vous fournir plus d'informations ou reformuler votre demande?"
+  }
+}""",
     ]
     output_parser = JsonOutputParser()
     print("\n"*3, end="\n\n" + "=" * 50 + "\n\n",)
     for text in js_text:
         print(
-            output_parser.parse(text),
+            output_parser.parse(text).to_json(),
             end="\n\n" + "=" * 50 + "\n\n",
         )
