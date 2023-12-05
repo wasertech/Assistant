@@ -1,6 +1,8 @@
 import os
 import subprocess
-from langchain.prompts import StringPromptTemplate #, ChatPromptTemplate, PromptTemplate, SystemMessagePromptTemplate, MessagesPlaceholder, HumanMessagePromptTemplate
+from os import environ
+from requests.exceptions import RequestException
+from langchain.prompts import StringPromptTemplate
 from langchain.schema import BaseRetriever
 from typing import Callable
 
@@ -14,11 +16,14 @@ from assistant.nlp.chains.prompts.json import (
 from assistant.nlp.chains.schema.vectorstore import get_agi_retriever #, AGIRetriever
 
 class AgentPromptTemplate(StringPromptTemplate):
+    """
+    Prompt template for the Agent.
+    """
     # The template to use
     template: str
     # The list of tools available
     tools_getter: Callable
-    retriever: BaseRetriever #AGIRetriever
+    retriever: BaseRetriever | None #AGIRetriever
 
     def format(self, **kwargs) -> str:
         # Get the intermediate steps (AgentAction, Observation tuples)
@@ -68,15 +73,15 @@ Use this information to comment it in context of the User input.
         return self.template.format(**kwargs)
 
     def get_guide_from_query(self, query):
-        # Get the guide from the query
-        documents = self.retriever.get_relevant_documents(query=query)
-        if documents:
-            return documents[0].page_content
+        """Get the guide from the query."""
+        if self.retriever:
+            documents = self.retriever.get_relevant_documents(query=query)
+            if documents:
+                return documents[0].page_content
         return "No relevant guide for the query where found. Do what you can; with what you have."
 
     def get_environ(self):
-        # Get the environment variables from printenv
-        # return subprocess.check_output(["printenv"]).decode("utf-8")
+        """Get the environment variables highlight."""
         LANG = os.environ.get("LANG", "en_US.UTF-8")
         USER = os.environ.get("USER", "root")
         HOME = os.environ.get("HOME", "/root")
@@ -95,10 +100,10 @@ Use this information to comment it in context of the User input.
 ```"""
 
     def last_seen(self):
-        # last saw the user
+        """When did the User last interact with the Assistant?"""
         last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
         if os.path.exists(last_seen_file):
-            with open(last_seen_file, "r") as f:
+            with open(last_seen_file, "r", encoding="utf-8") as f:
                 last_seen = f.read()
             os.environ['LAST_SEEN'] = last_seen
             return last_seen
@@ -106,9 +111,16 @@ Use this information to comment it in context of the User input.
 
 template = get_structured_template()
 memory_template = get_structured_template_with_memory()
-embeddings = get_embeddings()
-agi_retriever = get_agi_retriever(embeddings)
-del embeddings # unload embeddings from memory after vector db initialisation
+
+try:
+    embeddings = get_embeddings()
+    agi_retriever = get_agi_retriever(embeddings)
+    del embeddings # unload embeddings from memory after vector db initialisation
+except RequestException as re:
+    if environ.get('DEBUG', False):
+        print(f"Could not connect to vector store: {re}")
+    agi_retriever = None
+
 
 def get_prompt(template=template, retriever=agi_retriever):
     return AgentPromptTemplate(
