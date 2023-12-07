@@ -6,8 +6,8 @@ import subprocess
 
 G = 1000
 
-model_id = "ehartford/dolphin-2.2.1-mistral-7b"
-tokenizer_id = "ehartford/dolphin-2.2.1-mistral-7b"
+model_id = "TheBloke/dolphin-2.1-mistral-7B-AWQ"
+tokenizer_id = "TheBloke/dolphin-2.1-mistral-7B-AWQ"
 
 mount_from = "~/.cache/huggingface/"
 
@@ -29,6 +29,9 @@ denv = {
     'TOKENIZER_ID': tokenizer_id,
     'PORT': port,
     'DTYPE': 'half',
+    'QUANT': 'awq',
+    'GPU_MEM': .45,
+    'MAX_LENGTH': 8192,
 }
 
 print("Checking for CUDA GPU...", end="")
@@ -174,6 +177,8 @@ print("Done.")
 
 print("Starting Assistant as a service...")
 
+print(f"Using {model_id} as language model.")
+
 CONTAINED_ENV = "--env " + " --env ".join([
     f'{k}="{v}"' for k,v in denv.items()
     ])
@@ -194,4 +199,5 @@ wasertech/vllm-inference-api:latest
 if __name__ == "__main__":
     print("Launching container...")
     os.system(s)
+
 
