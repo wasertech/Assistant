@@ -43,7 +43,7 @@ class AGIRetriever(VectorStoreRetriever):
     """
 
     vectorstore: VectorStoreRetriever
-    search_type: str = "similarity"
+    search_type: str = "similarity_score_threshold"
     search_kwargs: dict = {}  # Field(default_factory=dict)
 
     def _get_relevant_documents(self, query: str) -> List[Document]:
