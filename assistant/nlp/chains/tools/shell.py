@@ -72,7 +72,12 @@ class ShellTool(BaseTool):
         # input_parse = XSH.shell.shell.parser.parse(code)
         try:
             shell = XSH.shell.shell
-            shell.kernel_interface.spinner.info(f"Executing shell command: {code}")
+            if hasattr(shell, 'kernel_interface'):
+                if hasattr(shell.kernel_interface, "spinner"):
+                    shell.kernel_interface.spinner.info(f"Executing shell command: {code}")
+            else:
+                print(f"Executing shell command: {code}")
+            
             output = []
             with StringIO() as stdout_buf, \
             StringIO() as stderr_buf, \
