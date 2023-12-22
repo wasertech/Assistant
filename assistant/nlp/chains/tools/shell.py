@@ -70,6 +70,7 @@ class ShellTool(BaseTool):
 """
     def _run(self, code: str, **kwargs):
         # input_parse = XSH.shell.shell.parser.parse(code)
+        output = []
         try:
             shell = XSH.shell.shell
             if hasattr(shell, 'kernel_interface'):
@@ -78,7 +79,7 @@ class ShellTool(BaseTool):
             else:
                 print(f"Executing shell command: {code}")
             
-            output = []
+            
             with StringIO() as stdout_buf, \
             StringIO() as stderr_buf, \
             redirect_stdout(stdout_buf), \
