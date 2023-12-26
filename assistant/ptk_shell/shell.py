@@ -204,7 +204,14 @@ class AssistantShell(PromptToolkitShell):
 
     def log_response(self, response):
         self.console.print(response, style="bold white", justify="left")
-
+    
+    def say(self, response: str | list[str]):
+        if isinstance(response, str):
+            response = response.split("\n")
+        for sentence in response:
+            self.log_response(Markdown(sentence))
+            self.kernel_interface.say(sentence)
+    
     def log_error(self, error):
         self.error_console.print(error, style="bold red", justify="left")
 

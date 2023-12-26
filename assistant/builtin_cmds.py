@@ -107,11 +107,11 @@ def listen_fn(args, stdin=None):
         shell = XSH.shell.shell
         query = shell.kernel_interface.listen()
         if query:
-            print(query)
+            shell.log_query(query)
             answer = shell.kernel_interface.session_assistant(query)
             if answer:
                 # shell.log_answer(Markdown(answer))
-                print(answer)
+                shell.say(answer)
             else:
                 # shell.log_error(Markdown("Assistant failed to reply."))
                 print("Assistant failed to reply.")
@@ -130,7 +130,7 @@ def say_fn(args, stdin=None):
             print("Say something.")
             return 0
         else:
-            print(" ".join(args))
+            XSH.shell.shell.say(" ".join(args))
             return 0
     else:
         print("Usage: say [OPTIONS]... [STRING]...")

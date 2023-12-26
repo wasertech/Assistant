@@ -16,6 +16,12 @@ try:
 except (ModuleNotFoundError, ImportError) as e:
     is_listen_interface = False
 
+try:
+    from assistant.say.interface import SayInterface
+    is_say_interface = True
+except (ModuleNotFoundError, ImportError) as e:
+    is_say_interface = False
+
 class ModernHalo(Halo):
     def start(self, text=None):
         """Starts the spinner on a separate thread.
@@ -65,8 +71,6 @@ def get_random_sorry_sentence():
 class AssistantInterface:
     nlp_host = "localhost"
     nlp_port = "5085"
-    tts_host = "localhost"
-    tts_port = "5067"
     interface = None
 
 
@@ -81,6 +85,7 @@ class AssistantInterface:
         self.spinner = ModernHalo(spinner="dots13", text="...", color="cyan")
         self.set_assistant(verbose=verbose, callbacks=callbacks)
         self.is_asr = self.set_asr()
+        self.is_tts = self.set_tts()
 
     def set_assistant(self, verbose=False, callbacks=[]):
         self.session_assistant = SessionAssistant(
@@ -95,7 +100,10 @@ class AssistantInterface:
         return is_listen_interface
     
     def set_tts(self):
-        pass
+        if not is_say_interface:
+            self.say_interface = None
+            return is_say_interface
+        self.say_interface = SayInterface()
 
     def is_nlp_server_up(self):
         try:
@@ -146,5 +154,7 @@ class AssistantInterface:
         else:
             return None
     
-    def say(self, sentence):
-        asyncio.run(_say(sentence.split("\n"), language=f"fr-fr" if I18N == "fr" else I18N.lower(), style_wav=f"{TTS_CONFIG['tts']['speaker_wav']}", enable_interpretation=False, disable_interpretation=True))
+    def say(self, sentence: str | list[str]):
+        if isinstance(sentence, str):
+            sentence = sentence.split("\n")
+        self.say_interface.say(sentence)

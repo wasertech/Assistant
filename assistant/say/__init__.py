@@ -5,8 +5,11 @@ import asyncio
 from pydub import AudioSegment
 from pydub.playback import play
 
+from assistant import I18N
+
 try:
     from say.TTS import utils as tts_utils
+    from say.TTS.as_client import tts
     # from num2words import num2words
 except (ModuleNotFoundError, ImportError) as e:
     print(e)
@@ -37,12 +40,15 @@ class TTS:
             self.config = tts_utils.get_config_or_default()
         return tts_utils.is_allowed_to_speak(self.config)
 
-    def say(self, text: list[str]):
+    def say(self, text: list[str] | str):
+        if isinstance(text, str):
+            text = text.split("\n")
         if not self.is_allowed_to_speak:
-            print(f"{' '.join(text)}'}")
+            print(f"{' '.join(text)}")
             return
-        asyncio.run(self.asay(text))
-        asyncio.run(self.apronounce())
+        asyncio.run(tts(text, language="fr-fr" if I18N == "fr" else I18N.lower(), style_wav=f"{self.config['tts']['speaker_wav']}", save_output=False))
+        # asyncio.run(self.asay(text))
+        # asyncio.run(self.apronounce())
     
     def pronounce(self):
         asyncio.run(self.apronounce())
