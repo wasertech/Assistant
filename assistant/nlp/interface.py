@@ -73,7 +73,6 @@ class AssistantInterface:
     nlp_port = "5085"
     interface = None
 
-
     def __init__(
             self,
             nlp_host=nlp_host, nlp_port=nlp_port,

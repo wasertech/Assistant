@@ -92,9 +92,7 @@ class AssistantShell(PromptToolkitShell):
             tee_out = tee.getvalue() or _out
             if hist.last_cmd_rtn == 0:
                 if tee_out.strip() != "":
-                    self.log_response(Markdown(f"""```text
-{tee_out.strip()}
-```"""))
+                    self.log_response(Markdown(f"""{tee_out.strip()}"""))
             else:
                 # Subbproc command failed check stdout/err to find why.
                 t = tee_out.split(": ")
@@ -135,6 +133,7 @@ class AssistantShell(PromptToolkitShell):
         """Enters a loop that reads and execute input from user."""
         if intro:
             self.log_response(Markdown(intro))
+            self.say(intro)
         auto_suggest = AutoSuggestFromHistory()
         while not XSH.exit:
             try:
