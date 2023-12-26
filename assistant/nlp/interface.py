@@ -10,6 +10,11 @@ from halo import Halo
 from assistant.nlp.chains.session import SessionAssistant
 from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler
 from assistant.nlp.think import let_me_think_about_it, sorry_unable_to_think
+try:
+    from assistant.listen.interface import ListenInterface
+    is_listen_interface = True
+except (ModuleNotFoundError, ImportError) as e:
+    is_listen_interface = False
 
 class ModernHalo(Halo):
     def start(self, text=None):
@@ -58,25 +63,43 @@ def get_random_sorry_sentence():
     return random.choice(sorry_unable_to_think)
 
 class AssistantInterface:
-    host = "localhost"
-    port = "5085"
+    nlp_host = "localhost"
+    nlp_port = "5085"
+    tts_host = "localhost"
+    tts_port = "5067"
     interface = None
-    models_path = None
 
-    def __init__(self, host=host, port=port, verbose=False, callbacks=[], **kwargs):
-        self.host = host
-        self.port = port
+
+    def __init__(
+            self,
+            nlp_host=nlp_host, nlp_port=nlp_port,
+            verbose=False, callbacks=[], 
+            **kwargs
+        ):
+        self.nlp_host = nlp_host
+        self.nlp_port = nlp_port
         self.spinner = ModernHalo(spinner="dots13", text="...", color="cyan")
         self.set_assistant(verbose=verbose, callbacks=callbacks)
+        self.is_asr = self.set_asr()
 
     def set_assistant(self, verbose=False, callbacks=[]):
         self.session_assistant = SessionAssistant(
             temperature=0.0, max_tokens=1000, verbose=verbose, callbacks=callbacks
         )  # , callbacks=[InputOutputAsyncCallbackHandler()])
 
+    def set_asr(self):
+        if not is_listen_interface:
+            self.listen_interface = None
+            return is_listen_interface
+        self.listen_interface = ListenInterface()
+        return is_listen_interface
+    
+    def set_tts(self):
+        pass
+
     def is_nlp_server_up(self):
         try:
-            r = requests.get(f"http://{self.host}:{self.port}")
+            r = requests.get(f"http://{self.nlp_host}:{self.nlp_port}")
             if r.status_code == 200:
                 return True
             else:
@@ -109,3 +132,19 @@ class AssistantInterface:
             self.assistant(prompt_into)
             or get_random_sorry_sentence()
         )
+
+    def listen(self):
+        if not self.is_asr:
+            print("ASR Server is not up.")
+            return None
+        self.spinner.text = "Listening...\n"
+        self.spinner.start()
+        query = self.listen_interface.listen()
+        self.spinner.stop()
+        if query:
+            return query
+        else:
+            return None
+    
+    def say(self, sentence):
+        asyncio.run(_say(sentence.split("\n"), language=f"fr-fr" if I18N == "fr" else I18N.lower(), style_wav=f"{TTS_CONFIG['tts']['speaker_wav']}", enable_interpretation=False, disable_interpretation=True))

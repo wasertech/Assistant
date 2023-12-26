@@ -1,5 +1,8 @@
 """Implements a simple echo command for xonsh."""
 
+from rich.markdown import Markdown
+from xonsh.built_ins import XSH
+from xonsh.tools import unthreadable
 
 def echo(args, stdin, stdout, stderr, env):
     """A simple echo command."""
@@ -64,3 +67,71 @@ Print the full filename of the current working directory.
       --help       display this help and exit
 This version of pwd was written in Python for the xonsh project: http://xon.sh
 Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+
+
+def assistant_fn(args, stdin=None):
+    print("Yes?")
+
+# @unthreadable
+def listen_fn(args, stdin=None):
+    """Listen for assistant: listen only one sentence by default
+    You can type listen to listen for one sentence.
+    To listen continuously, type listen start (or stop to stop).
+    """
+    if args is None:
+        args = []
+    if args:
+        if args[0] == "-h" or args[0] == "--help":
+            print("Usage: listen [OPTIONS]... [INT]...")
+            print("Listen for one sentence by default.")
+            print("You can type listen to listen for one sentence.")
+            print("To listen continuously, type listen start (or stop to stop).")
+            print("You can also specify the number of sentences to listen for.")
+            return 0
+        
+        try:
+            if args[0] == "start":
+                print("Listening continuously...")
+                return 0
+            elif args[0] == "stop":
+                print("Stopped listening.")
+                return 0
+            else:
+                n = int(args[0])
+                print(f"Listening for {n} sentences...")
+                return 0
+        except ValueError:
+            print("Usage: listen [OPTIONS]... [INT]...")
+            return 0
+    else:
+        shell = XSH.shell.shell
+        query = shell.kernel_interface.listen()
+        if query:
+            print(query)
+            answer = shell.kernel_interface.session_assistant(query)
+            if answer:
+                # shell.log_answer(Markdown(answer))
+                print(answer)
+            else:
+                # shell.log_error(Markdown("Assistant failed to reply."))
+                print("Assistant failed to reply.")
+        else:
+            # shell.log_error(Markdown(f"# Nothing heard\nTranscript: '{query}'"))
+            print(f"Nothing heard\nTranscript: '{query}'")
+    return 0
+
+def say_fn(args, stdin=None):
+    """say something"""
+    if args is None:
+        args = []
+    if args:
+        if args[0] == "-h" or args[0] == "--help":
+            print("Usage: say [OPTIONS]... [STRING]...")
+            print("Say something.")
+            return 0
+        else:
+            print(" ".join(args))
+            return 0
+    else:
+        print("Usage: say [OPTIONS]... [STRING]...")
+        return 1

@@ -39,6 +39,7 @@ from rich.markdown import Markdown
 from assistant.ptk_shell import shell
 from assistant.version import print_version
 from assistant.codecache import run_script_with_cache, run_code_with_cache
+from assistant import builtin_cmds
 # from assistant.history import XonshJsonHistory
 
 # from datetime import date
@@ -320,6 +321,7 @@ def start_services(shell_kwargs, args, pre_env=None):
     if pre_env is None:
         pre_env = {}
     # create execer, which loads builtins
+    # TODO: use AssistantExecer to load custom builtin commands
     ctx = shell_kwargs.get("ctx", {})
     debug = to_bool_or_int(os.getenv("XONSH_DEBUG", "0"))
     events.on_timingprobe.fire(name="pre_execer_init")
@@ -338,21 +340,20 @@ def start_services(shell_kwargs, args, pre_env=None):
     for k, v in pre_env.items():
         env[k] = v
 
-    #_autoload_xontribs(env)
-    #_load_rc_files(shell_kwargs, args, env, execer, ctx)
+    if not env.get("DEBUG", False):
+        _autoload_xontribs(env)
+        _load_rc_files(shell_kwargs, args, env, execer, ctx)
     # create shell
     XSH.shell = Shell(execer=execer, **shell_kwargs)
     ctx["__name__"] = "__main__"
-    return env
 
-def update_env(env):
     env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
     env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
     env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
-    env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
-    env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
-    env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
-    env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
+    # env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
+    # env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
+    # env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
+    # env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
     # env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
     # env['XONSH_CAPTURE_ALWAYS'] = True
     # env['XONSH_STORE_STDOUT'] = True
@@ -366,7 +367,7 @@ def update_env(env):
     env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
     env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
     env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
-    env['XONSH_COLOR_STYLE'] = 'github-dark'
+    # env['XONSH_COLOR_STYLE'] = 'github-dark'
     
     return env
 
@@ -420,7 +421,6 @@ def premain(argv=None):
     env["XONSH_INTERACTIVE"] = args.force_interactive or (
         args.mode == XonshMode.interactive
     )
-    env = update_env(env)
     return args
 
 def main(argv=None):
@@ -428,6 +428,16 @@ def main(argv=None):
     XSH.shell.shell = shell.AssistantShell(execer=XSH.execer, ctx=XSH.ctx)
     sys.exit(main_assistant(args))
 
+def _set_aliases(aliases: dict) -> dict:
+    """Sets the aliases for the current session."""
+    aliases['assistant'] = builtin_cmds.assistant_fn
+    aliases['listen'] = builtin_cmds.listen_fn
+    aliases['say'] = builtin_cmds.say_fn
+    
+    for alias in aliases:
+        XSH.aliases[alias] = aliases[alias]
+    return aliases or {}
+    
 
 def main_assistant(args):
     """Main entry point for assistant; replaces xonsh.main.main_xonsh"""
@@ -442,7 +452,9 @@ def main_assistant(args):
     env = XSH.env
     shell = XSH.shell
     history = XSH.history
-
+    aliases = _set_aliases(XSH.aliases)
+    
+    
     exit_code = 0
 
     if args.version:

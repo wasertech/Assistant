@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.markdown import Markdown
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
+from prompt_toolkit.shortcuts import clear
 from xonsh.events import events
 from xonsh.jobs import jobs
 from xonsh.ptk_shell.shell import PromptToolkitShell
@@ -22,6 +23,8 @@ from assistant.execer import AssistantExecer
 from assistant import codecache
 from assistant.procs.specs import AssistantSubprocSpec
 from assistant.procs.pipelines import AssistantCommandPipeline
+from assistant.nlp.exit import exit_please
+from assistant.nlp.clear import clear_please
 
 class AssistantShell(PromptToolkitShell):
     console = Console()
@@ -123,6 +126,11 @@ class AssistantShell(PromptToolkitShell):
             self.set_last_seen()
             return True
 
+    def is_line_which_builtin(self, line) -> bool:
+        llss = line.lower().strip().split( )
+        builtin_names = ['assistant', 'listen', 'say', 'which', 'pwd', 'exit', 'clear']
+        return True if llss[0] == "which" and llss[1] in builtin_names else False
+
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
@@ -133,6 +141,12 @@ class AssistantShell(PromptToolkitShell):
                 line = self.singleline(auto_suggest=auto_suggest)
                 if not line:
                     self.emptyline()
+                elif line.lower() in exit_please:
+                    XSH.exit = True
+                elif line.lower() in clear_please:
+                    clear()
+                elif self.is_line_which_builtin(line):
+                    self.log_response(Markdown(f"Using builtin function."))
                 else:
                     raw_line = line
                     line = self.precmd(line)
