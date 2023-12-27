@@ -112,7 +112,14 @@ class AssistantShell(PromptToolkitShell):
                     else:
                         self.log_error(Markdown(f"""{tee_out.strip()}"""))
                 else:
-                    self.log_error(Markdown(f"""{tee_out.strip()}"""))
+                    if self.kernel_interface.is_nlp_server_up():
+                        # Assistant: LM is up
+                        tee_out = self.kernel_interface.assistant(raw_line.strip())
+                        if tee_out != "":
+                            hist.last_cmd_rtn = 0
+                            self.log_response(Markdown(tee_out.strip()))
+                    else:
+                        self.log_error(Markdown(f"""{tee_out.strip()}"""))
             self._append_history(
                 inp=src,
                 ts=[ts0, ts1],

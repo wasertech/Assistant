@@ -82,27 +82,42 @@ def listen_fn(args, stdin=None):
         args = []
     if args:
         if args[0] == "-h" or args[0] == "--help":
-            print("Usage: listen [OPTIONS]... [INT]...")
-            print("Listen for one sentence by default.")
-            print("You can type listen to listen for one sentence.")
-            print("To listen continuously, type listen start (or stop to stop).")
-            print("You can also specify the number of sentences to listen for.")
+            print("# Help for the `listen` command")
+            print("""```text
+Usage: `listen [OPTIONS]... [INT]...`
+Listen for one sentence by default.
+You can type listen to listen for one sentence.
+To listen continuously, type `listen start` (or `stop` to stop).
+You can also specify the number of sentences to listen for.
+```
+""")
             return 0
         
         if not XSH.shell.shell.kernel_interface.is_asr:
-            print("To speak with Assistant, you need to install the listen module.")
+            print("# Module Not Found Error")
+            print("To speak with Assistant, you need to install the listen module.\n")
             print("Run the following command:\n```shell\npip install -r stt-listen\n```")
             return 0
         
         if not XSH.shell.shell.kernel_interface.listen_interface.is_asr_server_up():
-            print("ASR Server is not up.")
+            print("# Connection Error")
+            print("""Could not reach the Automatic Speech Recognition Server.
+                  
+Please make sure it is up and running and that it is listening on the right port on localhost.
+    
+To start the server, run the following command (outside of Assistant in a separate process):
+
+```shell
+uvicorn listen.Wav2Vec.as_service:app --port 5063
+```
+""")
             return 0
         
         try:
             if args[0] == "start":
                 XSH.shell.shell.start_listening()
                 print("# You can speak now")
-                print("Type 'listen stop' to stop.")
+                print("Type `listen stop` to stop.")
                 return 0
             elif args[0] == "stop":
                 XSH.shell.shell.stop_listening()
@@ -113,22 +128,33 @@ def listen_fn(args, stdin=None):
                 print(f"Listening for {n} sentences...")
                 return 0
         except ValueError:
-            print("Usage: listen [OPTIONS]... [INT]...")
+            print("Usage: `listen [OPTIONS]... [INT]...`")
             return 0
     else:
         shell = XSH.shell.shell
         if not shell.kernel_interface.is_asr:
-            print("To speak with Assistant, you need to install the listen module.")
+            print("# Module Not Found Error")
+            print("To speak with Assistant, you need to install the listen module.\n")
             print("Run the following command:\n```shell\npip install -r stt-listen\n```")
             return 0
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
-            print("ASR Server is not up.")
+            print("# Connection Error")
+            print("""Could not reach the Automatic Speech Recognition Server.
+                  
+Please make sure it is up and running and that it is listening on the right port on localhost.
+    
+To start the server, run the following command (outside of Assistant in a separate process):
+
+```shell
+uvicorn listen.Wav2Vec.as_service:app --port 5063
+```
+""")
             return 0
         shell.kernel_interface.spinner.text = "Listening..."
         shell.kernel_interface.spinner.start()
         query = shell.kernel_interface.listen_interface.listen()
         shell.kernel_interface.spinner.stop()
-        shell.kernel_interface.spinner.info(f"Stopped listening.")
+        shell.kernel_interface.spinner.info("Stopped listening.")
         if query:
             shell.log_query(Markdown(f"> {query}"))
             answer = shell.kernel_interface.session_assistant(query)
@@ -140,7 +166,7 @@ def listen_fn(args, stdin=None):
                 print("Assistant failed to reply.")
         else:
             # shell.log_error(Markdown(f"# Nothing heard\nTranscript: '{query}'"))
-            print(f"Nothing heard\nTranscript: '{query}'")
+            print(f"# Nothing heard\nTranscript: '{query}'")
     return 0
 
 def say_fn(args, stdin=None):
@@ -149,8 +175,12 @@ def say_fn(args, stdin=None):
         args = []
     if args:
         if args[0] == "-h" or args[0] == "--help":
-            print("Usage: say [OPTIONS]... [STRING]...")
-            print("Say something.")
+            print("# Help for the `say` command")
+            print("""```text
+Usage: `say [OPTIONS]... [STRING]...`
+Say something.
+```
+""")
             return 0
         else:
             XSH.shell.shell.say(" ".join(args))
