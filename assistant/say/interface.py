@@ -10,4 +10,7 @@ class SayInterface:
     def say(self, text: str | list[str]):
         if isinstance(text, str):
             text = text.split("\n")
-        self.engine.say(text)
+        try:
+            self.engine.say(text)
+        except ConnectionRefusedError:
+            pass # No need to make a fuss about it

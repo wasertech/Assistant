@@ -143,4 +143,5 @@ class AssistantInterface:
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):
             sentence = sentence.split("\n")
-        self.say_interface.say(sentence)
+        if self.is_tts:
+            self.say_interface.say(sentence)

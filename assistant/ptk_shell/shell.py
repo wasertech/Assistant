@@ -121,12 +121,12 @@ class AssistantShell(PromptToolkitShell):
                 cwd=self.precwd,
             )
             self.accumulated_inputs += src
-            # if (
-            #     tee_out
-            #     and env.get("XONSH_APPEND_NEWLINE")
-            #     and not tee_out.endswith(os.linesep)
-            # ):
-            #     print(os.linesep, end="")
+            if (
+                tee_out
+                and env.get("XONSH_APPEND_NEWLINE")
+                and not tee_out.endswith(os.linesep)
+            ):
+                print(os.linesep, end="")
             tee.close()
             self._fix_cwd()
         if XSH.exit:  # pylint: disable=no-member
@@ -216,6 +216,7 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(response, style="bold white", justify="left")
     
     def say(self, response: str | list[str]):
+        is_tts = self.kernel_interface.is_tts
         if isinstance(response, str):
             response = response.split("\n")
         for sentence in response:

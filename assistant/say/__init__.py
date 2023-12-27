@@ -1,6 +1,9 @@
 import json
 import websockets
 import asyncio
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="pydub")
 
 from pydub import AudioSegment
 from pydub.playback import play
