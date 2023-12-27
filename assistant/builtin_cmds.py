@@ -108,9 +108,13 @@ def listen_fn(args, stdin=None):
             return 0
     else:
         shell = XSH.shell.shell
+        shell.kernel_interface.spinner.text = "Listening..."
+        shell.kernel_interface.spinner.start()
         query = shell.kernel_interface.listen_interface.listen()
+        shell.kernel_interface.spinner.stop()
+        shell.kernel_interface.spinner.info(f"Stopped listening.")
         if query:
-            shell.log_query(query)
+            shell.log_query(Markdown(f"> {query}"))
             answer = shell.kernel_interface.session_assistant(query)
             if answer:
                 # shell.log_answer(Markdown(answer))

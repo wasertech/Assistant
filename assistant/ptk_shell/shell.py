@@ -210,7 +210,7 @@ class AssistantShell(PromptToolkitShell):
             f.write(subprocess.check_output(["date"]).decode("utf-8").strip())
     
     def log_query(self, query):
-        self.console.print(query, style="italic blue", justify="right")
+        self.console.print(query, style="italic blue", justify="left")
 
     def log_response(self, response):
         self.console.print(response, style="bold white", justify="left")
