@@ -89,6 +89,15 @@ def listen_fn(args, stdin=None):
             print("You can also specify the number of sentences to listen for.")
             return 0
         
+        if not XSH.shell.shell.kernel_interface.is_asr:
+            print("To speak with Assistant, you need to install the listen module.")
+            print("Run the following command:\n```shell\npip install -r stt-listen\n```")
+            return 0
+        
+        if not XSH.shell.shell.kernel_interface.listen_interface.is_asr_server_up():
+            print("ASR Server is not up.")
+            return 0
+        
         try:
             if args[0] == "start":
                 XSH.shell.shell.start_listening()
@@ -108,6 +117,13 @@ def listen_fn(args, stdin=None):
             return 0
     else:
         shell = XSH.shell.shell
+        if not shell.kernel_interface.is_asr:
+            print("To speak with Assistant, you need to install the listen module.")
+            print("Run the following command:\n```shell\npip install -r stt-listen\n```")
+            return 0
+        if not shell.kernel_interface.listen_interface.is_asr_server_up():
+            print("ASR Server is not up.")
+            return 0
         shell.kernel_interface.spinner.text = "Listening..."
         shell.kernel_interface.spinner.start()
         query = shell.kernel_interface.listen_interface.listen()
