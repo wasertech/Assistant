@@ -91,10 +91,13 @@ def listen_fn(args, stdin=None):
         
         try:
             if args[0] == "start":
-                print("Listening continuously...")
+                XSH.shell.shell.start_listening()
+                print("# You can speak now")
+                print("Type 'listen stop' to stop.")
                 return 0
             elif args[0] == "stop":
-                print("Stopped listening.")
+                XSH.shell.shell.stop_listening()
+                print("# Stopped listening")
                 return 0
             else:
                 n = int(args[0])
@@ -105,7 +108,7 @@ def listen_fn(args, stdin=None):
             return 0
     else:
         shell = XSH.shell.shell
-        query = shell.kernel_interface.listen()
+        query = shell.kernel_interface.listen_interface.listen()
         if query:
             shell.log_query(query)
             answer = shell.kernel_interface.session_assistant(query)

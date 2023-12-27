@@ -27,8 +27,10 @@ def exit_shell(salutation: str,
             if hasattr(XSH.shell.shell.kernel_interface, "spinner"):
                 XSH.shell.shell.kernel_interface.spinner.info(f"Exiting shell...")
                 XSH.shell.shell.kernel_interface.spinner.stop()
+                if XSH.shell.shell.is_listening:
+                    XSH.shell.shell.stop_listening()
         if tool_input and tool_input != "None" and salutation and salutation != "None" and salutation.lower().strip() != "exiting shell...":
-            XSH.shell.shell.log_response(Markdown(salutation))
+            XSH.shell.shell.say(salutation)
     except Exception:
         # print(f"Exiting shell...")
         if salutation and salutation != "None" and salutation.lower().strip() != "exiting shell...":

@@ -2,6 +2,7 @@ import os, sys
 import time
 import xonsh.tools as xt
 import subprocess
+import threading
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
@@ -33,10 +34,14 @@ class AssistantShell(PromptToolkitShell):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         callbacks = []
-        is_debug = bool(XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False))
-        if is_debug:
+        self.is_listening = False
+        self.is_debug = bool(XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False))
+        if self.is_debug:
             callbacks.append(InputOutputAsyncCallbackHandler())
-        self.kernel_interface = AssistantInterface(verbose=is_debug, callbacks=callbacks)
+        self.kernel_interface = AssistantInterface(verbose=self.is_debug, callbacks=callbacks)
+        if self.kernel_interface.is_asr:
+            self.asr_stop_event = threading.Event()
+            self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
         self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
         self.execer = AssistantExecer()
         self.subproc_spec_cls = AssistantSubprocSpec
@@ -104,6 +109,10 @@ class AssistantShell(PromptToolkitShell):
                         if tee_out != "":
                             hist.last_cmd_rtn = 0
                             self.log_response(Markdown(tee_out.strip()))
+                    else:
+                        self.log_error(Markdown(f"""{tee_out.strip()}"""))
+                else:
+                    self.log_error(Markdown(f"""{tee_out.strip()}"""))
             self._append_history(
                 inp=src,
                 ts=[ts0, ts1],
@@ -122,6 +131,8 @@ class AssistantShell(PromptToolkitShell):
             self._fix_cwd()
         if XSH.exit:  # pylint: disable=no-member
             self.set_last_seen()
+            if self.kernel_interface.is_asr and self.is_listening:
+                self.stop_listening()
             return True
 
     def is_line_which_builtin(self, line) -> bool:
@@ -132,7 +143,7 @@ class AssistantShell(PromptToolkitShell):
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
-            self.log_response(Markdown(intro))
+            # self.log_response(Markdown(intro))
             self.say(intro)
         auto_suggest = AutoSuggestFromHistory()
         while not XSH.exit:
@@ -230,3 +241,54 @@ class AssistantShell(PromptToolkitShell):
         # Handle other exceptions as needed using your logic.
         self.log_error(Markdown(f"# Exception\nYou said '{raw_line}' but assistant raised {error}.\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."))
 
+    def listen(self, stop_event):
+        while not stop_event.is_set():
+            if self.kernel_interface.listen_interface.is_asr_server_up():
+                self.kernel_interface.spinner.info("Listening...")
+                
+                # It will take time to get the query
+                query = self.kernel_interface.listen_interface.listen()
+                # Therefor we shall assert stop_event isn't set to proceed
+                self.kernel_interface.spinner.info("Stopped listening.")
+                if stop_event.is_set():
+                    break
+                if query:
+                    self.log_query(query)
+                    answer = self.kernel_interface.assistant(query)
+                    if answer:
+                        self.say(answer)
+                    else:
+                        self.log_error(Markdown("Assistant failed to reply."))
+                else:
+                    self.log_error(Markdown("Nothing heard."))
+            else:
+                self.log_error(Markdown("ASR Server is not up."))
+            if stop_event.is_set():
+                break
+    
+    def start_listening(self):
+        """Start listening for user input.
+        
+        Returns:
+        bool: True if the listen server is up, False otherwise.
+        """
+        if not self.kernel_interface.is_asr:
+            self.log_error(Markdown("#Connection Error\nCould not reach the ASR Server."))
+            return False
+        self.kernel_interface.spinner.info("Listening continuously...")
+        self.bg_listen_thread.daemon = True
+        self.bg_listen_thread.start()
+        self.is_listening = True
+        return self.is_listening
+    
+    def stop_listening(self):
+        self.asr_stop_event.set()
+        self.is_listening = False
+        try:
+            self.bg_listen_thread.join(1)
+            self.asr_stop_event = threading.Event()
+            self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
+        except Exception:
+            pass
+        self.kernel_interface.spinner.info("Stopped listening.")
+        return self.is_listening

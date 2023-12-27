@@ -139,19 +139,6 @@ class AssistantInterface:
             self.assistant(prompt_into)
             or get_random_sorry_sentence()
         )
-
-    def listen(self):
-        if not self.is_asr:
-            print("ASR Server is not up.")
-            return None
-        self.spinner.text = "Listening...\n"
-        self.spinner.start()
-        query = self.listen_interface.listen()
-        self.spinner.stop()
-        if query:
-            return query
-        else:
-            return None
     
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):
