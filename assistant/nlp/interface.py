@@ -103,6 +103,7 @@ class AssistantInterface:
             self.say_interface = None
             return is_say_interface
         self.say_interface = SayInterface()
+        return is_say_interface
 
     def is_nlp_server_up(self):
         try:

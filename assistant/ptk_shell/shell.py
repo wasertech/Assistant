@@ -35,6 +35,7 @@ class AssistantShell(PromptToolkitShell):
         super().__init__(**kwargs)
         callbacks = []
         self.is_listening = False
+        self.is_speaking = False
         self.is_debug = bool(XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False))
         if self.is_debug:
             callbacks.append(InputOutputAsyncCallbackHandler())
@@ -42,6 +43,10 @@ class AssistantShell(PromptToolkitShell):
         if self.kernel_interface.is_asr:
             self.asr_stop_event = threading.Event()
             self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
+        if self.kernel_interface.is_tts:
+            self.tts_stop_event = threading.Event()
+            self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
+        self.last_seen = None
         self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
         self.execer = AssistantExecer()
         self.subproc_spec_cls = AssistantSubprocSpec
@@ -222,13 +227,41 @@ class AssistantShell(PromptToolkitShell):
     def log_response(self, response):
         self.console.print(response, style="bold white", justify="left")
     
-    def say(self, response: str | list[str]):
+    def speak(self, sentence: str | list[str], stop_event: threading.Event):
         is_tts = self.kernel_interface.is_tts
+        if isinstance(sentence, str):
+            sentence = sentence.split("\n")
+        
+        for sentence in sentence:
+            self.log_response(Markdown(sentence))
+            if is_tts and not stop_event.is_set():
+                # self.kernel_interface.spinner.info("Speaking...")
+                self.is_speaking = True
+                self.kernel_interface.say(sentence)
+                self.is_speaking = False
+                # self.kernel_interface.spinner.info("Stopped speaking.")
+    
+    def say(self, response: str | list[str]):
         if isinstance(response, str):
             response = response.split("\n")
-        for sentence in response:
-            self.log_response(Markdown(sentence))
-            self.kernel_interface.say(sentence)
+        if not self.kernel_interface.is_tts:
+            self.log_response(Markdown(" ".join(response)))
+            return
+        self.bg_speak_thread.daemon = True
+        self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"sentence": response, "stop_event": self.tts_stop_event})
+        self.bg_speak_thread.start()
+    
+    def stop_speaking(self):
+        self.tts_stop_event.set()
+        self.is_speaking = False
+        try:
+            self.bg_speak_thread.join(1)
+            self.tts_stop_event = threading.Event()
+            self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
+        except Exception:
+            pass
+        # self.kernel_interface.spinner.info("Stopped speaking.")
+        return self.is_speaking
     
     def log_error(self, error):
         self.error_console.print(error, style="bold red", justify="left")

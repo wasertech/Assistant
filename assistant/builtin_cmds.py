@@ -179,8 +179,16 @@ def say_fn(args, stdin=None):
             print("""```text
 Usage: `say [OPTIONS]... [STRING]...`
 Say something.
+
+Options:
+
+stop: stop speaking
 ```
 """)
+            return 0
+        elif args[0] == "stop":
+            XSH.shell.shell.stop_speaking()
+            print("stop")
             return 0
         else:
             XSH.shell.shell.say(" ".join(args))
