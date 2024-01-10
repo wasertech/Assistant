@@ -1,13 +1,19 @@
 <!-- ![Banner for Assistant](/assets/main-banner.png) -->
-<p align="center">
-    <img src="https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d" alt="Copilot" style="display: block; margin: 0 auto; border-radius: 50%; width: 200px; height: 200px;">
+<!-- <p align="center">
+  <img src="https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d" alt="Copilot">{center}
 </p>
 <br>
 <h1 align="center">Assistant</h1>
 
 <p align="center"><i>Your very own Assistant. Because you deserve it.</i></p>
+ -->
+
 
 <div align="center">
+
+  ![assistant](https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d)
+
+  # Assistant
 
   [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
   <!-- [![coverage report](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/coverage.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main) -->
