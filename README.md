@@ -140,7 +140,7 @@ python -m assistant.as_service & # Assistance is a service #
 sleep 60 && # wait for the models to load #
 # Assistant is up now #
 # The rest is optional #
-python -m listen.STT.as_service &
+python -m listen.Wav2Vec.as_service &
 # let assistant listen when you speak #    
 python -m assistant.listen
 ```
