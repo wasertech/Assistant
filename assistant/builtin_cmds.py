@@ -182,7 +182,7 @@ Say something.
 
 Options:
 
-stop: stop speaking
+`stop`: stop speaking
 ```
 """)
             return 0
@@ -194,5 +194,5 @@ stop: stop speaking
             XSH.shell.shell.say(" ".join(args))
             return 0
     else:
-        print("Usage: say [OPTIONS]... [STRING]...")
+        print("Usage: `say [OPTIONS]... [STRING]...`")
         return 1
