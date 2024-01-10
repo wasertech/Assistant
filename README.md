@@ -140,6 +140,8 @@ python -m assistant.as_service & # Assistance is a service #
 sleep 60 && # wait for the models to load #
 # Assistant is up now #
 # The rest is optional #
+# let assistant speak when it has something to say #
+say && sleep 10 &
 python -m listen.Wav2Vec.as_service &
 # let assistant listen when you speak #    
 python -m assistant.listen
