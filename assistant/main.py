@@ -1,4 +1,7 @@
-#! /usr/bin/env python3.8
+#! /usr/bin/env python3
+
+import warnings
+warnings.filterwarnings("ignore", message="No relevant docs were retrieved using the relevance score threshold 0.85")
 
 import os
 import sys
@@ -9,7 +12,6 @@ import builtins
 import signal
 # import traceback
 # import asyncio
-
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
@@ -368,6 +370,9 @@ def start_services(shell_kwargs, args, pre_env=None):
     env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
     env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
     # env['XONSH_COLOR_STYLE'] = 'github-dark'
+    
+    # ChromaDB
+    env['ANONYMIZED_TELEMETRY'] = env.get('ANONYMIZED_TELEMETRY', False)
     
     return env
 

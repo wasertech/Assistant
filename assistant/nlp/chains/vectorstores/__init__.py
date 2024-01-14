@@ -1,7 +1,8 @@
 import subprocess
 import pickle
 from pathlib import Path
-from langchain.vectorstores import Chroma
+# from langchain.vectorstores import Chroma
+from langchain_community.vectorstores import Chroma
 
 from assistant.nlp.chains.data_loaders import SitemapLoader
 from assistant.nlp.chains.data_splitter import RecursiveCharacterTextSplitter

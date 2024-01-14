@@ -4,7 +4,9 @@ from langchain.docstore.document import Document
 from langchain.schema.vectorstore import VectorStoreRetriever
 
 # from langchain.pydantic_v1 import Field
-from langchain.vectorstores import Chroma
+# from langchain.vectorstores import Chroma
+from langchain_community.vectorstores import Chroma
+
 
 from assistant.utils import say
 

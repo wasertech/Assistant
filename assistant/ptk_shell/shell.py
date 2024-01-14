@@ -113,16 +113,18 @@ class AssistantShell(PromptToolkitShell):
                         tee_out = self.kernel_interface.assistant(raw_line.strip())
                         if tee_out != "":
                             hist.last_cmd_rtn = 0
-                            self.log_response(Markdown(tee_out.strip()))
+                            # self.log_response(Markdown(tee_out.strip()))
+                            self.say(tee_out.strip())
                     else:
                         self.log_error(Markdown(f"""{tee_out.strip()}"""))
                 else:
                     if self.kernel_interface.is_nlp_server_up():
                         # Assistant: LM is up
                         tee_out = self.kernel_interface.assistant(raw_line.strip())
-                        if tee_out != "":
+                        if tee_out and tee_out != "":
                             hist.last_cmd_rtn = 0
                             self.log_response(Markdown(tee_out.strip()))
+                            self.say(tee_out.strip())
                     else:
                         self.log_error(Markdown(f"""{tee_out.strip()}"""))
             self._append_history(
@@ -247,9 +249,10 @@ class AssistantShell(PromptToolkitShell):
         if not self.kernel_interface.is_tts:
             self.log_response(Markdown(" ".join(response)))
             return
-        self.bg_speak_thread.daemon = True
+        # self.bg_speak_thread.daemon = True
         self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"sentence": response, "stop_event": self.tts_stop_event})
         self.bg_speak_thread.start()
+        self.bg_speak_thread.join()
     
     def stop_speaking(self):
         self.tts_stop_event.set()
@@ -317,6 +320,12 @@ class AssistantShell(PromptToolkitShell):
             self.log_error(Markdown("#Connection Error\nCould not reach the ASR Server."))
             return False
         self.kernel_interface.spinner.info("Listening continuously...")
+        try:
+            self.bg_listen_thread.join(1)
+        except Exception:
+            pass
+        self.asr_stop_event = threading.Event()
+        self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
         self.bg_listen_thread.daemon = True
         self.bg_listen_thread.start()
         self.is_listening = True
@@ -324,12 +333,12 @@ class AssistantShell(PromptToolkitShell):
     
     def stop_listening(self):
         self.asr_stop_event.set()
-        self.is_listening = False
         try:
             self.bg_listen_thread.join(1)
             self.asr_stop_event = threading.Event()
             self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
         except Exception:
             pass
+        self.is_listening = False
         self.kernel_interface.spinner.info("Stopped listening.")
         return self.is_listening

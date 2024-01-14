@@ -1,6 +1,7 @@
 import warnings
 from langchain.tools import Tool, BaseTool
-from langchain.utilities import WikipediaAPIWrapper
+# from langchain.utilities import WikipediaAPIWrapper
+from langchain_community.utilities import WikipediaAPIWrapper
 
 from xonsh.built_ins import XSH
 from rich.markdown import Markdown

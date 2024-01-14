@@ -1,4 +1,5 @@
-from langchain.tools import Tool, BaseTool, DuckDuckGoSearchRun
+from langchain.tools import Tool, BaseTool #, DuckDuckGoSearchRun
+from langchain_community.tools import DuckDuckGoSearchRun
 
 from xonsh.built_ins import XSH
 from rich.markdown import Markdown

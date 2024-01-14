@@ -6,8 +6,8 @@ import subprocess
 
 G = 1000
 
-model_id = "TheBloke/dolphin-2.1-mistral-7B-AWQ"
-tokenizer_id = "TheBloke/dolphin-2.1-mistral-7B-AWQ"
+model_id = "wasertech/assistant-dolphin-2.2.1-mistral-7b-e1-awq"
+tokenizer_id = "wasertech/assistant-dolphin-2.2.1-mistral-7b-e1-awq"
 
 mount_from = "~/.cache/huggingface/"
 
