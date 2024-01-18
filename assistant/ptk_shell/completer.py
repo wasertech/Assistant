@@ -66,20 +66,22 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
         return self.send_request(query, host, port, n=n)
 
     def get_completions(self, document, complete_event):
-        text_before_cursor = document.text_before_cursor
-        word_before_cursor = document.get_word_before_cursor()
-        preds = list(
-			set(
-				[
-					pred.split()[0] if pred.split() else pred
-					for pred in self.predict_next_words(text_before_cursor)
-				]
-			)
-		)
-        for pred in preds:
-            word = word_before_cursor + pred
-            yield Completion(word, start_position=-len(word_before_cursor), display_meta="🔮")
-
+        try:
+            text_before_cursor = document.text_before_cursor
+            word_before_cursor = document.get_word_before_cursor()
+            preds = list(
+                set(
+                    [
+                        pred.split()[0] if pred.split() else pred
+                        for pred in self.predict_next_words(text_before_cursor)
+                    ]
+                )
+            )
+            for pred in preds:
+                word = word_before_cursor + pred
+                yield Completion(word, start_position=-len(word_before_cursor), display_meta="🔮")
+        except Exception:
+            pass
 
 if __name__ == "__main__":
     from prompt_toolkit import PromptSession

@@ -47,7 +47,8 @@ class AssistantShell(PromptToolkitShell):
             self.tts_stop_event = threading.Event()
             self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
         self.last_seen = None
-        self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
+        # self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()]) # TODO: fix https://github.com/xonsh/xonsh//issues/4986
+        self.pt_completer = None
         self.execer = AssistantExecer()
         self.subproc_spec_cls = AssistantSubprocSpec
         jobs.pipeline_class = AssistantCommandPipeline
