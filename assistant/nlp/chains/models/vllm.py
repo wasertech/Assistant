@@ -143,8 +143,8 @@ class vLLM(LLM):
             for stream_resp in self.get_streaming_response(response):
                 if run_manager:
                     for i, line in enumerate(stream_resp):
-                        last_token = line.replace(last_line, "")
-                        last_line = line
+                        last_token = line #.replace(last_line, "")
+                        last_line += line
                         await run_manager.on_llm_new_token(
                                 last_token,
                                 verbose=self.verbose,

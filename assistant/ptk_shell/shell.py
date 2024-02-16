@@ -248,12 +248,23 @@ class AssistantShell(PromptToolkitShell):
         if isinstance(response, str):
             response = response.split("\n")
         if not self.kernel_interface.is_tts:
-            self.log_response(Markdown(" ".join(response)))
+            self.log_response(Markdown("\n".join(response)))
             return
         # self.bg_speak_thread.daemon = True
-        self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"sentence": response, "stop_event": self.tts_stop_event})
-        self.bg_speak_thread.start()
-        self.bg_speak_thread.join()
+        # self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"sentence": response, "stop_event": self.tts_stop_event})
+        # self.bg_speak_thread.start()
+        # self.bg_speak_thread.join()
+        is_tts = self.kernel_interface.is_tts
+        
+        for sentence in response:
+            self.log_response(Markdown(sentence))
+            if is_tts:
+                # self.kernel_interface.spinner.info("Speaking...")
+                self.is_speaking = True
+                self.kernel_interface.say(sentence)
+                self.is_speaking = False
+                # self.kernel_interface.spinner.info("Stopped speaking.")
+        
     
     def stop_speaking(self):
         self.tts_stop_event.set()
@@ -290,7 +301,6 @@ class AssistantShell(PromptToolkitShell):
         while not stop_event.is_set():
             if self.kernel_interface.listen_interface.is_asr_server_up():
                 self.kernel_interface.spinner.info("Listening...")
-                
                 # It will take time to get the query
                 query = self.kernel_interface.listen_interface.listen()
                 # Therefor we shall assert stop_event isn't set to proceed
@@ -321,15 +331,44 @@ class AssistantShell(PromptToolkitShell):
             self.log_error(Markdown("#Connection Error\nCould not reach the ASR Server."))
             return False
         self.kernel_interface.spinner.info("Listening continuously...")
+        # try:
+        #     self.bg_listen_thread.join(1)
+        # except Exception:
+        #     pass
+        # self.asr_stop_event = threading.Event()
+        # self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
+        # self.bg_listen_thread.daemon = True
+        # self.bg_listen_thread.start()
+        should_exit = False
         try:
-            self.bg_listen_thread.join(1)
-        except Exception:
-            pass
-        self.asr_stop_event = threading.Event()
-        self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
-        self.bg_listen_thread.daemon = True
-        self.bg_listen_thread.start()
-        self.is_listening = True
+            while not should_exit:
+                self.is_listening = True
+                self.kernel_interface.spinner.info("Listening...")
+                query = self.kernel_interface.listen_interface.listen()
+                self.is_listening = False
+                self.kernel_interface.spinner.info("Stopped listening.")
+                if query and len(query.split()) > 1:
+                    self.log_query(query)
+                    time.sleep(0.1) # just to make sure the query is logged before the spinner starts
+                    answer = self.kernel_interface.assistant(query)
+                    if answer:
+                        self.say(answer)
+                    else:
+                        self.log_error(Markdown("Assistant failed to reply."))
+                else:
+                    self.log_error(Markdown("Nothing heard."))
+        except (KeyboardInterrupt, EOFError) as end:
+            should_exit = True
+            self.log_error(Markdown("Stopped listening."))
+            raise end
+        except Exception as e:
+            should_exit = True
+            self.log_error(Markdown("Assistant failed to reply."))
+            if XSH.env.get("DEBUG", True if os.environ.get("DEBUG", "False").lower() == "true" else False):
+                raise e
+        
+        self.is_listening = False
+        self.kernel_interface.spinner.info("Stopped listening.")
         return self.is_listening
     
     def stop_listening(self):

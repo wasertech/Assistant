@@ -85,10 +85,15 @@ class JsonOutputParser(AgentOutputParser):
                 )
         except JSONDecodeError as jsde:
             # LLM failed to respond a json parsable dict
+            if not _text.startswith("{"):
+                return AgentFinish(
+                    {"output": _text},
+                    f"JSONDecodeError: Could not parse output: {str(jsde)}\nLLM Response: {_text}",
+                )
             return AgentFinish(
-                {"output": _text},
-                f"JSONDecodeError: Could not parse output: {str(jsde)}\nLLM Response: {_text}",
-            )
+                    {"output": ""},
+                    f"JSONDecodeError: Could not parse output: {str(jsde)}\nLLM Response: {_text}",
+                )
 
     def handle_model_specifics(self, model_output: str) -> str:
         """

@@ -115,9 +115,13 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
         
         try:
             if args[0] == "start":
-                XSH.shell.shell.start_listening()
-                print("# You can speak now")
-                print("Type `listen stop` to stop.")
+                try:
+                    XSH.shell.shell.start_listening()
+                except (KeyboardInterrupt, EOFError):
+                    XSH.shell.shell.stop_listening()
+                    return 0
+                # print("# You can speak now")
+                # print("Type `listen stop` to stop.")
                 return 0
             elif args[0] == "stop":
                 XSH.shell.shell.stop_listening()
