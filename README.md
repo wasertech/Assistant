@@ -71,6 +71,12 @@ was executed successfully, and the result is 1235 words.
 Goodbye! I'm here to assist you whenever you need me. Have a great day!
 ```
 
+## Chat with Assistant on HuggingChat
+
+You can [talk with Assistant without installing anything on HugginChat](https://huggingface.co/chat/assistant/65d12ec9ed416988bb776ca3)!
+
+Tools are availible only localy.
+
 ## Requirements
 
 You need `python 3` with the following requirements:
