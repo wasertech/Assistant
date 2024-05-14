@@ -40,7 +40,8 @@ class ListenInterface:
         source.record()
         query = source.transcribe_until_silence()
         source.stop_record()
+        # source.stop_stream()
         # source.destroy()
-        source.vad_audio.destroy()
         source.vad_audio.pa.terminate()
+        source.vad_audio.destroy()
         return query

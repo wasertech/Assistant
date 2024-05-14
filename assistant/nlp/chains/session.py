@@ -62,7 +62,7 @@ class SessionAssistant:
         self.agent = AssistantSingleActionAgent(
             llm_chain=self.llm_chain,
             output_parser=self.output_parser,
-            stop=["<|im_stop|>", "<|im_start|>", "<|im_end|>", "<|endoftext|>", """<|im_stop|>"""],
+            stop=["<|im_end|>\n", "<|im_stop|>", "<|im_start|>", "<|im_end|>", "<|endoftext|>", """<|im_stop|>\n""", "\n}\n}\n\n"],
             allowed_tools=tool_names
         )
         self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=max_iterations, memory=self.memory)
@@ -109,6 +109,10 @@ class SessionAssistant:
         # output = output.replace("Use the following input to take an action:", "")
         # Add other pre-processing steps here
         #return output.strip("\n")
+        output = output.replace("""}
+}""", """}
+}<|im_stop|>""")
+        output = output.split("<|im_stop|>")[0]
         return output
     
     def __str__(self):

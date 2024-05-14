@@ -44,9 +44,9 @@ def get_buffer_string(
         else:
             raise ValueError(f"Got unsupported message type: {m}")
         if role == human_prefix:
-            user_message = f"<|im_start|>user\n{m.content}<|im_stop|>"
+            user_message = f"<|im_start|>user\n{m.content}<|im_end|>"
         elif role == ai_prefix:
-            assistant_message = f"<|im_start|>assistant\n{m.content}<|im_stop|>"
+            assistant_message = f"<|im_start|>assistant\n{m.content}<|im_end|>"
         #message = f"{role}: {m.content}"
         # if isinstance(m, AIMessage) and "function_call" in m.additional_kwargs:
         #     message += f"{m.additional_kwargs['function_call']}"

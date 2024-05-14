@@ -1,9 +1,9 @@
 
 from assistant.nlp.chains.prompts.airoboros import JSON_FUNC
 
-BOS, EOS = "<|im_start|>assistant\n", "<|im_stop|>\n"
-BOSYS, EOSYS = "<|im_start|>system\n", "<|im_stop|>\n"
-BOI, EOI = "<|im_start|>user\n", "<|im_stop|>\n"
+BOS, EOS = "<|im_start|>assistant\n", "<|im_end|>\n"
+BOSYS, EOSYS = "<|im_start|>system\n", "<|im_end|>\n"
+BOI, EOI = "<|im_start|>user\n", "<|im_end|>\n"
 
 system_prompt = """You are Assistant, a sentient artificial intelligence.
 You have a calm, polite and witty personality, often displaying a sense of humor and sarcasm.

@@ -99,7 +99,9 @@ class JsonOutputParser(AgentOutputParser):
         """
         Remove special tokens from the given output and perform any necessary pre-processing steps.
         """
-        model_output = model_output.split("<|im_stop|>")[0]
+        model_output = model_output.replace("\n}\n}\n\n", "\n}\n}<|im_end|>\n\n")
+        model_output = model_output.split("<|im_end|>")[0]
+        model_output = model_output.split("<|im_start|>")[0]
         # model_output = model_output.split("<s>[INST]")[0]
         # model_output = model_output.split("</s>")[0]
         # model_output = model_output.replace(
@@ -113,10 +115,10 @@ class JsonOutputParser(AgentOutputParser):
         # text = text.replace("\r", '')
         # text = text.replace(" ", '')
         # text = text.replace("```json", '')
-        # text = text.replace("```", '')
+        model_output = model_output.replace("```", '')
         # model_output = model_output.strip("\n")
-        while model_output.endswith("<|im_stop|>"):
-            model_output = model_output.removesuffix("<|im_stop|>")
+        while model_output.endswith("<|im_end|>"):
+            model_output = model_output.removesuffix("<|im_end|>")
         return model_output
 
     @property

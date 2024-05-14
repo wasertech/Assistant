@@ -23,7 +23,7 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
         n: int = 5,
         max_tokens: int = 3,
         stream: bool = False,
-        stop: List[str] | None = ["<|im_stop|>", "<|im_start|>", "<|im_end|>", "<|endoftext|>"],
+        stop: List[str] | None = ["<|im_end|>", "<|im_stop|>", "<|im_start|>", "<|endoftext|>"],
     ):
         try:
             headers = {"User-Agent": "completer"}

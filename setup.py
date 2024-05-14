@@ -36,7 +36,7 @@ required_packages = [
         'colorama',
         'rich',
         'halo',
-        'duckduckgo-search',
+        'duckduckgo_search==5.3.1b1',
         'wikipedia',
         'pexpect',
         'scipy',

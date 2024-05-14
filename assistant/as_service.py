@@ -105,7 +105,8 @@ def check_cuda_gpu():
             max_mem_id = ",".join(range(gpu_count - 1, 0))
             return max_mem_id
         elif gpu_count == 2:
-            return str(0) #str(1)
+            # return str(0)
+            return str(1)
         else:
             return str(gpu_count - 1)
 

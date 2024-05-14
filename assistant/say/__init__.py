@@ -43,15 +43,32 @@ class TTS:
             self.config = tts_utils.get_config_or_default()
         return tts_utils.is_allowed_to_speak(self.config)
 
+    def split_sentences(self, text: str, split_char="|"):
+        text = text.strip("\n")
+        text = text.replace(",", f",{split_char}")
+        text = text.replace(".", f".{split_char}")
+        text = text.replace("!", f"!{split_char}")
+        text = text.replace("?", f"?{split_char}")
+        text = text.replace(":", f":{split_char}")
+        text = text.replace(";", f";{split_char}")
+        text = text.replace("\n", f"{split_char}")
+        return text.split(split_char)
+    
     def say(self, text: list[str] | str):
         if isinstance(text, str):
-            text = text.split("\n")
+            text = text.split("\n")            
         if not self.is_allowed_to_speak:
-            print(f"{' '.join(text)}")
+            print('\n'.join(text))
             return
-        asyncio.run(tts(text, language="fr-fr" if I18N == "fr" else I18N.lower(), style_wav=f"{self.config['tts']['speaker_wav']}", save_output=False))
+        try:
+            for t in text:
+                asyncio.run(tts(self.split_sentences(t), language="fr-fr" if I18N == "fr" else I18N.lower(), style_wav=f"{self.config['tts']['speaker_wav']}", save_output=False))
+            # asyncio.run(tts(text, language="fr-fr" if I18N == "fr" else I18N.lower(), voice_name="freeman", preset='fast', save_output=False))
         # asyncio.run(self.asay(text))
         # asyncio.run(self.apronounce())
+        except Exception:
+            # print(e)
+            return
     
     def pronounce(self):
         asyncio.run(self.apronounce())
