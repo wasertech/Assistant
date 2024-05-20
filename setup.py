@@ -80,7 +80,7 @@ setuptools.setup(
     description=catchphrase,
     long_description=long_description,
     long_description_content_type='text/markdown',
-    python_requires='>=3.8,<3.12',
+    python_requires='>=3.8,<4',
     install_requires=required_packages,
     packages=packaged_modules,
     package_dir={'xontrib': 'xontrib'},
