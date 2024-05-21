@@ -1,3 +1,4 @@
+import sys
 import json
 import websockets
 import asyncio
@@ -15,10 +16,11 @@ try:
     from say.TTS.as_client import tts
     # from num2words import num2words
 except (ModuleNotFoundError, ImportError) as e:
-    print(e)
-    print("For Assistant to speak, you need to install the say module.")
-    print("Run the following command:\n```shell\npip install -r tts-say\n```")
-    sys.exit(1)
+    # print(e)
+    # print("For Assistant to speak, you need to install the say module.")
+    # print("Run the following command:\n```shell\npip install -r tts-say\n```")
+    # sys.exit(1)
+    raise e
 
 TTS_CONFIG = tts_utils.get_config_or_default()
 is_allowed_to_speak = tts_utils.is_allowed_to_speak(TTS_CONFIG)

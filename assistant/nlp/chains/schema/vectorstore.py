@@ -1,3 +1,5 @@
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 from pathlib import Path
 from typing import List
 from langchain.docstore.document import Document
@@ -59,7 +61,8 @@ class AGIRetriever(VectorStoreRetriever):
             List[Document]: A list of relevant documents.
         """
 
-        results = self.vectorstore.get_relevant_documents(query=query)
+        # results = self.vectorstore.get_relevant_documents(query=query)
+        results = self.vectorstore.invoke(query['input'])
         # return a set of unique guides
         r = {}
         for result in results:

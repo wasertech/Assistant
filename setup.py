@@ -18,6 +18,7 @@ required_packages = [
         'pydub',
         'pygments',
         'xonsh',
+        'prompt_toolkit>3.0.36',
         'attrs',
         'questionary',
 #        'nest-asyncio',

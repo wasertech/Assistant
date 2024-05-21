@@ -35,7 +35,7 @@ class SessionAssistant:
         self._initialize_prompt()
         self._initialize_output_parser()
         self._initialize_memory()
-        self._initialize_chain()
+        # self._initialize_chain()
         self._initialize_tools()
         self._initialize_agent()
           
@@ -51,19 +51,31 @@ class SessionAssistant:
     def _initialize_memory(self):
         self.memory = AssistantConversationBufferMemory(memory_key=self.memory_key, input_key="input", output_key="output", human_prefix="User", ai_prefix="Assistant")
 
-    def _initialize_chain(self):
-        self.llm_chain = LLMChain(llm=self.llm, prompt=self.prompt)
+    # def _initialize_chain(self):
+        # self.llm_chain =  self.prompt | self.llm
+        # self.llm_chain = LLMChain(llm=self.llm, prompt=self.prompt)
     
     def _initialize_tools(self):
         self.tools = get_all_tools()
+        # self.llm.bind_tools(self.tools)
 
     def _initialize_agent(self, max_iterations=20):
         tool_names = [tool.name for tool in self.tools]
-        self.agent = AssistantSingleActionAgent(
-            llm_chain=self.llm_chain,
-            output_parser=self.output_parser,
-            stop=["<|im_end|>\n", "<|im_stop|>", "<|im_start|>", "<|im_end|>", "<|endoftext|>", """<|im_stop|>\n""", "\n}\n}\n\n"],
-            allowed_tools=tool_names
+        # self.agent = AssistantSingleActionAgent(
+        #     llm_chain=self.llm_chain,
+        #     output_parser=self.output_parser,
+        #     stop=["<|im_end|>\n", "<|im_stop|>", "<|im_start|>", "<|im_end|>", "<|endoftext|>", """<|im_stop|>\n""", "\n}\n}\n\n"],
+        #     allowed_tools=tool_names
+        # )
+        self.agent = (
+            {
+                'input': lambda x: x['input'],
+                'intermediate_steps': lambda x: x['intermediate_steps'],
+                'chat_history': lambda x: x['chat_history'],
+            }
+            | self.prompt
+            | self.llm
+            | self.output_parser
         )
         self.agent_executor = AgentExecutor.from_agent_and_tools(agent=self.agent, tools=self.tools, verbose=self.verbose, max_iterations=max_iterations, memory=self.memory)
 

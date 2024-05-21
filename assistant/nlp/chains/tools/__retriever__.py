@@ -47,4 +47,5 @@ def get_relevant_docs_from_retriever(retriever, context):
     Returns:
         The relevant documents retrieved from the retriever.
     """
-    return retriever.get_relevant_documents(context)
+    # return retriever.get_relevant_documents(context)
+    return retriever.invoke(context)

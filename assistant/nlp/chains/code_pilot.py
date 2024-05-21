@@ -8,7 +8,7 @@
 from langchain.document_loaders import readthedocs
 from langchain.chains import ConversationalRetrievalChain
 from langchain.chains.chat_vector_db.prompts import (CONDENSE_QUESTION_PROMPT, QA_PROMPT)
-from langchain.chains.llm import LLMChain
+# from langchain.chains.llm import LLMChain
 from langchain.prompts import PromptTemplate
 #from langchain import OpenAI
 
@@ -63,9 +63,10 @@ class CodePilot:
         self.prompt = PromptTemplate(template=prompt_template, input_variables=["context", "query"])
 
     def _initialize_chain(self):
-        self.generator = LLMChain(
-            llm=self.llm, prompt=self.prompt
-        )
+        # self.generator = LLMChain(
+        #     llm=self.llm, prompt=self.prompt
+        # )
+        self.generator = self.prompt | self.llm
     
     def __call__(self, query):
         docs = self.vectorstore.similarity_search(query, k=4)

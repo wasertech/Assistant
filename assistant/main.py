@@ -457,7 +457,7 @@ def main_assistant(args):
     env = XSH.env
     shell = XSH.shell
     history = XSH.history
-    aliases = _set_aliases(XSH.aliases)
+    aliases = _set_aliases(XSH.aliases) # initialiazes assistant's aliases
     
     
     exit_code = 0

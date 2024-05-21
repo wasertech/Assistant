@@ -10,7 +10,7 @@ import subprocess
 from langchain.document_loaders import readthedocs
 from langchain.chains import ConversationalRetrievalChain
 from langchain.chains.chat_vector_db.prompts import (CONDENSE_QUESTION_PROMPT, QA_PROMPT)
-from langchain.chains.llm import LLMChain
+# from langchain.chains.llm import LLMChain
 from langchain.chains.question_answering import load_qa_chain
 from langchain.memory import ConversationBufferMemory
 
@@ -54,9 +54,10 @@ class DocExplainer:
         self.vectorstore = get_vectorstore_from_readthedocs(self.readthedocs_url, self.embeddings)
     
     def _initialize_chain(self):
-        self.question_generator = LLMChain(
-            llm=self.llm, prompt=CONDENSE_QUESTION_PROMPT, # callback_manager=manager
-        )
+        # self.question_generator = LLMChain(
+        #     llm=self.llm, prompt=CONDENSE_QUESTION_PROMPT, # callback_manager=manager
+        # )
+        self.question_generator = CONDENSE_QUESTION_PROMPT | self.llm
         self.doc_chain = load_qa_chain(
             self.llm, chain_type="stuff", prompt=QA_PROMPT, # callback_manager=manager
         )

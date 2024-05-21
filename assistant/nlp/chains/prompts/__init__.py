@@ -75,7 +75,8 @@ Use this information to comment it in context of the User input.
     def get_guide_from_query(self, query):
         """Get the guide from the query."""
         if self.retriever:
-            documents = self.retriever.get_relevant_documents(query=query)
+            # documents = self.retriever.get_relevant_documents(query=query)
+            documents = self.retriever.invoke({"input": query})
             if documents:
                 return documents[0].page_content
         return "No relevant guide for the query where found. Do what you can; with what you have."

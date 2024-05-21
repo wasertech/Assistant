@@ -70,8 +70,24 @@ Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
 def assistant_fn(args, stdin=None):
-    print("Yes?")
+    response = None
+    if args is None:
+        response = XSH.shell.shell.kernel_interface.assistant("Assistant?")
 
+    if args[0] == "-h" or args[0] == "--help" or args[0] == "help":
+        response = XSH.shell.shell.kernel_interface.assistant("assistant --help")
+    
+    if args[0] == "version" or args[0] == "--version":
+        response = XSH.shell.shell.kernel_interface.assistant("assistant --version")
+    
+    if response is None and args is not None:
+        response = XSH.shell.shell.kernel_interface.assistant("assistant " + " ".join(args))   
+    
+    if response:
+        print(response)
+    return 0
+
+    
 # @unthreadable
 def listen_fn(args, stdin=None):
     """Listen for assistant: listen only one sentence by default

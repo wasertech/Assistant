@@ -1,3 +1,6 @@
+# import warnings
+# warnings.filterwarnings("ignore", category=DeprecationWarning, module="prompt_toolkit.eventloop.utils", lineno=118)
+
 import os, sys
 import time
 import xonsh.tools as xt
