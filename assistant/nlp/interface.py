@@ -112,7 +112,7 @@ class AssistantInterface:
                 return True
             else:
                 raise Exception("NLP Server is not up.")
-        except (requests.ConnectionError, Exception) as e:
+        except (requests.ConnectionError, Exception):
             return False
 
     def assistant(self, query):
@@ -140,6 +140,7 @@ class AssistantInterface:
             self.assistant(prompt_into)
             or get_random_sorry_sentence()
         )
+    
     
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):
