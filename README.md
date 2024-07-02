@@ -322,5 +322,4 @@ Thanks to all the projects that make this possible:
 
 - [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
 - [Transformers](https://huggingface.co/): so Assistant can answer at all
-- [coqui-TTS](https://github.com/coqui-ai/TTS): so Assistant can reply out-loud
-- And many many many more.
+- And many, many, many more.
