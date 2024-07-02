@@ -11,7 +11,7 @@ from rich.markdown import Markdown
 try:
     from listen import mic
     #from listen.STT import enable_service_now as listen_now
-    from listen.Wav2Vec import utils as stt_utils
+    from listen.Whisper import utils as stt_utils
 except (ModuleNotFoundError, ImportError) as e:
     print(e)
     print("To speak with Assistant, you need to install the listen module.")
@@ -78,7 +78,7 @@ def main():
                 response = answer_with_natural_language(query)
                 # console.print(Markdown(f"Assistant said:\n**{response}**"))
                 try:
-                    asyncio.run(_say(response.split("\n"), language=f"fr-fr" if I18N == "fr" else I18N.lower(), style_wav=f"{TTS_CONFIG['tts']['speaker_wav']}", enable_interpretation=False, disable_interpretation=True))
+                    asyncio.run(_say([response], language="EN-NEWEST" if I18N.lower() == "en" else I18N.upper(), speaker="en-newest" if I18N.lower() == "en" else I18N.lower(), style_wav=f"{TTS_CONFIG['tts']['speaker_wav']}", save_output=False))
                     sleep(0.5)
                 except Exception as e:
                     print(e)
