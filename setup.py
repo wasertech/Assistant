@@ -25,12 +25,12 @@ required_packages = [
         'datasets',
         'transformers',
         'sentencepiece',
-        'sentence-transformers',
+        'sentence-transformers>=2.2.2',
         'bitsandbytes',
         'accelerate',
         'peft',
         'einops',
-        'langchain',
+        'langchain>=0.0.340',
         'langchain-community',
         # 'sanic',
         'websockets',
@@ -44,6 +44,7 @@ required_packages = [
         'chromadb',
         'pydantic<2.0', # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
         'fsspec>=2023.10.0', # See https://github.com/huggingface/huggingface_hub/issues/1872
+        'vllm>=0.2.0',
     ]
 
 packaged_modules = [
