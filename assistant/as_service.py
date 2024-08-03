@@ -1,9 +1,9 @@
 """LLM genaration and embedding service."""
-
+import os
 import torch
 import subprocess
 
-import sys
+# import sys
 import argparse
 import json
 import logging
@@ -12,14 +12,24 @@ import uvicorn
 from typing import AsyncGenerator
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 
-from vllm.engine.arg_utils import AsyncEngineArgs
-from vllm.engine.async_llm_engine import AsyncLLMEngine
-from vllm.sampling_params import SamplingParams
-from vllm.utils import random_uuid
+# from vllm.engine.arg_utils import AsyncEngineArgs
+# from vllm.engine.async_llm_engine import AsyncLLMEngine
+# from vllm.sampling_params import SamplingParams
+# from vllm.utils import random_uuid
 
+# Language model
+from langchain_huggingface import HuggingFacePipeline
+from langchain.chains import LLMChain
+from langchain.prompts import PromptTemplate
+
+# Embedding model
 import sentence_transformers
-from langchain.embeddings import HuggingFaceEmbeddings
+# from langchain.embeddings import HuggingFaceEmbeddings
+from langchain_huggingface import HuggingFaceEmbeddings
+
+from assistant import ASSISTANT_PATH
 
 G = 1000
 
@@ -43,15 +53,15 @@ port = 5085
 # --env PORT="{port}" \
 # --env DTYPE="half" \
 # --env CUDA_VISIBLE_DEVICES="{gpu}" \
-denv = {
-    'MODEL_ID': model_id,
-    'TOKENIZER_ID': tokenizer_id,
-    'PORT': port,
-    'DTYPE': 'half',
-    'QUANT': 'awq',
-    'GPU_MEM': .45,
-    'MAX_LENGTH': 8192,
-}
+# denv = {
+#     'MODEL_ID': model_id,
+#     'TOKENIZER_ID': tokenizer_id,
+#     'PORT': port,
+#     'DTYPE': 'half',
+#     'QUANT': 'awq',
+#     'GPU_MEM': .45,
+#     'MAX_LENGTH': 8192,
+# }
 
 print("Checking for CUDA GPU...", end="")
 
@@ -150,11 +160,25 @@ def check_cuda_gpu():
     r = ",".join(_ids)
     return r
 
-GPU = check_cuda_gpu()
+def check_gpu():
+    
+    try:
+        GPU = check_cuda_gpu()
+    except AssertionError as e:
+        print(e)
 
-denv['CUDA_VISIBLE_DEVICES'] = GPU
+        # TODO: Check for ROCm GPU
+        # TODO: Check for Intel GPU
+        # TODO: Check for TPU
+        # TODO: Check for NPU
+        GPU = None
+    
+    return GPU
 
-print(f"Using GPU#{GPU}.")
+GPU = check_gpu()
+# denv['CUDA_VISIBLE_DEVICES'] = GPU
+
+print(f"Using GPU#{GPU}.") if GPU else print("No GPU available.")
 
 # # Make sure docker is installed and configured for gpu passthrough
 # print("Checking for Docker GPU support...", end="")
@@ -201,9 +225,20 @@ logging.basicConfig(level=logging.DEBUG)
 
 TIMEOUT_KEEP_ALIVE = 5  # seconds.
 TIMEOUT_TO_PREVENT_DEADLOCK = 1  # seconds.
-app = FastAPI()
+CHACHE_DIR = os.path.join(ASSISTANT_PATH, "cache", "huggingface")
 
-print(f"Using {model_id} as language model.")
+if not os.path.exists(CHACHE_DIR):
+    os.makedirs(CHACHE_DIR, exist_ok=True)
+
+app = FastAPI(title="Assistant API", description="API for Assistant Language Model and Embedding Model")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # CONTAINED_ENV = "--env " + " --env ".join([
 #     f'{k}="{v}"' for k,v in denv.items()
@@ -236,10 +271,10 @@ async def emmbed(request: Request) -> Response:
     """Generate embeddings for the request.
 
     The request should be a JSON object with the following fields:
-    - prompt: the prompt to use for the generation.
+    - input: the prompt to use for the embedding.
     """
     request_dict = await request.json()
-    prompt = request_dict.pop("prompt")
+    prompt = request_dict.pop("input")
     # stream = request_dict.pop("stream", False)
     # request_id = random_uuid()
     #results_generator = emmbeding_engine.embed_query(prompt)
@@ -280,50 +315,53 @@ async def generate(request: Request) -> Response:
     The request should be a JSON object with the following fields:
     - prompt: the prompt to use for the generation.
     - stream: whether to stream the results or not.
-    - other fields: the sampling parameters (See `SamplingParams` for details).
     """
     request_dict = await request.json()
     prompt = request_dict.pop("prompt")
-    stream = request_dict.pop("stream", False)
-    sampling_params = SamplingParams(**request_dict)
-    request_id = random_uuid()
-    results_generator = engine.generate(prompt, sampling_params, request_id)
+    # stream = request_dict.pop("stream", False)
+    # sampling_params = SamplingParams(**request_dict)
+    # request_id = random_uuid()
+    # results_generator = engine.generate(prompt, sampling_params, request_id)
+
+    results_generator = engine.client.generate_multi_process([prompt] if isinstance(prompt, str) else prompt if isinstance(prompt, list) else [], engine_pool)
 
     # Streaming case
-    async def stream_results() -> AsyncGenerator[bytes, None]:
-        async for request_output in results_generator:
-            # prompt = request_output.prompt
-            # text_outputs = [
-            #     prompt + output.text for output in request_output.outputs
-            # ]
-            text_outputs = [
-                output.text for output in request_output.outputs
-            ]
-            ret = {"text": text_outputs}
-            yield (json.dumps(ret) + "\0").encode("utf-8")
+    # async def stream_results() -> AsyncGenerator[bytes, None]:
+    #     async for request_output in results_generator:
+    #         # prompt = request_output.prompt
+    #         # text_outputs = [
+    #         #     prompt + output.text for output in request_output.outputs
+    #         # ]
+    #         text_outputs = [
+    #             output.text for output in request_output.outputs
+    #         ]
+    #         ret = {"text": text_outputs}
+    #         yield (json.dumps(ret) + "\0").encode("utf-8")
 
-    async def abort_request() -> None:
-        await engine.abort(request_id)
+    # async def abort_request() -> None:
+    #     await engine.abort(request_id)
 
-    if stream:
-        background_tasks = BackgroundTasks()
-        # Abort the request if the client disconnects.
-        background_tasks.add_task(abort_request)
-        return StreamingResponse(stream_results(), background=background_tasks)
+    # if stream:
+    #     background_tasks = BackgroundTasks()
+    #     # Abort the request if the client disconnects.
+    #     background_tasks.add_task(abort_request)
+    #     return StreamingResponse(stream_results(), background=background_tasks)
 
     # Non-streaming case
-    final_output = None
-    async for request_output in results_generator:
-        if await request.is_disconnected():
-            # Abort the request if the client disconnects.
-            await engine.abort(request_id)
-            return Response(status_code=499)
-        final_output = request_output
+    final_output = []
+    # async for request_output in results_generator:
+    if await request.is_disconnected():
+        # Abort the request if the client disconnects.
+        # await engine.abort(request_id)
+        sentence_transformers.SentenceTransformer.stop_multi_process_pool(engine_pool)
+        return Response(status_code=499)
+    final_output = results_generator.tolist() if isinstance(prompt, list) else results_generator.tolist()[0] if isinstance(prompt, str) else []
 
-    assert final_output is not None
+    assert final_output
     # prompt = final_output.prompt
     # text_outputs = [prompt + output.text for output in final_output.outputs]
-    text_outputs = [output.text for output in final_output.outputs]
+    # text_outputs = [output.text for output in final_output.outputs]
+    text_outputs = final_output
     ret = {"text": text_outputs}
     return JSONResponse(ret)
 
@@ -336,30 +374,61 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", type=str, default="0.0.0.0")
     parser.add_argument("--port", type=int, default=port)
+    
+    # Embedding model args
     parser.add_argument("--embed", type=str, default="intfloat/e5-large-v2", help="Embedding model to use")
     parser.add_argument("--embed-device", type=str, default="cuda", help="Embedding model device")
     parser.add_argument("--embed-norm", type=bool, default=True, help="Normalize embeddings")
 
+    # Language model args
     parser.add_argument('--model', type=str, default=model_id)
-    parser.add_argument('--tokenizer', type=str, default=tokenizer_id)
-    parser.add_argument('--dtype', type=str, default="half")
-    parser.add_argument('--max-model-len', type=int, default=8192)
-    parser.add_argument('--tensor-parallel-size', type=int, default=GPU)
-    parser.add_argument('--gpu-memory-utilization', type=float, default=0.45)
-    parser.add_argument('--quantization', type=str, default="awq")
+    # parser.add_argument('--tokenizer', type=str, default=tokenizer_id)
+    parser.add_argument('--task', type=str, default="text-generation")
     
-    vllm_parser = AsyncEngineArgs.add_cli_args(parser)
-    vllm_args = vllm_parser.parse_args()
+    # parser.add_argument('--dtype', type=str, default="half")
+    parser.add_argument('--max-new-tokens', type=int, default=8192)
+    parser.add_argument('--device-map', type=str, default=None)
+    parser.add_argument('--device', type=str, default=None)
+    # parser.add_argument('--tensor-parallel-size', type=int, default=GPU)
+    # parser.add_argument('--gpu-memory-utilization', type=float, default=0.45)
+    # parser.add_argument('--quantization', type=str, default="awq")
     
-    engine_args = AsyncEngineArgs.from_cli_args(vllm_args)
-    engine = AsyncLLMEngine.from_engine_args(engine_args)
+    # vllm_parser = AsyncEngineArgs.add_cli_args(parser)
+    # vllm_args = vllm_parser.parse_args()
+    
+    # Misc args
+    parser.add_argument('--cache-dir', type=str, default=CHACHE_DIR)
+    args = parser.parse_args()
+    
+    print(f"Using {args.model} as language model.")
+    
+    # engine_args = AsyncEngineArgs.from_cli_args(vllm_args)
+    # engine = AsyncLLMEngine.from_engine_args(engine_args)
+    
+    engine_kwargs = {"max_new_tokens": args.max_new_tokens}
+    if args.device_map is not None:
+        engine_kwargs["device_map"] = args.device_map
+    elif args.device is not None:
+        engine_kwargs["device"] = args.device
+    
+    engine = HuggingFacePipeline.from_model_id(
+        model_id=args.model,
+        task=args.task,
+        pipeline_kwargs=engine_kwargs,
+        cache_folder=args.cache_dir
+    )
+    engine_pool = engine.client.start_multi_process_pool()
     
     print("Loading embedding model...")
-    args = parser.parse_args()
     emmbeding_engine_model = args.embed
     emmbeding_engine_model_kwargs = {'device': args.embed_device}
     emmbeding_engine_encode_kwargs = {'normalize_embeddings': args.embed_norm}
-    emmbeding_engine = HuggingFaceEmbeddings(model_name=emmbeding_engine_model, model_kwargs=emmbeding_engine_model_kwargs, encode_kwargs=emmbeding_engine_encode_kwargs, cache_folder="/root/.cache/huggingface/hub/")
+    emmbeding_engine = HuggingFaceEmbeddings(
+        model_name=emmbeding_engine_model,
+        model_kwargs=emmbeding_engine_model_kwargs,
+        encode_kwargs=emmbeding_engine_encode_kwargs,
+        cache_folder=args.cache_dir
+    )
     emmbeding_engine_pool = emmbeding_engine.client.start_multi_process_pool()
     
     try:
@@ -371,6 +440,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("Shutting down...")
         
-
+    engine.client.stop_multi_process_pool()
     emmbeding_engine.client.stop_multi_process_pool(emmbeding_engine_pool)
 

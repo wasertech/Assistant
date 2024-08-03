@@ -30,9 +30,13 @@ required_packages = [
         'accelerate',
         'peft',
         'einops',
+        'xformer',
         'langchain>=0.0.340',
         'langchain-community',
+        'langchain-huggingface',
+        'autoawq',
         # 'sanic',
+        'fastapi',
         'websockets',
         'colorama',
         'rich',
@@ -42,9 +46,8 @@ required_packages = [
         'pexpect',
         'scipy',
         'chromadb',
-        'pydantic<2.0', # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
+        'pydantic>=2.0', # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
         'fsspec>=2023.10.0', # See https://github.com/huggingface/huggingface_hub/issues/1872
-        'vllm>=0.2.0',
     ]
 
 packaged_modules = [
@@ -101,11 +104,10 @@ setuptools.setup(
         "Issue tracker": "https://gitlab.com/waser-technologies/technologies/assistant/issues",
     },
     classifiers=[
-        "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.8",
         "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
         "Natural Language :: English",

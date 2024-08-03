@@ -69,7 +69,7 @@ but model served is {served_model_name}.
             headers = {"User-Agent": user_agent}
             payload = {}
             if query:
-                payload["prompt"] = query
+                payload["input"] = query
             if rtype == "post":
                 r = requests.post(
                     f"http://{host}:{str(port)}/{endpoint}",
