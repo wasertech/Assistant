@@ -14,10 +14,10 @@ from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-# from vllm.engine.arg_utils import AsyncEngineArgs
-# from vllm.engine.async_llm_engine import AsyncLLMEngine
-# from vllm.sampling_params import SamplingParams
-# from vllm.utils import random_uuid
+from vllm.engine.arg_utils import AsyncEngineArgs
+from vllm.engine.async_llm_engine import AsyncLLMEngine
+from vllm.sampling_params import SamplingParams
+from vllm.utils import random_uuid
 
 # Language model
 from langchain_huggingface import HuggingFacePipeline
@@ -25,45 +25,10 @@ from langchain.chains import LLMChain
 from langchain.prompts import PromptTemplate
 
 # Embedding model
-import sentence_transformers
-# from langchain.embeddings import HuggingFaceEmbeddings
 from langchain_huggingface import HuggingFaceEmbeddings
+import sentence_transformers
 
-from assistant import ASSISTANT_PATH
-
-G = 1000
-
-# model_id = "TheBloke/dolphin-2.6-mistral-7B-dpo-laser-AWQ"
-# tokenizer_id = "TheBloke/dolphin-2.6-mistral-7B-dpo-laser-AWQ"
-model_id = "wasertech/assistant-dolphin-2.2.1-mistral-7b-e1-awq"
-tokenizer_id = "wasertech/assistant-dolphin-2.2.1-mistral-7b-e1-awq"
-
-# mount_from = "~/.cache/huggingface/"
-
-# # VLLM
-# mount_to = "/root/.cache/huggingface/"
-port = 5085
-
-# --env N_GPUS="{gp}" \
-# --env DTYPE="half" \
-# --env QUANT="awq" \
-# --env GPU_MEM="0.35" \
-# --env MODEL_ID="{model_id}" \
-# --env TOKENIZER_ID="{tokenizer_id}" \
-# --env PORT="{port}" \
-# --env DTYPE="half" \
-# --env CUDA_VISIBLE_DEVICES="{gpu}" \
-# denv = {
-#     'MODEL_ID': model_id,
-#     'TOKENIZER_ID': tokenizer_id,
-#     'PORT': port,
-#     'DTYPE': 'half',
-#     'QUANT': 'awq',
-#     'GPU_MEM': .45,
-#     'MAX_LENGTH': 8192,
-# }
-
-print("Checking for CUDA GPU...", end="")
+from assistant import default_service, ASSISTANT_PATH
 
 def get_gpu_info():
     """Get GPU info."""
@@ -104,6 +69,10 @@ def get_gpu_memory_usage():
         return None
     return gpu_memory[1] # in MB
 
+def get_gpu_required_memory():
+    """Get GPU required memory to load the main model."""
+    return default_service["llm_required_memory"] + default_service["emmbed_required_memory"]
+
 def check_cuda_gpu():
     """Check CUDA GPU and return active GPU ID."""
     
@@ -115,9 +84,11 @@ def check_cuda_gpu():
     print(f"\nFound {gpu_count} CUDA GPU{'s' if gpu_count > 1 else ''} available.")
 
     gpu_mem = get_gpu_memory()
+    
+    req_mem = get_gpu_required_memory()
 
     assert gpu_mem is not None, "No CUDA GPUs available!"
-    assert gpu_mem >= 12*G, f"Not enough memory available on GPU! (12 Gb required but only {gpu_mem/G} Gb available.)"
+    assert gpu_mem >= req_mem, f"Not enough memory available on GPU! ({req_mem/1_000} Gb required but only {gpu_mem/1_000} Gb available.)"
 
     def get_gpu_id():
         """Get GPU id."""
@@ -161,9 +132,10 @@ def check_cuda_gpu():
     return r
 
 def check_gpu():
+    proc_unit = None
     
     try:
-        GPU = check_cuda_gpu()
+        proc_unit = check_cuda_gpu()
     except AssertionError as e:
         print(e)
 
@@ -171,64 +143,8 @@ def check_gpu():
         # TODO: Check for Intel GPU
         # TODO: Check for TPU
         # TODO: Check for NPU
-        GPU = None
     
-    return GPU
-
-GPU = check_gpu()
-# denv['CUDA_VISIBLE_DEVICES'] = GPU
-
-print(f"Using GPU#{GPU}.") if GPU else print("No GPU available.")
-
-# # Make sure docker is installed and configured for gpu passthrough
-# print("Checking for Docker GPU support...", end="")
-
-# def get_nvctr():
-#     """Get NVCTR."""
-#     nvctr = subprocess.check_output(
-#         "nvidia-container-cli --load-kmods info",
-#         shell=True,
-#     )
-#     runtime_dict = {}
-#     for line in nvctr.decode("utf-8").strip().split("\n"):
-#         lsplt = line.split(":")
-#         if ":" in line and len(lsplt) == 2:
-#             k, v = lsplt
-#             runtime_dict[k.strip()] = v.strip()
-#     return runtime_dict
-
-# def get_docker():
-#     docker_bin = subprocess.check_output(
-#         "which docker",
-#         shell=True,
-#     )
-#     return docker_bin.decode("utf-8").strip()
-
-
-# def check_nvidia_container_toolkit():
-#     """Check GPU in docker container."""
-    
-#     docker_bin = get_docker()
-#     assert docker_bin
-    
-#     docker_gpu_runtime = get_nvctr()
-#     assert docker_gpu_runtime
-    
-#     return docker_bin
-
-# DOCKER = check_nvidia_container_toolkit()
-# print("Done.")
-
-print("Starting Assistant as a service...")
-
-logging.basicConfig(level=logging.DEBUG)
-
-TIMEOUT_KEEP_ALIVE = 5  # seconds.
-TIMEOUT_TO_PREVENT_DEADLOCK = 1  # seconds.
-CHACHE_DIR = os.path.join(ASSISTANT_PATH, "cache", "huggingface")
-
-if not os.path.exists(CHACHE_DIR):
-    os.makedirs(CHACHE_DIR, exist_ok=True)
+    return proc_unit
 
 app = FastAPI(title="Assistant API", description="API for Assistant Language Model and Embedding Model")
 
@@ -239,23 +155,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# CONTAINED_ENV = "--env " + " --env ".join([
-#     f'{k}="{v}"' for k,v in denv.items()
-#     ])
-
-# s = f"""{DOCKER} run \
-# -it \
-# -p {port}:{port} \
-# --gpus={GPU} \
-# --privileged \
-# --shm-size=8g \
-# --ulimit memlock=-1 \
-# --ulimit stack=67108864 \
-# --mount type=bind,src=`echo {mount_from}`,dst={mount_to} \
-# {CONTAINED_ENV} \
-# wasertech/vllm-inference-api:latest
-# """
 
 # Helth check endpoint.
 @app.get("/")
@@ -315,109 +214,126 @@ async def generate(request: Request) -> Response:
     The request should be a JSON object with the following fields:
     - prompt: the prompt to use for the generation.
     - stream: whether to stream the results or not.
+    - other fields: the sampling parameters (See `SamplingParams` for details).
     """
     request_dict = await request.json()
     prompt = request_dict.pop("prompt")
-    # stream = request_dict.pop("stream", False)
-    # sampling_params = SamplingParams(**request_dict)
-    # request_id = random_uuid()
-    # results_generator = engine.generate(prompt, sampling_params, request_id)
-
-    results_generator = engine.client.generate_multi_process([prompt] if isinstance(prompt, str) else prompt if isinstance(prompt, list) else [], engine_pool)
+    stream = request_dict.pop("stream", False)
+    sampling_params = SamplingParams(**request_dict)
+    request_id = random_uuid()
+    results_generator = engine.generate(prompt, sampling_params, request_id)
 
     # Streaming case
-    # async def stream_results() -> AsyncGenerator[bytes, None]:
-    #     async for request_output in results_generator:
-    #         # prompt = request_output.prompt
-    #         # text_outputs = [
-    #         #     prompt + output.text for output in request_output.outputs
-    #         # ]
-    #         text_outputs = [
-    #             output.text for output in request_output.outputs
-    #         ]
-    #         ret = {"text": text_outputs}
-    #         yield (json.dumps(ret) + "\0").encode("utf-8")
+    async def stream_results() -> AsyncGenerator[bytes, None]:
+        async for request_output in results_generator:
+            # prompt = request_output.prompt
+            # text_outputs = [
+            #     prompt + output.text for output in request_output.outputs
+            # ]
+            text_outputs = [
+                output.text for output in request_output.outputs
+            ]
+            ret = {"text": text_outputs}
+            yield (json.dumps(ret) + "\0").encode("utf-8")
 
-    # async def abort_request() -> None:
-    #     await engine.abort(request_id)
+    async def abort_request() -> None:
+        await engine.abort(request_id)
 
-    # if stream:
-    #     background_tasks = BackgroundTasks()
-    #     # Abort the request if the client disconnects.
-    #     background_tasks.add_task(abort_request)
-    #     return StreamingResponse(stream_results(), background=background_tasks)
+    if stream:
+        background_tasks = BackgroundTasks()
+        # Abort the request if the client disconnects.
+        background_tasks.add_task(abort_request)
+        return StreamingResponse(stream_results(), background=background_tasks)
 
     # Non-streaming case
-    final_output = []
-    # async for request_output in results_generator:
-    if await request.is_disconnected():
-        # Abort the request if the client disconnects.
-        # await engine.abort(request_id)
-        sentence_transformers.SentenceTransformer.stop_multi_process_pool(engine_pool)
-        return Response(status_code=499)
-    final_output = results_generator.tolist() if isinstance(prompt, list) else results_generator.tolist()[0] if isinstance(prompt, str) else []
+    final_output = None
+    async for request_output in results_generator:
+        if await request.is_disconnected():
+            # Abort the request if the client disconnects.
+            await engine.abort(request_id)
+            return Response(status_code=499)
+        final_output = request_output
 
-    assert final_output
+    assert final_output is not None
     # prompt = final_output.prompt
     # text_outputs = [prompt + output.text for output in final_output.outputs]
-    # text_outputs = [output.text for output in final_output.outputs]
-    text_outputs = final_output
+    text_outputs = [output.text for output in final_output.outputs]
     ret = {"text": text_outputs}
     return JSONResponse(ret)
 
-
 if __name__ == "__main__":
-    # print("Launching container...")
-    # os.system(s)
+    print("Starting Assistant as a service...")
+    print("Checking for GPU...", end="")
+    GPU = check_gpu()
     
-    print("Loading language model...")
+    if GPU is not None:
+        print(f"Using GPU#{GPU}.")
+    else:
+        print("No GPU available.")
+
+    logging.basicConfig(level=logging.DEBUG)
+
+    TIMEOUT_KEEP_ALIVE = 5  # seconds.
+    TIMEOUT_TO_PREVENT_DEADLOCK = 1  # seconds.
+    CHACHE_DIR = os.path.join(ASSISTANT_PATH, "cache", "huggingface")
+
+    if not os.path.exists(CHACHE_DIR):
+        os.makedirs(CHACHE_DIR, exist_ok=True)
+    
+    default_host = default_service.get("host", "0.0.0.0")
+    default_port = default_service.get("port", 8000)
+    default_model = default_service.get("model")
+    default_tokenizer = default_service.get("tokenizer", default_model)
+    default_dtype = default_service.get("dtype")
+    default_quantization = default_service.get("quantization")
+    default_max_length = default_service.get("max_length")
+    
+    required_memory = default_service.get("llm_required_memory")
+    gpu_memory = get_gpu_memory()
+    if required_memory is not None and gpu_memory is not None:
+        default_memory_utilization = required_memory / gpu_memory
+    else:
+        default_memory_utilization = 0.9
+    
+    print(f"Required memory: {required_memory/1_000} Gb")
+    print(f"GPU memory: {gpu_memory/1_000} Gb")
+    print(f"Memory utilization: {default_memory_utilization*100:.2f}%")
+    
     parser = argparse.ArgumentParser()
-    parser.add_argument("--host", type=str, default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=port)
+    
+    parser.add_argument("--host", type=str, default=default_host)
+    parser.add_argument("--port", type=int, default=default_port)
     
     # Embedding model args
     parser.add_argument("--embed", type=str, default="intfloat/e5-large-v2", help="Embedding model to use")
-    parser.add_argument("--embed-device", type=str, default="cuda", help="Embedding model device")
+    parser.add_argument("--embed-device", type=str, default="cuda" if GPU is not None else "cpu", help="Embedding model device")
     parser.add_argument("--embed-norm", type=bool, default=True, help="Normalize embeddings")
 
     # Language model args
-    parser.add_argument('--model', type=str, default=model_id)
-    # parser.add_argument('--tokenizer', type=str, default=tokenizer_id)
-    parser.add_argument('--task', type=str, default="text-generation")
+    vllm_parser = AsyncEngineArgs.add_cli_args(parser)
+    vllm_args = vllm_parser.parse_args()
+        
+    if default_model is not None:
+        vllm_args.model = default_model
+    if default_tokenizer is not None:
+        vllm_args.tokenizer = default_tokenizer
+    if default_dtype is not None:
+        vllm_args.dtype = default_dtype
+    if default_quantization is not None:
+        vllm_args.quantization = default_quantization
+    if default_max_length is not None:
+        vllm_args.max_model_len = default_max_length
+    if GPU is not None:
+        vllm_args.tensor_parallel_size = int(str(GPU).split(",", maxsplit=1)[0])
+    vllm_args.gpu_memory_utilization = default_memory_utilization
     
-    # parser.add_argument('--dtype', type=str, default="half")
-    parser.add_argument('--max-new-tokens', type=int, default=8192)
-    parser.add_argument('--device-map', type=str, default=None)
-    parser.add_argument('--device', type=str, default=None)
-    # parser.add_argument('--tensor-parallel-size', type=int, default=GPU)
-    # parser.add_argument('--gpu-memory-utilization', type=float, default=0.45)
-    # parser.add_argument('--quantization', type=str, default="awq")
-    
-    # vllm_parser = AsyncEngineArgs.add_cli_args(parser)
-    # vllm_args = vllm_parser.parse_args()
-    
-    # Misc args
-    parser.add_argument('--cache-dir', type=str, default=CHACHE_DIR)
     args = parser.parse_args()
     
-    print(f"Using {args.model} as language model.")
+    print(f"Using {vllm_args.model} as language model.")
     
-    # engine_args = AsyncEngineArgs.from_cli_args(vllm_args)
-    # engine = AsyncLLMEngine.from_engine_args(engine_args)
-    
-    engine_kwargs = {"max_new_tokens": args.max_new_tokens}
-    if args.device_map is not None:
-        engine_kwargs["device_map"] = args.device_map
-    elif args.device is not None:
-        engine_kwargs["device"] = args.device
-    
-    engine = HuggingFacePipeline.from_model_id(
-        model_id=args.model,
-        task=args.task,
-        pipeline_kwargs=engine_kwargs,
-        cache_folder=args.cache_dir
-    )
-    engine_pool = engine.client.start_multi_process_pool()
+    print("Loading language model...")
+    engine_args = AsyncEngineArgs.from_cli_args(vllm_args)
+    engine = AsyncLLMEngine.from_engine_args(engine_args)
     
     print("Loading embedding model...")
     emmbeding_engine_model = args.embed
@@ -427,7 +343,7 @@ if __name__ == "__main__":
         model_name=emmbeding_engine_model,
         model_kwargs=emmbeding_engine_model_kwargs,
         encode_kwargs=emmbeding_engine_encode_kwargs,
-        cache_folder=args.cache_dir
+        cache_folder=CHACHE_DIR
     )
     emmbeding_engine_pool = emmbeding_engine.client.start_multi_process_pool()
     
@@ -439,7 +355,6 @@ if __name__ == "__main__":
                     timeout_keep_alive=TIMEOUT_KEEP_ALIVE)
     except KeyboardInterrupt:
         print("Shutting down...")
-        
-    engine.client.stop_multi_process_pool()
+    
     emmbeding_engine.client.stop_multi_process_pool(emmbeding_engine_pool)
 

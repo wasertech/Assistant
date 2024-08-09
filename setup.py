@@ -11,44 +11,41 @@ try:
 except (IOError, OSError):
     long_description = fail_catchphrase
 
-version = __version__
-
 required_packages = [
-        'ftfy',
-        'pydub',
-        'pygments',
-        'xonsh',
-        'prompt_toolkit>3.0.36',
-        'attrs',
-        'questionary',
-#        'nest-asyncio',
-        'datasets',
-        'transformers',
-        'sentencepiece',
-        'sentence-transformers>=2.2.2',
-        'bitsandbytes',
-        'accelerate',
-        'peft',
-        'einops',
-        'xformer',
-        'langchain>=0.0.340',
-        'langchain-community',
-        'langchain-huggingface',
-        'autoawq',
-        # 'sanic',
-        'fastapi',
-        'websockets',
-        'colorama',
-        'rich',
-        'halo',
-        'duckduckgo_search==5.3.1b1',
-        'wikipedia',
-        'pexpect',
-        'scipy',
-        'chromadb',
-        'pydantic>=2.0', # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
-        'fsspec>=2023.10.0', # See https://github.com/huggingface/huggingface_hub/issues/1872
-    ]
+    'ftfy',
+    'pydub',
+    'pygments',
+    'xonsh',
+    'prompt_toolkit>3.0.36',
+    'attrs',
+    'questionary',
+    'datasets',
+    'transformers',
+    'sentencepiece',
+    'sentence-transformers>=2.2.2',
+    'bitsandbytes',
+    'accelerate',
+    'peft',
+    'einops',
+    'xformer',
+    'langchain>=0.0.340',
+    'langchain-community',
+    # 'langchain-huggingface',
+    'autoawq',
+    'vllm',
+    'fastapi',
+    'websockets',
+    'colorama',
+    'rich',
+    'halo',
+    'duckduckgo_search==5.3.1b1',
+    'wikipedia',
+    'pexpect',
+    'scipy',
+    'chromadb',
+    'pydantic>=2.0', # https://github.com/huggingface/huggingface_hub/pull/1837#issuecomment-1827440687
+    'fsspec>=2023.10.0', # See https://github.com/huggingface/huggingface_hub/issues/1872
+]
 
 packaged_modules = [
     'assistant', 
@@ -74,11 +71,11 @@ packaged_modules = [
     'assistant.entry_points',
     'assistant.procs',
     'xontrib',
-    ]
+]
 
 setuptools.setup(
     name='assistant',
-    version=version,
+    version=__version__,
     license='MIT',
     author='Danny Waser',
     author_email='danny@waser.tech',
