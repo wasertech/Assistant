@@ -11,8 +11,6 @@ try:
 except (IOError, OSError):
     long_description = fail_catchphrase
 
-version = __version__
-
 required_packages = [
         'pygments',
         'xonsh',
@@ -48,7 +46,7 @@ packaged_modules = [
 
 setuptools.setup(
     name='assistant',
-    version=version,
+    version=__version__,
     license='MIT',
     author='Danny Waser',
     author_email='danny@waser.tech',
@@ -74,11 +72,10 @@ setuptools.setup(
         "Issue tracker": "https://gitlab.com/waser-technologies/technologies/assistant/issues",
     },
     classifiers=[
-        "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.8",
         "Programming Language :: Python :: 3.9",
         "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
         "Natural Language :: English",
