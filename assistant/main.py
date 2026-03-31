@@ -1,47 +1,61 @@
 #! /usr/bin/env python3
 
 import warnings
-warnings.filterwarnings("ignore", message="No relevant docs were retrieved using the relevance score threshold 0.85")
+
+warnings.filterwarnings(
+    "ignore",
+    message="No relevant docs were retrieved using the relevance score threshold 0.85",
+)
 
 import os
 import sys
+
 import enum
 import argparse
 import builtins
-# import contextlib
+
+import contextlib
 import signal
-# import traceback
-# import asyncio
+import threading
+import traceback
+import asyncio
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
-# from prompt_toolkit.shortcuts import clear
-# from xonsh import __version__
+from prompt_toolkit.shortcuts import clear
+from xonsh.main import setup
+from xonsh import __version__
 from xonsh.timings import setup_timings
-from xonsh.lazyasd import lazyobject
+from xonsh.lib.lazyasd import lazyobject
 from xonsh.shell import Shell
-from xonsh.pretty import pretty
+from xonsh.lib.pretty import pretty
 from xonsh.execer import Execer
-# from xonsh.proc import HiddenCommandPipeline
-from xonsh.jobs import ignore_sigtstp
+
+
+def ignore_sigtstp():
+    signal.signal(signal.SIGTSTP, signal.SIG_IGN)
+
+
 from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
-# from xonsh.xonfig import print_welcome_screen
 from xonsh.xontribs import auto_load_xontribs_from_entrypoints, xontribs_load
-from xonsh.lazyimps import pygments, pyghooks
+from xonsh.lib.lazyimps import pygments, pyghooks
 from xonsh.imphooks import install_import_hooks
 from xonsh.events import events
-from xonsh.environ import xonshrc_context #, make_args_env
+from xonsh.environ import xonshrc_context
 from xonsh.built_ins import XonshSession, XSH
-
 from xonsh import main as xmain
 
+from rich.console import Console
 from rich.markdown import Markdown
-
-from assistant.ptk_shell import shell
 from assistant.version import print_version
+from assistant.nlp.interface import get_random_thinking_sentence
 from assistant.codecache import run_script_with_cache, run_code_with_cache
-from assistant import builtin_cmds
+
+from assistant.config import get_config
+from assistant.setup_wizard import run_setup_wizard
+
+# from assistant import builtin_cmds
 # from assistant.history import XonshJsonHistory
 
 # from datetime import date
@@ -104,12 +118,16 @@ Fired just after rc files are loaded, if they are.
 """,
 )
 
+setup()
+execer = builtins.__xonsh__.execer
+console = Console()
+
 
 def get_setproctitle():
     """Proxy function for loading process title"""
     try:
         from setproctitle import setproctitle as spt
-    except (ImportError,  ModuleNotFoundError):
+    except (ImportError, ModuleNotFoundError):
         return
     return spt
 
@@ -128,7 +146,9 @@ def path_argument(s):
 
 @lazyobject
 def parser():
-    p = argparse.ArgumentParser(description="Assistant: a clever shell for your system", add_help=False)
+    p = argparse.ArgumentParser(
+        description="Assistant: a clever shell for your system", add_help=False
+    )
     p.add_argument(
         "-h",
         "--help",
@@ -152,101 +172,129 @@ def parser():
         required=False,
         default=None,
     )
+    # p.add_argument(
+    #     "-i",
+    #     "--interactive",
+    #     help="Force running in interactive mode.",
+    #     dest="force_interactive",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "-l",
+    #     "--login",
+    #     help="Run as a login shell.",
+    #     dest="login",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "--rc",
+    #     help="RC files to load.",
+    #     dest="rc",
+    #     nargs="+",
+    #     type=path_argument,
+    #     default=None,
+    # )
+    # p.add_argument(
+    #     "--no-rc",
+    #     help="Do not load any rc files.",
+    #     dest="norc",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "--no-script-cache",
+    #     help="Do not cache scripts as they are run.",
+    #     dest="scriptcache",
+    #     action="store_false",
+    #     default=True,
+    # )
+    # p.add_argument(
+    #     "--cache-everything",
+    #     help="Use a cache, even for interactive commands.",
+    #     dest="cacheall",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "-D",
+    #     dest="defines",
+    #     help="Define an environment variable, in the form of "
+    #     "-DNAME=VAL. May be used many times.",
+    #     metavar="ITEM",
+    #     action="append",
+    #     default=None,
+    # )
+    # p.add_argument(
+    #     "--shell-type",
+    #     help="What kind of shell should be used. "
+    #     "Possible options: readline, prompt_toolkit, random. "
+    #     "Warning! If set this overrides $SHELL_TYPE variable.",
+    #     dest="shell_type",
+    #     choices=tuple(Shell.shell_type_aliases.keys()),
+    #     default=None,
+    # )
+    # p.add_argument(
+    #     "--timings",
+    #     help="Prints timing information before the prompt is shown. "
+    #     "This is useful while tracking down performance issues "
+    #     "and investigating startup times.",
+    #     dest="timings",
+    #     action="store_true",
+    #     default=None,
+    # )
+    # p.add_argument(
+    #     "--start-services",
+    #     action="store_true",
+    #     help="Start the Docker services.",
+    # )
+    p.add_argument(
+        "--setup",
+        action="store_true",
+        default=False,
+        help="Run the interactive setup wizard.",
+    )
+    p.add_argument(
+        "-n",
+        "--no-intro",
+        action="store_true",
+        default=False,
+        help="Skip the intro message (model warmup).",
+    )
     p.add_argument(
         "-i",
         "--interactive",
-        help="Force running in interactive mode.",
-        dest="force_interactive",
         action="store_true",
         default=False,
-    )
-    p.add_argument(
-        "-l",
-        "--login",
-        help="Run as a login shell.",
-        dest="login",
-        action="store_true",
-        default=False,
-    )
-    p.add_argument(
-        "--rc",
-        help="RC files to load.",
-        dest="rc",
-        nargs="+",
-        type=path_argument,
-        default=None,
-    )
-    p.add_argument(
-        "--no-rc",
-        help="Do not load any rc files.",
-        dest="norc",
-        action="store_true",
-        default=False,
-    )
-    p.add_argument(
-        "--no-script-cache",
-        help="Do not cache scripts as they are run.",
-        dest="scriptcache",
-        action="store_false",
-        default=True,
-    )
-    p.add_argument(
-        "--cache-everything",
-        help="Use a cache, even for interactive commands.",
-        dest="cacheall",
-        action="store_true",
-        default=False,
-    )
-    p.add_argument(
-        "-D",
-        dest="defines",
-        help="Define an environment variable, in the form of "
-        "-DNAME=VAL. May be used many times.",
-        metavar="ITEM",
-        action="append",
-        default=None,
-    )
-    p.add_argument(
-        "--shell-type",
-        help="What kind of shell should be used. "
-        "Possible options: readline, prompt_toolkit, random. "
-        "Warning! If set this overrides $SHELL_TYPE variable.",
-        dest="shell_type",
-        choices=tuple(Shell.shell_type_aliases.keys()),
-        default=None,
-    )
-    p.add_argument(
-        "--timings",
-        help="Prints timing information before the prompt is shown. "
-        "This is useful while tracking down performance issues "
-        "and investigating startup times.",
-        dest="timings",
-        action="store_true",
-        default=None,
+        help="Force interactive mode even when stdin is not a terminal.",
     )
     p.add_argument(
         "file",
         metavar="script-file",
-        help="If present, execute the script in script-file or (if not present) execute as a command" " and exit.",
+        help="If present, execute the script in script-file or (if not present) execute as a command"
+        " and exit.",
         nargs="?",
         default=None,
     )
     p.add_argument(
         "args",
         metavar="args",
-        help="Additional arguments to the script (or command) specified " "by script-file.",
+        help="Additional arguments to the script (or command) specified "
+        "by script-file.",
         nargs=argparse.REMAINDER,
         default=[],
     )
     return p
 
+
 def _pprint_displayhook(value):
     if value is None:
         return
     builtins._ = None  # Set '_' to None to avoid recursion
-    #if isinstance(value, HiddenCommandPipeline):
-    #    builtins._ = value
-    #    return
+    # if isinstance(value, HiddenCommandPipeline):
+    #     builtins._ = value
+    #     return
     env = XSH.env
     printed_val = None
     if env.get("PRETTY_PRINT_RESULTS"):
@@ -269,17 +317,12 @@ class XonshMode(enum.Enum):
     script_from_stdin = 2
     interactive = 3
 
+
 def _get_rc_files(shell_kwargs: dict, args, env):
     # determine which RC files to load, including whether any RC directories
     # should be scanned for such files
     rc_cli = shell_kwargs.get("rc")
-    if shell_kwargs.get("norc") or (
-        args.mode != XonshMode.interactive
-        and not args.force_interactive
-        and not args.login
-    ):
-        # if --no-rc was passed, or we're not in an interactive shell and
-        # interactive mode was not forced, then disable loading RC files and dirs
+    if shell_kwargs.get("norc") or args.mode != XonshMode.interactive:
         return (), ()
 
     if rc_cli:
@@ -294,6 +337,7 @@ def _get_rc_files(shell_kwargs: dict, args, env):
     rcd = env.get("XONSHRC_DIR")
     return rc, rcd
 
+
 def _load_rc_files(shell_kwargs: dict, args, env, execer, ctx):
     events.on_pre_rc.fire()
     # load rc files
@@ -303,6 +347,7 @@ def _load_rc_files(shell_kwargs: dict, args, env, execer, ctx):
         rcfiles=rc, rcdirs=rcd, execer=execer, ctx=ctx, env=env, login=login
     )
     events.on_post_rc.fire()
+
 
 def _autoload_xontribs(env):
     events.on_timingprobe.fire(name="pre_xontribs_autoload")
@@ -316,14 +361,14 @@ def _autoload_xontribs(env):
     events.on_xontribs_loaded.fire()
     events.on_timingprobe.fire(name="post_xontribs_autoload")
 
-def start_services(shell_kwargs, args, pre_env=None):
+
+def start_services(shell_kwargs, args, shell_type, pre_env=None):
     """Starts up the essential services in the proper order.
     This returns the environment instance as a convenience.
     """
     if pre_env is None:
         pre_env = {}
     # create execer, which loads builtins
-    # TODO: use AssistantExecer to load custom builtin commands
     ctx = shell_kwargs.get("ctx", {})
     debug = to_bool_or_int(os.getenv("XONSH_DEBUG", "0"))
     events.on_timingprobe.fire(name="pre_execer_init")
@@ -346,316 +391,336 @@ def start_services(shell_kwargs, args, pre_env=None):
         _autoload_xontribs(env)
         _load_rc_files(shell_kwargs, args, env, execer, ctx)
     # create shell
-    XSH.shell = Shell(execer=execer, **shell_kwargs)
+    from assistant.ptk_shell.shell import AssistantShell
+
+    no_intro = shell_kwargs.pop("no_intro", False)
+    XSH.shell = Shell(execer=execer, shell_type=shell_type, **shell_kwargs)
+    XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
     ctx["__name__"] = "__main__"
 
-    env['ASSISTANT_PATH'] = env.get('HOME') + "/.assistant"
-    env['SETTINGS_PATH'] = env.get('ASSISTANT_PATH')[0] + "/settings.tml"
-    env['I18N'], env['L10N'] = (x for x in env.get('LANG', os.environ.get('LANG', "en_EN.UTF-8")).split(".")[0].split("_"))
-    # env['ASSISTANT_NLP_HOST'] = env.get('ASSISTANT_NLP_HOST', os.environ.get('ASSISTANT_NLP_HOST', 'localhost'))
-    # env['ASSISTANT_NLP_PORT'] = env.get('ASSISTANT_NLP_PORT', os.environ.get('ASSISTANT_NLP_PORT', '5005'))
-    # env['ASSISTANT_ACTION_HOST'] = env.get('ASSISTANT_ACTION_HOST', os.environ.get('ASSISTANT_ACTION_HOST', 'localhost'))
-    # env['ASSISTANT_ACTION_PORT'] = env.get('ASSISTANT_ACTION_PORT', os.environ.get('ASSISTANT_ACTION_PORT', '5055'))
-    # env['XONSH_DATA_DIR'] = os.environ.get('XONSH_DATA_DIR', f'{HOME}/.local/share/xonsh')
-    # env['XONSH_CAPTURE_ALWAYS'] = True
-    # env['XONSH_STORE_STDOUT'] = True
-    # env['XONSH_HISTORY_BACKEND'] = XonshJsonHistory
-    env['RAISE_SUBPROC_ERROR'] = False
-    env['XONSH_APPEND_NEWLINE'] = False
-    env['XONSH_SHOW_COMPLETIONS'] = True
-    env['COMPLETIONS_CONFIRM'] = False # True
-    env['COMPLETIONS_DISPLAY'] = 'single' # 'readline' # 'multi'
-    env['COMPLETION_IN_THREAD'] = True
-    env['UPDATE_COMPLETIONS_ON_KEYPRESS'] = True
-    env['TITLE'] = '{current_job:{} | }{user}@{hostname}: {cwd} | Assistant'
-    env['PROMPT'] = '{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ '
-    # env['XONSH_COLOR_STYLE'] = 'github-dark'
-    
+    env["ASSISTANT_PATH"] = env.get("HOME") + "/.assistant"
+    env["SETTINGS_PATH"] = env.get("ASSISTANT_PATH")[0] + "/settings.tml"
+    env["I18N"], env["L10N"] = (
+        x
+        for x in env.get("LANG", os.environ.get("LANG", "en_EN.UTF-8"))
+        .split(".")[0]
+        .split("_")
+    )
+    env["RAISE_SUBPROC_ERROR"] = False
+    env["XONSH_APPEND_NEWLINE"] = False
+    env["XONSH_SHOW_COMPLETIONS"] = True
+    env["XONSH_AUTOPAIR"] = False
+    env["COMPLETIONS_CONFIRM"] = False
+    env["COMPLETIONS_DISPLAY"] = "single"
+    env["COMPLETION_IN_THREAD"] = True
+    env["UPDATE_COMPLETIONS_ON_KEYPRESS"] = True
+    env["TITLE"] = "{current_job:{} | }{user}@{hostname}: {cwd} | Assistant"
+    env["PROMPT"] = (
+        "{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ "
+    )
+    # Disable multiline continuation prompt (Enter always submits)
+    env["MULTILINE_PROMPT"] = False
+    # Prevent accidental Ctrl+D exit
+    env["IGNOREEOF"] = False
+
     # ChromaDB
-    env['ANONYMIZED_TELEMETRY'] = env.get('ANONYMIZED_TELEMETRY', False)
-    
+    env["ANONYMIZED_TELEMETRY"] = env.get("ANONYMIZED_TELEMETRY", False)
+
     return env
+
 
 def premain(argv=None):
     """Setup for main xonsh entry point. Returns parsed arguments."""
     if argv is None:
         argv = sys.argv[1:]
-    XSH = XonshSession()
+    # XSH = XonshSession()
     setup_timings(argv)
     setproctitle = get_setproctitle()
     if setproctitle is not None:
-        setproctitle(" ".join(["xonsh"] + argv))
+        setproctitle(" ".join(["assistant"] + argv))
     args = parser.parse_args(argv)
     if args.help:
         parser.print_help()
         parser.exit()
+    if args.version:
+        print_version()
+        parser.exit()
+        
+    cfg = get_config()
+    if getattr(args, 'setup', False):
+        run_setup_wizard()
+        sys.exit(0)
+    elif not cfg.exists():
+        print("No configuration found. Running setup wizard...")
+        if not run_setup_wizard():
+            print("Setup cancelled or failed. Exiting.")
+            sys.exit(1)
+
     shell_kwargs = {
-        "shell_type": args.shell_type,
         "completer": False,
         "login": False,
-        "scriptcache": args.scriptcache,
-        "cacheall": args.cacheall,
         "ctx": XSH.ctx,
+        "no_intro": args.no_intro,
     }
-    if args.login or sys.argv[0].startswith("-"):
-        args.login = True
-        shell_kwargs["login"] = True
-    if args.norc:
-        shell_kwargs["rc"] = ()
-    elif args.rc:
-        shell_kwargs["rc"] = args.rc
     setattr(sys, "displayhook", _pprint_displayhook)
     if args.command is not None:
         args.mode = XonshMode.single_command
-        shell_kwargs["shell_type"] = "none"
+        shell_type = "none"
     elif args.file is not None:
         args.mode = XonshMode.script_from_file
-        shell_kwargs["shell_type"] = "none"
-    elif not sys.stdin.isatty() and not args.force_interactive:
-        args.mode = XonshMode.script_from_stdin
-        shell_kwargs["shell_type"] = "none"
-    else:
+        shell_type = "none"
+    elif args.no_intro or args.interactive or sys.stdin.isatty():
         args.mode = XonshMode.interactive
         shell_kwargs["completer"] = True
         shell_kwargs["login"] = True
+        shell_type = "prompt_toolkit"
+    else:
+        args.mode = XonshMode.script_from_stdin
+        shell_type = "none"
 
-    env = start_services(shell_kwargs, args)
+    env = start_services(shell_kwargs, args, shell_type)
     env["XONSH_LOGIN"] = shell_kwargs["login"]
-    if args.defines is not None:
-        env.update([x.split("=", 1) for x in args.defines])
-    env["XONSH_INTERACTIVE"] = args.force_interactive or (
-        args.mode == XonshMode.interactive
-    )
+    env["XONSH_INTERACTIVE"] = args.mode == XonshMode.interactive
     return args
+
 
 def main(argv=None):
     args = premain(argv)
-    XSH.shell.shell = shell.AssistantShell(execer=XSH.execer, ctx=XSH.ctx)
     sys.exit(main_assistant(args))
 
-def _set_aliases(aliases: dict) -> dict:
-    """Sets the aliases for the current session."""
-    aliases['assistant'] = builtin_cmds.assistant_fn
-    aliases['listen'] = builtin_cmds.listen_fn
-    aliases['say'] = builtin_cmds.say_fn
-    
-    for alias in aliases:
-        XSH.aliases[alias] = aliases[alias]
-    return aliases or {}
-    
+# def _set_aliases(aliases: dict) -> dict:
+#     """Sets the aliases for the current session."""
+#     aliases['assistant'] = builtin_cmds.assistant_fn
+#     aliases['listen'] = builtin_cmds.listen_fn
+#     aliases['say'] = builtin_cmds.say_fn
+
+#     for alias in aliases:
+#         XSH.aliases[alias] = aliases[alias]
+#     return aliases or {}
+
 
 def main_assistant(args):
-    """Main entry point for assistant; replaces xonsh.main.main_xonsh"""
+    """Main entry point for assistant"""
     if not ON_WINDOWS:
+
         def func_sig_ttin_ttou(n, f):
             pass
+
         signal.signal(signal.SIGTTIN, func_sig_ttin_ttou)
-        signal.signal(signal.SIGTTOU, func_sig_ttin_ttou)
+        # We need SIGTTOU to be deliverable to detect interactive commands in tools.py
+        signal.signal(signal.SIGTTOU, signal.SIG_DFL)
 
     events.on_post_init.fire()
 
     env = XSH.env
     shell = XSH.shell
     history = XSH.history
-    aliases = _set_aliases(XSH.aliases) # initialiazes assistant's aliases
-    
-    
-    exit_code = 0
+    # aliases = _set_aliases(XSH.aliases) # initialiazes assistant's aliases
 
-    if args.version:
-        print_version()
-        return exit_code
+    exit_code = 0
 
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
             try:
                 wxh = os.get_terminal_size()
-                env['SIMULATED_TERM'] = False
-                env["XONSH_INTERACTIVE"] = True # Setted again here because it is possible to call main_assistant() without calling premain(), namely in the tests.
-                env['WIDTH'] = int(wxh.columns)
-                env['HEIGTH'] = int(wxh.lines)
-                
+                env["SIMULATED_TERM"] = False
+                env["XONSH_INTERACTIVE"] = True
+                env["WIDTH"] = int(wxh.columns)
+                env["HEIGTH"] = int(wxh.lines)
+
             except OSError:
-                #print("You asked for an interactive session, yet your terminal lacks size according to your OS:")
-                #raise ose
-                #exit(ose.exit_code)
-                #print("Switching off interactive mode.")
                 env["XONSH_INTERACTIVE"] = False
-                env['SIMULATED_TERM'] = True
-            
+                env["SIMULATED_TERM"] = True
+
             ignore_sigtstp()
-            # if (
-            #       env['XONSH_INTERACTIVE'] 
-            #       and not any(os.path.isfile(i) for i in env['XONSHRC'])
-            #       and not any(os.path.isdir(i) for i in env["XONSHRC_DIR"])
-            #    ):
-            #    pass
-            #    print_welcome_screen()
             events.on_pre_cmdloop.fire()
+            shell_obj = shell.shell
+
             try:
-                shell.shell.cmdloop(intro=shell.shell.kernel_interface.get_intro())
-                # await interactive()
-            except (KeyboardInterrupt):
-                print("# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\nTry to ask nicely with exit or be rude: [Ctrl] + [D]")
-            except EOFError:
-                XSH.exit = True
+                shell_obj.kernel_interface.spinner.text = "Model is warming up... (Press [CTRL] + [C] to skip)"
+                shell_obj.kernel_interface.spinner.start()
+                intro = shell_obj.kernel_interface.get_intro()
+            except KeyboardInterrupt:
+                intro = None
+            finally:
+                shell_obj.kernel_interface.spinner.text = get_random_thinking_sentence()
+                shell_obj.kernel_interface.spinner.stop()
+            try:
+                shell_obj.cmdloop(intro=intro)
             except Exception as e:
                 raise e
             finally:
+                # if intro_thread and intro_thread.is_alive():
+                #     intro_ready.set()
+                #     intro_thread.join(timeout=1)
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
             user_input = args.command.strip()
-            with StringIO() as stdout_buf, \
-            StringIO() as stderr_buf, \
-            redirect_stdout(stdout_buf), \
-            redirect_stderr(stderr_buf):
-                run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+            with (
+                StringIO() as stdout_buf,
+                StringIO() as stderr_buf,
+                redirect_stdout(stdout_buf),
+                redirect_stderr(stderr_buf),
+            ):
+                run_code_with_cache(
+                    user_input,
+                    display_filename="<xonsh-input>",
+                    execer=shell.execer,
+                    glb=shell.ctx,
+                    mode="single",
+                )
                 stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
             tee_out = stdout + stderr
             if history is not None and history.last_cmd_rtn is not None:
                 exit_code = history.last_cmd_rtn
-                
-                if history.last_cmd_rtn == 0:
-                    shell.shell.log_response(Markdown(f"""```text
+
+                if history.last_cmd_rtn == 0 and tee_out.strip():
+                    shell.shell.log_response(
+                        Markdown(f"""```text
 {tee_out.strip()}
-```"""))
+```""")
+                    )
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")
-                    if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                    if all(
+                        item in t
+                        for item in ["xonsh", "subprocess mode", "command not found"]
+                    ):
                         # Xonsh: subprocess mode: did not found command
-                        if shell.shell.kernel_interface.is_nlp_server_up():
+                        # if shell.shell.kernel_interface.is_nlp_server_up():
                             # Assistant: LM is up
-                            tee_out = shell.shell.kernel_interface.assistant(user_input.strip())
-                            if tee_out:
-                                shell.shell.log_response(Markdown(tee_out.strip()))
-                                exit_code = 0
+                        tee_out = shell.shell.kernel_interface.assistant(
+                            user_input.strip()
+                        )
+                        if tee_out:
+                            shell.shell.log_response(Markdown(tee_out.strip()))
+                            exit_code = 0
+                        else:
+                            exit_code = 1
         elif args.mode == XonshMode.script_from_file:
             # run a script contained in a file
-            # TODO: Enable NLP inside script files
             path = os.path.abspath(os.path.expanduser(args.file))
             if os.path.isfile(path):
                 sys.argv = [args.file] + args.args
-                env['ARGS'] = sys.argv[:]  # $ARGS is not sys.argv
-                env['XONSH_SOURCE'] = path
-                shell.ctx.update({'__file__': args.file, '__name__': '__main__'})
+                env["ARGS"] = sys.argv[:]  # $ARGS is not sys.argv
+                env["XONSH_SOURCE"] = path
+                shell.ctx.update({"__file__": args.file, "__name__": "__main__"})
                 run_script_with_cache(
-                                    args.file,
-                                    display_filename="<xonsh-input>",
-                                    execer=shell.execer, glb=shell.ctx,
-                                    loc=None, mode='exec'
-                                )
+                    args.file,
+                    display_filename="<xonsh-input>",
+                    execer=shell.execer,
+                    glb=shell.ctx,
+                    loc=None,
+                    mode="exec",
+                )
             else:
-            #   interpret as command instead
-            #   print('xonsh: {0}: No such file or directory.'.format(args.file))
-                user_input = f"{str(args.file)} {str(' '.join(args.args))}".lstrip()
-                with StringIO() as stdout_buf, \
-                StringIO() as stderr_buf, \
-                redirect_stdout(stdout_buf), \
-                redirect_stderr(stderr_buf):
-                    run_code_with_cache(user_input, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+                # print("xonsh: {0}: No such file or directory.".format(args.file))
+                # exit_code = 1
+                # interpret as command instead
+                user_input = " ".join([args.file] + args.args).strip()
+                # print(f"You said: {user_input}") # input is interpreted by xonsh alredy here
+                with (
+                    StringIO() as stdout_buf,
+                    StringIO() as stderr_buf,
+                    redirect_stdout(stdout_buf),
+                    redirect_stderr(stderr_buf),
+                ):
+                    run_code_with_cache(
+                        user_input,
+                        display_filename="<xonsh-input>",
+                        execer=shell.execer,
+                        glb=shell.ctx,
+                        mode="single",
+                    )
                     stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
                 tee_out = stdout + stderr
                 if history is not None and history.last_cmd_rtn is not None:
                     exit_code = history.last_cmd_rtn
-                    
-                    if history.last_cmd_rtn == 0:
-                        shell.shell.log_response(Markdown(f"""```text
+
+                    if exit_code == 0 and tee_out.strip():
+                        shell.shell.log_response(
+                            Markdown(f"""```text
 {tee_out.strip()}
-```"""))
+```""")
+                        )
+                else:
+                    exit_code = 1
+                
+                if exit_code != 0:
+                    # Subproc command failed check stdout/err to find why.
+                    # t = tee_out.split(": ")
+                    # if all(
+                    #     item in t
+                    #     for item in ["xonsh", "subprocess mode", "command not found"]
+                    # ):
+                        # Xonsh: subprocess mode: did not found command
+                    # if shell.shell.kernel_interface.is_nlp_server_up():
+                    # print("Assitant: using LM to answer...")
+                    # Assistant: LM is up
+                    answer = shell.shell.kernel_interface.assistant(
+                        user_input.strip()
+                    ).strip()
+                    if answer:
+                        shell.shell.log_response(Markdown(answer))
+                        exit_code = 0
                     else:
-                        # Subproc command failed check stdout/err to find why.
-                        t = tee_out.split(": ")
-                        if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
-                            # Xonsh: subprocess mode: did not found command
-                            if shell.shell.kernel_interface.is_nlp_server_up():
-                                # Assistant: LM is up
-                                tee_out = shell.shell.kernel_interface.assistant(user_input.strip())
-                                if tee_out:
-                                    shell.shell.log_response(Markdown(tee_out.strip()))
-                                    exit_code = 0
+                        exit_code = 1
+                
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
-            with StringIO() as stdout_buf, \
-            StringIO() as stderr_buf, \
-            redirect_stdout(stdout_buf), \
-            redirect_stderr(stderr_buf):
-                run_code_with_cache(code, display_filename="<xonsh-input>", execer=shell.execer, glb=shell.ctx, mode='single')
+            with (
+                StringIO() as stdout_buf,
+                StringIO() as stderr_buf,
+                redirect_stdout(stdout_buf),
+                redirect_stderr(stderr_buf),
+            ):
+                run_code_with_cache(
+                    code,
+                    display_filename="<xonsh-input>",
+                    execer=shell.execer,
+                    glb=shell.ctx,
+                    mode="single",
+                )
                 stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
             tee_out = stdout + stderr
             if history is not None and history.last_cmd_rtn is not None:
                 exit_code = history.last_cmd_rtn
-                
-                if history.last_cmd_rtn == 0:
-                    shell.shell.log_response(Markdown(f"""```text
+
+                if history.last_cmd_rtn == 0 and tee_out.strip():
+                    shell.shell.log_response(
+                        Markdown(f"""```text
 {tee_out.strip()}
-```"""))
+```""")
+                    )
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")
-                    if all(item in t for item in ['xonsh', 'subprocess mode', 'command not found']):
+                    if all(
+                        item in t
+                        for item in ["xonsh", "subprocess mode", "command not found"]
+                    ):
                         # Xonsh: subprocess mode: did not found command
-                        if shell.shell.kernel_interface.is_nlp_server_up():
+                        # if shell.shell.kernel_interface.is_nlp_server_up():
                             # Assistant: LM is up
-                            tee_out = shell.shell.kernel_interface.assistant(code.strip())
-                            if tee_out:
-                                shell.shell.log_response(Markdown(tee_out.strip()))
-                                exit_code = 0
+                        answer = shell.shell.kernel_interface.assistant(
+                            code.strip()
+                        ).strip()
+                        if answer:
+                            shell.shell.log_response(Markdown(answer.strip()))
+                            exit_code = 0
+                        else:
+                            exit_code = 1
+    except Exception as e:
+        print(e)
+        exit_code = 1
+
     finally:
         events.on_exit.fire()
-    
+
     xmain.postmain(args)
-    
+
     return exit_code
-
-
-def setup(
-    ctx=None,
-    shell_type="none",
-    env=(("RAISE_SUBPROC_ERROR", True),),
-    aliases=(),
-    xontribs=(),
-    threadable_predictors=(),
-):
-    """Starts up a new xonsh shell. Calling this in function in another
-    packages ``__init__.py`` will allow xonsh to be fully used in the
-    package in headless or headed mode. This function is primarily indended to
-    make starting up xonsh for 3rd party packages easier.
-    Here is example of using this at the top of an ``__init__.py``::
-        from xonsh.main import setup
-        setup()
-        del setup
-    Parameters
-    ----------
-    ctx : dict-like or None, optional
-        The xonsh context to start with. If None, an empty dictionary
-        is provided.
-    shell_type : str, optional
-        The type of shell to start. By default this is 'none', indicating
-        we should start in headless mode.
-    env : dict-like, optional
-        Environment to update the current environment with after the shell
-        has been initialized.
-    aliases : dict-like, optional
-        Aliases to add after the shell has been initialized.
-    xontribs : iterable of str, optional
-        Xontrib names to load.
-    threadable_predictors : dict-like, optional
-        Threadable predictors to start up with. These overide the defaults.
-    """
-    ctx = {} if ctx is None else ctx
-    # setup xonsh ctx and execer
-    if not hasattr(builtins, "__xonsh__"):
-        execer = Execer(filename="<stdin>")
-        __xonsh__.load(ctx=ctx, execer=execer)
-        __xonsh__.shell = shell.AssistantShell(execer, ctx=ctx, shell_type=shell_type)
-    __xonsh__.env.update(env)
-    install_import_hooks(__xonsh__.execer)
-    __xonsh__.aliases.update(aliases)
-    if xontribs:
-        xontribs_load(xontribs)
-    tp = XSH.commands_cache.threadable_predictors
-    tp.update(threadable_predictors)
