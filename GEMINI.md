@@ -1,0 +1,32 @@
+# Agent Guidelines for Assistant Project
+
+## Build/Lint/Test Commands
+- **Test all**: `make test` (runs unittest + pytest)
+- **Test single**: `python -m pytest tests/test_filename.py::TestClass::test_method`
+- **Lint**: `flake8 assistant/`
+- **Format**: `black assistant/`
+- **Sort imports**: `isort assistant/`
+- **Type check**: `mypy assistant/`
+- **Build**: `python -m build`
+
+## Code Style Guidelines
+- **Formatting**: Black with default settings
+- **Imports**: isort with black profile, src_paths=["assistant"]
+- **Line length**: 180 characters (flake8)
+- **Indentation**: 4 spaces (Python standard)
+- **Encoding**: UTF-8, LF line endings
+- **Docstrings**: NumPy convention (pydocstyle)
+- **Naming**: snake_case for functions/variables, PascalCase for classes
+- **Error handling**: Use specific exceptions, avoid bare except
+- **Types**: Use type hints where possible, mypy for checking
+- **Trailing whitespace**: Trimmed automatically
+- **Final newlines**: Required in all files
+
+## Project Structure
+- Main package: `assistant/`
+- Tests: `tests/` with pytest/unittest
+
+## Dependencies
+- Core: Listed in setup.py
+- Test: pytest, xonsh (requirements_test.txt)
+- Build: setuptools, wheel
