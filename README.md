@@ -71,12 +71,6 @@ was executed successfully, and the result is 1235 words.
 Goodbye! I'm here to assist you whenever you need me. Have a great day!
 ```
 
-## Chat with Assistant on HuggingChat
-
-You can [talk with Assistant without installing anything on HugginChat](https://huggingface.co/chat/assistant/65d12ec9ed416988bb776ca3)!
-
-Tools are availible only localy.
-
 ## Requirements
 
 You need `python 3` with the following requirements:
@@ -87,7 +81,7 @@ You need `python 3` with the following requirements:
 - min. 12 Gb RAM
 - min. 30 Gb availible disk space
 - (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capability of at least 7.0 or above
-- May require an internet connection to download the models initially
+- requires an internet connection to download the models initially
 
 ## Installation
 
@@ -117,94 +111,34 @@ cd assistant
 pip install -U .
 ```
 
-## Start the service
-
-To talk with Assistant, you need to load the service up first.
-
-```shell
-cp ./assistant.service.example /usr/usr/lib/systemd/user/assistant.service
-systemctl --user enable --now assistant
-```
-
-(optional) enable listen for assistant
-
-```shell
-cp ./assistant.listen.service.example /usr/usr/lib/systemd/user/assistant.listen.service
-systemctl --user enable --now listen assistant.listen
-```
-
-(optional) enable speech for assistant (using `say`)
-
-```bash
-systemctl --user enable --now speak
-```
-
-Or manually from python:
-
-```shell
-python -m assistant.as_service & # Assistance is a service #
-sleep 60 && # wait for the models to load #
-# Assistant is up now #
-# The rest is optional #
-# let assistant speak when it has something to say #
-say && sleep 10 &
-python -m listen.Wav2Vec.as_service &
-# let assistant listen when you speak #    
-python -m assistant.listen
-```
-
-Once the service is up and running, you can say anything to `Assistant`.
-
 ## Usage
 
 Just call `Assistant` like any other shell.
 
 ```shell
 ❯ assistant --help
-usage: assistant [-h] [-V] [-c COMMAND] [-i] [-l] [--rc RC [RC ...]] [--no-rc]
-                 [--no-script-cache] [--cache-everything] [-D ITEM]
-                 [--shell-type {b,best,d,dumb,ptk,ptk1,ptk2,prompt-toolkit,prompt_toolkit,prompt-toolkit1,prompt-toolkit2,prompt-toolkit3,prompt_toolkit3,ptk3,rand,random,rl,readline}]
-                 [--timings]
-                 [script-file] ...
+usage: assistant [-h] [-V] [-c COMMAND] [--setup] [-n] [-i] [script-file] ...
 
-Assistant: a clever shell implementation
+Assistant: a clever shell for your system
 
 positional arguments:
-  script-file           If present, execute the script in script-file or (if
-                        not present) execute as a command and exit.
-  args                  Additional arguments to the script (or command)
-                        specified by script-file.
+  script-file        If present, execute the script in script-file or (if not present) execute as a command and exit.
+  args               Additional arguments to the script (or command) specified by script-file.
 
-optional arguments:
-  -h, --help            Show help and exit.
-  -V, --version         Show version information and exit.
-  -c COMMAND            Run a single command and exit.
-  -i, --interactive     Force running in interactive mode.
-  -l, --login           Run as a login shell.
-  --rc RC [RC ...]      RC files to load.
-  --no-rc               Do not load any rc files.
-  --no-script-cache     Do not cache scripts as they are run.
-  --cache-everything    Use a cache, even for interactive commands.
-  -D ITEM               Define an environment variable, in the form of
-                        -DNAME=VAL. May be used many times.
-  --shell-type {b,best,d,dumb,ptk,ptk1,ptk2,prompt-toolkit,prompt_toolkit,prompt-toolkit1,prompt-toolkit2,prompt-toolkit3,prompt_toolkit3,ptk3,rand,random,rl,readline}
-                        What kind of shell should be used. Possible options:
-                        readline, prompt_toolkit, random. Warning! If set this
-                        overrides $SHELL_TYPE variable.
-  --timings             Prints timing information before the prompt is shown.
-                        This is useful while tracking down performance issues
-                        and investigating startup times.
+options:
+  -h, --help         Show help and exit.
+  -V, --version      Show version information and exit.
+  -c COMMAND         Run a single command and exit.
+  --setup            Run the interactive setup wizard.
+  -n, --no-intro     Skip the intro message (model warmup).
+  -i, --interactive  Force interactive mode even when stdin is not a terminal.
 
 
-❯ assistant Hi
+❯ assistant Hello Assistant
 Hey, how are you today?
 
 ❯ assistant -c "what time is it"
 The current time is 1:35 p.m.
-
-❯ assistant -i -l --no-rc --no-script-cache -DPATH="PATH:/share/assistant/"
-
-❯ assistant script.nlp
 ```
 
 ## Examples
