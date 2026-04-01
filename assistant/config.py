@@ -50,6 +50,20 @@ DEFAULT_CONFIG = {
     },
     "execution": {"max_turns": 50, "temperature": 0.1},
     "memory": {"enabled": False, "max_entries": 100},
+    "tuis": [
+        "vi",
+        "vim",
+        "nvim",
+        "htop",
+        "top",
+        "gping",
+        "less",
+        "more",
+        "man",
+        "nano",
+        "view",
+        "edit",
+    ],
 }
 
 
@@ -112,6 +126,10 @@ class Config:
         return self.raw.get("memory", {}).get(
             "enabled", DEFAULT_CONFIG["memory"]["enabled"]
         )
+
+    @property
+    def tuis(self) -> list:
+        return self.raw.get("tuis", DEFAULT_CONFIG["tuis"])
 
 
 _config_instance = None

@@ -17,13 +17,16 @@ from rich.panel import Panel
 from rich.text import Text
 from rich.syntax import Syntax
 from rich.live import Live
+
 # from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 # from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.shortcuts import clear
+
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.filters import Condition
 from xonsh.events import events
 from xonsh.platform import HAS_PYGMENTS
+
 # from xonsh.jobs import jobs  # removed in newer xonsh
 from xonsh.shells.ptk_shell import PromptToolkitShell
 
@@ -37,15 +40,20 @@ from assistant.nlp.interface import AssistantInterface
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
 from assistant import codecache
+
 # from assistant.procs.specs import AssistantSubprocSpec
 # from assistant.procs.pipelines import AssistantCommandPipeline
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
 
-_KNOWN_TUIS = {
-    "vi", "vim", "nvim", "htop", "top", "gping", "less", "more", "man", "nano", "view", "edit"
-}
+
+def _get_known_tuis() -> set:
+    """Get the set of known TUI commands from config."""
+    from assistant.config import get_config
+
+    cfg = get_config()
+    return set(cfg.tuis)
 
 
 class AssistantShell(PromptToolkitShell):
@@ -135,13 +143,15 @@ class AssistantShell(PromptToolkitShell):
             is_pre_detected = False
             # PRE-DETECTION: If it's a well-known TUI, skip the capture phase entirely
             cmd_base = raw_line.strip().split()[0].lower() if raw_line.strip() else ""
-            if cmd_base in _KNOWN_TUIS:
+            if cmd_base in _get_known_tuis():
                 needs_interactive = True
                 is_pre_detected = True
 
             if not needs_interactive:
-                with tempfile.TemporaryFile(mode='w+') as tmp_out, \
-                     tempfile.TemporaryFile(mode='w+') as tmp_err:
+                with (
+                    tempfile.TemporaryFile(mode="w+") as tmp_out,
+                    tempfile.TemporaryFile(mode="w+") as tmp_err,
+                ):
                     # Save original fds
                     saved_stdout_fd = os.dup(1)
                     saved_stderr_fd = os.dup(2)
@@ -154,14 +164,16 @@ class AssistantShell(PromptToolkitShell):
                         os.dup2(tmp_err.fileno(), 2)
 
                         # Also redirect Python-level sys.stdout/stderr
-                        sys.stdout = os.fdopen(os.dup(1), 'w')
-                        sys.stderr = os.fdopen(os.dup(2), 'w')
+                        sys.stdout = os.fdopen(os.dup(1), "w")
+                        sys.stderr = os.fdopen(os.dup(2), "w")
 
                         # Isolate terminal: prevent xonsh from putting the process in the foreground
                         # by masking os.tcsetpgrp, and ensure writes to /dev/tty trigger SIGTTOU (TOSTOP).
                         _orig_tcsetpgrp = os.tcsetpgrp
+
                         def _mock_tcsetpgrp(fd, pgrp):
                             pass
+
                         os.tcsetpgrp = _mock_tcsetpgrp
 
                         try:
@@ -169,19 +181,25 @@ class AssistantShell(PromptToolkitShell):
                             if orig_term_attrs:
                                 attrs = termios.tcgetattr(sys.stdin.fileno())
                                 attrs[3] = attrs[3] | termios.TOSTOP
-                                termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, attrs)
+                                termios.tcsetattr(
+                                    sys.stdin.fileno(), termios.TCSANOW, attrs
+                                )
                         except Exception:
                             pass
 
                         try:
-                            exc_info = codecache.run_compiled_code(code, self.ctx, None, "single")
+                            exc_info = codecache.run_compiled_code(
+                                code, self.ctx, None, "single"
+                            )
                         finally:
                             os.tcsetpgrp = _orig_tcsetpgrp
                             try:
                                 if orig_term_attrs:
                                     attrs = termios.tcgetattr(sys.stdin.fileno())
                                     attrs[3] = orig_lflag
-                                    termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, attrs)
+                                    termios.tcsetattr(
+                                        sys.stdin.fileno(), termios.TCSANOW, attrs
+                                    )
                             except Exception:
                                 pass
 
@@ -209,12 +227,14 @@ class AssistantShell(PromptToolkitShell):
 
             # --- Interactive command detection (3 checks) ---
             if not needs_interactive:
-
                 # 1) Xonsh suspended a child with SIGTTOU/SIGTTIN (e.g. gping, htop)
-                _sigttou_m = re.search(r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", tee_out)
+                _sigttou_m = re.search(
+                    r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", tee_out
+                )
                 if _sigttou_m:
                     _suspended_pid = int(_sigttou_m.group(1))
                     import signal as _sig
+
                     try:
                         os.kill(_suspended_pid, _sig.SIGTERM)
                         time.sleep(0.02)
@@ -229,7 +249,9 @@ class AssistantShell(PromptToolkitShell):
                         new_term_attrs = termios.tcgetattr(sys.stdin.fileno())
                         if new_term_attrs != orig_term_attrs:
                             # Restore terminal to its original state
-                            termios.tcsetattr(sys.stdin.fileno(), termios.TCSAFLUSH, orig_term_attrs)
+                            termios.tcsetattr(
+                                sys.stdin.fileno(), termios.TCSAFLUSH, orig_term_attrs
+                            )
                             needs_interactive = True
                     except (termios.error, OSError, ValueError):
                         pass
@@ -238,10 +260,16 @@ class AssistantShell(PromptToolkitShell):
                 if not needs_interactive:
                     t_lower = tee_out.lower()
                     # Catch English/French "not a terminal" variants
-                    if re.search(r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)", t_lower):
+                    if re.search(
+                        r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
+                        t_lower,
+                    ):
                         needs_interactive = True
                     # Catch cases where nvim/vim just mentions terminal in an error context
-                    elif (t_lower.strip().startswith("vim") or t_lower.strip().startswith("nvim")) and "terminal" in t_lower:
+                    elif (
+                        t_lower.strip().startswith("vim")
+                        or t_lower.strip().startswith("nvim")
+                    ) and "terminal" in t_lower:
                         needs_interactive = True
                     # BELT AND SUSPENDERS: If it's a known TUI and it exited suspiciously fast/cleanly, trigger it anyway.
                     else:
@@ -251,11 +279,13 @@ class AssistantShell(PromptToolkitShell):
 
             if needs_interactive:
                 from assistant.tools import _run_interactive
+
                 # If pre-detected, skip aggressive terminal reset (prevent screen clearing)
-                hist.last_cmd_rtn = _run_interactive(raw_line.strip(), reset=(not is_pre_detected))
+                hist.last_cmd_rtn = _run_interactive(
+                    raw_line.strip(), reset=(not is_pre_detected)
+                )
                 # Ensure we don't route to NLP if it was 0, but provide dummy output for history
                 tee_out = "[interactive]"
-
 
             ts1 = time.time()
             if exc_info != (None, None, None):
@@ -271,6 +301,7 @@ class AssistantShell(PromptToolkitShell):
             raise err
         except BaseException:
             import traceback
+
             traceback.print_exc()
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
@@ -382,16 +413,12 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     # No streaming happened, show static panel
                     self.kernel_interface.spinner.stop()
-                    self.log_tool_output(
-                        event["output"], event.get("is_error", False)
-                    )
+                    self.log_tool_output(event["output"], event.get("is_error", False))
                 # self.kernel_interface.spinner.start()
 
         self.kernel_interface.spinner.text = "Recalling memories..."
         self.kernel_interface.spinner.start()
-        response = self.kernel_interface.assistant(
-            raw_line.strip(), on_event=_on_event
-        )
+        response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event)
         self.kernel_interface.spinner.stop()
         # Clean up any lingering live context
         if live_ctx["live"] is not None:
@@ -519,7 +546,7 @@ class AssistantShell(PromptToolkitShell):
         line = self.prompter.prompt(**prompt_args)
         events.on_post_prompt.fire()
         return line
-    
+
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
@@ -606,7 +633,7 @@ class AssistantShell(PromptToolkitShell):
                     self.handle_xonsh_error(xe, raw_line)
             except NameError as ne:
                 # Route to NLP — likely natural language input
-                if raw_line: # and self.kernel_interface.is_nlp_server_up():
+                if raw_line:  # and self.kernel_interface.is_nlp_server_up():
                     self._route_to_nlp(raw_line)
                 elif XSH.env.get(
                     "DEBUG",
@@ -619,7 +646,7 @@ class AssistantShell(PromptToolkitShell):
                     self.handle_name_error(ne, raw_line)
             except SyntaxError as se:
                 # Route to NLP — likely natural language input
-                if raw_line: # and self.kernel_interface.is_nlp_server_up():
+                if raw_line:  # and self.kernel_interface.is_nlp_server_up():
                     self._route_to_nlp(raw_line)
                 elif XSH.env.get(
                     "DEBUG",

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from assistant.tools import (
     _get_first_command,
     _is_complex_bash,
-    _KNOWN_TUIS,
+    _get_known_tuis,
 )
 
 
@@ -103,7 +103,7 @@ echo "end"'''
 
 
 class TestKnownTuis:
-    """Tests for _KNOWN_TUIS set."""
+    """Tests for _get_known_tuis function."""
 
     def test_contains_expected_tuis(self):
         expected = {
@@ -120,13 +120,13 @@ class TestKnownTuis:
             "view",
             "edit",
         }
-        assert _KNOWN_TUIS == expected
+        assert _get_known_tuis() == expected
 
     def test_has_top(self):
-        assert "top" in _KNOWN_TUIS
+        assert "top" in _get_known_tuis()
 
     def test_has_vim(self):
-        assert "vim" in _KNOWN_TUIS
+        assert "vim" in _get_known_tuis()
 
     def test_has_htop(self):
-        assert "htop" in _KNOWN_TUIS
+        assert "htop" in _get_known_tuis()

@@ -8,20 +8,13 @@ import time
 
 _sigttou_received = threading.Event()
 
-_KNOWN_TUIS = {
-    "vi",
-    "vim",
-    "nvim",
-    "htop",
-    "top",
-    "gping",
-    "less",
-    "more",
-    "man",
-    "nano",
-    "view",
-    "edit",
-}
+
+def _get_known_tuis() -> set:
+    """Get the set of known TUI commands from config."""
+    from assistant.config import get_config
+
+    cfg = get_config()
+    return set(cfg.tuis)
 
 
 def _get_first_command(code: str) -> str:
@@ -413,47 +406,60 @@ def execute_xonsh(args: dict) -> dict:
     try:
         import builtins
 
-        if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer"):
-            execer = builtins.__xonsh__.execer
-            ctx = builtins.__xonsh__.ctx
+        # Ensure xonsh environment is initialized
+        if not (
+            hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
+        ):
+            from xonsh.main import setup
 
-            # Save terminal state before execution
+            setup()
+
+        # Check again after setup()
+        if not (
+            hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
+        ):
+            return {"content": "Xonsh environment not ready.", "is_error": True}
+
+        execer = builtins.__xonsh__.execer
+        ctx = builtins.__xonsh__.ctx
+
+        # Save terminal state before execution
+        try:
+            orig_term_attrs = _termios.tcgetattr(sys.stdin.fileno())
+        except (_termios.error, OSError, ValueError):
+            orig_term_attrs = None
+
+        # PRE-DETECTION 1: If it's a well-known TUI OR has pipe/chaining, run interactively
+        # Check for pipe/chaining in ORIGINAL code before extracting first command
+        has_pipe_or_chain = "|" in code or "&&" in code or "||" in code
+        first_cmd = _get_first_command(code).lower()
+        cmd_base = first_cmd.split()[0] if first_cmd else ""
+        if cmd_base in _get_known_tuis() or has_pipe_or_chain:
             try:
-                orig_term_attrs = _termios.tcgetattr(sys.stdin.fileno())
-            except (_termios.error, OSError, ValueError):
-                orig_term_attrs = None
+                # Skip terminal reset since we're launching the command cleanly.
+                rc = _run_interactive(code, reset=False)
+                return {
+                    "content": f"[interactive] Command exited with code {rc}.",
+                    "is_error": rc != 0,
+                }
+            except Exception as e:
+                return {
+                    "content": f"Interactive fallback failed: {e}",
+                    "is_error": True,
+                }
 
-            # PRE-DETECTION 1: If it's a well-known TUI OR has pipe/chaining, run interactively
-            # Check for pipe/chaining in ORIGINAL code before extracting first command
-            has_pipe_or_chain = "|" in code or "&&" in code or "||" in code
-            first_cmd = _get_first_command(code).lower()
-            cmd_base = first_cmd.split()[0] if first_cmd else ""
-            if cmd_base in _KNOWN_TUIS or has_pipe_or_chain:
-                try:
-                    # Skip terminal reset since we're launching the command cleanly.
-                    rc = _run_interactive(code, reset=False)
-                    return {
-                        "content": f"[interactive] Command exited with code {rc}.",
-                        "is_error": rc != 0,
-                    }
-                except Exception as e:
-                    return {
-                        "content": f"Interactive fallback failed: {e}",
-                        "is_error": True,
-                    }
-                except Exception as e:
-                    return {
-                        "content": f"Interactive fallback failed: {e}",
-                        "is_error": True,
-                    }
+        # PRE-DETECTION 2: If it's complex bash (multi-line with if/fi, for/done, etc.),
+        # execute via subprocess instead of xonsh execer which cannot parse these structures
+        if _is_complex_bash(code):
+            return _execute_complex_bash(
+                code, orig_term_attrs, _get_known_tuis(), _run_interactive
+            )
 
-            # PRE-DETECTION 2: If it's complex bash (multi-line with if/fi, for/done, etc.),
-            # execute via subprocess instead of xonsh execer which cannot parse these structures
-            if _is_complex_bash(code):
-                return _execute_complex_bash(
-                    code, orig_term_attrs, _KNOWN_TUIS, _run_interactive
-                )
+        # Main execution path using xonsh execer
+        out = ""
+        err = ""
 
+        try:
             with (
                 tempfile.TemporaryFile(mode="w+") as tmp_out,
                 tempfile.TemporaryFile(mode="w+") as tmp_err,
@@ -522,13 +528,11 @@ def execute_xonsh(args: dict) -> dict:
                 out = tmp_out.read().strip()
                 err = tmp_err.read().strip()
 
+            # Post-execution analysis
             combined = out + "\n" + err
             needs_interactive = False
 
             # 0) Check if output wasn't captured properly (xonsh prompt prefix in output)
-            # This happens when commands with pipes/chaining output to terminal instead of captured
-            # The xonsh prefix appears as: ESC ] 0 ; command | user@host: path | xonsh BEL
-            # Count occurrences - 1 is OK (just prefix at start), 2+ means went to terminal
             xonsh_prefix_matches = _re.findall(r"\x1b\]0;[^@]+@[^|]+\|", out)
             if len(xonsh_prefix_matches) >= 2:
                 needs_interactive = True
@@ -542,7 +546,6 @@ def execute_xonsh(args: dict) -> dict:
                 try:
                     os.kill(suspended_pid, signal.SIGTERM)
                     import time as _time
-
                     _time.sleep(0.02)
                     os.kill(suspended_pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -564,19 +567,16 @@ def execute_xonsh(args: dict) -> dict:
             # 3) Output contains TTY warnings (vim, less, nvim)
             if not needs_interactive:
                 t_lower = combined.lower()
-                # Catch English/French "not a terminal" variants
                 if _re.search(
                     r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
                     t_lower,
                 ):
                     needs_interactive = True
-                # Catch cases where nvim/vim just mentions terminal in an error context
                 elif (
                     t_lower.strip().startswith("vim")
                     or t_lower.strip().startswith("nvim")
                 ) and "terminal" in t_lower:
                     needs_interactive = True
-                # BELT AND SUSPENDERS: If it's a known TUI and it exited suspiciously fast/cleanly, trigger it anyway.
                 else:
                     cmd_base = code.strip().split()[0].lower()
                     if cmd_base in ("vi", "vim", "nvim", "htop", "gping"):
@@ -599,8 +599,10 @@ def execute_xonsh(args: dict) -> dict:
             if err:
                 res += f"\nError: {err}"
             return {"content": res, "is_error": False}
-        else:
-            return {"content": "Xonsh environment not ready.", "is_error": True}
+
+        except Exception as e:
+            return {"content": f"Execution error: {e}", "is_error": True}
+
     except Exception as e:
         return {"content": f"Execution error: {e}", "is_error": True}
 
