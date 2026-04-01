@@ -184,6 +184,29 @@ MEMORY_ADD_TOOL = {
     },
 }
 
+WEB_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "web_search",
+        "description": "Search the web using SearXNG. Returns search results with titles, URLs, and snippets. Use for finding current information, news, documentation, or any web content.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The search query.",
+                },
+                "num_results": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return (1-10).",
+                    "default": 5,
+                },
+            },
+            "required": ["query"],
+        },
+    },
+}
+
 
 def _run_interactive(code: str, reset: bool = True) -> int:
     """Run *code* as a shell command with full foreground terminal control.
@@ -546,6 +569,7 @@ def execute_xonsh(args: dict) -> dict:
                 try:
                     os.kill(suspended_pid, signal.SIGTERM)
                     import time as _time
+
                     _time.sleep(0.02)
                     os.kill(suspended_pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -598,6 +622,14 @@ def execute_xonsh(args: dict) -> dict:
             res = out
             if err:
                 res += f"\nError: {err}"
+
+            # Clean up xonsh terminal title sequences and other ANSI codes
+            import re as _re2
+
+            res = _re2.sub(r"\x1b\]0;[^\x07]*\x07", "", res)
+            res = _re2.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", res)
+            res = res.strip()
+
             return {"content": res, "is_error": False}
 
         except Exception as e:
@@ -634,9 +666,62 @@ def execute_memory_add(args: dict) -> dict:
         return {"content": f"Memory add error: {e}", "is_error": True}
 
 
+def execute_web_search(args: dict) -> dict:
+    import urllib.parse
+    import urllib.request
+    import json
+
+    from assistant.config import get_config
+
+    cfg = get_config()
+    query = args.get("query", "")
+    num_results = min(max(args.get("num_results", 5), 1), 10)
+
+    if not query:
+        return {"content": "Error: Empty search query.", "is_error": True}
+
+    searxng_url = cfg.searxng_url.rstrip("/")
+
+    try:
+        params = urllib.parse.urlencode({"q": query, "format": "json"})
+        url = f"{searxng_url}/search?{params}"
+
+        req = urllib.request.Request(url, headers={"User-Agent": "Assistant/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        results = data.get("results", [])[:num_results]
+
+        if not results:
+            return {"content": "No results found.", "is_error": False}
+
+        formatted = []
+        for i, r in enumerate(results, 1):
+            title = r.get("title", "No title")
+            link = r.get("url", "")
+            snippet = r.get("content", "")
+            engine = r.get("engine", "unknown")
+            formatted.append(
+                f"{i}. {title}\n   URL: {link}\n   {snippet}\n   (Source: {engine})"
+            )
+
+        return {"content": "\n".join(formatted), "is_error": False}
+
+    except urllib.error.URLError as e:
+        return {
+            "content": f"SearXNG connection error: {e}. Is SearXNG running at {searxng_url}?",
+            "is_error": True,
+        }
+    except json.JSONDecodeError as e:
+        return {"content": f"JSON parse error: {e}", "is_error": True}
+    except Exception as e:
+        return {"content": f"Web search error: {e}", "is_error": True}
+
+
 # Central Registry
 TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
+    "web_search": {"spec": WEB_SEARCH_TOOL, "fn": execute_web_search},
 }

@@ -232,52 +232,64 @@ class Orchestrator:
                         handoff_target = target
                         continue
 
-                    # Standard Tools
-                    if fn_name in TOOL_REGISTRY:
-                        args = {}
-                        try:
-                            args = json.loads(t.function.arguments)
-                        except:
-                            pass
+                # Standard Tools
+                if fn_name in TOOL_REGISTRY:
+                    args = {}
+                    try:
+                        args = json.loads(t.function.arguments)
+                    except:
+                        pass
 
-                        cmd_display = (
-                            args.get("code", "") if fn_name == "xonsh" else fn_name
-                        )
-                        self._emit(
-                            {
-                                "type": "tool_command",
-                                "tool": fn_name,
-                                "command": cmd_display,
-                            }
-                        )
-
-                        res = TOOL_REGISTRY[fn_name]["fn"](args)
-                        self._emit(
-                            {
-                                "type": "tool_output",
-                                "command": cmd_display,
-                                "output": res["content"],
-                                "is_error": res["is_error"],
-                            }
-                        )
-
-                        context_messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": t.id,
-                                "name": fn_name,
-                                "content": res["content"],
-                            }
-                        )
+                    # Build display command based on tool type
+                    if fn_name == "xonsh":
+                        cmd_display = args.get("code", "")
+                    elif fn_name == "web_search":
+                        query = args.get("query", "")
+                        num = args.get("num_results", 5)
+                        cmd_display = f'web_search("{query}"{f", num_results={num}" if num != 5 else ""})'
+                    elif fn_name == "memory_search":
+                        cmd_display = f'memory_search("{args.get("query", "")}")'
+                    elif fn_name == "memory_add":
+                        text = args.get("text", "")[:50]
+                        cmd_display = f'memory_add("{text}...")' if len(args.get("text", "")) > 50 else f'memory_add("{text}")'
                     else:
-                        context_messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": t.id,
-                                "name": fn_name,
-                                "content": f"Error: Tool {fn_name} not found.",
-                            }
-                        )
+                        cmd_display = fn_name
+
+                    self._emit(
+                        {
+                            "type": "tool_command",
+                            "tool": fn_name,
+                            "command": cmd_display,
+                        }
+                    )
+
+                    res = TOOL_REGISTRY[fn_name]["fn"](args)
+                    self._emit(
+                        {
+                            "type": "tool_output",
+                            "command": cmd_display,
+                            "output": res["content"],
+                            "is_error": res["is_error"],
+                        }
+                    )
+
+                    context_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": t.id,
+                            "name": fn_name,
+                            "content": res["content"],
+                        }
+                    )
+                else:
+                    context_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": t.id,
+                            "name": fn_name,
+                            "content": f"Error: Tool {fn_name} not found.",
+                        }
+                    )
 
                 if handoff_target:
                     active_agent_id = handoff_target

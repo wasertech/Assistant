@@ -4,6 +4,7 @@ from assistant.config import get_config, DEFAULT_CONFIG
 
 console = Console()
 
+
 def run_setup_wizard() -> bool:
     """Run an interactive wizard to create the initial TOML configuration."""
     console.print("\n[bold cyan]Assistant TOML Configuration Wizard[/bold cyan]")
@@ -11,11 +12,7 @@ def run_setup_wizard() -> bool:
 
     provider_choice = questionary.select(
         "Choose your LLM Provider:",
-        choices=[
-            "ollama (Local - Recommended)",
-            "vllm (Local)",
-            "openai (API)"
-        ]
+        choices=["ollama (Local - Recommended)", "vllm (Local)", "openai (API)"],
     ).ask()
 
     if not provider_choice:
@@ -37,52 +34,52 @@ def run_setup_wizard() -> bool:
         default_key = ""
         default_model = "gpt-4o"
 
-    base_url = questionary.text(
-        "Enter the API Base URL:",
-        default=default_url
-    ).ask()
+    base_url = questionary.text("Enter the API Base URL:", default=default_url).ask()
 
     api_key = questionary.password(
         "Enter API Key (leave default for local Ollama/vLLM unless secured):",
-        default=default_key
+        default=default_key,
     ).ask()
 
     model_name = questionary.text(
-        "Enter Default Model Name:",
-        default=default_model
+        "Enter Default Model Name:", default=default_model
     ).ask()
-    
+
     if not all([base_url, model_name]):
         return False
 
+    web_search_enabled = questionary.confirm(
+        "Enable web search (SearXNG)?", default=True
+    ).ask()
+
+    searxng_url = "http://localhost:8888"
+    if web_search_enabled:
+        searxng_url = questionary.text(
+            "Enter SearXNG URL:", default="http://localhost:8888"
+        ).ask()
+
     cfg = get_config()
-    
+
     # Apply default structure and patch provider/model
     cfg.raw = DEFAULT_CONFIG.copy()
-    
-    cfg.raw["provider"] = {
-        provider_type: {
-            "endpoint": base_url,
-            "credential": api_key
-        }
-    }
-    
+
+    cfg.raw["provider"] = {provider_type: {"endpoint": base_url, "credential": api_key}}
+
     cfg.raw["model"] = {
-        "default": {
-            "id": model_name,
-            "name": model_name,
-            "provider": provider_type
-        }
+        "default": {"id": model_name, "name": model_name, "provider": provider_type}
     }
-    
+
     # Re-bind default agents to the "default" model key we just defined
     for a_id in cfg.raw.get("agent", {}):
         cfg.raw["agent"][a_id]["model"] = "default"
+
+    cfg.raw["web_search"] = {"enabled": web_search_enabled, "searxng_url": searxng_url}
 
     console.print("\n[dim]Initializing multi-agent structure...[/dim]")
     cfg.save()
     console.print(f"[bold green]Configuration saved to {cfg.path}[/bold green]\n")
     return True
+
 
 if __name__ == "__main__":
     run_setup_wizard()

@@ -27,27 +27,28 @@ DEFAULT_CONFIG = {
             "name": "Orchestrator",
             "model": "qwen",
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
-            "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, archivist) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent.",
-            "tools": ["xonsh"],
-            "handoffs": ["system"],  # , "archivist"],
+            "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
+            "tools": ["xonsh", "web_search"],
+            "handoffs": ["system", "web"],
         },
         "system": {
             "name": "System",
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
-            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n   - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n   - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n   - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!",
+            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!",
             "tools": ["xonsh"],
             "handoffs": [],
         },
-        # "archivist": {
-        #     "name": "Archivist",
-        #     "model": "qwen",
-        #     "description": "Memory management agent. Use this to permanently store user preferences, save long-term context, or search past memories.",
-        #     "instructions": "You manage the user's memory. Use memory_search and memory_add tools to store and recall information from persistent storage.",
-        #     "tools": ["memory_search", "memory_add"],
-        #     "handoffs": [],
-        # },
+        "web": {
+            "name": "Web Researcher",
+            "model": "qwen",
+            "description": "Web research agent. Use for complex web searches requiring synthesis and analysis from multiple sources. Produces comprehensive reports with citations.",
+            "instructions": "You are a web research agent. Your role is to:\n1. Formulate effective search queries\n2. Search and analyze results from multiple sources\n3. Cross-reference information for accuracy\n4. Synthesize findings into clear, comprehensive reports with citations\n\nUse web_search to find information. Always cite your sources with URLs. When information conflicts between sources, acknowledge it and explain the discrepancies.\n\nIMPORTANT: Always verify URLs are included for each source you reference.",
+            "tools": ["web_search"],
+            "handoffs": [],
+        },
     },
+    "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
     "execution": {"max_turns": 50, "temperature": 0.1},
     "memory": {"enabled": False, "max_entries": 100},
     "tuis": [
@@ -130,6 +131,18 @@ class Config:
     @property
     def tuis(self) -> list:
         return self.raw.get("tuis", DEFAULT_CONFIG["tuis"])
+
+    @property
+    def web_search_enabled(self) -> bool:
+        return self.raw.get("web_search", {}).get(
+            "enabled", DEFAULT_CONFIG["web_search"]["enabled"]
+        )
+
+    @property
+    def searxng_url(self) -> str:
+        return self.raw.get("web_search", {}).get(
+            "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+        )
 
 
 _config_instance = None
