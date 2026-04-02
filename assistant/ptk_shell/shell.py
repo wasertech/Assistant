@@ -366,13 +366,14 @@ class AssistantShell(PromptToolkitShell):
             etype = event.get("type", "")
             if etype == "status":
                 self.kernel_interface.spinner.text = event["text"]
+                self.kernel_interface.spinner.start()  # Ensure spinner is visible
             elif etype == "thinking":
                 self.kernel_interface.spinner.stop()
                 self.log_thinking(event["text"])
                 self.kernel_interface.spinner.start()
             elif etype == "tool_command":
                 self.kernel_interface.spinner.stop()
-                self.log_tool_command(event["command"])
+                self.log_tool_command(event.get("tool", "unknown"), event["command"], event.get("args"))
                 # self.kernel_interface.spinner.start()
             elif etype == "tool_output_stream":
                 # Live-stream output chunks
@@ -722,23 +723,45 @@ class AssistantShell(PromptToolkitShell):
         )
         self.console.print(panel)
 
-    def log_tool_command(self, command):
+    def log_tool_command(self, tool_name, command, args=None):
         """Display the command/code being executed in a syntax-highlighted Panel."""
         cmd_display = command.strip()
+        
+        title_text = "⚙ Command"
+        style = "yellow"
+        
+        if tool_name == "xonsh":
+            title_text = "⚙ Shell"
+            style = "yellow"
+        elif tool_name == "web_search":
+            title_text = "🔍 Web Search"
+            style = "blue"
+        elif tool_name in ("memory_search", "memory_add"):
+            title_text = "🧠 Memory"
+            style = "magenta"
+        elif tool_name.startswith("transfer_to_"):
+            target = tool_name.replace("transfer_to_", "")
+            title_text = f"🔀 Handoff → {target}"
+            style = "cyan"
+            
         try:
-            content = Syntax(
-                cmd_display,
-                "python",
-                theme="monokai",
-                line_numbers=False,
-                word_wrap=True,
-            )
+            if tool_name == "xonsh":
+                content = Syntax(
+                    cmd_display,
+                    "python",
+                    theme="monokai",
+                    line_numbers=False,
+                    word_wrap=True,
+                )
+            else:
+                content = Text(cmd_display, style="bold")
         except Exception:
             content = Text(cmd_display, style="bold")
+            
         panel = Panel(
             content,
-            title=Text("⚙ Command", style="bold yellow"),
-            border_style="yellow",
+            title=Text(title_text, style=f"bold {style}"),
+            border_style=style,
             padding=(0, 1),
         )
         self.console.print(panel)

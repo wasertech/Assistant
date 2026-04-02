@@ -20,14 +20,14 @@ DEFAULT_CONFIG = {
         "ollama": {"endpoint": "http://localhost:11434/v1", "credential": "ollama"}
     },
     "model": {
-        "qwen": {"id": "qwen3.5:latest", "name": "Qwen 3.5 (9B)", "provider": "ollama"}
+        "qwen": {"id": "qwen3.5:latest", "name": "Qwen 3.5 (9B)", "provider": "ollama", "context_length": 8192}
     },
     "agent": {
         "orchestrator": {
             "name": "Orchestrator",
             "model": "qwen",
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
-            "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
+            "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: You and the user share a common Xonsh REPL. Variables defined by the user are visible to you via the xonsh tool, and vice-versa. The current Date/Time, Working Directory, and user variables will be provided to you in the prompt context. For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
             "tools": ["xonsh", "web_search"],
             "handoffs": ["system", "web"],
         },
@@ -35,7 +35,7 @@ DEFAULT_CONFIG = {
             "name": "System",
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
-            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!",
+            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - You and the user share a common Xonsh REPL. The user's variables are available in the xonsh context. The current Working Directory and Date/Time are updated with each prompt. After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!",
             "tools": ["xonsh"],
             "handoffs": [],
         },
@@ -49,7 +49,7 @@ DEFAULT_CONFIG = {
         },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
-    "execution": {"max_turns": 50, "temperature": 0.1},
+    "execution": {"max_turns": 50, "temperature": 0.1, "max_command_output_length": 4000},
     "memory": {"enabled": False, "max_entries": 100},
     "tuis": [
         "vi",
@@ -142,6 +142,12 @@ class Config:
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+        )
+
+    @property
+    def max_command_output_length(self) -> int:
+        return self.raw.get("execution", {}).get(
+            "max_command_output_length", DEFAULT_CONFIG["execution"]["max_command_output_length"]
         )
 
 

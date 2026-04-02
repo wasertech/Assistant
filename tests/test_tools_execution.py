@@ -11,6 +11,7 @@ from assistant.tools import (
     _is_complex_bash,
     _get_known_tuis,
     _has_tui_command,
+    _is_simple_shell_command,
 )
 
 
@@ -230,8 +231,7 @@ class TestHasTuiCommand:
         assert _has_tui_command("ls || vim file.txt") is True
 
     def test_tui_with_args(self):
-        """TUI with arguments should be detected."""
-        assert _has_tui_command("top -bn1") is True
+        """TUI with arguments should be detected (except batch mode)."""
         assert _has_tui_command("vim +10 file.txt") is True
         assert _has_tui_command("less +100 file.txt") is True
 
@@ -239,3 +239,112 @@ class TestHasTuiCommand:
         assert _has_tui_command("") is False
         assert _has_tui_command("   ") is False
         assert _has_tui_command("\n\n") is False
+
+
+class TestAgentCommonCommands:
+    """Tests for common commands run by agents, ensuring they are NOT interactive."""
+
+    def test_system_info(self):
+        assert _has_tui_command("sensors") is False
+        assert _has_tui_command("nvidia-smi") is False
+        assert _has_tui_command("df -h") is False
+        assert _has_tui_command("du -sh") is False
+        assert _has_tui_command("free -m") is False
+        assert _has_tui_command("uname -a") is False
+        assert _has_tui_command("uptime") is False
+        assert _has_tui_command("lsblk") is False
+        assert _has_tui_command("lscpu") is False
+
+    def test_file_reading(self):
+        assert _has_tui_command("cat /etc/os-release") is False
+        assert _has_tui_command("cat /proc/cpuinfo") is False
+        assert _has_tui_command("find . -name '*.py'") is False
+        assert _has_tui_command("which python") is False
+
+    def test_network(self):
+        assert _has_tui_command("curl -s http://example.com") is False
+        assert _has_tui_command("wget -qO- http://example.com") is False
+        assert _has_tui_command("ip addr") is False
+        assert _has_tui_command("hostname") is False
+
+    def test_python_tools(self):
+        assert _has_tui_command("pip list") is False
+        assert _has_tui_command("pip show pkg") is False
+        assert _has_tui_command("python --version") is False
+
+    def test_coreutils(self):
+        assert _has_tui_command("wc -l file") is False
+        assert _has_tui_command("sort file") is False
+        assert _has_tui_command("uniq file") is False
+        
+    def test_git(self):
+        assert _has_tui_command("git log --oneline -10") is False
+        assert _has_tui_command("git status") is False
+        assert _has_tui_command("git diff") is False
+
+
+class TestBatchModeOverride:
+    """Test batch mode arguments specific to TUI commands."""
+
+    def test_top_batch(self):
+        assert _has_tui_command("top -bn1") is False
+        assert _has_tui_command("top -b -n 5") is False
+        assert _has_tui_command("top -b") is False
+        assert _has_tui_command("top") is True
+        assert _has_tui_command("top -d 1") is True
+
+
+class TestIsSimpleShellCommand:
+    """Tests for _is_simple_shell_command function."""
+
+    def test_basic_shell_commands(self):
+        assert _is_simple_shell_command("ls") is True
+        assert _is_simple_shell_command("ls -la") is True
+        assert _is_simple_shell_command("cat /etc/os-release") is True
+        assert _is_simple_shell_command("echo hello world") is True
+        assert _is_simple_shell_command("pwd") is True
+        assert _is_simple_shell_command("whoami") is True
+
+    def test_git_commands(self):
+        assert _is_simple_shell_command("git status") is True
+        assert _is_simple_shell_command("git diff") is True
+        assert _is_simple_shell_command("git diff assistant/tools.py") is True
+        assert _is_simple_shell_command("git log --oneline -10") is True
+        assert _is_simple_shell_command("git diff HEAD -- file.py") is True
+
+    def test_pipes_and_chains(self):
+        assert _is_simple_shell_command("git diff | head -100") is True
+        assert _is_simple_shell_command("cat file | grep pattern") is True
+        assert _is_simple_shell_command("ls && echo done") is True
+        assert _is_simple_shell_command("cmd1 || cmd2") is True
+
+    def test_redirects(self):
+        assert _is_simple_shell_command("git diff 2>&1 | head") is True
+        assert _is_simple_shell_command("echo hello > /dev/null") is True
+
+    def test_python_code_rejected(self):
+        assert _is_simple_shell_command("import os") is False
+        assert _is_simple_shell_command("from pathlib import Path") is False
+        assert _is_simple_shell_command("print('hello')") is False
+        assert _is_simple_shell_command("print (x)") is False
+        assert _is_simple_shell_command("def foo():") is False
+        assert _is_simple_shell_command("class Foo:") is False
+        assert _is_simple_shell_command("return 42") is False
+        assert _is_simple_shell_command("x = 42") is False
+        assert _is_simple_shell_command("result = subprocess.run(...)") is False
+
+    def test_xonsh_syntax_rejected(self):
+        assert _is_simple_shell_command("$(ls)") is False
+        assert _is_simple_shell_command("!(git status)") is False
+        assert _is_simple_shell_command("@(cmd)") is False
+        assert _is_simple_shell_command("${HOME}") is False
+
+    def test_multiline_rejected(self):
+        assert _is_simple_shell_command("line1\nline2") is False
+        assert _is_simple_shell_command("") is False
+        assert _is_simple_shell_command("   ") is False
+
+    def test_env_vars_in_commands(self):
+        """Shell commands with VAR=val syntax should be allowed."""
+        assert _is_simple_shell_command("GIT_PAGER=cat git diff") is True
+        assert _is_simple_shell_command("LANG=C sort file") is True

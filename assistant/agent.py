@@ -1,5 +1,8 @@
 import re
 import json
+import datetime
+import os
+import builtins
 from typing import List, Dict, Any, Callable
 from openai import OpenAI
 
@@ -26,6 +29,7 @@ class Agent:
         model_id = config.get("model", "default")
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
+        self.context_length = model_cfg.get("context_length", 8192)
 
         # Resolve Provider
         provider_id = model_cfg.get("provider", "ollama")
@@ -79,6 +83,7 @@ class Orchestrator:
 
         self.cfg = get_config()
         self.on_event = on_event
+        self._last_hist_idx = 0
 
         # Load all agents dynamically
         self.agents = {}
@@ -151,15 +156,108 @@ class Orchestrator:
             agent = self.agents[active_agent_id]
             self._emit({"type": "status", "text": f"[{agent.name}] Thinking..."})
 
-            # Prepare messages: inject system prompt for the current agent
             sys_prompt = agent.instructions
+            
+            # --- Inject Context (Date/Time, Working Directory, Xonsh Variables) ---
+            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cwd_str = os.getcwd()
+            
+            var_texts = []
+            try:
+                if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "ctx"):
+                    ctx = builtins.__xonsh__.ctx
+                    import types as _types
+                    import inspect as _inspect
+
+                    # Only collect simple scalar user variables — avoid touching
+                    # complex xonsh internal objects that may have circular refs.
+                    _safe_types = (int, float, str, bool, list, tuple, dict, set, type(None))
+                    for k in list(ctx.keys()):
+                        if k.startswith("_") or k.isupper() or k in ("In", "Out"):
+                            continue
+                        try:
+                            v = ctx[k]
+                            # Capture user-defined functions
+                            if isinstance(v, _types.FunctionType):
+                                try:
+                                    sig = str(_inspect.signature(v))
+                                    try:
+                                        src = _inspect.getsource(v).strip()
+                                        if len(src) <= 200:
+                                            var_texts.append(src)
+                                        else:
+                                            var_texts.append(f"def {k}{sig}: ...")
+                                    except (OSError, TypeError):
+                                        var_texts.append(f"def {k}{sig}: ...")
+                                except (ValueError, TypeError):
+                                    var_texts.append(f"{k} = <function>")
+                                continue
+                            if not isinstance(v, _safe_types):
+                                continue
+                            val_str = repr(v)
+                            if len(val_str) > 100:
+                                val_str = val_str[:97] + "..."
+                            var_texts.append(f"{k} = {val_str}")
+                        except BaseException:
+                            continue
+            except BaseException:
+                pass
+
+            # --- Inject recent shell history (commands typed between agent interactions) ---
+            shell_history_lines = []
+            try:
+                if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "history"):
+                    hist = builtins.__xonsh__.history
+                    buf = getattr(hist, "buffer", None) or []
+                    start = getattr(self, "_last_hist_idx", 0)
+                    for item in buf[start:]:
+                        try:
+                            inp = (item.get("inp", "") if isinstance(item, dict) else str(getattr(item, "inp", ""))).strip()
+                            out = (item.get("out", "") if isinstance(item, dict) else str(getattr(item, "out", "") or "")).strip()
+                            if inp:
+                                entry = f">>> {inp}"
+                                if out:
+                                    entry += f"\n{out}"
+                                shell_history_lines.append(entry)
+                        except BaseException:
+                            continue
+                    self._last_hist_idx = len(buf)
+            except BaseException:
+                pass
+
+            sys_prompt += f"\n\n--- Current State ---\nTime: {now_str}\nCWD: {cwd_str}"
+            if var_texts:
+                sys_prompt += "\nUser-Defined Variables & Functions:\n" + "\n".join(var_texts)
+            if shell_history_lines:
+                sys_prompt += "\nRecent Shell Activity (by user, between interactions):\n" + "\n".join(shell_history_lines[-20:])
+
             if memory_str:
-                # TODO: add current time as last message timestamp and memory timestamp for time awareness
                 sys_prompt += f"\n\nRelevant Memories:\n{memory_str}"
 
             # Filter existing system prompts and prepend the active one
             run_messages = [{"role": "system", "content": sys_prompt}]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+
+            # --- CONTEXT COMPACTION ---
+            heuristic_tokens = sum(len(str(m)) for m in run_messages) // 4
+            last_token_count = getattr(self, "_last_token_count", heuristic_tokens)
+            estimated_tokens = max(last_token_count + (len(str(context_messages[-1:])) // 4), heuristic_tokens)
+
+            # If we exceed 80% of context length, compact the middle
+            if estimated_tokens > agent.context_length * 0.8:
+                self._emit({"type": "status", "text": "Compacting conversation context..."})
+                while len(context_messages) > 6 and estimated_tokens > agent.context_length * 0.8:
+                    compact_msg = {"role": "system", "content": "[Conversation history has been compacted to fit context length limits.]"}
+                    # keep original context (first 2) + compacted msg + rest (skip next 4)
+                    context_messages = context_messages[:2] + [compact_msg] + context_messages[6:]
+                    
+                    # Update run_messages to reflect
+                    run_messages = [{"role": "system", "content": sys_prompt}]
+                    run_messages.extend([m for m in context_messages if m["role"] != "system"])
+                    
+                    # update estimate for condition
+                    estimated_tokens = sum(len(str(m)) for m in run_messages) // 4
+            # --------------------------
 
             # Call API
             try:
@@ -179,6 +277,11 @@ class Orchestrator:
                     {"role": "assistant", "content": f"API Error ({agent.name}): {e}"}
                 )
                 break
+                
+            # Update token count if available
+            usage = getattr(response, "usage", None)
+            if usage:
+                self._last_token_count = getattr(usage, "total_tokens", 0)
 
             msg = response.choices[0].message
             content_raw = msg.content or ""
@@ -220,76 +323,71 @@ class Orchestrator:
                                 "text": f"Handing off to {target}...",
                             }
                         )
-                        # Add essentially a silent system tool response
+                        # Save state to return the sub-agent's response as the tool output later
+                        self._active_handoff_call_id = t.id
+                        self._handoff_context_len = len(context_messages)
+                        handoff_target = target
+                        continue
+
+                    # Standard Tools
+                    if fn_name in TOOL_REGISTRY:
+                        args = {}
+                        try:
+                            args = json.loads(t.function.arguments)
+                        except:
+                            pass
+
+                        # Build display command based on tool type
+                        if fn_name == "xonsh":
+                            cmd_display = args.get("code", "")
+                        elif fn_name == "web_search":
+                            query = args.get("query", "")
+                            num = args.get("num_results", 5)
+                            cmd_display = f'web_search("{query}"{f", num_results={num}" if num != 5 else ""})'
+                        elif fn_name == "memory_search":
+                            cmd_display = f'memory_search("{args.get("query", "")}")'
+                        elif fn_name == "memory_add":
+                            text = args.get("text", "")[:50]
+                            cmd_display = f'memory_add("{text}...")' if len(args.get("text", "")) > 50 else f'memory_add("{text}")'
+                        else:
+                            cmd_display = fn_name
+
+                        self._emit(
+                            {
+                                "type": "tool_command",
+                                "tool": fn_name,
+                                "command": cmd_display,
+                                "args": args,
+                            }
+                        )
+
+                        res = TOOL_REGISTRY[fn_name]["fn"](args)
+                        self._emit(
+                            {
+                                "type": "tool_output",
+                                "command": cmd_display,
+                                "output": res["content"],
+                                "is_error": res["is_error"],
+                            }
+                        )
+
                         context_messages.append(
                             {
                                 "role": "tool",
                                 "tool_call_id": t.id,
                                 "name": fn_name,
-                                "content": f"Successfully transferred to {target}.",
+                                "content": res["content"],
                             }
                         )
-                        handoff_target = target
-                        # continue
-
-                # Standard Tools
-                if fn_name in TOOL_REGISTRY:
-                    args = {}
-                    try:
-                        args = json.loads(t.function.arguments)
-                    except:
-                        pass
-
-                    # Build display command based on tool type
-                    if fn_name == "xonsh":
-                        cmd_display = args.get("code", "")
-                    elif fn_name == "web_search":
-                        query = args.get("query", "")
-                        num = args.get("num_results", 5)
-                        cmd_display = f'web_search("{query}"{f", num_results={num}" if num != 5 else ""})'
-                    elif fn_name == "memory_search":
-                        cmd_display = f'memory_search("{args.get("query", "")}")'
-                    elif fn_name == "memory_add":
-                        text = args.get("text", "")[:50]
-                        cmd_display = f'memory_add("{text}...")' if len(args.get("text", "")) > 50 else f'memory_add("{text}")'
                     else:
-                        cmd_display = fn_name
-
-                    self._emit(
-                        {
-                            "type": "tool_command",
-                            "tool": fn_name,
-                            "command": cmd_display,
-                        }
-                    )
-
-                    res = TOOL_REGISTRY[fn_name]["fn"](args)
-                    self._emit(
-                        {
-                            "type": "tool_output",
-                            "command": cmd_display,
-                            "output": res["content"],
-                            "is_error": res["is_error"],
-                        }
-                    )
-
-                    context_messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": t.id,
-                            "name": fn_name,
-                            "content": res["content"],
-                        }
-                    )
-                else:
-                    context_messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": t.id,
-                            "name": fn_name,
-                            "content": f"Error: Tool {fn_name} not found.",
-                        }
-                    )
+                        context_messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": t.id,
+                                "name": fn_name,
+                                "content": f"Error: Tool {fn_name} not found.",
+                            }
+                        )
 
                 if handoff_target:
                     active_agent_id = handoff_target
@@ -301,6 +399,32 @@ class Orchestrator:
                 continue  # Loop back to get agent's response to tool outputs
 
             # No tool calls - agent has generated a response
+            if active_agent_id != "orchestrator":
+                # Sub-agent finished: inject its response as the tool output
+                # for the orchestrator's transfer_to_* tool call.
+                sub_agent_name = agent.name
+                sub_response = visible
+                self._emit({"type": "status", "text": f"[{sub_agent_name}] Done, returning to orchestrator..."})
+
+                # Revert context up to the orchestrator's handoff call
+                if hasattr(self, "_handoff_context_len"):
+                    context_messages = context_messages[:self._handoff_context_len]
+
+                tool_call_id = getattr(self, "_active_handoff_call_id", "unknown")
+                
+                context_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call_id,
+                        "name": f"transfer_to_{active_agent_id}",
+                        "content": f"[Sub-agent '{sub_agent_name}' response]:\n{sub_response}",
+                    }
+                )
+                
+                active_agent_id = "orchestrator"
+                total_turns += 1
+                continue
+
             self._emit({"type": "status", "text": "Generating response..."})
             context_messages.append(assistant_msg)
 
