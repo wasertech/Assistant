@@ -230,7 +230,7 @@ class Orchestrator:
                             }
                         )
                         handoff_target = target
-                        continue
+                        # continue
 
                 # Standard Tools
                 if fn_name in TOOL_REGISTRY:

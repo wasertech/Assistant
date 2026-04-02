@@ -39,6 +39,70 @@ def _get_first_command(code: str) -> str:
     return first_cmd.strip()
 
 
+def _has_tui_command(code: str) -> bool:
+    """Check if code contains a known TUI command (at start or after pipe/chain).
+
+    Returns True if:
+    - First command is a known TUI (htop, vim, less, etc.)
+    - Any segment after a pipe is a known TUI (e.g., "cat file | less")
+    - Any segment after && or || is a known TUI (e.g., "ls && vim file")
+
+    Returns False for non-TUI pipes/chains (e.g., "cat file | head", "echo test | grep foo")
+    """
+    if not code or not code.strip():
+        return False
+
+    first_cmd = _get_first_command(code).lower()
+    cmd_base = first_cmd.split()[0] if first_cmd else ""
+    known_tuis = _get_known_tuis()
+
+    if cmd_base in known_tuis:
+        return True
+
+    if "|" in code:
+        for segment in code.split("|"):
+            segment_first = (
+                segment.strip().split()[0].lower() if segment.strip() else ""
+            )
+            if segment_first in known_tuis:
+                return True
+
+    if "&&" in code:
+        for segment in code.split("&&"):
+            segment_first = (
+                segment.strip().split()[0].lower() if segment.strip() else ""
+            )
+            if segment_first in known_tuis:
+                return True
+
+    if "||" in code:
+        for segment in code.split("||"):
+            segment_first = (
+                segment.strip().split()[0].lower() if segment.strip() else ""
+            )
+            if segment_first in known_tuis:
+                return True
+
+    return False
+
+    first_cmd = _get_first_command(code).lower()
+    cmd_base = first_cmd.split()[0] if first_cmd else ""
+    known_tuis = _get_known_tuis()
+
+    if cmd_base in known_tuis:
+        return True
+
+    if "|" in code:
+        for segment in code.split("|"):
+            segment_first = (
+                segment.strip().split()[0].lower() if segment.strip() else ""
+            )
+            if segment_first in known_tuis:
+                return True
+
+    return False
+
+
 # Bash control structures that indicate complex/multi-line bash
 _BASH_CONTROL_KEYWORDS = {
     # Conditionals
@@ -452,14 +516,11 @@ def execute_xonsh(args: dict) -> dict:
         except (_termios.error, OSError, ValueError):
             orig_term_attrs = None
 
-        # PRE-DETECTION 1: If it's a well-known TUI OR has pipe/chaining, run interactively
-        # Check for pipe/chaining in ORIGINAL code before extracting first command
-        has_pipe_or_chain = "|" in code or "&&" in code or "||" in code
-        first_cmd = _get_first_command(code).lower()
-        cmd_base = first_cmd.split()[0] if first_cmd else ""
-        if cmd_base in _get_known_tuis() or has_pipe_or_chain:
+        # PRE-DETECTION 1: Check if it's a known TUI command (at start or after pipe/chain)
+        is_tui = _has_tui_command(code)
+
+        if is_tui:
             try:
-                # Skip terminal reset since we're launching the command cleanly.
                 rc = _run_interactive(code, reset=False)
                 return {
                     "content": f"[interactive] Command exited with code {rc}.",
@@ -556,9 +617,13 @@ def execute_xonsh(args: dict) -> dict:
             needs_interactive = False
 
             # 0) Check if output wasn't captured properly (xonsh prompt prefix in output)
+            # Only trigger interactive if the output is EMPTY or mostly empty (just prompts)
             xonsh_prefix_matches = _re.findall(r"\x1b\]0;[^@]+@[^|]+\|", out)
             if len(xonsh_prefix_matches) >= 2:
-                needs_interactive = True
+                content_without_prompts = _re.sub(r"\x1b\]0;[^\x07]*\x07", "", out)
+                content_without_prompts = content_without_prompts.strip()
+                if not content_without_prompts:
+                    needs_interactive = True
 
             # 1) SIGTTOU/SIGTTIN suspension (gping, htop)
             sigttou_match = _re.search(
