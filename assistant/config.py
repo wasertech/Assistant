@@ -20,7 +20,7 @@ DEFAULT_CONFIG = {
         "ollama": {"endpoint": "http://localhost:11434/v1", "credential": "ollama"}
     },
     "model": {
-        "qwen": {"id": "qwen3.5:latest", "name": "Qwen 3.5 (9B)", "provider": "ollama", "context_length": 8192}
+        "qwen": {"id": "qwen3.5:latest", "name": "Qwen 3.5 (9B)", "provider": "ollama", "context_length": 256000}
     },
     "agent": {
         "orchestrator": {
@@ -28,28 +28,28 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
             "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: You and the user share a common Xonsh REPL. Variables defined by the user are visible to you via the xonsh tool, and vice-versa. The current Date/Time, Working Directory, and user variables will be provided to you in the prompt context. For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
-            "tools": ["xonsh", "web_search"],
+            "tools": ["xonsh", "web_search", "read_webpage", "read_file", "write_file", "edit_file"],
             "handoffs": ["system", "web"],
         },
         "system": {
             "name": "System",
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
-            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - You and the user share a common Xonsh REPL. The user's variables are available in the xonsh context. The current Working Directory and Date/Time are updated with each prompt. After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!",
-            "tools": ["xonsh"],
+            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - You and the user share a common Xonsh REPL. The user's variables are available in the xonsh context. The current Working Directory and Date/Time are updated with each prompt. After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!\n\nYou also have read_file and edit_file tools for efficient file operations. Use read_file to view file contents (with optional line ranges for large files), and edit_file to make precise text replacements in files.",
+            "tools": ["xonsh", "read_file", "write_file", "edit_file"],
             "handoffs": [],
         },
         "web": {
             "name": "Web Researcher",
             "model": "qwen",
             "description": "Web research agent. Use for complex web searches requiring synthesis and analysis from multiple sources. Produces comprehensive reports with citations.",
-            "instructions": "You are a web research agent. Your role is to:\n1. Formulate effective search queries\n2. Search and analyze results from multiple sources\n3. Cross-reference information for accuracy\n4. Synthesize findings into clear, comprehensive reports with citations\n\nUse web_search to find information. Always cite your sources with URLs. When information conflicts between sources, acknowledge it and explain the discrepancies.\n\nIMPORTANT: Always verify URLs are included for each source you reference.",
-            "tools": ["web_search"],
+            "instructions": "You are a web research agent. Your role is to:\n1. Formulate effective search queries\n2. Search and analyze results from multiple sources\n3. Cross-reference information for accuracy\n4. Synthesize findings into clear, comprehensive reports with citations\n\nUse web_search to find information and read_webpage to fetch full page content when search snippets are insufficient. Always cite your sources with URLs. When information conflicts between sources, acknowledge it and explain the discrepancies.\n\nIMPORTANT: Always verify URLs are included for each source you reference.",
+            "tools": ["web_search", "read_webpage"],
             "handoffs": [],
         },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
-    "execution": {"max_turns": 50, "temperature": 0.1, "max_command_output_length": 4000},
+    "execution": {"max_turns": 50, "temperature": 0.1, "max_command_output_length": 25000},
     "memory": {"enabled": False, "max_entries": 100},
     "tuis": [
         "vi",
