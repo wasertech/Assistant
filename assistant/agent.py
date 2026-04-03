@@ -29,7 +29,7 @@ class Agent:
         model_id = config.get("model", "default")
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
-        self.context_length = model_cfg.get("context_length", 8192)
+        self.context_length = model_cfg.get("context_length", 256000)
 
         # Resolve Provider
         provider_id = model_cfg.get("provider", "ollama")
@@ -157,21 +157,33 @@ class Orchestrator:
             self._emit({"type": "status", "text": f"[{agent.name}] Thinking..."})
 
             sys_prompt = agent.instructions
-            
+
             # --- Inject Context (Date/Time, Working Directory, Xonsh Variables) ---
             now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cwd_str = os.getcwd()
-            
+
             var_texts = []
             try:
-                if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "ctx"):
+                if hasattr(builtins, "__xonsh__") and hasattr(
+                    builtins.__xonsh__, "ctx"
+                ):
                     ctx = builtins.__xonsh__.ctx
                     import types as _types
                     import inspect as _inspect
 
                     # Only collect simple scalar user variables — avoid touching
                     # complex xonsh internal objects that may have circular refs.
-                    _safe_types = (int, float, str, bool, list, tuple, dict, set, type(None))
+                    _safe_types = (
+                        int,
+                        float,
+                        str,
+                        bool,
+                        list,
+                        tuple,
+                        dict,
+                        set,
+                        type(None),
+                    )
                     for k in list(ctx.keys()):
                         if k.startswith("_") or k.isupper() or k in ("In", "Out"):
                             continue
@@ -206,14 +218,24 @@ class Orchestrator:
             # --- Inject recent shell history (commands typed between agent interactions) ---
             shell_history_lines = []
             try:
-                if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "history"):
+                if hasattr(builtins, "__xonsh__") and hasattr(
+                    builtins.__xonsh__, "history"
+                ):
                     hist = builtins.__xonsh__.history
                     buf = getattr(hist, "buffer", None) or []
                     start = getattr(self, "_last_hist_idx", 0)
                     for item in buf[start:]:
                         try:
-                            inp = (item.get("inp", "") if isinstance(item, dict) else str(getattr(item, "inp", ""))).strip()
-                            out = (item.get("out", "") if isinstance(item, dict) else str(getattr(item, "out", "") or "")).strip()
+                            inp = (
+                                item.get("inp", "")
+                                if isinstance(item, dict)
+                                else str(getattr(item, "inp", ""))
+                            ).strip()
+                            out = (
+                                item.get("out", "")
+                                if isinstance(item, dict)
+                                else str(getattr(item, "out", "") or "")
+                            ).strip()
                             if inp:
                                 entry = f">>> {inp}"
                                 if out:
@@ -227,9 +249,14 @@ class Orchestrator:
 
             sys_prompt += f"\n\n--- Current State ---\nTime: {now_str}\nCWD: {cwd_str}"
             if var_texts:
-                sys_prompt += "\nUser-Defined Variables & Functions:\n" + "\n".join(var_texts)
+                sys_prompt += "\nUser-Defined Variables & Functions:\n" + "\n".join(
+                    var_texts
+                )
             if shell_history_lines:
-                sys_prompt += "\nRecent Shell Activity (by user, between interactions):\n" + "\n".join(shell_history_lines[-20:])
+                sys_prompt += (
+                    "\nRecent Shell Activity (by user, between interactions):\n"
+                    + "\n".join(shell_history_lines[-20:])
+                )
 
             if memory_str:
                 sys_prompt += f"\n\nRelevant Memories:\n{memory_str}"
@@ -241,20 +268,35 @@ class Orchestrator:
             # --- CONTEXT COMPACTION ---
             heuristic_tokens = sum(len(str(m)) for m in run_messages) // 4
             last_token_count = getattr(self, "_last_token_count", heuristic_tokens)
-            estimated_tokens = max(last_token_count + (len(str(context_messages[-1:])) // 4), heuristic_tokens)
+            estimated_tokens = max(
+                last_token_count + (len(str(context_messages[-1:])) // 4),
+                heuristic_tokens,
+            )
 
             # If we exceed 80% of context length, compact the middle
             if estimated_tokens > agent.context_length * 0.8:
-                self._emit({"type": "status", "text": "Compacting conversation context..."})
-                while len(context_messages) > 6 and estimated_tokens > agent.context_length * 0.8:
-                    compact_msg = {"role": "system", "content": "[Conversation history has been compacted to fit context length limits.]"}
+                self._emit(
+                    {"type": "status", "text": "Compacting conversation context..."}
+                )
+                while (
+                    len(context_messages) > 6
+                    and estimated_tokens > agent.context_length * 0.8
+                ):
+                    compact_msg = {
+                        "role": "system",
+                        "content": "[Conversation history has been compacted to fit context length limits.]",
+                    }
                     # keep original context (first 2) + compacted msg + rest (skip next 4)
-                    context_messages = context_messages[:2] + [compact_msg] + context_messages[6:]
-                    
+                    context_messages = (
+                        context_messages[:2] + [compact_msg] + context_messages[6:]
+                    )
+
                     # Update run_messages to reflect
                     run_messages = [{"role": "system", "content": sys_prompt}]
-                    run_messages.extend([m for m in context_messages if m["role"] != "system"])
-                    
+                    run_messages.extend(
+                        [m for m in context_messages if m["role"] != "system"]
+                    )
+
                     # update estimate for condition
                     estimated_tokens = sum(len(str(m)) for m in run_messages) // 4
             # --------------------------
@@ -277,7 +319,7 @@ class Orchestrator:
                     {"role": "assistant", "content": f"API Error ({agent.name}): {e}"}
                 )
                 break
-                
+
             # Update token count if available
             usage = getattr(response, "usage", None)
             if usage:
@@ -348,7 +390,11 @@ class Orchestrator:
                             cmd_display = f'memory_search("{args.get("query", "")}")'
                         elif fn_name == "memory_add":
                             text = args.get("text", "")[:50]
-                            cmd_display = f'memory_add("{text}...")' if len(args.get("text", "")) > 50 else f'memory_add("{text}")'
+                            cmd_display = (
+                                f'memory_add("{text}...")'
+                                if len(args.get("text", "")) > 50
+                                else f'memory_add("{text}")'
+                            )
                         else:
                             cmd_display = fn_name
 
@@ -404,14 +450,19 @@ class Orchestrator:
                 # for the orchestrator's transfer_to_* tool call.
                 sub_agent_name = agent.name
                 sub_response = visible
-                self._emit({"type": "status", "text": f"[{sub_agent_name}] Done, returning to orchestrator..."})
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": f"[{sub_agent_name}] Done, returning to orchestrator...",
+                    }
+                )
 
                 # Revert context up to the orchestrator's handoff call
                 if hasattr(self, "_handoff_context_len"):
-                    context_messages = context_messages[:self._handoff_context_len]
+                    context_messages = context_messages[: self._handoff_context_len]
 
                 tool_call_id = getattr(self, "_active_handoff_call_id", "unknown")
-                
+
                 context_messages.append(
                     {
                         "role": "tool",
@@ -420,7 +471,7 @@ class Orchestrator:
                         "content": f"[Sub-agent '{sub_agent_name}' response]:\n{sub_response}",
                     }
                 )
-                
+
                 active_agent_id = "orchestrator"
                 total_turns += 1
                 continue

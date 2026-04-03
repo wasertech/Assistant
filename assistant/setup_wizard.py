@@ -65,8 +65,22 @@ def run_setup_wizard() -> bool:
 
     cfg.raw["provider"] = {provider_type: {"endpoint": base_url, "credential": api_key}}
 
+    context_length = questionary.text(
+        "Enter model context length (tokens):", default="128000"
+    ).ask()
+
+    try:
+        context_length = int(context_length)
+    except (ValueError, TypeError):
+        context_length = 128000
+
     cfg.raw["model"] = {
-        "default": {"id": model_name, "name": model_name, "provider": provider_type}
+        "default": {
+            "id": model_name,
+            "name": model_name,
+            "provider": provider_type,
+            "context_length": context_length,
+        }
     }
 
     # Re-bind default agents to the "default" model key we just defined
