@@ -9,6 +9,7 @@ from openai import OpenAI
 from assistant.config import get_config
 from assistant.memory import memory
 from assistant.tools import TOOL_REGISTRY
+from assistant.utils import count_messages_tokens, count_message_tokens
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -100,6 +101,74 @@ class Orchestrator:
     def _emit(self, event: dict):
         if self.on_event:
             self.on_event(event)
+
+    def _compact_context(
+        self,
+        context_messages: List[Dict[str, Any]],
+        context_limit: int,
+        window_first: int,
+        window_last: int,
+    ) -> dict:
+        """
+        Compact context using sliding window strategy.
+
+        Keeps first N messages (system/memory), last N messages (recent),
+        and summarizes middle messages.
+        """
+        total_messages = len(context_messages)
+        if total_messages <= window_first + window_last:
+            return {
+                "dropped": 0,
+                "message": "Not enough messages to compact",
+            }
+
+        first_part = context_messages[:window_first]
+        middle_part = (
+            context_messages[window_first:-window_last]
+            if window_last > 0
+            else context_messages[window_first:]
+        )
+        last_part = context_messages[-window_last:] if window_last > 0 else []
+
+        middle_content = ""
+        dropped_count = len(middle_part)
+
+        for msg in middle_part:
+            role = msg.get("role", "unknown")
+            content = msg.get("content", "")
+            if content:
+                middle_content += f"[{role}]: {content[:200]}... "
+
+        summarize_msg = (
+            f"[Compacted {dropped_count} previous message(s). "
+            f"Topics covered: {middle_content[:300] if middle_content else 'general conversation'}]"
+        )
+
+        if last_part:
+            new_context = (
+                first_part + [{"role": "system", "content": summarize_msg}] + last_part
+            )
+        else:
+            new_context = first_part + [{"role": "system", "content": summarize_msg}]
+
+        context_messages.clear()
+        context_messages.extend(new_context)
+
+        compact_info = {
+            "dropped": dropped_count,
+            "message": summarize_msg,
+            "first_kept": window_first,
+            "last_kept": window_last,
+        }
+
+        self._emit(
+            {
+                "type": "status",
+                "text": f"Compacted {dropped_count} messages (kept first {window_first}, last {window_last})",
+            }
+        )
+
+        return compact_info
 
     def _extract_think_and_content(self, content: str) -> tuple:
         if not content:
@@ -265,40 +334,31 @@ class Orchestrator:
             run_messages = [{"role": "system", "content": sys_prompt}]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
-            # --- CONTEXT COMPACTION ---
-            heuristic_tokens = sum(len(str(m)) for m in run_messages) // 4
-            last_token_count = getattr(self, "_last_token_count", heuristic_tokens)
-            estimated_tokens = max(
-                last_token_count + (len(str(context_messages[-1:])) // 4),
-                heuristic_tokens,
-            )
+            # --- CONTEXT COMPACTION (SLIDING WINDOW) ---
+            cfg = get_config()
+            threshold = cfg.compaction_threshold
+            window_first = cfg.sliding_window_first
+            window_last = cfg.sliding_window_last
 
-            # If we exceed 80% of context length, compact the middle
-            if estimated_tokens > agent.context_length * 0.8:
+            current_tokens = count_messages_tokens(run_messages)
+            context_limit = agent.context_length * threshold
+
+            if current_tokens > context_limit:
                 self._emit(
                     {"type": "status", "text": "Compacting conversation context..."}
                 )
-                while (
-                    len(context_messages) > 6
-                    and estimated_tokens > agent.context_length * 0.8
-                ):
-                    compact_msg = {
-                        "role": "system",
-                        "content": "[Conversation history has been compacted to fit context length limits.]",
-                    }
-                    # keep original context (first 2) + compacted msg + rest (skip next 4)
-                    context_messages = (
-                        context_messages[:2] + [compact_msg] + context_messages[6:]
-                    )
 
-                    # Update run_messages to reflect
-                    run_messages = [{"role": "system", "content": sys_prompt}]
-                    run_messages.extend(
-                        [m for m in context_messages if m["role"] != "system"]
-                    )
+                compact_info = self._compact_context(
+                    context_messages,
+                    context_limit,
+                    window_first,
+                    window_last,
+                )
 
-                    # update estimate for condition
-                    estimated_tokens = sum(len(str(m)) for m in run_messages) // 4
+                run_messages = [{"role": "system", "content": sys_prompt}]
+                run_messages.extend(
+                    [m for m in context_messages if m["role"] != "system"]
+                )
             # --------------------------
 
             # Call API

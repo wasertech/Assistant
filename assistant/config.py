@@ -20,7 +20,12 @@ DEFAULT_CONFIG = {
         "ollama": {"endpoint": "http://localhost:11434/v1", "credential": "ollama"}
     },
     "model": {
-        "qwen": {"id": "qwen3.5:latest", "name": "Qwen 3.5 (9B)", "provider": "ollama", "context_length": 256000}
+        "qwen": {
+            "id": "qwen3.5:latest",
+            "name": "Qwen 3.5 (9B)",
+            "provider": "ollama",
+            "context_length": 256000,
+        }
     },
     "agent": {
         "orchestrator": {
@@ -28,7 +33,14 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
             "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: You and the user share a common Xonsh REPL. Variables defined by the user are visible to you via the xonsh tool, and vice-versa. The current Date/Time, Working Directory, and user variables will be provided to you in the prompt context. For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
-            "tools": ["xonsh", "web_search", "read_webpage", "read_file", "write_file", "edit_file"],
+            "tools": [
+                "xonsh",
+                "web_search",
+                "read_webpage",
+                "read_file",
+                "write_file",
+                "edit_file",
+            ],
             "handoffs": ["system", "web"],
         },
         "system": {
@@ -49,8 +61,18 @@ DEFAULT_CONFIG = {
         },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
-    "execution": {"max_turns": 50, "temperature": 0.1, "max_command_output_length": 25000},
+    "execution": {
+        "max_turns": 50,
+        "temperature": 0.1,
+        "max_command_output_length": 25000,
+    },
     "memory": {"enabled": False, "max_entries": 100},
+    "context": {
+        "compaction_threshold": 0.8,
+        "sliding_window_first": 2,
+        "sliding_window_last": 8,
+        "use_summarization": True,
+    },
     "tuis": [
         "vi",
         "vim",
@@ -129,25 +151,38 @@ class Config:
         )
 
     @property
+    def max_command_output_length(self) -> int:
+        return self.raw.get("execution", {}).get(
+            "max_command_output_length",
+            DEFAULT_CONFIG["execution"]["max_command_output_length"],
+        )
+
+    @property
     def tuis(self) -> list:
         return self.raw.get("tuis", DEFAULT_CONFIG["tuis"])
 
     @property
-    def web_search_enabled(self) -> bool:
-        return self.raw.get("web_search", {}).get(
-            "enabled", DEFAULT_CONFIG["web_search"]["enabled"]
+    def compaction_threshold(self) -> float:
+        return self.raw.get("context", {}).get(
+            "compaction_threshold", DEFAULT_CONFIG["context"]["compaction_threshold"]
         )
 
     @property
-    def searxng_url(self) -> str:
-        return self.raw.get("web_search", {}).get(
-            "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+    def sliding_window_first(self) -> int:
+        return self.raw.get("context", {}).get(
+            "sliding_window_first", DEFAULT_CONFIG["context"]["sliding_window_first"]
         )
 
     @property
-    def max_command_output_length(self) -> int:
-        return self.raw.get("execution", {}).get(
-            "max_command_output_length", DEFAULT_CONFIG["execution"]["max_command_output_length"]
+    def sliding_window_last(self) -> int:
+        return self.raw.get("context", {}).get(
+            "sliding_window_last", DEFAULT_CONFIG["context"]["sliding_window_last"]
+        )
+
+    @property
+    def use_summarization(self) -> bool:
+        return self.raw.get("context", {}).get(
+            "use_summarization", DEFAULT_CONFIG["context"]["use_summarization"]
         )
 
 
