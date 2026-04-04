@@ -67,6 +67,7 @@ DEFAULT_CONFIG = {
         "max_command_output_length": 25000,
     },
     "memory": {"enabled": False, "max_entries": 100},
+    "private_data_gathering": {"enabled": False},
     "context": {
         "compaction_threshold": 0.8,
         "sliding_window_first": 2,
@@ -148,6 +149,12 @@ class Config:
     def memory_enabled(self) -> bool:
         return self.raw.get("memory", {}).get(
             "enabled", DEFAULT_CONFIG["memory"]["enabled"]
+        )
+
+    @property
+    def private_data_gathering_enabled(self) -> bool:
+        return self.raw.get("private_data_gathering", {}).get(
+            "enabled", DEFAULT_CONFIG["private_data_gathering"]["enabled"]
         )
 
     @property

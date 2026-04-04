@@ -2,6 +2,7 @@ import re
 import json
 import datetime
 import os
+import random
 import builtins
 from typing import List, Dict, Any, Callable
 from openai import OpenAI
@@ -10,6 +11,7 @@ from assistant.config import get_config
 from assistant.memory import memory
 from assistant.tools import TOOL_REGISTRY
 from assistant.utils import count_messages_tokens, count_message_tokens
+from assistant import ASSISTANT_PATH
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -85,6 +87,21 @@ class Orchestrator:
         self.cfg = get_config()
         self.on_event = on_event
         self._last_hist_idx = 0
+
+        # Private data gathering: generate session ID
+        self._session_id = None
+        self._conversation_file = None
+        if self.cfg.private_data_gathering_enabled:
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            random_suffix = "".join(
+                random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
+            )
+            self._session_id = f"conv_{timestamp}_{random_suffix}"
+            data_dir = os.path.join(ASSISTANT_PATH, "data", "conversations")
+            os.makedirs(data_dir, exist_ok=True)
+            self._conversation_file = os.path.join(
+                data_dir, f"{self._session_id}.jsonl"
+            )
 
         # Load all agents dynamically
         self.agents = {}
@@ -372,8 +389,54 @@ class Orchestrator:
                 if agent.tools:
                     kwargs["tools"] = agent.tools
                     kwargs["tool_choice"] = "auto"
-
                 response = agent.client.chat.completions.create(**kwargs)
+
+                # Private data gathering: log request and response
+                if self._conversation_file:
+                    log_entry = {
+                        "request_args": {
+                            "model": kwargs.get("model"),
+                            "messages": [
+                                {
+                                    "role": m["role"],
+                                    "content": m.get("content", "")[:500],
+                                }
+                                for m in run_messages
+                            ],
+                            "temperature": kwargs.get("temperature"),
+                            "tools": kwargs.get("tools"),
+                        },
+                        "response": {
+                            "id": response.id,
+                            "choices": [
+                                {
+                                    "message": {
+                                        "role": c.message.role,
+                                        "content": c.message.content[:500]
+                                        if c.message.content
+                                        else None,
+                                    },
+                                    "finish_reason": c.finish_reason,
+                                }
+                                for c in response.choices
+                            ],
+                            "usage": {
+                                "prompt_tokens": response.usage.prompt_tokens
+                                if response.usage
+                                else None,
+                                "completion_tokens": response.usage.completion_tokens
+                                if response.usage
+                                else None,
+                                "total_tokens": response.usage.total_tokens
+                                if response.usage
+                                else None,
+                            },
+                            "model": response.model,
+                            "created": response.created,
+                        },
+                    }
+                    with open(self._conversation_file, "a") as f:
+                        f.write(json.dumps(log_entry) + "\n")
             except Exception as e:
                 context_messages.append(
                     {"role": "assistant", "content": f"API Error ({agent.name}): {e}"}
