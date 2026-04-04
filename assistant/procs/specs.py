@@ -4,6 +4,7 @@ import xonsh.tools as xt
 from xonsh.built_ins import XSH
 from xonsh.procs.specs import SubprocSpec
 
+
 class AssistantSubprocSpec(SubprocSpec):
     def _run_binary(self, kwargs):
         if not self.cmd[0]:
@@ -24,9 +25,7 @@ class AssistantSubprocSpec(SubprocSpec):
             # if is_nlp_server_up:
             answer = XSH.shell.shell.kernel_interface.assistant(" ".join(self.cmd))
             with contextlib.suppress(OSError):
-                return self.cls(
-                    ["echo", f"'{answer}'"], bufsize=bufsize, **kwargs
-                )
+                return self.cls(["echo", f"'{answer}'"], bufsize=bufsize, **kwargs)
             # else:
             #     cmd0 = self.cmd[0]
             #     if len(self.cmd) == 1 and cmd0.endswith("?"):

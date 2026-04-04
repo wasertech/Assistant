@@ -418,8 +418,8 @@ def start_services(shell_kwargs, args, shell_type, pre_env=None):
     env["PROMPT"] = (
         "{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ "
     )
-    # Disable multiline continuation prompt (Enter always submits)
-    env["MULTILINE_PROMPT"] = False
+    # Enable multiline input (Shift+Enter for new line)
+    env["MULTILINE_PROMPT"] = True
     # Prevent accidental Ctrl+D exit
     env["IGNOREEOF"] = False
 
@@ -445,9 +445,9 @@ def premain(argv=None):
     if args.version:
         print_version()
         parser.exit()
-        
+
     cfg = get_config()
-    if getattr(args, 'setup', False):
+    if getattr(args, "setup", False):
         run_setup_wizard()
         sys.exit(0)
     elif not cfg.exists():
@@ -487,6 +487,7 @@ def premain(argv=None):
 def main(argv=None):
     args = premain(argv)
     sys.exit(main_assistant(args))
+
 
 # def _set_aliases(aliases: dict) -> dict:
 #     """Sets the aliases for the current session."""
@@ -538,7 +539,9 @@ def main_assistant(args):
             shell_obj = shell.shell
 
             try:
-                shell_obj.kernel_interface.spinner.text = "Model is warming up... (Press [CTRL] + [C] to skip)"
+                shell_obj.kernel_interface.spinner.text = (
+                    "Model is warming up... (Press [CTRL] + [C] to skip)"
+                )
                 shell_obj.kernel_interface.spinner.start()
                 intro = shell_obj.kernel_interface.get_intro()
             except KeyboardInterrupt:
@@ -577,11 +580,9 @@ def main_assistant(args):
                 exit_code = history.last_cmd_rtn
 
                 if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(
-                        Markdown(f"""```text
+                    shell.shell.log_response(Markdown(f"""```text
 {tee_out.strip()}
-```""")
-                    )
+```"""))
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")
@@ -591,7 +592,7 @@ def main_assistant(args):
                     ):
                         # Xonsh: subprocess mode: did not found command
                         # if shell.shell.kernel_interface.is_nlp_server_up():
-                            # Assistant: LM is up
+                        # Assistant: LM is up
                         tee_out = shell.shell.kernel_interface.assistant(
                             user_input.strip()
                         )
@@ -641,14 +642,12 @@ def main_assistant(args):
                     exit_code = history.last_cmd_rtn
 
                     if exit_code == 0 and tee_out.strip():
-                        shell.shell.log_response(
-                            Markdown(f"""```text
+                        shell.shell.log_response(Markdown(f"""```text
 {tee_out.strip()}
-```""")
-                        )
+```"""))
                 else:
                     exit_code = 1
-                
+
                 if exit_code != 0:
                     # Subproc command failed check stdout/err to find why.
                     # t = tee_out.split(": ")
@@ -656,7 +655,7 @@ def main_assistant(args):
                     #     item in t
                     #     for item in ["xonsh", "subprocess mode", "command not found"]
                     # ):
-                        # Xonsh: subprocess mode: did not found command
+                    # Xonsh: subprocess mode: did not found command
                     # if shell.shell.kernel_interface.is_nlp_server_up():
                     # print("Assitant: using LM to answer...")
                     # Assistant: LM is up
@@ -668,7 +667,7 @@ def main_assistant(args):
                         exit_code = 0
                     else:
                         exit_code = 1
-                
+
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
@@ -691,11 +690,9 @@ def main_assistant(args):
                 exit_code = history.last_cmd_rtn
 
                 if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(
-                        Markdown(f"""```text
+                    shell.shell.log_response(Markdown(f"""```text
 {tee_out.strip()}
-```""")
-                    )
+```"""))
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")
@@ -705,7 +702,7 @@ def main_assistant(args):
                     ):
                         # Xonsh: subprocess mode: did not found command
                         # if shell.shell.kernel_interface.is_nlp_server_up():
-                            # Assistant: LM is up
+                        # Assistant: LM is up
                         answer = shell.shell.kernel_interface.assistant(
                             code.strip()
                         ).strip()

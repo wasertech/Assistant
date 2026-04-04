@@ -6,35 +6,36 @@ from xonsh.tools import unthreadable
 
 # TODO: fix built in not loaded in assistant shell or command mode
 
+
 def echo(args, stdin, stdout, stderr, env):
     """A simple echo command."""
     opts = _echo_parse_args(args)
     if opts is None:
         return
-    if opts['help']:
+    if opts["help"]:
         print(ECHO_HELP, file=stdout)
         return 0
-    ender = opts['end']
+    ender = opts["end"]
     args = map(str, args)
-    if opts['escapes']:
-        args = map(lambda x: x.encode().decode('unicode_escape'), args)
+    if opts["escapes"]:
+        args = map(lambda x: x.encode().decode("unicode_escape"), args)
     print(*args, end=ender, file=stdout)
     return 0, None
 
 
 def _echo_parse_args(args):
-    out = {'escapes': False, 'end': '\n', 'help': False}
-    if '-e' in args:
-        args.remove('-e')
-        out['escapes'] = True
-    if '-E' in args:
-        args.remove('-E')
-        out['escapes'] = False
-    if '-n' in args:
-        args.remove('-n')
-        out['end'] = ''
-    if '-h' in args or '--help' in args:
-        out['help'] = True
+    out = {"escapes": False, "end": "\n", "help": False}
+    if "-e" in args:
+        args.remove("-e")
+        out["escapes"] = True
+    if "-E" in args:
+        args.remove("-E")
+        out["escapes"] = False
+    if "-n" in args:
+        args.remove("-n")
+        out["end"] = ""
+    if "-h" in args or "--help" in args:
+        out["help"] = True
     return out
 
 
@@ -53,11 +54,11 @@ import os
 
 def pwd(args, stdin, stdout, stderr, env):
     """A pwd implementation"""
-    e = env['PWD']
-    if '-h' in args or '--help' in args:
+    e = env["PWD"]
+    if "-h" in args or "--help" in args:
         print(PWD_HELP, file=stdout)
         return 0
-    if '-P' in args:
+    if "-P" in args:
         e = os.path.realpath(e)
     print(e, file=stdout)
     return 0, None
@@ -73,6 +74,7 @@ Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 def assistant_fn(args, stdin=None):
     import subprocess
+
     response = None
     if args is None:
         response = XSH.shell.shell.kernel_interface.assistant("Assistant?")
@@ -83,43 +85,45 @@ def assistant_fn(args, stdin=None):
     if len(args) >= 1 and (args[0] == "version" or args[0] == "--version"):
         response = XSH.shell.shell.kernel_interface.assistant("assistant --version")
 
-    # if len(args) >= 2 and args[0] == "start" and args[1] == "services":
-    #     try:
-    #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "up", "-d"], capture_output=True, text=True)
-    #         if result.returncode == 0:
-    #             print("Services started successfully.")
-    #         else:
-    #             print(f"Failed to start services: {result.stderr}")
-    #     except FileNotFoundError:
-    #         print("docker compose not found. Please install Docker.")
-    # elif len(args) >= 2 and args[0] == "stop" and args[1] == "services":
-    #     try:
-    #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "down"], capture_output=True, text=True)
-    #         if result.returncode == 0:
-    #             print("Services stopped successfully.")
-    #         else:
-    #             print(f"Failed to stop services: {result.stderr}")
-    #     except FileNotFoundError:
-    #         print("docker compose not found. Please install Docker.")
-    # elif len(args) >= 2 and args[0] == "restart" and args[1] == "services":
-    #     try:
-    #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "restart"], capture_output=True, text=True)
-    #         if result.returncode == 0:
-    #             print("Services restarted successfully.")
-    #         else:
-    #             print(f"Failed to restart services: {result.stderr}")
-    #     except FileNotFoundError:
-    #         print("docker compose not found. Please install Docker.")
+        # if len(args) >= 2 and args[0] == "start" and args[1] == "services":
+        #     try:
+        #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "up", "-d"], capture_output=True, text=True)
+        #         if result.returncode == 0:
+        #             print("Services started successfully.")
+        #         else:
+        #             print(f"Failed to start services: {result.stderr}")
+        #     except FileNotFoundError:
+        #         print("docker compose not found. Please install Docker.")
+        # elif len(args) >= 2 and args[0] == "stop" and args[1] == "services":
+        #     try:
+        #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "down"], capture_output=True, text=True)
+        #         if result.returncode == 0:
+        #             print("Services stopped successfully.")
+        #         else:
+        #             print(f"Failed to stop services: {result.stderr}")
+        #     except FileNotFoundError:
+        #         print("docker compose not found. Please install Docker.")
+        # elif len(args) >= 2 and args[0] == "restart" and args[1] == "services":
+        #     try:
+        #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "restart"], capture_output=True, text=True)
+        #         if result.returncode == 0:
+        #             print("Services restarted successfully.")
+        #         else:
+        #             print(f"Failed to restart services: {result.stderr}")
+        #     except FileNotFoundError:
+        #         print("docker compose not found. Please install Docker.")
         return 0
 
     if response is None and args is not None:
-        response = XSH.shell.shell.kernel_interface.assistant("assistant " + " ".join(args))
+        response = XSH.shell.shell.kernel_interface.assistant(
+            "assistant " + " ".join(args)
+        )
 
     if response:
         print(response)
     return 0
 
-    
+
 # @unthreadable
 def listen_fn(args, stdin=None):
     """Listen for assistant: listen only one sentence by default
@@ -140,13 +144,15 @@ You can also specify the number of sentences to listen for.
 ```
 """)
             return 0
-        
+
         if not XSH.shell.shell.kernel_interface.is_asr:
             print("# Module Not Found Error")
             print("To speak with Assistant, you need to install the listen module.\n")
-            print("Run the following command:\n```shell\npip install -r stt-listen\n```")
+            print(
+                "Run the following command:\n```shell\npip install -r stt-listen\n```"
+            )
             return 0
-        
+
         if not XSH.shell.shell.kernel_interface.listen_interface.is_asr_server_up():
             print("# Connection Error")
             print("""Could not reach the Automatic Speech Recognition Server.
@@ -160,7 +166,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
 """)
             return 0
-        
+
         try:
             if args[0] == "start":
                 try:
@@ -187,7 +193,9 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
         if not shell.kernel_interface.is_asr:
             print("# Module Not Found Error")
             print("To speak with Assistant, you need to install the listen module.\n")
-            print("Run the following command:\n```shell\npip install -r stt-listen\n```")
+            print(
+                "Run the following command:\n```shell\npip install -r stt-listen\n```"
+            )
             return 0
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
             print("# Connection Error")
@@ -220,6 +228,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
             # shell.log_error(Markdown(f"# Nothing heard\nTranscript: '{query}'"))
             print(f"# Nothing heard\nTranscript: '{query}'")
     return 0
+
 
 def say_fn(args, stdin=None):
     """say something"""
@@ -297,6 +306,7 @@ def memory_fn(args, stdin=None):
             return 1
         text = " ".join(args[1:])
         import json
+
         filepath = memory.filepath
         try:
             data = json.loads(filepath.read_text())

@@ -413,15 +413,21 @@ class Orchestrator:
                                 for c in response.choices
                             ],
                             "usage": {
-                                "prompt_tokens": response.usage.prompt_tokens
-                                if response.usage
-                                else None,
-                                "completion_tokens": response.usage.completion_tokens
-                                if response.usage
-                                else None,
-                                "total_tokens": response.usage.total_tokens
-                                if response.usage
-                                else None,
+                                "prompt_tokens": (
+                                    response.usage.prompt_tokens
+                                    if response.usage
+                                    else None
+                                ),
+                                "completion_tokens": (
+                                    response.usage.completion_tokens
+                                    if response.usage
+                                    else None
+                                ),
+                                "total_tokens": (
+                                    response.usage.total_tokens
+                                    if response.usage
+                                    else None
+                                ),
                             },
                             "model": response.model,
                             "created": response.created,

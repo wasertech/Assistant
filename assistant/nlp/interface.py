@@ -134,7 +134,9 @@ class AssistantInterface:
     def assistant(self, query, on_event=None):
         answer = None
         try:
-            answer = self.agent_client.chat(query, os.environ.get("USER", "anonymous"), on_event=on_event)
+            answer = self.agent_client.chat(
+                query, os.environ.get("USER", "anonymous"), on_event=on_event
+            )
         except Exception as e:
             answer = "An error occured: " + str(e)
         return answer or ""

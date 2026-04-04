@@ -10,6 +10,12 @@ bindings.add("tab")(focus_next)
 bindings.add("s-tab")(focus_previous)
 
 
+@bindings.add("s-enter")
+def _(event):
+    "Insert newline on Shift+Enter (multiline mode)"
+    event.app.current_buffer.insert_text("\n")
+
+
 @bindings.add("c-a")
 def _(event):
     "Focus menu."

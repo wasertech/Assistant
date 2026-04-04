@@ -15,38 +15,53 @@ except ImportError as e:
 
 console = Console()
 
+
 class AgentClient:
     """
     Client for interacting with the Assistant Agent Service.
     Automatically falls back to local Orchestrator if the service is unreachable.
     """
+
     def __init__(self, host="0.0.0.0", port=5068):
         self.service_url = f"http://{host}:{port}/api/v1"
         self.orchestrator = None
         self.context = []
-        
+
         # Check if service is up
         r = None
         try:
             r = requests.get(f"http://{host}:{port}/health", timeout=1)
         except requests.exceptions.RequestException:
             pass
-            
+
         if r and r.status_code == 200:
-            console.print(f"[dim]Connected to Assistant Service at {self.service_url}[/dim]")
+            console.print(
+                f"[dim]Connected to Assistant Service at {self.service_url}[/dim]"
+            )
         else:
-            console.print("[dim]Service not found, falling back to local Orchestrator[/dim]")
+            console.print(
+                "[dim]Service not found, falling back to local Orchestrator[/dim]"
+            )
             if Orchestrator:
                 try:
                     self.orchestrator = Orchestrator()
                 except Exception as e:
-                    console.print(f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]")
+                    console.print(
+                        f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]"
+                    )
             else:
-                console.print("[bold red]Failed to load Orchestrator fallback (ImportError)![/bold red]")
+                console.print(
+                    "[bold red]Failed to load Orchestrator fallback (ImportError)![/bold red]"
+                )
 
     def chat(self, message: str, user_id: str = "anonymous", on_event=None) -> str:
         if self.orchestrator:
-            self.context = self.orchestrator.chat(user_input=message, user_id=user_id, context_messages=self.context, on_event=on_event)
+            self.context = self.orchestrator.chat(
+                user_input=message,
+                user_id=user_id,
+                context_messages=self.context,
+                on_event=on_event,
+            )
             if self.context and self.context[-1].get("role") == "assistant":
                 return self.context[-1].get("content", "")
             return ""
@@ -55,7 +70,7 @@ class AgentClient:
                 payload = {
                     "message": message,
                     "user_id": user_id,
-                    "context": self.context
+                    "context": self.context,
                 }
                 r = requests.post(f"{self.service_url}/chat", json=payload)
                 if r.status_code == 200:

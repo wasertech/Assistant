@@ -2,16 +2,19 @@ import json
 from pathlib import Path
 from typing import List, Dict, Any
 
+
 class SimpleJSONMemory:
     """A lightweight persistent memory replacing the heavy mem0ai implementation."""
-    
+
     def __init__(self, filepath: str = "~/.assistant/memory.json"):
         self.filepath = Path(filepath).expanduser()
         self.filepath.parent.mkdir(parents=True, exist_ok=True)
         if not self.filepath.exists():
             self.filepath.write_text("[]")
 
-    def search(self, query: str, user_id: str = "anonymous", limit: int = 5) -> Dict[str, Any]:
+    def search(
+        self, query: str, user_id: str = "anonymous", limit: int = 5
+    ) -> Dict[str, Any]:
         """Search memory by returning the most recent entries."""
         try:
             content = self.filepath.read_text()
@@ -38,7 +41,7 @@ class SimpleJSONMemory:
                 content_msg = msg.get("content")
                 if content_msg and role in ["user", "assistant"]:
                     exchange.append(f"{role}: {content_msg}")
-            
+
             if exchange:
                 data.append("\n".join(exchange))
                 # Keep only last 100 exchanges
@@ -64,6 +67,7 @@ class SimpleJSONMemory:
     def clear(self) -> None:
         """Clear all stored memories."""
         self.filepath.write_text("[]")
+
 
 # Create a singleton instance to replace the old mem0 memory instance
 memory = SimpleJSONMemory()

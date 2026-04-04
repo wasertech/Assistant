@@ -9,8 +9,9 @@ except (ModuleNotFoundError, ImportError) as e:
     raise e
     # sys.exit(1)
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     from assistant.listen.main import main
+
     try:
         main()
     except KeyboardInterrupt:

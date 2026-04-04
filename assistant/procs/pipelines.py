@@ -1,6 +1,8 @@
 from subprocess import CalledProcessError
 from xonsh.procs.pipelines import CommandPipeline
 from xonsh.built_ins import XSH
+
+
 class AssistantCommandPipeline(CommandPipeline):
     """Represents a subprocess-mode command pipeline."""
 

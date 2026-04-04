@@ -21,6 +21,7 @@ from rich.live import Live
 # from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 # from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.shortcuts import clear
+from prompt_toolkit.key_binding import KeyBindings
 
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.filters import Condition
@@ -521,7 +522,7 @@ class AssistantShell(PromptToolkitShell):
             "rprompt": get_rprompt_tokens,
             "bottom_toolbar": get_bottom_toolbar_tokens,
             # "completer": completer,
-            # "multiline": multiline,
+            "multiline": multiline,
             # "editing_mode": editing_mode,
             # "prompt_continuation": self.continuation_tokens,
             # "enable_history_search": enable_history_search,
