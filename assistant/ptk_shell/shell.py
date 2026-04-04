@@ -22,6 +22,7 @@ from rich.live import Live
 # from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.shortcuts import clear
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
 
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.filters import Condition
@@ -541,7 +542,14 @@ class AssistantShell(PromptToolkitShell):
             pass
         else:
             for attr, val in self.get_lazy_ptk_kwargs():
-                prompt_args[attr] = val
+                if attr != "key_bindings":
+                    prompt_args[attr] = val
+
+        # Use default PTK keybindings
+
+        # If multiline is enabled, PTK3 handles Enter to submit
+        # and Shift+Enter for newline (Esc+Enter also submits)
+        # This is handled automatically when multiline=True
 
         cursor_shape = env.get("XONSH_PROMPT_CURSOR_SHAPE")
         if cursor_shape:
@@ -566,8 +574,9 @@ class AssistantShell(PromptToolkitShell):
             self.kernel_interface.spinner.stop()
             raw_line = None
             try:
-                # Use multiline=False to avoid waiting for quote matching
-                line = self.singleline(auto_suggest=None, multiline=True)
+                # Use multiline=False for now (Enter sends immediately)
+                # Multiline with Shift+Enter doesn't work reliably in all terminals
+                line = self.singleline(auto_suggest=None, multiline=False)
             except EOFError:
                 # Ctrl+D was pressed - exit the shell
                 XSH.exit = True

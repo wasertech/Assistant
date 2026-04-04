@@ -418,8 +418,8 @@ def start_services(shell_kwargs, args, shell_type, pre_env=None):
     env["PROMPT"] = (
         "{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ "
     )
-    # Enable multiline input (Shift+Enter for new line)
-    env["MULTILINE_PROMPT"] = True
+    # Disable multiline (Enter submits immediately)
+    env["MULTILINE_PROMPT"] = False
     # Prevent accidental Ctrl+D exit
     env["IGNOREEOF"] = False
 
