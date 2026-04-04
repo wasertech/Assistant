@@ -21,7 +21,7 @@ def run_setup_wizard() -> bool:
     provider_type = provider_choice.split(" ")[0]
 
     # Defaults based on provider
-    default_url = "http://localhost:11434/v1"
+    default_url = "http://localhost:11434/"
     default_key = "ollama"
     default_model = "qwen3.5:latest"
 
@@ -44,13 +44,19 @@ def run_setup_wizard() -> bool:
     model_name = questionary.text(
         "Enter Default Model Name:", default=default_model
     ).ask()
-
-    if not all([base_url, model_name]):
-        return False
-
+    
+    context_length = questionary.text(
+        "Enter model context length (tokens):", default="128000"
+    ).ask()
+    
+    should_think = questionary.confirm("Enable reasoning?", default=False).ask()
+    
     web_search_enabled = questionary.confirm(
         "Enable web search (SearXNG)?", default=True
     ).ask()
+    
+    if not all([base_url, model_name]):
+        return False
 
     searxng_url = "http://localhost:8888"
     if web_search_enabled:
@@ -65,10 +71,6 @@ def run_setup_wizard() -> bool:
 
     cfg.raw["provider"] = {provider_type: {"endpoint": base_url, "credential": api_key}}
 
-    context_length = questionary.text(
-        "Enter model context length (tokens):", default="128000"
-    ).ask()
-
     try:
         context_length = int(context_length)
     except (ValueError, TypeError):
@@ -82,7 +84,9 @@ def run_setup_wizard() -> bool:
             "context_length": context_length,
         }
     }
-
+    
+    cfg.raw["execution"]['think'] = should_think or False
+    
     # Re-bind default agents to the "default" model key we just defined
     for a_id in cfg.raw.get("agent", {}):
         cfg.raw["agent"][a_id]["model"] = "default"

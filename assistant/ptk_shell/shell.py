@@ -194,6 +194,9 @@ class AssistantShell(PromptToolkitShell):
                             exc_info = codecache.run_compiled_code(
                                 code, self.ctx, None, "single"
                             )
+                        except NameError as e:
+                            # TODO : fix e
+                            raise e
                         finally:
                             os.tcsetpgrp = _orig_tcsetpgrp
                             try:
@@ -300,6 +303,8 @@ class AssistantShell(PromptToolkitShell):
                 self.log_error(str(e.args[0]).strip())
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
+        except NameError as e:
+            raise e
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
@@ -570,6 +575,8 @@ class AssistantShell(PromptToolkitShell):
         env["IGNOREEOF"] = False  # Allow Ctrl+D to exit immediately
         env["XONSH_AUTOPAIR"] = False  # Disable auto-pairing of quotes/brackets
 
+        _paragraph = ""
+
         while not XSH.exit:
             self.kernel_interface.spinner.stop()
             raw_line = None
@@ -580,15 +587,11 @@ class AssistantShell(PromptToolkitShell):
             except EOFError:
                 # Ctrl+D was pressed - exit the shell
                 XSH.exit = True
+                _paragraph = ""
                 break
             except KeyboardInterrupt:
                 # Ctrl+C was pressed - cancel current line, don't exit
-                # self.reset_buffer()
-                # self.log_error(
-                #     Markdown(
-                #         "# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\n\nTry to ask nicely with exit or be rude: [Ctrl] + [D]"
-                #     )
-                # )
+                _paragraph = ""
                 continue
 
             if self.is_debug:
@@ -600,8 +603,23 @@ class AssistantShell(PromptToolkitShell):
                 break
 
             if line.strip() == "":
+                if _paragraph:
+                    _paragraph += "\n"
                 continue  # Empty enter, just show a new prompt
-
+            
+            if any(
+                [
+                    line.strip().endswith("\\"),
+                    line.strip().endswith("\\n"),
+                ]
+            ):
+                _paragraph += line + "\n"
+                continue
+            
+            if _paragraph:
+                line = _paragraph + line
+                _paragraph = ""
+            
             try:
                 if line.lower() in exit_please:
                     XSH.exit = True
@@ -615,7 +633,7 @@ class AssistantShell(PromptToolkitShell):
                     line = self.precmd(line)
                     try:
                         self.default(line, raw_line)
-                    except (Exception, SyntaxError):
+                    except (Exception, SyntaxError, NameError):
                         # Natural language — route directly to NLP, skip xonsh parser
                         self._route_to_nlp(line)
             except SystemExit:

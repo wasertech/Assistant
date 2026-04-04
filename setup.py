@@ -21,17 +21,11 @@ required_packages = [
     "colorama",
     "rich",
     "halo",
-    # 'pexpect',
-    # 'scipy',
-    # 'pydantic>=2.0',
-    # 'fsspec>=2023.10.0',
     "requests",
     "openai",
-    # 'python-dotenv',
+    "ollama",
     # 'textual',
     # 'requests',
-    # 'mem0ai==1.0.0',
-    # 'qdrant-client',
     "tomli-w",
     "tiktoken",
 ]
@@ -43,6 +37,7 @@ packaged_modules = [
     "assistant.listen",
     "assistant.entry_points",
     "assistant.procs",
+    "assistant.providers"
 ]
 
 setuptools.setup(
@@ -57,8 +52,8 @@ setuptools.setup(
     python_requires=">=3.8,<4",
     install_requires=required_packages,
     packages=packaged_modules,
-    package_dir={"xontrib": "xontrib"},
-    package_data={"xontrib": ["*.xsh"]},
+    # package_dir={"xontrib": "xontrib"},
+    # package_data={"xontrib": ["*.xsh"]},
     platforms="any",
     entry_points={
         "console_scripts": [

@@ -5,13 +5,13 @@ import os
 import random
 import builtins
 from typing import List, Dict, Any, Callable
-from openai import OpenAI
 
 from assistant.config import get_config
 from assistant.memory import memory
 from assistant.tools import TOOL_REGISTRY
-from assistant.utils import count_messages_tokens, count_message_tokens
+from assistant.utils import count_messages_tokens
 from assistant import ASSISTANT_PATH
+from assistant.providers import get_provider
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -38,10 +38,11 @@ class Agent:
         provider_id = model_cfg.get("provider", "ollama")
         provider_cfg = cfg.get_provider_config(provider_id)
 
-        # Initialize Client
+        # Initialize Client via provider
         base_url = provider_cfg.get("endpoint", "http://localhost:11434/v1")
         api_key = provider_cfg.get("credential", "ollama")
-        self.client = OpenAI(base_url=base_url, api_key=api_key)
+        self.provider = get_provider(provider_id)
+        self.client = self.provider.create_client(base_url, api_key)
 
         # Gather Tools
         tool_names = config.get("tools", [])
@@ -247,6 +248,7 @@ class Orchestrator:
             # --- Inject Context (Date/Time, Working Directory, Xonsh Variables) ---
             now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cwd_str = os.getcwd()
+            lang_str = os.environ.get("LANG", "en_US.UTF-8")
 
             var_texts = []
             try:
@@ -333,7 +335,7 @@ class Orchestrator:
             except BaseException:
                 pass
 
-            sys_prompt += f"\n\n--- Current State ---\nTime: {now_str}\nCWD: {cwd_str}"
+            sys_prompt += f"\n\n--- Current Environment ---\n$DATE={now_str}\n$CWD={cwd_str}\n$LANG={lang_str}\n"
             if var_texts:
                 sys_prompt += "\nUser-Defined Variables & Functions:\n" + "\n".join(
                     var_texts
@@ -345,7 +347,7 @@ class Orchestrator:
                 )
 
             if memory_str:
-                sys_prompt += f"\n\nRelevant Memories:\n{memory_str}"
+                sys_prompt += f"\n\nRecent Memories:\n{memory_str}"
 
             # Filter existing system prompts and prepend the active one
             run_messages = [{"role": "system", "content": sys_prompt}]
@@ -380,15 +382,13 @@ class Orchestrator:
 
             # Call API
             try:
-                # Omit tools if empty
-                kwargs = {
-                    "model": agent.model_name,
-                    "messages": run_messages,
-                    "temperature": self.cfg.temperature,
-                }
-                if agent.tools:
-                    kwargs["tools"] = agent.tools
-                    kwargs["tool_choice"] = "auto"
+                kwargs = agent.provider.build_chat_kwargs(
+                    model=agent.model_name,
+                    messages=run_messages,
+                    temperature=self.cfg.temperature,
+                    think=self.cfg.think,
+                    tools=agent.tools if agent.tools else None,
+                )
                 response = agent.client.chat.completions.create(**kwargs)
 
                 # Private data gathering: log request and response
@@ -450,9 +450,9 @@ class Orchestrator:
             content_raw = msg.content or ""
             visible, think_text = self._extract_think_and_content(content_raw)
 
-            reasoning = getattr(msg, "reasoning_content", None) or ""
-            if reasoning and not think_text:
-                think_text = reasoning.strip()
+            provider_thinking = agent.provider.extract_thinking(response)
+            if provider_thinking and not think_text:
+                think_text = provider_thinking
 
             if think_text:
                 self._emit({"type": "thinking", "text": think_text})

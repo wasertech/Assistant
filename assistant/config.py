@@ -17,7 +17,7 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 # TODO: improve prompts to imporove conversation flow for agents. (act as one, understand xonsh repl properly)
 DEFAULT_CONFIG = {
     "provider": {
-        "ollama": {"endpoint": "http://localhost:11434/v1", "credential": "ollama"}
+        "ollama": {"endpoint": "http://localhost:11434/v1", "credential": "ollama"},
     },
     "model": {
         "qwen": {
@@ -25,7 +25,7 @@ DEFAULT_CONFIG = {
             "name": "Qwen 3.5 (9B)",
             "provider": "ollama",
             "context_length": 256000,
-        }
+        },
     },
     "agent": {
         "orchestrator": {
@@ -65,6 +65,7 @@ DEFAULT_CONFIG = {
         "max_turns": 50,
         "temperature": 0.1,
         "max_command_output_length": 25000,
+        "think": False,
     },
     "memory": {"enabled": False, "max_entries": 100},
     "private_data_gathering": {"enabled": False},
@@ -196,6 +197,12 @@ class Config:
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+        )
+
+    @property
+    def think(self) -> bool:
+        return self.raw.get("execution", {}).get(
+            "think", DEFAULT_CONFIG["execution"]["think"]
         )
 
 
