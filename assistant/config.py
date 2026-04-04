@@ -185,6 +185,12 @@ class Config:
             "use_summarization", DEFAULT_CONFIG["context"]["use_summarization"]
         )
 
+    @property
+    def searxng_url(self) -> str:
+        return self.raw.get("web_search", {}).get(
+            "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+        )
+
 
 _config_instance = None
 
