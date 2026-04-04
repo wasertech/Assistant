@@ -396,13 +396,7 @@ class Orchestrator:
                     log_entry = {
                         "request_args": {
                             "model": kwargs.get("model"),
-                            "messages": [
-                                {
-                                    "role": m["role"],
-                                    "content": m.get("content", "")[:500],
-                                }
-                                for m in run_messages
-                            ],
+                            "messages": run_messages,
                             "temperature": kwargs.get("temperature"),
                             "tools": kwargs.get("tools"),
                         },
@@ -412,9 +406,7 @@ class Orchestrator:
                                 {
                                     "message": {
                                         "role": c.message.role,
-                                        "content": c.message.content[:500]
-                                        if c.message.content
-                                        else None,
+                                        "content": c.message.content,
                                     },
                                     "finish_reason": c.finish_reason,
                                 }
