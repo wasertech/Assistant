@@ -73,9 +73,25 @@ def _is_simple_shell_command(code: str) -> bool:
     # Python keywords / syntax at the start of the line
     first_token = stripped.split()[0] if stripped.split() else ""
     _python_keywords = {
-        "import", "from", "def", "class", "return", "yield", "lambda",
-        "raise", "try", "except", "finally", "with", "assert", "del",
-        "global", "nonlocal", "pass", "break", "continue",
+        "import",
+        "from",
+        "def",
+        "class",
+        "return",
+        "yield",
+        "lambda",
+        "raise",
+        "try",
+        "except",
+        "finally",
+        "with",
+        "assert",
+        "del",
+        "global",
+        "nonlocal",
+        "pass",
+        "break",
+        "continue",
     }
     if first_token in _python_keywords:
         return False
@@ -108,6 +124,7 @@ def _is_simple_shell_command(code: str) -> bool:
     if stripped.startswith("print(") or stripped.startswith("print ("):
         return False
     return True
+
 
 def _has_tui_command(code: str) -> bool:
     """Check if code contains a known TUI command (at start or after pipe/chain).
@@ -632,12 +649,16 @@ def _execute_complex_bash(
         res = out
         if err:
             res += f"\nError: {err}"
-            
+
         from assistant.config import get_config
+
         cfg = get_config()
         max_len = cfg.max_command_output_length
         if len(res) > max_len:
-            res = res[:max_len] + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+            res = (
+                res[:max_len]
+                + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+            )
 
         return {"content": res, "is_error": returncode != 0}
 
@@ -677,7 +698,12 @@ def execute_xonsh(args: dict) -> dict:
 
         # Disable pagers so tools like git/man don't invoke less/more
         # which would change terminal attributes and trigger interactive detection.
-        _pager_vars = {"GIT_PAGER": "cat", "PAGER": "cat", "MANPAGER": "cat", "GIT_TERMINAL_PROMPT": "0"}
+        _pager_vars = {
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
+            "MANPAGER": "cat",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
         _pager_env_backup = {k: os.environ.get(k) for k in _pager_vars}
         _xonsh_env_backup = {}
         for _k, _v in _pager_vars.items():
@@ -693,7 +719,6 @@ def execute_xonsh(args: dict) -> dict:
             pass
 
         try:
-
             # Save terminal state before execution
             try:
                 orig_term_attrs = _termios.tcgetattr(sys.stdin.fileno())
@@ -752,12 +777,16 @@ def execute_xonsh(args: dict) -> dict:
                     res = out
                     if err:
                         res += f"\nError: {err}"
-                        
+
                     from assistant.config import get_config
+
                     cfg = get_config()
                     max_len = cfg.max_command_output_length
                     if len(res) > max_len:
-                        res = res[:max_len] + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+                        res = (
+                            res[:max_len]
+                            + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+                        )
 
                     return {"content": res, "is_error": result.returncode != 0}
                 except _sp.TimeoutExpired:
@@ -766,7 +795,13 @@ def execute_xonsh(args: dict) -> dict:
                         "is_error": True,
                     }
                 except Exception as e:
-                    return {"content": f"Execution error: {e}", "is_error": True}
+                    err_msg = str(e)
+                    if "git" in command.lower() and "commit" in command.lower():
+                        return {
+                            "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
+                            "is_error": True,
+                        }
+                    return {"content": f"Execution error: {err_msg}", "is_error": True}
 
             # --- Python / xonsh-specific code path (execer) ---
             out = ""
@@ -805,7 +840,9 @@ def execute_xonsh(args: dict) -> dict:
                             try:
                                 if orig_term_attrs is not None:
                                     _termios.tcsetattr(
-                                        sys.stdin.fileno(), _termios.TCSANOW, orig_term_attrs
+                                        sys.stdin.fileno(),
+                                        _termios.TCSANOW,
+                                        orig_term_attrs,
                                     )
                             except Exception:
                                 pass
@@ -896,17 +933,27 @@ def execute_xonsh(args: dict) -> dict:
                 res = _re2.sub(r"\x1b\]0;[^\x07]*\x07", "", res)
                 res = _re2.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", res)
                 res = res.strip()
-                
+
                 from assistant.config import get_config
+
                 cfg = get_config()
                 max_len = cfg.max_command_output_length
                 if len(res) > max_len:
-                    res = res[:max_len] + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+                    res = (
+                        res[:max_len]
+                        + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+                    )
 
                 return {"content": res, "is_error": False}
 
             except Exception as e:
-                return {"content": f"Execution error: {e}", "is_error": True}
+                err_msg = str(e)
+                if "git" in command.lower() and "commit" in command.lower():
+                    return {
+                        "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
+                        "is_error": True,
+                    }
+                return {"content": f"Execution error: {err_msg}", "is_error": True}
 
         finally:
             # Restore pager environment variables
@@ -917,7 +964,11 @@ def execute_xonsh(args: dict) -> dict:
                     os.environ[_k] = _orig
             # Restore xonsh env
             try:
-                if _xonsh_env_backup and hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "env"):
+                if (
+                    _xonsh_env_backup
+                    and hasattr(builtins, "__xonsh__")
+                    and hasattr(builtins.__xonsh__, "env")
+                ):
                     _xenv = builtins.__xonsh__.env
                     for _k, _orig in _xonsh_env_backup.items():
                         if _orig is None:
@@ -1045,16 +1096,24 @@ def execute_read_webpage(args: dict) -> dict:
 
         # Simple HTML to text extraction
         # Remove script/style blocks
-        html = _re.sub(r"<script[^>]*>.*?</script>", "", html, flags=_re.DOTALL | _re.IGNORECASE)
-        html = _re.sub(r"<style[^>]*>.*?</style>", "", html, flags=_re.DOTALL | _re.IGNORECASE)
+        html = _re.sub(
+            r"<script[^>]*>.*?</script>", "", html, flags=_re.DOTALL | _re.IGNORECASE
+        )
+        html = _re.sub(
+            r"<style[^>]*>.*?</style>", "", html, flags=_re.DOTALL | _re.IGNORECASE
+        )
         html = _re.sub(r"<!--.*?-->", "", html, flags=_re.DOTALL)
 
         # Extract title
-        title_match = _re.search(r"<title[^>]*>(.*?)</title>", html, _re.DOTALL | _re.IGNORECASE)
+        title_match = _re.search(
+            r"<title[^>]*>(.*?)</title>", html, _re.DOTALL | _re.IGNORECASE
+        )
         title = title_match.group(1).strip() if title_match else ""
 
         # Convert some HTML elements to text markers
-        html = _re.sub(r"<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", html, flags=_re.IGNORECASE)
+        html = _re.sub(
+            r"<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", html, flags=_re.IGNORECASE
+        )
         html = _re.sub(r"<li[^>]*>", "• ", html, flags=_re.IGNORECASE)
         html = _re.sub(r"<h[1-6][^>]*>", "\n## ", html, flags=_re.IGNORECASE)
         html = _re.sub(r"</h[1-6]>", "\n", html, flags=_re.IGNORECASE)
@@ -1077,7 +1136,10 @@ def execute_read_webpage(args: dict) -> dict:
         text = text.strip()
 
         if not text:
-            return {"content": f"Page at {url} returned no readable text content.", "is_error": False}
+            return {
+                "content": f"Page at {url} returned no readable text content.",
+                "is_error": False,
+            }
 
         # Prepend title if found
         if title:
@@ -1085,12 +1147,18 @@ def execute_read_webpage(args: dict) -> dict:
 
         # Truncate
         if len(text) > max_length:
-            text = text[:max_length] + "\n\n...[CONTENT TRUNCATED] Use a larger max_length or extract specific sections."
+            text = (
+                text[:max_length]
+                + "\n\n...[CONTENT TRUNCATED] Use a larger max_length or extract specific sections."
+            )
 
         return {"content": text, "is_error": False}
 
     except urllib.error.HTTPError as e:
-        return {"content": f"HTTP error {e.code}: {e.reason} for URL: {url}", "is_error": True}
+        return {
+            "content": f"HTTP error {e.code}: {e.reason} for URL: {url}",
+            "is_error": True,
+        }
     except urllib.error.URLError as e:
         return {"content": f"URL error: {e.reason} for URL: {url}", "is_error": True}
     except Exception as e:
@@ -1115,7 +1183,10 @@ def execute_read_file(args: dict) -> dict:
         return {"content": f"Error: File not found: {path}", "is_error": True}
 
     if os.path.isdir(path):
-        return {"content": f"Error: Path is a directory, not a file: {path}", "is_error": True}
+        return {
+            "content": f"Error: Path is a directory, not a file: {path}",
+            "is_error": True,
+        }
 
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -1164,7 +1235,10 @@ def execute_read_file(args: dict) -> dict:
         return {"content": result, "is_error": False}
 
     except PermissionError:
-        return {"content": f"Error: Permission denied reading file: {path}", "is_error": True}
+        return {
+            "content": f"Error: Permission denied reading file: {path}",
+            "is_error": True,
+        }
     except Exception as e:
         return {"content": f"Error reading file: {e}", "is_error": True}
 
@@ -1191,7 +1265,10 @@ def execute_edit_file(args: dict) -> dict:
         return {"content": f"Error: File not found: {path}", "is_error": True}
 
     if os.path.isdir(path):
-        return {"content": f"Error: Path is a directory, not a file: {path}", "is_error": True}
+        return {
+            "content": f"Error: Path is a directory, not a file: {path}",
+            "is_error": True,
+        }
 
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -1223,7 +1300,10 @@ def execute_edit_file(args: dict) -> dict:
         }
 
     except PermissionError:
-        return {"content": f"Error: Permission denied writing to file: {path}", "is_error": True}
+        return {
+            "content": f"Error: Permission denied writing to file: {path}",
+            "is_error": True,
+        }
     except Exception as e:
         return {"content": f"Error editing file: {e}", "is_error": True}
 
@@ -1243,7 +1323,10 @@ def execute_write_file(args: dict) -> dict:
         path = os.path.abspath(path)
 
     if os.path.isdir(path):
-        return {"content": f"Error: Path is a directory, not a file: {path}", "is_error": True}
+        return {
+            "content": f"Error: Path is a directory, not a file: {path}",
+            "is_error": True,
+        }
 
     try:
         # Create parent directories if needed
@@ -1256,7 +1339,9 @@ def execute_write_file(args: dict) -> dict:
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
 
-        line_count = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
+        line_count = content.count("\n") + (
+            1 if content and not content.endswith("\n") else 0
+        )
         action = "Overwrote" if existed else "Created"
         return {
             "content": f"{action} {path} ({line_count} lines, {len(content)} bytes).",
@@ -1264,7 +1349,10 @@ def execute_write_file(args: dict) -> dict:
         }
 
     except PermissionError:
-        return {"content": f"Error: Permission denied writing to: {path}", "is_error": True}
+        return {
+            "content": f"Error: Permission denied writing to: {path}",
+            "is_error": True,
+        }
     except Exception as e:
         return {"content": f"Error writing file: {e}", "is_error": True}
 

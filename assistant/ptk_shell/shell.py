@@ -34,6 +34,7 @@ from xonsh.shells.ptk_shell import PromptToolkitShell
 from xonsh.built_ins import XSH
 from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
+
 # from assistant.ptk_shell.completer import AssistantCompleter
 # from assistant.ptk_shell.bindings import load_assistant_bindings
 
@@ -373,7 +374,9 @@ class AssistantShell(PromptToolkitShell):
                 self.kernel_interface.spinner.start()
             elif etype == "tool_command":
                 self.kernel_interface.spinner.stop()
-                self.log_tool_command(event.get("tool", "unknown"), event["command"], event.get("args"))
+                self.log_tool_command(
+                    event.get("tool", "unknown"), event["command"], event.get("args")
+                )
                 # self.kernel_interface.spinner.start()
             elif etype == "tool_output_stream":
                 # Live-stream output chunks
@@ -563,7 +566,7 @@ class AssistantShell(PromptToolkitShell):
             raw_line = None
             try:
                 # Use multiline=False to avoid waiting for quote matching
-                line = self.singleline(auto_suggest=None, multiline=False)
+                line = self.singleline(auto_suggest=None, multiline=True)
             except EOFError:
                 # Ctrl+D was pressed - exit the shell
                 XSH.exit = True
@@ -625,9 +628,11 @@ class AssistantShell(PromptToolkitShell):
             except (xt.XonshError, xt.XonshCalledProcessError) as xe:
                 if XSH.env.get(
                     "DEBUG",
-                    True
-                    if os.environ.get("DEBUG", "False").lower() == "true"
-                    else False,
+                    (
+                        True
+                        if os.environ.get("DEBUG", "False").lower() == "true"
+                        else False
+                    ),
                 ):
                     raise xe
                 else:
@@ -638,9 +643,11 @@ class AssistantShell(PromptToolkitShell):
                     self._route_to_nlp(raw_line)
                 elif XSH.env.get(
                     "DEBUG",
-                    True
-                    if os.environ.get("DEBUG", "False").lower() == "true"
-                    else False,
+                    (
+                        True
+                        if os.environ.get("DEBUG", "False").lower() == "true"
+                        else False
+                    ),
                 ):
                     raise ne
                 else:
@@ -651,9 +658,11 @@ class AssistantShell(PromptToolkitShell):
                     self._route_to_nlp(raw_line)
                 elif XSH.env.get(
                     "DEBUG",
-                    True
-                    if os.environ.get("DEBUG", "False").lower() == "true"
-                    else False,
+                    (
+                        True
+                        if os.environ.get("DEBUG", "False").lower() == "true"
+                        else False
+                    ),
                 ):
                     raise se
                 else:
@@ -661,9 +670,11 @@ class AssistantShell(PromptToolkitShell):
             except Exception as e:
                 if XSH.env.get(
                     "DEBUG",
-                    True
-                    if os.environ.get("DEBUG", "False").lower() == "true"
-                    else False,
+                    (
+                        True
+                        if os.environ.get("DEBUG", "False").lower() == "true"
+                        else False
+                    ),
                 ):
                     raise e
                 else:
@@ -726,10 +737,10 @@ class AssistantShell(PromptToolkitShell):
     def log_tool_command(self, tool_name, command, args=None):
         """Display the command/code being executed in a syntax-highlighted Panel."""
         cmd_display = command.strip()
-        
+
         title_text = "⚙ Command"
         style = "yellow"
-        
+
         if tool_name == "xonsh":
             title_text = "⚙ Shell"
             style = "yellow"
@@ -743,7 +754,7 @@ class AssistantShell(PromptToolkitShell):
             target = tool_name.replace("transfer_to_", "")
             title_text = f"🔀 Handoff → {target}"
             style = "cyan"
-            
+
         try:
             if tool_name == "xonsh":
                 content = Syntax(
@@ -757,7 +768,7 @@ class AssistantShell(PromptToolkitShell):
                 content = Text(cmd_display, style="bold")
         except Exception:
             content = Text(cmd_display, style="bold")
-            
+
         panel = Panel(
             content,
             title=Text(title_text, style=f"bold {style}"),
@@ -833,12 +844,16 @@ class AssistantShell(PromptToolkitShell):
                         asyncio.run(
                             self.kernel_interface.say_interface.engine.tts(
                                 _sentence,
-                                language="EN-NEWEST"
-                                if I18N.lower() == "en"
-                                else I18N.upper(),
-                                speaker="en-newest"
-                                if I18N.lower() == "en"
-                                else I18N.lower(),
+                                language=(
+                                    "EN-NEWEST"
+                                    if I18N.lower() == "en"
+                                    else I18N.upper()
+                                ),
+                                speaker=(
+                                    "en-newest"
+                                    if I18N.lower() == "en"
+                                    else I18N.lower()
+                                ),
                                 style_wav=f"{self.kernel_interface.say_interface.engine.config['tts']['speaker_wav']}",
                                 save_output=False,
                             )
