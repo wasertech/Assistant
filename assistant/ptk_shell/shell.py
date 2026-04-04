@@ -606,7 +606,7 @@ class AssistantShell(PromptToolkitShell):
                 if _paragraph:
                     _paragraph += "\n"
                 continue  # Empty enter, just show a new prompt
-            
+
             if any(
                 [
                     line.strip().endswith("\\"),
@@ -615,16 +615,17 @@ class AssistantShell(PromptToolkitShell):
             ):
                 _paragraph += line + "\n"
                 continue
-            
+
             if _paragraph:
                 line = _paragraph + line
                 _paragraph = ""
-            
+
             try:
                 if line.lower() in exit_please:
                     XSH.exit = True
                 elif line.lower() in clear_please:
                     clear()
+                    self.kernel_interface.agent_client.clear_context()
                 elif self.is_line_which_builtin(line):
                     self.log_response(Markdown(f"Using builtin function."))
                 else:

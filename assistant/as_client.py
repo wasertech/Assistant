@@ -84,3 +84,9 @@ class AgentClient:
 
     def reset(self):
         self.context = []
+
+    def clear_context(self):
+        """Clear context and create a new session with compaction."""
+        if self.orchestrator and hasattr(self.orchestrator, "reset_session"):
+            self.orchestrator.reset_session(context_messages=self.context)
+        self.context = []

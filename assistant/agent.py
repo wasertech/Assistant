@@ -120,6 +120,43 @@ class Orchestrator:
         if self.on_event:
             self.on_event(event)
 
+    def reset_session(self, context_messages: List[Dict[str, Any]] = None) -> dict:
+        """Create a new session and optionally compact the context."""
+        if context_messages is None:
+            context_messages = []
+
+        result = {"session_id": None, "compacted": False}
+
+        if self.cfg.private_data_gathering_enabled:
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            random_suffix = "".join(
+                random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
+            )
+            self._session_id = f"conv_{timestamp}_{random_suffix}"
+            result["session_id"] = self._session_id
+
+        if context_messages:
+            cfg = get_config()
+            threshold = cfg.compaction_threshold
+            window_first = cfg.sliding_window_first
+            window_last = cfg.sliding_window_last
+            context_limit = 32000 * threshold
+
+            if count_messages_tokens(context_messages) > context_limit:
+                self._emit(
+                    {"type": "status", "text": "Compacting conversation context..."}
+                )
+                compact_info = self._compact_context(
+                    context_messages,
+                    context_limit,
+                    window_first,
+                    window_last,
+                )
+                result["compacted"] = True
+                result["compact_info"] = compact_info
+
+        return result
+
     def _compact_context(
         self,
         context_messages: List[Dict[str, Any]],
