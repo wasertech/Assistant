@@ -1,7 +1,7 @@
 from typing import Any, Optional
 from openai import OpenAI
 
-from assistant.providers import BaseProvider
+from assistant.nlp.providers import BaseProvider
 
 
 class OpenAIProvider(BaseProvider):

@@ -11,7 +11,7 @@ from assistant.memory import memory
 from assistant.tools import TOOL_REGISTRY
 from assistant.utils import count_messages_tokens
 from assistant import ASSISTANT_PATH
-from assistant.providers import get_provider
+from assistant.nlp.providers import get_provider
 
 
 # Handoff exception to break the tool loop and switch agents

@@ -25,14 +25,14 @@ class BaseProvider(ABC):
 
 def get_provider(provider_type: str) -> BaseProvider:
     if provider_type == "ollama":
-        from assistant.providers.ollama import OllamaProvider
+        from assistant.nlp.providers.ollama import OllamaProvider
 
         return OllamaProvider()
     elif provider_type == "openai":
-        from assistant.providers.openai import OpenAIProvider
+        from assistant.nlp.providers.openai import OpenAIProvider
 
         return OpenAIProvider()
     else:
-        from assistant.providers.ollama import OllamaProvider
+        from assistant.nlp.providers.ollama import OllamaProvider
 
         return OllamaProvider()

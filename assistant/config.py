@@ -32,7 +32,7 @@ DEFAULT_CONFIG = {
             "name": "Orchestrator",
             "model": "qwen",
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
-            "instructions": "You orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: You and the user share a common Xonsh REPL. Variables defined by the user are visible to you via the xonsh tool, and vice-versa. The current Date/Time, Working Directory, and user variables will be provided to you in the prompt context. For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
+            "instructions": "You are Assistant, orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: You and the user share a common Xonsh REPL. Variables defined by the user are visible to you via the xonsh tool, and vice-versa. The current Date/Time, Working Directory, and user variables will be provided to you in the prompt context. For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
             "tools": [
                 "xonsh",
                 "web_search",
