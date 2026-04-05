@@ -126,6 +126,43 @@ def _is_simple_shell_command(code: str) -> bool:
     return True
 
 
+def _handle_cd_in_command(code: str) -> tuple[bool, str]:
+    """Handle cd commands in shell code, executing them in the parent process.
+
+    Returns a tuple of (handled, remaining_code).
+    - handled=True means cd was executed and remaining_code is what should run
+    - handled=False means no cd was found to handle
+    """
+    import re as _re
+
+    cd_pattern = _re.compile(r"^\s*cd\s+(\S+)\s*(?:&&\s*)?(.*)", _re.IGNORECASE)
+    match = cd_pattern.match(code)
+    if match:
+        target_dir = match.group(1)
+        remaining = match.group(2).strip()
+
+        # Expand ~ to HOME
+        if target_dir.startswith("~"):
+            target_dir = os.path.expanduser(target_dir)
+
+        try:
+            os.chdir(target_dir)
+            home = os.environ.get("HOME", "~")
+            cwd = os.getcwd().replace(home, "~")
+            print(f"[cd to {cwd}]")
+        except FileNotFoundError:
+            return True, f'echo "cd: {target_dir}: No such file or directory"'
+        except Exception as e:
+            return True, f'echo "cd: {target_dir}: {e}"'
+
+        if remaining:
+            return True, remaining
+        else:
+            return True, 'echo ""'
+
+    return False, code
+
+
 def _has_tui_command(code: str) -> bool:
     """Check if code contains a known TUI command (at start or after pipe/chain).
 
@@ -756,6 +793,14 @@ def execute_xonsh(args: dict) -> dict:
 
             if _use_subprocess:
                 import subprocess as _sp
+
+                # Handle cd commands in the parent process before running via subprocess
+                cd_handled, remaining_code = _handle_cd_in_command(code)
+                if cd_handled:
+                    if not remaining_code:
+                        return {"content": "", "is_error": False}
+                    # Execute the remaining part (without cd)
+                    code = remaining_code
 
                 try:
                     result = _sp.run(
