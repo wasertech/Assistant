@@ -561,6 +561,12 @@ def main_assistant(args):
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
             user_input = args.command.strip()
+
+            # Try builtin first (echo, pwd, listen, etc.)
+            if shell.shell._try_builtin(user_input):
+                # Builtin was executed, output already rendered
+                return 0
+
             with (
                 StringIO() as stdout_buf,
                 StringIO() as stderr_buf,
@@ -580,9 +586,11 @@ def main_assistant(args):
                 exit_code = history.last_cmd_rtn
 
                 if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(Markdown(f"""```text
+                    shell.shell.log_response(
+                        Markdown(f"""```text
 {tee_out.strip()}
-```"""))
+```""")
+                    )
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")
@@ -622,6 +630,11 @@ def main_assistant(args):
                 # exit_code = 1
                 # interpret as command instead
                 user_input = " ".join([args.file] + args.args).strip()
+
+                # Try builtin first
+                if shell.shell._try_builtin(user_input):
+                    return 0
+
                 # print(f"You said: {user_input}") # input is interpreted by xonsh alredy here
                 with (
                     StringIO() as stdout_buf,
@@ -642,9 +655,11 @@ def main_assistant(args):
                     exit_code = history.last_cmd_rtn
 
                     if exit_code == 0 and tee_out.strip():
-                        shell.shell.log_response(Markdown(f"""```text
+                        shell.shell.log_response(
+                            Markdown(f"""```text
 {tee_out.strip()}
-```"""))
+```""")
+                        )
                 else:
                     exit_code = 1
 
@@ -690,9 +705,11 @@ def main_assistant(args):
                 exit_code = history.last_cmd_rtn
 
                 if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(Markdown(f"""```text
+                    shell.shell.log_response(
+                        Markdown(f"""```text
 {tee_out.strip()}
-```"""))
+```""")
+                    )
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")

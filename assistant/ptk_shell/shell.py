@@ -93,6 +93,14 @@ class AssistantShell(PromptToolkitShell):
         # self.execer = AssistantExecer()
         # self.subproc_spec_cls = AssistantSubprocSpec
         # jobs.pipeline_class = AssistantCommandPipeline  # jobs module removed
+        self._register_builtins()
+
+    def _register_builtins(self):
+        """Register built-in commands as xonsh aliases for LLM visibility."""
+        for name, cmd_info in BUILTIN_COMMANDS.items():
+            fn = cmd_info.get("fn")
+            if fn is not None:
+                XSH.aliases[name] = fn
 
     def default(self, line, raw_line=None):
         """Implements code execution."""
@@ -628,6 +636,8 @@ class AssistantShell(PromptToolkitShell):
                     self.kernel_interface.agent_client.clear_context()
                 elif self.is_line_which_builtin(line):
                     self.log_response(Markdown(f"Using builtin function."))
+                elif self._try_builtin(line):
+                    pass  # Builtin command was executed
                 else:
                     # Looks like a shell/code command — go through xonsh
                     raw_line = line

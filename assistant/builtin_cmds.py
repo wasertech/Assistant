@@ -72,55 +72,69 @@ This version of pwd was written in Python for the xonsh project: http://xon.sh
 Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
+def echo_fn(args, stdin=None):
+    """Echo the STRING(s) to standard output."""
+    if args is None:
+        args = []
+    if "-h" in args or "--help" in args:
+        print(ECHO_HELP)
+        return 0
+    ender = "\n"
+    if "-n" in args:
+        args.remove("-n")
+        ender = ""
+    print(*args, end=ender)
+    return 0
+
+
+def pwd_fn(args, stdin=None):
+    """Print the full filename of the current working directory."""
+    if args is None:
+        args = []
+    if "-h" in args or "--help" in args:
+        print(PWD_HELP)
+        return 0
+    if "-P" in args:
+        print(os.path.realpath(os.getcwd()))
+    else:
+        print(os.getcwd())
+    return 0
+
+
 def assistant_fn(args, stdin=None):
     import subprocess
 
-    response = None
+    shell = XSH.shell.shell
+
     if args is None:
-        response = XSH.shell.shell.kernel_interface.assistant("Assistant?")
+        args = []
 
-    if len(args) >= 1 and (args[0] == "-h" or args[0] == "--help" or args[0] == "help"):
-        response = XSH.shell.shell.kernel_interface.assistant("assistant --help")
-
-    if len(args) >= 1 and (args[0] == "version" or args[0] == "--version"):
-        response = XSH.shell.shell.kernel_interface.assistant("assistant --version")
-
-        # if len(args) >= 2 and args[0] == "start" and args[1] == "services":
-        #     try:
-        #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "up", "-d"], capture_output=True, text=True)
-        #         if result.returncode == 0:
-        #             print("Services started successfully.")
-        #         else:
-        #             print(f"Failed to start services: {result.stderr}")
-        #     except FileNotFoundError:
-        #         print("docker compose not found. Please install Docker.")
-        # elif len(args) >= 2 and args[0] == "stop" and args[1] == "services":
-        #     try:
-        #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "down"], capture_output=True, text=True)
-        #         if result.returncode == 0:
-        #             print("Services stopped successfully.")
-        #         else:
-        #             print(f"Failed to stop services: {result.stderr}")
-        #     except FileNotFoundError:
-        #         print("docker compose not found. Please install Docker.")
-        # elif len(args) >= 2 and args[0] == "restart" and args[1] == "services":
-        #     try:
-        #         result = subprocess.run(["docker", "compose", "-f", "docker-compose.nvidia.yml", "restart"], capture_output=True, text=True)
-        #         if result.returncode == 0:
-        #             print("Services restarted successfully.")
-        #         else:
-        #             print(f"Failed to restart services: {result.stderr}")
-        #     except FileNotFoundError:
-        #         print("docker compose not found. Please install Docker.")
+    if args and args[0] in ("-h", "--help", "help"):
+        output = """# Help for the `assistant` command
+```text
+Usage: assistant [SUBCOMMAND]
+Direct assistant commands:
+  -h, --help      Show this help
+  version         Show version
+```
+"""
+        shell.log_response(Markdown(output))
         return 0
 
+    if args and args[0] in ("version", "--version"):
+        from assistant import __version__
+        shell.log_response(Markdown(f"Assistant version {__version__}"))
+        return 0
+
+    response = None
+    if not args:
+        response = shell.kernel_interface.assistant("Assistant?")
+
     if response is None and args is not None:
-        response = XSH.shell.shell.kernel_interface.assistant(
-            "assistant " + " ".join(args)
-        )
+        response = shell.kernel_interface.assistant("assistant " + " ".join(args))
 
     if response:
-        print(response)
+        shell.log_response(Markdown(response))
     return 0
 
 
@@ -130,85 +144,94 @@ def listen_fn(args, stdin=None):
     You can type listen to listen for one sentence.
     To listen continuously, type listen start (or stop to stop).
     """
+    shell = XSH.shell.shell
     if args is None:
         args = []
     if args:
         if args[0] == "-h" or args[0] == "--help":
-            print("# Help for the `listen` command")
-            print("""```text
+            output = """# Help for the `listen` command
+```text
 Usage: `listen [OPTIONS]... [INT]...`
 Listen for one sentence by default.
 You can type listen to listen for one sentence.
 To listen continuously, type `listen start` (or `stop` to stop).
 You can also specify the number of sentences to listen for.
 ```
-""")
+"""
+            shell.log_response(Markdown(output))
             return 0
 
-        if not XSH.shell.shell.kernel_interface.is_asr:
-            print("# Module Not Found Error")
-            print("To speak with Assistant, you need to install the listen module.\n")
-            print(
-                "Run the following command:\n```shell\npip install -r stt-listen\n```"
-            )
+        if not shell.kernel_interface.is_asr:
+            output = """# Module Not Found Error
+To speak with Assistant, you need to install the listen module.
+
+Run the following command:
+```shell
+pip install -r stt-listen
+```
+"""
+            shell.log_response(Markdown(output))
             return 0
 
-        if not XSH.shell.shell.kernel_interface.listen_interface.is_asr_server_up():
-            print("# Connection Error")
-            print("""Could not reach the Automatic Speech Recognition Server.
-                  
+        if not shell.kernel_interface.listen_interface.is_asr_server_up():
+            output = """# Connection Error
+Could not reach the Automatic Speech Recognition Server.
+
 Please make sure it is up and running and that it is listening on the right port on localhost.
-    
+
 To start the server, run the following command (outside of Assistant in a separate process):
 
 ```shell
 uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
-""")
+"""
+            shell.log_response(Markdown(output))
             return 0
 
         try:
             if args[0] == "start":
                 try:
-                    XSH.shell.shell.start_listening()
+                    shell.start_listening()
                 except (KeyboardInterrupt, EOFError):
-                    XSH.shell.shell.stop_listening()
+                    shell.stop_listening()
                     return 0
-                # print("# You can speak now")
-                # print("Type `listen stop` to stop.")
                 return 0
             elif args[0] == "stop":
-                XSH.shell.shell.stop_listening()
-                print("# Stopped listening")
+                shell.stop_listening()
+                shell.log_response(Markdown("# Stopped listening"))
                 return 0
             else:
                 n = int(args[0])
-                print(f"Listening for {n} sentences...")
+                shell.log_response(Markdown(f"Listening for {n} sentences..."))
                 return 0
         except ValueError:
-            print("Usage: `listen [OPTIONS]... [INT]...`")
+            shell.log_response(Markdown("Usage: `listen [OPTIONS]... [INT]...`"))
             return 0
     else:
-        shell = XSH.shell.shell
         if not shell.kernel_interface.is_asr:
-            print("# Module Not Found Error")
-            print("To speak with Assistant, you need to install the listen module.\n")
-            print(
-                "Run the following command:\n```shell\npip install -r stt-listen\n```"
-            )
+            output = """# Module Not Found Error
+To speak with Assistant, you need to install the listen module.
+
+Run the following command:
+```shell
+pip install -r stt-listen
+```
+"""
+            shell.log_response(Markdown(output))
             return 0
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
-            print("# Connection Error")
-            print("""Could not reach the Automatic Speech Recognition Server.
-                  
+            output = """# Connection Error
+Could not reach the Automatic Speech Recognition Server.
+
 Please make sure it is up and running and that it is listening on the right port on localhost.
-    
+
 To start the server, run the following command (outside of Assistant in a separate process):
 
 ```shell
 uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
-""")
+"""
+            shell.log_response(Markdown(output))
             return 0
         shell.kernel_interface.spinner.text = "Listening..."
         shell.kernel_interface.spinner.start()
@@ -219,25 +242,23 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
             shell.log_query(Markdown(f"> {query}"))
             answer = shell.kernel_interface.session_assistant(query)
             if answer:
-                # shell.log_answer(Markdown(answer))
                 shell.say(answer)
             else:
-                # shell.log_error(Markdown("Assistant failed to reply."))
-                print("Assistant failed to reply.")
+                shell.log_response(Markdown("Assistant failed to reply."))
         else:
-            # shell.log_error(Markdown(f"# Nothing heard\nTranscript: '{query}'"))
-            print(f"# Nothing heard\nTranscript: '{query}'")
+            shell.log_response(Markdown(f"# Nothing heard\nTranscript: '{query}'"))
     return 0
 
 
 def say_fn(args, stdin=None):
     """say something"""
+    shell = XSH.shell.shell
     if args is None:
         args = []
     if args:
         if args[0] == "-h" or args[0] == "--help":
-            print("# Help for the `say` command")
-            print("""```text
+            output = """# Help for the `say` command
+```text
 Usage: `say [OPTIONS]... [STRING]...`
 Say something.
 
@@ -245,17 +266,18 @@ Options:
 
 stop: stop speaking
 ```
-""")
+"""
+            shell.log_response(Markdown(output))
             return 0
         elif args[0] == "stop":
-            XSH.shell.shell.stop_speaking()
-            print("stop")
+            shell.stop_speaking()
+            shell.log_response(Markdown("stop"))
             return 0
         else:
-            XSH.shell.shell.say(" ".join(args))
+            shell.say(" ".join(args))
             return 0
     else:
-        print("Usage: `say [OPTIONS]... [STRING]...`")
+        shell.log_response(Markdown("Usage: `say [OPTIONS]... [STRING]...`"))
         return 1
 
 
@@ -263,46 +285,49 @@ def memory_fn(args, stdin=None):
     """Interact with assistant memory."""
     from assistant.memory import memory
 
+    shell = XSH.shell.shell
+
     if args is None:
         args = []
 
     if not args or args[0] == "list":
         memories = memory.get_all()
         if not memories:
-            print("No memories stored.")
+            shell.log_response(Markdown("No memories stored."))
         else:
             n = min(len(memories), 10)
-            print(f"Last {n} memories (of {len(memories)} total):\n")
+            lines = [f"Last {n} memories (of {len(memories)} total):\n"]
             for i, mem in enumerate(memories[-n:], 1):
-                # Truncate long memories for display
                 display = mem[:120] + "..." if len(mem) > 120 else mem
-                print(f"  {i}. {display}\n")
+                lines.append(f"  {i}. {display}\n")
+            shell.log_response(Markdown("\n".join(lines)))
         return 0
 
     subcmd = args[0]
 
     if subcmd in ("-h", "--help", "help"):
-        print(MEMORY_HELP)
+        shell.log_response(Markdown(MEMORY_HELP))
         return 0
     elif subcmd == "search":
         if len(args) < 2:
-            print("Usage: memory search <query>")
+            shell.log_response(Markdown("Usage: memory search <query>"))
             return 1
         query = " ".join(args[1:])
         results = memory.search(query=query, limit=5)
         entries = results.get("results", [])
         if not entries:
-            print("No matching memories found.")
+            shell.log_response(Markdown("No matching memories found."))
         else:
-            print(f"Found {len(entries)} matching memories:\n")
+            lines = [f"Found {len(entries)} matching memories:\n"]
             for i, entry in enumerate(entries, 1):
                 mem = entry.get("memory", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
-                print(f"  {i}. {display}\n")
+                lines.append(f"  {i}. {display}\n")
+            shell.log_response(Markdown("\n".join(lines)))
         return 0
     elif subcmd == "add":
         if len(args) < 2:
-            print("Usage: memory add <text>")
+            shell.log_response(Markdown("Usage: memory add <text>"))
             return 1
         text = " ".join(args[1:])
         import json
@@ -316,18 +341,17 @@ def memory_fn(args, stdin=None):
         if len(data) > 100:
             data = data[-100:]
         filepath.write_text(json.dumps(data, indent=2))
-        print(f"Memory added: {text}")
+        shell.log_response(Markdown(f"Memory added: {text}"))
         return 0
     elif subcmd == "count":
-        print(f"Total memories: {memory.count()}")
+        shell.log_response(Markdown(f"Total memories: {memory.count()}"))
         return 0
     elif subcmd == "clear":
         memory.clear()
-        print("All memories cleared.")
+        shell.log_response(Markdown("All memories cleared."))
         return 0
     else:
-        print(f"Unknown subcommand: {subcmd}")
-        print(MEMORY_HELP)
+        shell.log_response(Markdown(f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}"))
         return 1
 
 
@@ -344,32 +368,36 @@ Subcommands:
 
 def help_fn(args, stdin=None):
     """Show available built-in commands."""
+    shell = XSH.shell.shell
     if args is None:
         args = []
 
     if args and args[0] in BUILTIN_COMMANDS:
         cmd = BUILTIN_COMMANDS[args[0]]
-        print(f"  {args[0]:12s} {cmd['description']}")
+        output = f"  {args[0]:12s} {cmd['description']}"
         if cmd.get("usage"):
-            print(f"\n{cmd['usage']}")
+            output += f"\n\n{cmd['usage']}"
+        shell.log_response(Markdown(output))
         return 0
 
-    print("Available built-in commands:\n")
+    lines = ["Available built-in commands:\n"]
     for name, info in BUILTIN_COMMANDS.items():
-        print(f"  {name:12s} {info['description']}")
-    print("\nType 'help <command>' for detailed usage.")
-    print("Natural language queries are processed by the AI agent.")
+        lines.append(f"  {name:12s} {info['description']}")
+    lines.append("\nType 'help <command>' for detailed usage.")
+    lines.append("Natural language queries are processed by the AI agent.")
+    shell.log_response(Markdown("\n".join(lines)))
     return 0
 
 
 def reset_fn(args, stdin=None):
     """Reset the agent conversation context."""
+    shell = XSH.shell.shell
     try:
-        client = XSH.shell.shell.kernel_interface.agent_client
+        client = shell.kernel_interface.agent_client
         client.reset()
-        print("Conversation context has been reset.")
+        shell.log_response(Markdown("Conversation context has been reset."))
     except Exception as e:
-        print(f"Error resetting context: {e}")
+        shell.log_response(Markdown(f"Error resetting context: {e}"))
     return 0
 
 
@@ -413,5 +441,15 @@ BUILTIN_COMMANDS = {
         "fn": None,
         "description": "Clear the screen",
         "usage": "Usage: clear",
+    },
+    "echo": {
+        "fn": echo_fn,
+        "description": "Echo the STRING(s) to standard output",
+        "usage": ECHO_HELP,
+    },
+    "pwd": {
+        "fn": pwd_fn,
+        "description": "Print the current working directory",
+        "usage": PWD_HELP,
     },
 }
