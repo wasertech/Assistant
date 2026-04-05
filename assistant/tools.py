@@ -796,7 +796,7 @@ def execute_xonsh(args: dict) -> dict:
                     }
                 except Exception as e:
                     err_msg = str(e)
-                    if "git" in command.lower() and "commit" in command.lower():
+                    if "git" in code.lower() and "commit" in code.lower():
                         return {
                             "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
                             "is_error": True,
@@ -948,7 +948,7 @@ def execute_xonsh(args: dict) -> dict:
 
             except Exception as e:
                 err_msg = str(e)
-                if "git" in command.lower() and "commit" in command.lower():
+                if "git" in code.lower() and "commit" in code.lower():
                     return {
                         "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
                         "is_error": True,
