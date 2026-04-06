@@ -1,4 +1,4 @@
-let_me_think_about_it =  [
+let_me_think_about_it = [
     "Thinking",
     "Let me think about it",
     "Please wait while I think about it",

@@ -23,7 +23,12 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
         n: int = 5,
         max_tokens: int = 3,
         stream: bool = False,
-        stop: List[str] | None = ["<|im_end|>", "<|im_stop|>", "<|im_start|>", "<|endoftext|>"],
+        stop: List[str] | None = [
+            "<|im_end|>",
+            "<|im_stop|>",
+            "<|im_start|>",
+            "<|endoftext|>",
+        ],
     ):
         try:
             headers = {"User-Agent": "completer"}
@@ -37,8 +42,10 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
                 "stop": stop,
             }
             r = requests.post(
-                f"http://{host}:{port}/generate", json=payload, headers=headers,
-                timeout=2
+                f"http://{host}:{port}/generate",
+                json=payload,
+                headers=headers,
+                timeout=2,
             )
             if r.status_code == 200:
                 rj = r.json()  # json.loads(r.content)
@@ -79,9 +86,12 @@ You are to complete/finish given sentence(s), phrase(s) or command(s) with the m
             )
             for pred in preds:
                 word = word_before_cursor + pred
-                yield Completion(word, start_position=-len(word_before_cursor), display_meta="🔮")
+                yield Completion(
+                    word, start_position=-len(word_before_cursor), display_meta="🔮"
+                )
         except Exception:
             pass
+
 
 if __name__ == "__main__":
     from prompt_toolkit import PromptSession

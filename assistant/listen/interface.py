@@ -13,18 +13,20 @@ except (ModuleNotFoundError, ImportError) as e:
     e.msg = disclamer
     raise e
 
+
 class ListenInterface:
     asr_host = "localhost"
     asr_port = "5063"
+
     def __init__(self, asr_host=asr_host, asr_port=asr_port, **kwargs):
         self.asr_host = asr_host
         self.asr_port = asr_port
         # self.asr_stop_event = threading.Event()
         # self.bg_listen_thread = threading.Thread(target=self._listen, args=(self.asr_stop_event,))
-        
+
         for k, v in kwargs.items():
             setattr(self, k, v)
-    
+
     def is_asr_server_up(self):
         try:
             r = requests.get(f"http://{self.asr_host}:{self.asr_port}")

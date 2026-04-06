@@ -13,9 +13,11 @@ from typing import Sequence, Tuple
 
 from assistant.as_client import request_conversation
 from assistant import history
-#from assistant.environ import *
+
+# from assistant.environ import *
 from assistant.icons import *
-#from assistant.nlp import *
+
+# from assistant.nlp import *
 
 HEADLINE = """
 
@@ -28,11 +30,14 @@ HEADLINE = """
 """
 
 NLP_HOST, NLP_PORT = "0.0.0.0", "5068"
-USER = os.environ.get("USERNAME", 'user').lower()
+USER = os.environ.get("USERNAME", "user").lower()
+
 
 def centered(string_lines):
     wxh = os.get_terminal_size()
-    total_width = int(wxh.lines) # XSH.env.get('WIDTH', 0)  # get_app().output.get_size().columns
+    total_width = int(
+        wxh.lines
+    )  # XSH.env.get('WIDTH', 0)  # get_app().output.get_size().columns
     centered_string_lines = ""
 
     for l in string_lines.split("\n"):
@@ -40,42 +45,47 @@ def centered(string_lines):
 
     return centered_string_lines
 
+
 def is_in_dir(CWD, DIR):
-	return os.path.commonprefix([CWD, DIR]) == DIR
+    return os.path.commonprefix([CWD, DIR]) == DIR
+
 
 def is_in_home_dir(CWD, default="~"):
-	home = os.path.abspath(default)
-	return is_in_dir(CWD, home)
+    home = os.path.abspath(default)
+    return is_in_dir(CWD, home)
+
 
 def display_dir(CWD):
-	icon = None
-	if not is_in_home_dir(CWD):
-		icon = FOLDERS_ICON
-		dir_to_display = str(icon) + " /" + os.path.basename(CWD)
-		if os.path.isdir(CWD):
-			dir_to_display += "/"
-		elif os.path.isfile(CWD):
-			icon = FILE_ICON
-			dir_to_display = str(icon) + "  " + os.path.basename(CWD)
-	else:
-		icon = HOME_ICON
-		dir_to_display = str(icon + " ")
-	return dir_to_display
+    icon = None
+    if not is_in_home_dir(CWD):
+        icon = FOLDERS_ICON
+        dir_to_display = str(icon) + " /" + os.path.basename(CWD)
+        if os.path.isdir(CWD):
+            dir_to_display += "/"
+        elif os.path.isfile(CWD):
+            icon = FILE_ICON
+            dir_to_display = str(icon) + "  " + os.path.basename(CWD)
+    else:
+        icon = HOME_ICON
+        dir_to_display = str(icon + " ")
+    return dir_to_display
+
 
 def display_parent_dir(CWD):
-	if is_in_home_dir(CWD):
-		name = display_dir(CWD)
-	else:
-		cwp = os.path.dirname(CWD)
-		name = display_dir(cwp)
-	return name
+    if is_in_home_dir(CWD):
+        name = display_dir(CWD)
+    else:
+        cwp = os.path.dirname(CWD)
+        name = display_dir(cwp)
+    return name
+
 
 def get_highlighted_text(
     string: str,
     include_intervals: Sequence[Tuple[int, int]],
-    included_exscape = colorama.Fore.BLUE,
-    excluded_exscape = colorama.Fore.RESET,
-    ending_escape = colorama.Fore.RESET
+    included_exscape=colorama.Fore.BLUE,
+    excluded_exscape=colorama.Fore.RESET,
+    ending_escape=colorama.Fore.RESET,
 ) -> str:
     """Applies ANSI escape values to highlight text inside certain intervals.
     Args:
@@ -101,15 +111,13 @@ def get_highlighted_text(
         cur_ind = end
     if cur_ind != len(string):
         out_str_builder.append(excluded_exscape)
-        out_str_builder.append(string[cur_ind:len(string)])
+        out_str_builder.append(string[cur_ind : len(string)])
     out_str_builder.append(ending_escape)
     return "".join(out_str_builder)
 
 
 def get_only_text_in_intervals(
-    string: str,
-    include_intervals: Sequence[Tuple[int, int]],
-    exclude_filler = " "
+    string: str, include_intervals: Sequence[Tuple[int, int]], exclude_filler=" "
 ) -> str:
     """Gets only the parts of string in intervals adding in filler for parts
     not in the intervals
@@ -128,34 +136,41 @@ def get_only_text_in_intervals(
         out_str_builder.append(exclude_filler * (len(string) - cur_ind))
     return "".join(out_str_builder)
 
+
 def get_ftext_banner():
     banner = "\n".join(centered("<orange>" + HEADLINE + "</orange>").split("\n"))
-    
+
     stext = banner + "\n"
-    
+
     return HTML(stext)
 
-def get_ftext_conversation():
-	# request conversation for user
-	user = os.environ.get("USERNAME", 'user').lower()
-	ftext_banner = [("class:agent_color", f"{h}\n") for h in HEADLINE.split("\n")]
-	data, text = request_conversation(user)
 
-	# format to string
-	if data:
-		conversations = data.get('conversation', [])
-		n = 0
-		text_array = ftext_banner
-		if conversations:
-			for c in conversations:
-				m = c.get('message', None)
-				if m and m not in [" ", "  ", "  ", "\n", "\n\n", "\t"] and len(m) > 1 and type(m) == str:
-					s = f"{str(m)}\n"
-					n+=len(s.split("\n")) - 1
-					if c.get('messenger', None) in ['user', user]:
-						text_array.append(("class:user_color", s))
-					else:
-						text_array.append(("class:agent_color", s))
-		# return list of html formatted string
-		return FormattedText(text_array), n - 1
-	return HTML(text), len(text.split("\n"))
+def get_ftext_conversation():
+    # request conversation for user
+    user = os.environ.get("USERNAME", "user").lower()
+    ftext_banner = [("class:agent_color", f"{h}\n") for h in HEADLINE.split("\n")]
+    data, text = request_conversation(user)
+
+    # format to string
+    if data:
+        conversations = data.get("conversation", [])
+        n = 0
+        text_array = ftext_banner
+        if conversations:
+            for c in conversations:
+                m = c.get("message", None)
+                if (
+                    m
+                    and m not in [" ", "  ", "  ", "\n", "\n\n", "\t"]
+                    and len(m) > 1
+                    and type(m) == str
+                ):
+                    s = f"{str(m)}\n"
+                    n += len(s.split("\n")) - 1
+                    if c.get("messenger", None) in ["user", user]:
+                        text_array.append(("class:user_color", s))
+                    else:
+                        text_array.append(("class:agent_color", s))
+        # return list of html formatted string
+        return FormattedText(text_array), n - 1
+    return HTML(text), len(text.split("\n"))

@@ -1,10 +1,12 @@
-.PHONY: todo
+.PHONY: todo test tests
 
 PYTHON_FILES := $(shell find assistant -name '*.py')
 
 test:
-	@python -m unittest discover -s tests -p 'test_*.py'
-	@python -m pytest tests
+	python -m pytest tests
+
+tests:
+	python -m pytest tests
 
 release:
 	@python -m build || echo "Build failed: install build tools with 'pip install build'"

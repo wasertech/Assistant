@@ -2,7 +2,7 @@ class Vocabulary:
 
     sentences_sources_dir = None
     word_list_path = None
-    
+
     sentences_list = []
     word_list = []
 
