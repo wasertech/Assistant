@@ -74,6 +74,7 @@ def run_main_menu() -> bool:
             manage_execution(cfg)
         elif choice == "Save & Exit":
             cfg.save()
+            get_config(force_reload=True)
             console.print(f"[bold green]Configuration saved to {cfg.path}[/bold green]")
             return True
         elif choice == "Exit Without Saving ([Ctrl] + [C])":
@@ -649,6 +650,7 @@ def run_initial_setup() -> bool:
 
     console.print("\n[dim]Initializing multi-agent structure...[/dim]")
     cfg.save()
+    get_config(force_reload=True)
     console.print(f"[bold green]Configuration saved to {cfg.path}[/bold green]\n")
     return True
 
