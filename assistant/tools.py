@@ -700,6 +700,38 @@ def _execute_complex_bash(
         return {"content": res, "is_error": returncode != 0}
 
 
+def _execute_python_code(code: str, ctx: dict) -> None:
+    """Execute Python code (statements or expressions) in xonsh context.
+
+    Tries exec() first (statements: def, class, import, assignments),
+    then eval() (expressions: variable names, calculations).
+    """
+    import builtins as _builtins
+
+    code = code.strip()
+    if not code:
+        return
+
+    exec_error = None
+    try:
+        exec(code, ctx, ctx)
+    except SyntaxError as e:
+        exec_error = e
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return
+
+    if exec_error is not None:
+        try:
+            result = eval(code, ctx, ctx)
+            if result is not None:
+                print(repr(result), file=sys.stdout)
+        except SyntaxError:
+            pass
+        except Exception as e:
+            print(f"Error: {e}", file=sys.stderr)
+
+
 def execute_xonsh(args: dict) -> dict:
     """Execute code in the persistent xonsh environment.
 
@@ -879,7 +911,7 @@ def execute_xonsh(args: dict) -> dict:
                         os.tcsetpgrp = _mock_tcsetpgrp
 
                         try:
-                            execer.exec(code, glbs=ctx, locs=ctx)
+                            _execute_python_code(code, ctx)
                         finally:
                             os.tcsetpgrp = _orig_tcsetpgrp
                             try:
