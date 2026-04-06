@@ -123,6 +123,7 @@ Direct assistant commands:
 
     if args and args[0] in ("version", "--version"):
         from assistant import __version__
+
         shell.log_response(Markdown(f"Assistant version {__version__}"))
         return 0
 
@@ -366,6 +367,40 @@ Subcommands:
   help           Show this help"""
 
 
+def config_fn(args, stdin=None):
+    """Run the configuration wizard."""
+    from assistant.setup_wizard import run_setup_wizard
+
+    shell = XSH.shell.shell
+    if args is None:
+        args = []
+
+    if args and args[0] in ("-h", "--help", "help"):
+        output = """# Help for the `config` command
+```text
+Usage: `config [PATH]`
+Run the interactive configuration wizard to manage:
+  - Providers (add/edit/remove)
+  - Models (add/edit/remove)
+  - Agents (create/edit/disable)
+  - Web search settings
+  - Execution settings
+
+Arguments:
+  PATH    Optional path to config file (default: ~/.assistant/config.toml)
+```
+"""
+        shell.log_response(Markdown(output))
+        return 0
+
+    config_path = None
+    if args and not args[0].startswith("-"):
+        config_path = args[0]
+
+    run_setup_wizard(config_path)
+    return 0
+
+
 def help_fn(args, stdin=None):
     """Show available built-in commands."""
     shell = XSH.shell.shell
@@ -406,6 +441,11 @@ BUILTIN_COMMANDS = {
         "fn": help_fn,
         "description": "Show available commands",
         "usage": "Usage: help [command]",
+    },
+    "config": {
+        "fn": config_fn,
+        "description": "Run the configuration wizard",
+        "usage": "Usage: config",
     },
     "memory": {
         "fn": memory_fn,

@@ -73,12 +73,12 @@ pacman -S python-assistant
 
 </details>
 
-### 2. Run the Setup Wizard
+### 2. Run the Configuration Wizard
 
 On the first launch the wizard starts automatically. You can also re-run it at any time:
 
 ```bash
-assistant --setup
+assistant config
 ```
 
 The wizard asks you to choose:
@@ -126,9 +126,9 @@ That's it — you're in. Type commands, ask questions, or mix both.
 ```text
 assistant --help
 assistant --version
-assistant --setup              # (re)run the setup wizard
+assistant config              # (re)run the configuration wizard
 assistant -c "what time is it" # single query, then exit
-assistant -n                   # skip the intro message
+assistant -n                   # skip the interactive intro message (warmup)
 assistant Hello Assistant      # one-shot query
 assistant                      # interactive mode
 ```
@@ -279,7 +279,7 @@ Credentials are resolved in this order:
 3. **OpenAI fallback** — for OpenAI provider, also checks `OPENAI_API_KEY` standard env var
 4. **Plain text** — last resort (not recommended)
 
-To store credentials securely in your system keyring, use `assistant --setup` and select "Store in keyring" when prompted, or manually:
+To store credentials securely in your system keyring, use `assistant config` and select "Store in keyring" when prompted, or manually:
 
 ```python
 import keyring

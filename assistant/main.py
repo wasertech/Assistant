@@ -250,10 +250,10 @@ def parser():
     #     help="Start the Docker services.",
     # )
     p.add_argument(
-        "--setup",
-        action="store_true",
-        default=False,
-        help="Run the interactive setup wizard.",
+        "-C",
+        "--config",
+        default=None,
+        help="Path to config file (default: ~/.assistant/config.toml)",
     )
     p.add_argument(
         "-n",
@@ -447,10 +447,12 @@ def premain(argv=None):
         parser.exit()
 
     cfg = get_config()
-    if getattr(args, "setup", False):
-        run_setup_wizard()
-        sys.exit(0)
-    elif not cfg.exists():
+    config_path = getattr(args, "config", None)
+    if config_path or not cfg.exists():
+        if not run_setup_wizard(config_path):
+            if not cfg.exists():
+                print("Setup cancelled or failed. Exiting.")
+                sys.exit(1)
         print("No configuration found. Running setup wizard...")
         if not run_setup_wizard():
             print("Setup cancelled or failed. Exiting.")

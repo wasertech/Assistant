@@ -245,10 +245,13 @@ class Config:
 
 
 _config_instance = None
+_config_path: Optional[str] = None
 
 
-def get_config(force_reload=False) -> Config:
-    global _config_instance
-    if _config_instance is None or force_reload:
-        _config_instance = Config()
+def get_config(force_reload=False, path: Optional[str] = None) -> Config:
+    global _config_instance, _config_path
+    if path:
+        _config_path = path
+    if _config_instance is None or force_reload or path:
+        _config_instance = Config(path=_config_path) if _config_path else Config()
     return _config_instance
