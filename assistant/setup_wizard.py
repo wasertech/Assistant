@@ -53,6 +53,7 @@ def run_main_menu() -> bool:
             "Agent Management",
             "Web Search Settings",
             "Execution Settings",
+            "Reload Config",
             "Save & Exit",
             "Exit Without Saving ([Ctrl] + [C])",
         ]
@@ -72,6 +73,9 @@ def run_main_menu() -> bool:
             manage_web_search(cfg)
         elif choice == "Execution Settings":
             manage_execution(cfg)
+        elif choice == "Reload Config":
+            get_config(force_reload=True)
+            console.print("[dim]Configuration reloaded from disk[/dim]")
         elif choice == "Save & Exit":
             cfg.save()
             get_config(force_reload=True)
