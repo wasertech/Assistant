@@ -50,6 +50,7 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.*_cache/
 
 # Translations
 *.mo
@@ -136,3 +137,9 @@ dmypy.json
 
 # VS Code
 .vscode/
+
+# Kilo Code
+.kilo/
+
+# Local config
+config.toml

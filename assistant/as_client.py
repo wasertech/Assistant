@@ -1,136 +1,92 @@
-#!/usr/bin/env python
-
 import os
 import requests
 import json
-import websockets
-import asyncio
-import random
+import builtins
+import subprocess
 
-from requests.exceptions import RequestException
-from websockets.exceptions import ConnectionClosedOK
+from rich.console import Console
 
-from assistant import (
-    USERNAME,
-    HOME,
-)
+try:
+    from assistant.agent import Orchestrator
+    from assistant.config import get_config
+except ImportError as e:
+    Orchestrator = None
+    print(f"Warning: Failed to import Orchestrator: {e}")
 
-ASSISTANT_HOST, ASSISTANT_PORT = "0.0.0.0", "5068"
+console = Console()
 
-def is_assistant_up():
-    try:
-        r = requests.get(f"http://{ASSISTANT_HOST}:{ASSISTANT_PORT}")
-        if r.status_code == 200:
-            return True
-        else:
-            raise Exception()
-    except Exception as e:
-        return False
 
-def is_listen_service_up():
-    try:
-        r = requests.get(f"http://localhost:5063/")
-        if r.status_code == 200:
-            return True
-        else:
-            raise Exception()
-    except Exception as e:
-        return False
+class AgentClient:
+    """
+    Client for interacting with the Assistant Agent Service.
+    Automatically falls back to local Orchestrator if the service is unreachable.
+    """
 
-def is_assistant_listening():
-    if os.path.isfile(f'{HOME}/.config/systemd/user/default.target.wants/assistant.listen.service'):
-        return True
-    else:
-        return False
+    def __init__(self, host="0.0.0.0", port=5068):
+        self.service_url = f"http://{host}:{port}/api/v1"
+        self.orchestrator = None
+        self.context = []
 
-def is_auth_to_listen():
-    if is_assistant_listening():
-        return True
-    else:
-        return False
-
-def is_allowed_to_speak():
-    try:
-        r = requests.get(f"http://localhost:5067/")
-        if r.status_code == 200:
-            return True
-        else:
-            raise Exception()
-    except Exception as e:
-        return False
-
-def nlp_intent_hello_version():
-    try:
-        r = requests.get(f"http://localhost:5005/")
-        if r.status_code == 200:
-            return r.text
-        else:
-            raise Exception(f"{r.status_code}: {r.text}")
-    except Exception as e:
-        return None
-
-def nlp_intent_hello():
-    response = None
-    headers = {'content-type': 'application/json'}
-    m = random.choice(["hello"])
-    payload = { 'message': m, 'sender': f"{USERNAME}" }
-    r = requests.post(f"http://localhost:5005/webhooks/rest/webhook", json=payload, headers=headers)
-    if r.status_code == 200:
-        rj = r.json()
-        if rj:
-            response = "\n".join(x.get('text', "") for x in rj)
-        else:
+        # Check if service is up
+        r = None
+        try:
+            r = requests.get(f"http://{host}:{port}/health", timeout=1)
+        except requests.exceptions.RequestException:
             pass
-    else:
-        pass
-    return response
 
-def nlp_intent_exit():
-    response = None
-    headers = {'content-type': 'application/json'}
-    m = random.choice(["exit"])
-    payload = { 'message': m, 'sender': f"{USERNAME}" }
-    try:
-        r = requests.post(f"http://localhost:5005/webhooks/rest/webhook", json=payload, headers=headers)
-        if r.status_code == 200:
-            rj = r.json()
-            if rj:
-                response = "\n".join(x.get('text', "") for x in rj)
-    except requests.exceptions.ConnectionError:
-        pass
+        if r and r.status_code == 200:
+            console.print(
+                f"[dim]Connected to Assistant Service at {self.service_url}[/dim]"
+            )
+        else:
+            # console.print(
+            #     "[dim]Service not found, falling back to local Orchestrator[/dim]"
+            # )
+            if Orchestrator:
+                try:
+                    self.orchestrator = Orchestrator()
+                except Exception as e:
+                    console.print(
+                        f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]"
+                    )
+            else:
+                console.print(
+                    "[bold red]Failed to load Orchestrator fallback (ImportError)![/bold red]"
+                )
 
-    return response
+    def chat(self, message: str, user_id: str = "anonymous", on_event=None) -> str:
+        if self.orchestrator:
+            self.context = self.orchestrator.chat(
+                user_input=message,
+                user_id=user_id,
+                context_messages=self.context,
+                on_event=on_event,
+            )
+            if self.context and self.context[-1].get("role") == "assistant":
+                return self.context[-1].get("content", "")
+            return ""
+        else:
+            try:
+                payload = {
+                    "message": message,
+                    "user_id": user_id,
+                    "context": self.context,
+                }
+                r = requests.post(f"{self.service_url}/chat", json=payload)
+                if r.status_code == 200:
+                    data = r.json()
+                    self.context = data.get("context", [])
+                    return data.get("message", "")
+                else:
+                    return f"Error from service: {r.status_code} {r.text}"
+            except Exception as e:
+                return f"Connection error: {e}"
 
-async def nlp(query: str, user: str, host=ASSISTANT_HOST, port=ASSISTANT_PORT):
-    try:
-        async with websockets.connect(f"ws://{host}:{port}/api/v1/assistant") as ws:
-            req = {'query': query, 'user': user}
-            
-            await ws.send(json.dumps(req).encode('utf-8'))
-            r = json.loads(await ws.recv())
-            await ws.close()
-            if r.get('message'):
-                return r.get('message')
-            elif r.get('answer'):
-                return r.get('answer')
-    except ConnectionClosedOK:
-        return
+    def reset(self):
+        self.context = []
 
-async def query(question: str, user: str):
-    return await nlp(question, user)
-
-def request_conversation(user, base_url="/api/v1/conversation/", host=ASSISTANT_HOST, port=ASSISTANT_PORT):
-	url = f"http://{host}:{port}{base_url}{user}"
-	try:
-		response = requests.get(url)
-
-		# Consider any status other than 2xx an error
-		if not response.status_code // 100 == 2:
-			return {}, "<red>Error requesting conversation: Unexpected response</red>"
-
-		json_obj = json.loads(response.json())
-		return json_obj, ""
-	except RequestException as e:
-		# A serious problem happened, like an SSLError or InvalidURL
-		return {}, "<red>Error requesting conversation: Could not reach server</red>"
-
+    def clear_context(self):
+        """Clear context and create a new session with compaction."""
+        if self.orchestrator and hasattr(self.orchestrator, "reset_session"):
+            self.orchestrator.reset_session(context_messages=self.context)
+        self.context = []

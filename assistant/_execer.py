@@ -1,6 +1,7 @@
 import os, sys
 import io
 import traceback
+
 # import builtins
 import subprocess
 import contextlib
@@ -103,6 +104,7 @@ def user_input_match_builtin_commands(input_text):
 
 #     return output
 
+
 def execute_user_input(input_text):
     output = None
 
@@ -112,8 +114,7 @@ def execute_user_input(input_text):
     except Exception as eval_e:
         try:
             # Attempt to execute the input text as Python code using exec
-            with io.StringIO() as buf, \
-            contextlib.redirect_stdout(buf):
+            with io.StringIO() as buf, contextlib.redirect_stdout(buf):
                 exec(input_text, globals())
                 output = buf.getvalue().strip()
         except (SyntaxError, NameError):
@@ -122,6 +123,7 @@ def execute_user_input(input_text):
             output = str(exec_e)
 
     return output
+
 
 def os_system_user_input(input_text):
     try:
