@@ -135,6 +135,9 @@ assistant                      # interactive mode
 
 ### Interactive Mode
 
+<!-- [![](https://markdown-videos-api.jorgenkh.no/youtube/OAgLgq0aGhI)](https://youtu.be/OAgLgq0aGhI?si=8kIrj24neGD8sWec) -->
+[![Loading interactive demo preview... (Click to open in full)](assets/assistant_v2_flashdemo.gif)](https://youtu.be/OAgLgq0aGhI?si=8kIrj24neGD8sWec)
+
 ```text
 waser@host ~ 
 ❯ Hi Assistant.
