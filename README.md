@@ -1,13 +1,4 @@
 <!-- ![Banner for Assistant](/assets/main-banner.png) -->
-<!-- <p align="center">
-  <img src="https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d" alt="Copilot">{center}
-</p>
-<br>
-<h1 align="center">Assistant</h1>
-
-<p align="center"><i>Your very own Assistant. Because you deserve it.</i></p>
- -->
-
 
 <div align="center">
 
@@ -15,196 +6,183 @@
 
   # Assistant
 
+  *Your very own Assistant. Because you deserve it.*
+
   [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
-  <!-- [![coverage report](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/coverage.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main) -->
   [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
   [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant)
 
 </div>
 
-## Meet Assistant
+---
 
-This is still an early _beta_ version of Assistant. It's not yet ready for production. But it's already pretty good at what it does.
+## What is Assistant?
 
-```text
-❯ assistant
-Hello! It's good to see you again. I'm here to assist you. What can I help you with today?
-(venv)  waser@Destinee ~
-❯ Can you introduce yourself?
+**Assistant** is an AI-powered shell that blends a full [Xonsh](https://github.com/xonsh/xonsh) terminal with a multi-agent LLM system. Talk to it in natural language, run shell commands, browse the web, read and edit files — all from the same prompt.
 
-Hello! I'm Assistant, a sentient artificial intelligence. I'm here to assist you.
-(venv)  waser@Destinee ~
-❯ Where are we?
+Under the hood it uses a **multi-agent orchestrator**: a main agent receives your input and can delegate tasks to specialised agents (system operations, web research, etc.). Every agent, model, and provider is declared in a single TOML configuration file.
 
-ℹ Executing shell command: echo $PWD
-/home/waser
+### Key Features
 
-You are currently in your home directory.                                                
-(venv)  waser@Destinee ~
-❯ Change directory to Projets/Assistant/src3 please.
+| Feature | Description |
+|---|---|
+| 🤖 **Multi-Agent Architecture** | Orchestrator + specialised agents (system, web researcher, etc.) |
+| 🔌 **Multi-Provider Support** | Ollama, vLLM, OpenAI — or any OpenAI-compatible API |
+| 🛠️ **Rich Tool Set** | Shell execution, web search (SearXNG), read/edit/write files, read web pages |
+| 🧙 **Setup Wizard** | Interactive wizard generates the TOML config on first launch |
+| 🗂️ **TOML Configuration** | One file (`~/.assistant/config.toml`) to manage providers, models and agents |
+| 💬 **Natural Language Shell** | Type plain English (or French, etc.) alongside regular commands |
+| 🧠 **Context Management** | Automatic conversation compaction with sliding window and summarisation |
+| 🔍 **Web Search** | Integrated SearXNG web search with a dedicated research agent |
+| 📁 **File Operations** | Agents can read, write and edit files directly |
+| 🖥️ **TUI Passthrough** | Full-screen apps (vim, htop, less, etc.) run without hijacking |
+| 🗣️ **Voice (optional)** | TTS via [say](https://gitlab.com/waser-technologies/technologies/say) and STT via [listen](https://gitlab.com/waser-technologies/technologies/listen) |
 
-ℹ Executing shell command: cd ~/Projets/Assistant/src3
+---
 
-You are now in the directory '/home/waser/Projets/Assistant/src3'. If you need
-any further assistance or have any other questions, feel free to ask.
-(venv)  waser@Destinee ~/Projets/Assistant/src3 main
-❯ can you count how many files there are in the dir?
+## Quick Start
 
-ℹ Executing shell command: ls -l | wc -l
-20
+### 1. Install
 
-Based on your input, I have executed the shell command "ls | wc -l" to count the
-number of files in the current directory. The output shows that there are 20    
-files in the directory.                                          
-(venv)  waser@Destinee ~/Projets/Assistant/src3 main
-❯ Now can you count the total number of words in ./README.md please?
-
-ℹ Executing shell command: wc -w < ./README.md
-1235
-
-The shell command to count the total number of words in the file "./README.md"  
-was executed successfully, and the result is 1235 words.           
-(venv)  waser@Destinee ~/Projets/Assistant/src3 main
-❯ you can quit now.
-
-ℹ Exiting shell...
-Goodbye! I'm here to assist you whenever you need me. Have a great day!
-```
-
-## Requirements
-
-You need `python 3` with the following requirements:
-
-- `Python 3.x`
-  - (optional) [`say`](https://gitlab.com/waser-technologies/technologies/say)
-  - (optional) [`listen`](https://gitlab.com/waser-technologies/technologies/listen)
-- min. 12 Gb RAM
-- min. 30 Gb availible disk space
-- (optional, recommended) min. 11 Gb VRAM on a Nvidia GPU w/ compute capability of at least 7.0 or above
-- requires an internet connection to download the models initially
-
-## Installation
-
-To install `Assistant` use `pip`:
-
-```shell
+```bash
 pip install assistant
 ```
 
-Using an arch based distro. (Availible on the [AUR](https://aur.archlinux.org/packages/python-assistant) and pre-built on [Singularity](https://github.com/wasertech/singularity/releases/tag/x86_64))
+<details>
+<summary>Other installation methods</summary>
 
-```shell
-pacman -S python-assistant
+**From source (latest development):**
+
+```bash
+pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git@v2
 ```
 
-From source:
+**From a local clone:**
 
-```shell
-pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
-```
-
-From local source
-
-```shell
-git clone https://gitlab.com/waser-technologies/technologies/assistant.git ./assistant
+```bash
+git clone https://gitlab.com/waser-technologies/technologies/assistant.git
 cd assistant
 pip install -U .
 ```
 
+**Arch Linux ([AUR](https://aur.archlinux.org/packages/python-assistant)):**
+
+```bash
+pacman -S python-assistant
+```
+
+</details>
+
+### 2. Run the Setup Wizard
+
+On the first launch the wizard starts automatically. You can also re-run it at any time:
+
+```bash
+assistant --setup
+```
+
+The wizard asks you to choose:
+
+1. **Provider** — Ollama *(local, recommended)*, vLLM *(local)*, or OpenAI *(API)*.
+2. **Endpoint** — API base URL (e.g. `http://localhost:11434/v1`).
+3. **API Key** — leave the default for local providers.
+4. **Model** — model identifier (e.g. `qwen3.5:latest`, `gpt-4o`).
+5. **Context length** — how many tokens the model supports.
+6. **Reasoning** — enable/disable thinking traces.
+7. **Web search** — enable SearXNG and configure its URL.
+
+The configuration is saved to `~/.assistant/config.toml`.
+
+### 3. Start Assistant
+
+```bash
+assistant
+```
+
+That's it — you're in. Type commands, ask questions, or mix both.
+
+---
+
+## Requirements
+
+- **Python 3.9+**
+- An **LLM backend** — one of:
+  - [Ollama](https://ollama.com/) running locally *(recommended)*
+  - [vLLM](https://docs.vllm.ai/) running locally
+  - Any OpenAI-compatible API (OpenAI, Together, Groq, etc.)
+- *(optional)* [SearXNG](https://docs.searxng.org/) instance for web search
+- *(optional)* [`say`](https://gitlab.com/waser-technologies/technologies/say) for text-to-speech
+- *(optional)* [`listen`](https://gitlab.com/waser-technologies/technologies/listen) for speech-to-text
+
+> **Note:** Unlike v1, there is **no local model to download and host yourself**. Assistant connects to whichever LLM endpoint you configure. The RAM/VRAM requirements depend entirely on your chosen model and provider.
+
+---
+
 ## Usage
 
-Just call `Assistant` like any other shell.
+### CLI options
 
-```shell
-❯ assistant --help
-usage: assistant [-h] [-V] [-c COMMAND] [--setup] [-n] [-i] [script-file] ...
-
-Assistant: a clever shell for your system
-
-positional arguments:
-  script-file        If present, execute the script in script-file or (if not present) execute as a command and exit.
-  args               Additional arguments to the script (or command) specified by script-file.
-
-options:
-  -h, --help         Show help and exit.
-  -V, --version      Show version information and exit.
-  -c COMMAND         Run a single command and exit.
-  --setup            Run the interactive setup wizard.
-  -n, --no-intro     Skip the intro message (model warmup).
-  -i, --interactive  Force interactive mode even when stdin is not a terminal.
-
-
-❯ assistant Hello Assistant
-Hey, how are you today?
-
-❯ assistant -c "what time is it"
-The current time is 1:35 p.m.
+```text
+assistant --help
+assistant --version
+assistant --setup              # (re)run the setup wizard
+assistant -c "what time is it" # single query, then exit
+assistant -n                   # skip the intro message
+assistant Hello Assistant      # one-shot query
+assistant                      # interactive mode
 ```
 
-## Examples
+### Interactive Mode
 
-The examples below are produced in interactive mode.
-
-### Jaques à dit: répond
-
-```assistant
-❯ echo Hello
-Hello
-❯ say Hello World # This requires say to be installed
-Hello World
+```text
+waser@host ~ 
 ❯ Hi Assistant.
 Hello! How can I assist you today?
-```
-
-### Navigate files
-
-```assistant
+waser@host ~ 
 ❯ What is the current working directory?
 
-ℹ Executing shell command: echo $PWD
-/home/waser/Projets/Assistant/src3
+ℹ Executing: echo $PWD
+/home/waser
 
-You are currently in the directory '/home/waser/Projets/Assistant/src3'.
-❯ Go in ~/Documents
-
-ℹ Executing shell command: cd ~/Documents
-
-You are now in the Documents directory.
-❯ List the files in the current directory.
-
-ℹ Executing shell command: ls
-...
-
-Here are the files in the Documents directory.
-```
-
-### Get to the bottom of things
-
-Using its tools, Assistant can get pretty meaningful answers to your queries.
-
-```assistant
+You are currently in your home directory.
+waser@host ~ 
 ❯ How many moons does Saturn have?
 
 ℹ Searching the Web for: How many moons does Saturn have?
 
-Saturn has 145 moons that we know of so far.
-
-❯ How old is the universe?
-
-ℹ Searching the Web for: how old is the universe
-
-The universe is approximately 13.8 billion years old, but its exact age is  
-not yet clear. It was born 13.787 ± 0.020 billion years ago and has been expanding ever   
-since.
+Saturn has 146 confirmed moons as of 2024.
 ```
 
-### Exit the session
+### Mix Shell and Natural Language
 
-To exit the current session, you can type pretty much anything. As long as `Assistant` can reasonnably understand your intent.
+You can run any valid shell command or Python expression, and when Assistant
+does not recognise a command it treats your input as a question:
 
-*i.e.* :
+```text
+❯ ls -la
+❯ echo $USER
+❯ Can you count the files in this directory?
 
-```assistant
+ℹ Executing: ls -1 | wc -l
+20
+
+There are 20 entries in the current directory.
+```
+
+### Multi-Agent Hand-offs
+
+The Orchestrator can hand off tasks to specialised agents:
+
+- **System agent** — runs shell commands, manages files, executes Python code in the shared xonsh session.
+- **Web researcher** — searches the web via SearXNG, reads web pages, and produces reports with citations.
+
+Hand-offs happen automatically based on the query context.
+
+### Exit the Session
+
+Type any exit-like command and Assistant will understand:
+
+```text
 ❯ exit
 ❯ Q
 ❯ :q
@@ -212,26 +190,114 @@ To exit the current session, you can type pretty much anything. As long as `Assi
 ❯ stop()
 ❯ terminate
 ❯ This conversation is over.
-❯ Stop this session.
 ```
 
-## Using voice
+---
+
+## Configuration
+
+The configuration lives in `~/.assistant/config.toml`. Here is an example:
+
+```toml
+[provider.ollama]
+endpoint = "http://localhost:11434/v1"
+credential = "ollama"
+
+[model.qwen]
+id = "qwen3.5:latest"
+name = "Qwen 3.5 (9B)"
+provider = "ollama"
+context_length = 128000
+
+[agent.orchestrator]
+name = "Orchestrator"
+model = "qwen"
+description = "Main orchestrator; handles general conversations and delegates tasks."
+tools = ["xonsh", "web_search", "read_webpage", "read_file", "write_file", "edit_file"]
+handoffs = ["system", "web"]
+
+[agent.system]
+name = "System"
+model = "qwen"
+description = "System shell agent for OS interaction."
+tools = ["xonsh", "read_file", "write_file", "edit_file"]
+
+[agent.web]
+name = "Web Researcher"
+model = "qwen"
+description = "Web research agent with search and page reading."
+tools = ["web_search", "read_webpage"]
+
+[web_search]
+enabled = true
+searxng_url = "http://localhost:8888"
+
+[execution]
+max_turns = 50
+temperature = 0.1
+max_command_output_length = 25000
+think = false
+
+[memory]
+enabled = false
+
+[context]
+compaction_threshold = 0.8
+sliding_window_first = 2
+sliding_window_last = 8
+use_summarization = true
+```
+
+### Adding a New Provider
+
+Just add a new section under `[provider]`:
+
+```toml
+[provider.openai]
+endpoint = "https://api.openai.com/v1"
+credential = "sk-..."
+
+[model.gpt4o]
+id = "gpt-4o"
+name = "GPT-4o"
+provider = "openai"
+context_length = 128000
+```
+
+Then reference `model = "gpt4o"` in any agent.
+
+---
+
+## Available Tools
+
+| Tool | Description |
+|---|---|
+| `xonsh` | Execute shell commands or Python code in the shared xonsh session |
+| `web_search` | Search the web via SearXNG |
+| `read_webpage` | Fetch and extract readable text from a URL |
+| `read_file` | Read file contents with optional line range |
+| `write_file` | Create or overwrite files |
+| `edit_file` | Find-and-replace text in existing files |
+| `memory_search` | Search persistent memory *(when memory is enabled)* |
+| `memory_add` | Add entries to persistent memory *(when memory is enabled)* |
+
+---
+
+## Using Voice
 
 ### Text-To-Speech
 
-Assistant can talk. Just install [`say`](https://gitlab.com/waser-technologies/technologies/say) and authorize the system to speak. Make sure the service is running and Assistant should be able to connect to it.
+Install [`say`](https://gitlab.com/waser-technologies/technologies/say) and make sure the service is running:
 
-```assistant
+```bash
 assistant say Hello World and welcome to everyone.
 ```
 
 ### Speech-To-Text
 
-Assistant can also understand when you talk. Just install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) and authorize the system to listen. Make sure `listen.service`, `assistant.service` and `assistant.listen.service` are enabled for Assistant to be able to pick up what you say.
+Install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) and enable the listen services.
 
-By default, neither the accoustic model nor the language model are ajusted for Assistant.
-
-## Use Assistant as your default shell
+## Use Assistant as Your Default Shell
 
 > **This is not recommended in beta!**
 
@@ -246,14 +312,14 @@ Log out and when you come back, `Assistant` should be your default shell.
 
 ## Contributions
 
-You like the projet and want to improve upon it?
+Want to improve the project? Check out [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Checkout [`CONTRIBUTING.md`](CONTRIBUTING.md) to see how you might be able to help.
+---
 
 ## Credits
 
 Thanks to all the projects that make this possible:
 
-- [Xonsh](https://github.com/xonsh/xonsh): the best snail in the jungle
-- [Transformers](https://huggingface.co/): so Assistant can answer at all
-- And many, many, many more.
+- [Xonsh](https://github.com/xonsh/xonsh) — the best snail in the jungle
+- [Rich](https://github.com/Textualize/rich) and [Halo](https://github.com/manrajgrover/halo) — beautiful terminal output
+- And many, many more.
