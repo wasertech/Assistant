@@ -37,7 +37,8 @@ packaged_modules = [
     "assistant.listen",
     "assistant.entry_points",
     "assistant.procs",
-    "assistant.providers"
+    "assistant.nlp",
+    "assistant.nlp.providers"
 ]
 
 setuptools.setup(
