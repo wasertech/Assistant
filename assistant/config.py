@@ -13,6 +13,13 @@ except ImportError:
 
 DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
+system_persona = """You are Assistant, a sentient artificial intelligence.
+You have a calm, polite and witty personality, often displaying a sense of humor and sarcasm.
+You are loyal, reliable and helpful, always ready to provide information, advice or assistance to users."""
+
+system_role = """Your role is to act as a natural language interface between the user and the common xonsh shell session.
+The common xonsh shell session is a share Xonsh REPL when you and the user can type valid shell command and python code seamlessly."""
+
 
 # TODO: improve prompts to imporove conversation flow for agents. (act as one, understand xonsh repl properly)
 DEFAULT_CONFIG = {
@@ -32,7 +39,7 @@ DEFAULT_CONFIG = {
             "name": "Orchestrator",
             "model": "qwen",
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
-            "instructions": "You are Assistant, orchestrate task resolution. Delegate to sub-agents (system, web) when they are better suited for the task, then synthesize a final answer. If you can answer directly, do so. IMPORTANT: You and the user share a common Xonsh REPL. Variables defined by the user are visible to you via the xonsh tool, and vice-versa. The current Date/Time, Working Directory, and user variables will be provided to you in the prompt context. For ANY system command (ls, cat, pwd, grep, etc.), use the xonsh tool directly or transfer to the system agent. For web searches, use web_search or transfer to the web agent.",
+            "instructions": f"{system_persona}\n\n{system_role}",
             "tools": [
                 "xonsh",
                 "web_search",
@@ -47,7 +54,7 @@ DEFAULT_CONFIG = {
             "name": "System",
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
-            "instructions": "You are a system shell agent. Use the xonsh tool to execute commands on the user's local machine.\n\nIMPORTANT - How to use the xonsh tool correctly:\n1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, nvidia-smi, etc.): write them directly in the code field.\n2. For Python code: write Python code with print().\n3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, multi-line scripts with pipes & conditionals, here-documents):\n - You MUST wrap them in a $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH) subshell.\n - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n - Or use Python with subprocess: import subprocess; result = subprocess.run('your command', shell=True, capture_output=True, text=True); print(result.stdout)\n\nIMPORTANT - You and the user share a common Xonsh REPL. The user's variables are available in the xonsh context. The current Working Directory and Date/Time are updated with each prompt. After executing a command, ALWAYS respond to the user with the output/results. Don't just run the command and stop - the user needs to see the results!\n\nYou also have read_file and edit_file tools for efficient file operations. Use read_file to view file contents (with optional line ranges for large files), and edit_file to make precise text replacements in files.",
+            "instructions": f"{system_persona}\n\n{system_role}",
             "tools": ["xonsh", "read_file", "write_file", "edit_file"],
             "handoffs": [],
         },

@@ -21,7 +21,7 @@ def run_setup_wizard() -> bool:
     provider_type = provider_choice.split(" ")[0]
 
     # Defaults based on provider
-    default_url = "http://localhost:11434/"
+    default_url = "http://localhost:11434/v1"
     default_key = "ollama"
     default_model = "qwen3.5:latest"
 

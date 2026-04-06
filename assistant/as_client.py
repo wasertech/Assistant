@@ -39,9 +39,9 @@ class AgentClient:
                 f"[dim]Connected to Assistant Service at {self.service_url}[/dim]"
             )
         else:
-            console.print(
-                "[dim]Service not found, falling back to local Orchestrator[/dim]"
-            )
+            # console.print(
+            #     "[dim]Service not found, falling back to local Orchestrator[/dim]"
+            # )
             if Orchestrator:
                 try:
                     self.orchestrator = Orchestrator()
