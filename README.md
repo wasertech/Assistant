@@ -85,11 +85,12 @@ The wizard asks you to choose:
 
 1. **Provider** — Ollama *(local, recommended)*, vLLM *(local)*, or OpenAI *(API)*.
 2. **Endpoint** — API base URL (e.g. `http://localhost:11434/v1`).
-3. **API Key** — leave the default for local providers.
-4. **Model** — model identifier (e.g. `qwen3.5:latest`, `gpt-4o`).
-5. **Context length** — how many tokens the model supports.
-6. **Reasoning** — enable/disable thinking traces.
-7. **Web search** — enable SearXNG and configure its URL.
+3. **API Key** — leave the default for local providers, or enter your API key.
+4. **Store in keyring** — optionally store the API key securely in your system keyring.
+5. **Model** — model identifier (e.g. `qwen3.5:latest`, `gpt-4o`).
+6. **Context length** — how many tokens the model supports.
+7. **Reasoning** — enable/disable thinking traces.
+8. **Web search** — enable SearXNG and configure its URL.
 
 The configuration is saved to `~/.assistant/config.toml`.
 
@@ -201,7 +202,7 @@ The configuration lives in `~/.assistant/config.toml`. Here is an example:
 ```toml
 [provider.ollama]
 endpoint = "http://localhost:11434/v1"
-credential = "ollama"
+credential = "keyring:ollama"
 
 [model.qwen]
 id = "qwen3.5:latest"
@@ -255,7 +256,7 @@ Just add a new section under `[provider]`:
 ```toml
 [provider.openai]
 endpoint = "https://api.openai.com/v1"
-credential = "sk-..."
+credential = "keyring:openai"
 
 [model.gpt4o]
 id = "gpt-4o"
@@ -265,6 +266,22 @@ context_length = 128000
 ```
 
 Then reference `model = "gpt4o"` in any agent.
+
+### Credential Storage
+
+Credentials are resolved in this order:
+
+1. **Environment variable** — `ASSISTANT_{PROVIDER}_API_KEY` (e.g., `ASSISTANT_OPENAI_API_KEY`)
+2. **System keyring** — if credential starts with `keyring:`, the value after `keyring:` is used as the keyring service name
+3. **OpenAI fallback** — for OpenAI provider, also checks `OPENAI_API_KEY` standard env var
+4. **Plain text** — last resort (not recommended)
+
+To store credentials securely in your system keyring, use `assistant --setup` and select "Store in keyring" when prompted, or manually:
+
+```python
+import keyring
+keyring.set_password("assistant", "openai", "sk-...")
+```
 
 ---
 

@@ -1,15 +1,11 @@
 import os
 from pathlib import Path
-import sys
 
 # For reading TOML in Python 3.11+
 import tomllib
 
 # For writing TOML, we'll install and use tomli_w
-try:
-    import tomli_w
-except ImportError:
-    pass  # We will handle this gracefully or ensure it's installed
+# (imported in save() method when needed)
 
 DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
@@ -24,7 +20,10 @@ The common xonsh shell session is a share Xonsh REPL when you and the user can t
 # TODO: improve prompts to imporove conversation flow for agents. (act as one, understand xonsh repl properly)
 DEFAULT_CONFIG = {
     "provider": {
-        "ollama": {"endpoint": "http://localhost:11434/v1", "credential": "ollama"},
+        "ollama": {
+            "endpoint": "http://localhost:11434/v1",
+            "credential": "keyring:ollama",
+        },
     },
     "model": {
         "qwen": {
@@ -131,6 +130,34 @@ class Config:
                 "Error: tomli_w is required to save TOML files. Please install it with 'pip install tomli-w'."
             )
 
+    def get_credential(self, provider_id: str) -> str:
+        """Resolve credentials with priority: env var > keyring > plain text."""
+        provider_cfg = self.raw.get("provider", {}).get(provider_id, {})
+        cred = provider_cfg.get("credential", "")
+
+        env_key = f"ASSISTANT_{provider_id.upper()}_API_KEY"
+        env_val = os.environ.get(env_key)
+        if env_val:
+            return env_val
+
+        if cred.startswith("keyring:"):
+            key_name = cred.replace("keyring:", "")
+            try:
+                import keyring
+
+                stored = keyring.get_password("assistant", key_name)
+                if stored:
+                    return stored
+            except Exception:
+                pass
+
+        if provider_id == "openai":
+            standard_key = os.environ.get("OPENAI_API_KEY")
+            if standard_key:
+                return standard_key
+
+        return cred
+
     # Helpers
     def get_agent_config(self, agent_id: str) -> dict:
         return self.raw.get("agent", {}).get(agent_id, {})
@@ -139,7 +166,11 @@ class Config:
         return self.raw.get("model", {}).get(model_id, {})
 
     def get_provider_config(self, provider_id: str) -> dict:
-        return self.raw.get("provider", {}).get(provider_id, {})
+        cfg = self.raw.get("provider", {}).get(provider_id, {})
+        if "credential" in cfg:
+            cfg = cfg.copy()
+            cfg["credential"] = self.get_credential(provider_id)
+        return cfg
 
     @property
     def max_turns(self) -> int:

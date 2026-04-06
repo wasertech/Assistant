@@ -41,20 +41,37 @@ def run_setup_wizard() -> bool:
         default=default_key,
     ).ask()
 
+    store_in_keyring = questionary.confirm(
+        "Store API key in system keyring (recommended for security)?",
+        default=True,
+    ).ask()
+
+    if store_in_keyring and api_key and api_key not in ("ollama", "EMPTY", ""):
+        try:
+            import keyring
+
+            keyring.set_password("assistant", provider_type, api_key)
+            api_key = f"keyring:{provider_type}"
+            console.print("[dim]API key stored securely in system keyring[/dim]")
+        except Exception as e:
+            console.print(
+                f"[dim]Could not store in keyring: {e}. Using plain text.[/dim]"
+            )
+
     model_name = questionary.text(
         "Enter Default Model Name:", default=default_model
     ).ask()
-    
+
     context_length = questionary.text(
         "Enter model context length (tokens):", default="128000"
     ).ask()
-    
+
     should_think = questionary.confirm("Enable reasoning?", default=False).ask()
-    
+
     web_search_enabled = questionary.confirm(
         "Enable web search (SearXNG)?", default=True
     ).ask()
-    
+
     if not all([base_url, model_name]):
         return False
 
@@ -84,9 +101,9 @@ def run_setup_wizard() -> bool:
             "context_length": context_length,
         }
     }
-    
-    cfg.raw["execution"]['think'] = should_think or False
-    
+
+    cfg.raw["execution"]["think"] = should_think or False
+
     # Re-bind default agents to the "default" model key we just defined
     for a_id in cfg.raw.get("agent", {}):
         cfg.raw["agent"][a_id]["model"] = "default"

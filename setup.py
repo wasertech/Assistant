@@ -28,6 +28,7 @@ required_packages = [
     # 'requests',
     "tomli-w",
     "tiktoken",
+    "keyring",
 ]
 
 packaged_modules = [
@@ -38,7 +39,7 @@ packaged_modules = [
     "assistant.entry_points",
     "assistant.procs",
     "assistant.nlp",
-    "assistant.nlp.providers"
+    "assistant.nlp.providers",
 ]
 
 setuptools.setup(
