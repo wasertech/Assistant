@@ -20,7 +20,7 @@ DEFAULT_MODELS_BY_PROVIDER = {
     "ollama": ["qwen3.5:latest"],
     "openrouter": ["openrouter/free"],
     "google": ["gemini-flash-lite-latest"],
-    "nvidia": ["moonshotai/kimi-k2-thinking", "deepseek-ai/deepseek-v3.1-terminus", "deepseek-ai/deepseek-v3.2", "mistralai/mistral-nemotron", "mistralai/devstral-2-123b-instruct-2512", "mistralai/mistral-large-3-675b-instruct-2512", "stepfun-ai/step-3.5-flash", "z-ai/glm4.7"],
+    "nvidia": ["moonshotai/kimi-k2-thinking", "deepseek-ai/deepseek-v3.1-terminus", "deepseek-ai/deepseek-v3.2", "mistralai/mistral-nemotron", "mistralai/devstral-2-123b-instruct-2512", "mistralai/mistral-large-3-675b-instruct-2512", "stepfun-ai/step-3.5-flash"],
     "vllm": [],
     "openai": [],
     "custom": [],
@@ -414,18 +414,18 @@ def add_model(cfg) -> None:
 
 
 def edit_model(cfg, model_id: str) -> None:
-    """🖎    Edit an existing model."""
+    """Edit an existing model."""
     models = cfg.raw.get("model", {})
     current = models.get(model_id, {})
 
     choices = [
+        "❮    Back ([Ctrl] + [C])",
+        "🗑    Remove Model",
         "🖎    Edit Name",
         "🖎    Edit Provider",
         "🖎    Edit Context Length",
         "🖎    Edit Temperature",
         "🖎    Edit Thinking",
-        "🗑    Remove Model",
-        "❮    Back ([Ctrl] + [C])",
     ]
     choice = questionary.select(f"🖎    Edit {model_id}", choices=choices).ask()
 
