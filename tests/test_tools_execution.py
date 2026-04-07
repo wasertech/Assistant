@@ -276,7 +276,7 @@ class TestAgentCommonCommands:
         assert _has_tui_command("wc -l file") is False
         assert _has_tui_command("sort file") is False
         assert _has_tui_command("uniq file") is False
-        
+
     def test_git(self):
         assert _has_tui_command("git log --oneline -10") is False
         assert _has_tui_command("git status") is False
@@ -332,6 +332,45 @@ class TestIsSimpleShellCommand:
         assert _is_simple_shell_command("return 42") is False
         assert _is_simple_shell_command("x = 42") is False
         assert _is_simple_shell_command("result = subprocess.run(...)") is False
+
+    def test_python_subprocess_calls(self):
+        """Python subprocess calls should NOT be simple shell commands."""
+        assert (
+            _is_simple_shell_command(
+                "subprocess.run(['git', 'status'], capture_output=True)"
+            )
+            is False
+        )
+        assert (
+            _is_simple_shell_command("subprocess.run('git status', shell=True)")
+            is False
+        )
+        assert _is_simple_shell_command("subprocess.call('ls')") is False
+        assert _is_simple_shell_command("subprocess.Popen(['echo', 'hello'])") is False
+        assert _is_simple_shell_command("subprocess.check_output('date')") is False
+        assert (
+            _is_simple_shell_command("import subprocess; subprocess.run(['ls'])")
+            is False
+        )
+        assert (
+            _is_simple_shell_command("from subprocess import run; run(['ls'])") is False
+        )
+
+    def test_import_subprocess_in_code(self):
+        """Python code importing subprocess should be handled correctly."""
+        assert _is_simple_shell_command("import subprocess") is False
+        assert _is_simple_shell_command("from subprocess import Popen") is False
+        assert _is_simple_shell_command("import os, subprocess") is False
+
+    def test_multiline_python_code_rejected(self):
+        """Multi-line Python code should NOT be simple shell commands."""
+        assert (
+            _is_simple_shell_command(
+                "import subprocess\nresult = subprocess.run(['ls'])"
+            )
+            is False
+        )
+        assert _is_simple_shell_command("import os\nimport subprocess") is False
 
     def test_xonsh_syntax_rejected(self):
         assert _is_simple_shell_command("$(ls)") is False

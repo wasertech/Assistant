@@ -123,6 +123,20 @@ def _is_simple_shell_command(code: str) -> bool:
     # print(...) is Python
     if stripped.startswith("print(") or stripped.startswith("print ("):
         return False
+
+    # Detect Python subprocess calls - these should run via subprocess, not xonsh
+    # subprocess.run(...) subprocess.call(...) subprocess.Popen(...) etc.
+    import re as _re_python
+
+    subprocess_pattern = _re_python.compile(
+        r"^\s*(subprocess\.(run|call|Popen|check_output|check_call|DEVNULL)|"
+        r"import\s+subprocess\s*;?\s*subprocess\.(run|call|Popen|check_output|check_call)|"
+        r"from\s+subprocess\s+import.*\s*;?\s*subprocess\.(run|call|Popen|check_output|check_call))",
+        _re_python.IGNORECASE,
+    )
+    if subprocess_pattern.search(stripped):
+        return False
+
     return True
 
 
