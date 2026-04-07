@@ -16,6 +16,73 @@ You are loyal, reliable and helpful, always ready to provide information, advice
 SYSTEM_ROLE = """Your role is to act as a natural language interface between the user and the common xonsh shell session.
 The common xonsh shell session is a share Xonsh REPL when you and the user can type valid shell command and python code seamlessly."""
 
+DEFAULT_MODELS_BY_PROVIDER = {
+    "ollama": ["qwen3.5:latest"],
+    "openrouter": ["openrouter/free"],
+    "google": ["gemini-flash-lite-latest"],
+    "nim": [],
+    "nvidia": [],
+    "vllm": [],
+    "openai": [],
+    "custom": [],
+}
+
+
+def fetch_provider_models(provider_type: str, endpoint: str, api_key: str) -> list[str]:
+    """Fetch available models from a provider's API.
+
+    Returns list of model IDs, or empty list if fetch fails.
+    """
+    import requests
+
+    headers = {}
+    if api_key and not api_key.startswith("keyring:"):
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    try:
+        if provider_type == "ollama":
+            base_url = endpoint.rsplit("/v1", 1)[0]
+            resp = requests.get(f"{base_url}/api/tags", timeout=5)
+            if resp.status_code == 200:
+                data = resp.json()
+                return [
+                    m.get("name", "") for m in data.get("models", []) if m.get("name")
+                ]
+
+        elif provider_type == "openrouter":
+            resp = requests.get(
+                "https://openrouter.ai/api/v1/models", headers=headers, timeout=10
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                return [m.get("id", "") for m in data.get("data", []) if m.get("id")]
+
+        elif provider_type == "google":
+            base_url = endpoint.rsplit("/v1beta", 1)[0]
+            resp = requests.get(
+                f"{base_url}/v1beta/models", headers=headers, timeout=10
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                return [
+                    m.get("name", "").split("/")[-1]
+                    for m in data.get("models", [])
+                    if m.get("name")
+                ]
+
+        else:
+            base_url = endpoint.rsplit("/v1", 1)[0]
+            resp = requests.get(f"{base_url}/models", headers=headers, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json()
+                return [m.get("id", "") for m in data.get("data", []) if m.get("id")]
+
+    except Exception as e:
+        console.print(f"[dim]Could not fetch models from {provider_type}: {e}[/dim]")
+
+    return []
+
+
 _config_path: Optional[str] = None
 
 
@@ -100,20 +167,18 @@ def manage_providers(cfg) -> None:
     """Manage LLM providers."""
     while True:
         providers = cfg.raw.get("provider", {})
-        choices = ["Add New Provider"]
+        choices = ["❮ Back ([Ctrl] + [C])", "+ Add New Provider"]
 
         for p_id in providers:
             p = providers[p_id]
             ep = p.get("endpoint", "N/A")
             choices.append(f"Edit: {p_id} ({ep})")
 
-        choices.append("Back")
-
         choice = questionary.select("Provider Settings", choices=choices).ask()
 
-        if choice == "Add New Provider":
+        if choice == "+ Add New Provider":
             add_provider(cfg)
-        elif choice == "Back":
+        elif choice == "❮ Back ([Ctrl] + [C])" or choice is None:
             break
         elif choice and choice.startswith("Edit: "):
             p_id = choice.replace("Edit: ", "").split(" (")[0]
@@ -125,6 +190,7 @@ def add_provider(cfg) -> None:
     provider_choice = questionary.select(
         "Choose Provider Type:",
         choices=[
+            "❮ Back ([Ctrl] + [C])",
             "ollama (Local)",
             "vllm (Local)",
             "openai (API)",
@@ -135,7 +201,7 @@ def add_provider(cfg) -> None:
         ],
     ).ask()
 
-    if not provider_choice:
+    if not provider_choice or provider_choice == "❮ Back ([Ctrl] + [C])":
         return
 
     provider_type = provider_choice.split(" ")[0]
@@ -206,7 +272,7 @@ def edit_provider(cfg, provider_id: str) -> None:
     providers = cfg.raw.get("provider", {})
     current = providers.get(provider_id, {})
 
-    choices = ["Edit Endpoint", "Edit Credential", "Remove Provider", "Back"]
+    choices = ["❮ Back ([Ctrl] + [C])", "Edit Endpoint", "Edit Credential", "Remove Provider"]
     choice = questionary.select(f"Edit {provider_id}", choices=choices).ask()
 
     if choice == "Edit Endpoint":
@@ -236,19 +302,17 @@ def manage_models(cfg) -> None:
     """Manage models."""
     while True:
         models = cfg.raw.get("model", {})
-        choices = ["Add New Model"]
+        choices = ["❮ Back ([Ctrl] + [C])", "+ Add New Model"]
 
         for m_id, m in models.items():
             p = m.get("provider", "N/A")
             choices.append(f"Edit: {m_id} ({p})")
 
-        choices.append("Back")
-
         choice = questionary.select("Model Management", choices=choices).ask()
 
-        if choice == "Add New Model":
+        if choice == "+ Add New Model":
             add_model(cfg)
-        elif choice == "Back":
+        elif choice == "❮ Back ([Ctrl] + [C])" or choice is None:
             break
         elif choice and choice.startswith("Edit: "):
             m_id = choice.replace("Edit: ", "").split(" (")[0]
@@ -256,22 +320,64 @@ def manage_models(cfg) -> None:
 
 
 def add_model(cfg) -> None:
-    """Add a new model."""
-    model_id = questionary.text("Model ID (e.g., qwen3.5:latest):").ask()
-    if not model_id:
-        return
+    """Add a new model with interactive provider selection and autocomplete."""
+    while True:
+        providers = list(cfg.raw.get("provider", {}).keys())
+        if not providers:
+            console.print("[red]No providers configured. Add a provider first.[/red]")
+            add_provider(cfg)
+            continue
+
+        choices = ["❮ Back ([Ctrl] + [C])", "+ Add New Provider"] + providers
+        provider = questionary.select("Select Provider:", choices=choices).ask()
+
+        if not provider or provider == "❮ Back ([Ctrl] + [C])":
+            return
+        
+        if provider == "+ Add New Provider":
+            add_provider(cfg)
+            continue
+
+        provider_config = cfg.raw.get("provider", {}).get(provider, {})
+        endpoint = provider_config.get("endpoint", "")
+        api_key = cfg.get_credential(provider)
+
+        console.print("[dim]Fetching available models...[/dim]")
+        fetched_models = fetch_provider_models(provider, endpoint, api_key)
+
+        fallback_defaults = DEFAULT_MODELS_BY_PROVIDER.get(provider, [])
+        if fetched_models:
+            all_choices = fetched_models
+            console.print(
+                f"[dim]Found {len(fetched_models)} models from {provider}[/dim]"
+            )
+        else:
+            all_choices = (
+                fallback_defaults
+                if fallback_defaults
+                else []
+            )
+            console.print(
+                f"[dim]Using defaults (could not fetch from {provider})[/dim]"
+            )
+
+        model_choice = questionary.autocomplete(
+            "Select or Enter Model ID:",
+            choices=all_choices,
+        ).ask()
+
+        if model_choice == "Enter Manually":
+            model_id = questionary.text("Model ID (e.g., qwen3.5:latest):").ask()
+        else:
+            model_id = model_choice
+
+        if not model_id:
+            return
+
+        break
 
     name = questionary.text("Display Name:", default=model_id).ask()
     if not name:
-        return
-
-    providers = list(cfg.raw.get("provider", {}).keys())
-    if not providers:
-        console.print("[red]No providers configured. Add a provider first.[/red]")
-        return
-
-    provider = questionary.select("Provider:", choices=providers).ask()
-    if not provider:
         return
 
     ctx = questionary.text("Context Length:", default="128000").ask()
@@ -279,6 +385,13 @@ def add_model(cfg) -> None:
         context_length = int(ctx)
     except (ValueError, TypeError):
         context_length = 128000
+
+    temp = questionary.text("Temperature (0.0-2.0):", default="0.7").ask()
+    try:
+        temperature = float(temp)
+        temperature = max(0.0, min(2.0, temperature))
+    except (ValueError, TypeError):
+        temperature = 0.7
 
     think = questionary.confirm("Enable Reasoning (think mode)?", default=False).ask()
 
@@ -291,6 +404,7 @@ def add_model(cfg) -> None:
         "provider": provider,
         "context_length": context_length,
         "think": think,
+        "temperature": temperature,
     }
     console.print(f"[green]Model '{model_id}' added[/green]")
 
@@ -304,9 +418,10 @@ def edit_model(cfg, model_id: str) -> None:
         "Edit Name",
         "Edit Provider",
         "Edit Context Length",
+        "Edit Temperature",
         "Edit Thinking",
         "Remove Model",
-        "Back",
+        "❮ Back ([Ctrl] + [C])",
     ]
     choice = questionary.select(f"Edit {model_id}", choices=choices).ask()
 
@@ -332,6 +447,17 @@ def edit_model(cfg, model_id: str) -> None:
         except (ValueError, TypeError):
             pass
 
+    elif choice == "Edit Temperature":
+        temp = questionary.text(
+            "Temperature (0.0-2.0):", default=str(current.get("temperature", 0.1))
+        ).ask()
+        try:
+            temperature = float(temp)
+            temperature = max(0.0, min(2.0, temperature))
+            cfg.raw["model"][model_id]["temperature"] = temperature
+        except (ValueError, TypeError):
+            pass
+
     elif choice == "Edit Thinking":
         think = questionary.confirm(
             "Enable Reasoning (think mode)?", default=current.get("think", False)
@@ -351,26 +477,58 @@ def manage_agents(cfg) -> None:
     """Manage agents."""
     while True:
         agents = cfg.raw.get("agent", {})
-        choices = ["Create New Agent"]
+        choices = ["❮ Back ([Ctrl] + [C])", "+ Create New Agent"]
 
         for a_id, a in agents.items():  # type: ignore
             choices.append(f"Edit: {a_id}")
 
-        choices.append("Back")
-
         choice = questionary.select("Agent Management", choices=choices).ask()
 
-        if choice == "Create New Agent":
+        if choice == "+ Create New Agent":
             create_agent(cfg)
-        elif choice == "Back":
+        elif choice == "❮ Back ([Ctrl] + [C])" or choice is None:
             break
         elif choice and choice.startswith("Edit: "):
             a_id = choice.replace("Edit: ", "")
             edit_agent(cfg, a_id)
 
 
+def _select_model_with_add_option(cfg) -> Optional[str]:
+    """Recursive model selection with 'Add New Model' option.
+
+    Returns the selected model ID or None if user backed out.
+    """
+    while True:
+        models = cfg.raw.get("model", {})
+        if not models:
+            console.print("[red]No models configured. Add a model first.[/red]")
+            return None
+
+        model_ids = list(models.keys())
+        choices = ["❮ Back ([Ctrl] + [C])", "+ Add New Model"] + model_ids
+
+        choice = questionary.select("Select Model:", choices=choices).ask()
+
+        if choice == "❮ Back ([Ctrl] + [C])" or choice is None:
+            return None
+        elif choice == "+ Add New Model":
+            add_model(cfg)
+            new_models = cfg.raw.get("model", {})
+            if model_ids != list(new_models.keys()):
+                new_model_id = list(set(new_models.keys()) - set(model_ids))
+                if new_model_id:
+                    set_active = questionary.confirm(
+                        f"Set '{new_model_id[0]}' as the active model for this agent?",
+                        default=True,
+                    ).ask()
+                    if set_active:
+                        return new_model_id[0]
+        else:
+            return choice
+
+
 def create_agent(cfg) -> None:
-    """Create a new agent."""
+    """+ Create a new agent."""
     agent_id = questionary.text("Agent ID (unique identifier):").ask()
     if not agent_id:
         return
@@ -383,13 +541,7 @@ def create_agent(cfg) -> None:
     if not description:
         return
 
-    models = cfg.raw.get("model", {})
-    if not models:
-        console.print("[red]No models configured. Add a model first.[/red]")
-        return
-
-    model_ids = list(models.keys())
-    model = questionary.select("Model:", choices=model_ids).ask()
+    model = _select_model_with_add_option(cfg)
     if not model:
         return
 
@@ -443,7 +595,7 @@ def edit_agent(cfg, agent_id: str) -> None:
         "Edit Tools",
         "Edit Handoffs",
         "Remove Agent",
-        "Back",
+        "❮ Back ([Ctrl] + [C])",
     ]
     choice = questionary.select(f"Edit {agent_id}", choices=choices).ask()
 
@@ -453,8 +605,7 @@ def edit_agent(cfg, agent_id: str) -> None:
             cfg.raw["agent"][agent_id]["name"] = new_name
 
     elif choice == "Edit Model":
-        models = list(cfg.raw.get("model", {}).keys())
-        new_model = questionary.select("Model:", choices=models).ask()
+        new_model = _select_model_with_add_option(cfg)
         if new_model:
             cfg.raw["agent"][agent_id]["model"] = new_model
 

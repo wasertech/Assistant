@@ -33,6 +33,7 @@ DEFAULT_CONFIG = {
             "provider": "ollama",
             "context_length": 256000,
             "think": False,
+            "temperature": 0.1,
         },
     },
     "agent": {
@@ -95,7 +96,7 @@ DEFAULT_CONFIG = {
         "nano",
         "view",
         "edit",
-        "xonsh"
+        "xonsh",
     ],
 }
 
