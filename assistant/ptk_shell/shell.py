@@ -940,21 +940,25 @@ class AssistantShell(PromptToolkitShell):
 
     def handle_xonsh_error(self, error, raw_line):
         # Handle the NameError here using your LLM or any other logic.
+        self.kernel_interface.spinner.stop()
         self.log_error(Markdown(f"# Xonsh\nYou said '{raw_line}' but {error}"))
 
     def handle_name_error(self, error, raw_line):
         # Handle the NameError here using your LLM or any other logic.
+        self.kernel_interface.spinner.stop()
         self.log_error(Markdown(f"# NameError\nYou said '{raw_line}' but {error}"))
 
     def handle_syntax_error(self, error, raw_line):
         # Handle the SyntaxError here using your LLM or provide guidance.
+        self.kernel_interface.spinner.stop()
         self.log_error(Markdown(f"# SyntaxError\nYou said '{raw_line}' but {error}"))
 
     def handle_other_exceptions(self, error, raw_line):
         # Handle other exceptions as needed using your logic.
+        self.kernel_interface.spinner.stop()
         self.log_error(
             Markdown(
-                f"# Exception\nYou said '{raw_line}' but assistant raised {error}.\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
+                f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{error}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
             )
         )
 

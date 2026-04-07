@@ -138,7 +138,8 @@ class AssistantInterface:
                 query, os.environ.get("USER", "anonymous"), on_event=on_event
             )
         except Exception as e:
-            answer = "An error occured: " + str(e)
+            # answer = "An error occured: " + str(e)
+            raise e
         return answer or ""
 
     def get_intro(self, prompt_into="Assistant?"):
@@ -148,10 +149,29 @@ class AssistantInterface:
         Returns:
         str: The introduction prompt for the assistant.
         """
-        return self.assistant(prompt_into) or get_random_sorry_sentence()
+        try:
+            return self.assistant(prompt_into)
+        except Exception as e:
+            raise e
+            #get_random_sorry_sentence()
 
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):
             sentence = sentence.split("\n")
         if self.is_tts:
             self.say_interface.say(sentence)
+
+    def get_random_thinking_sentence(self):
+        """
+        Returns a random sentence to indicate that the assistant is thinking about a response.
+        """
+        return get_random_thinking_sentence()
+
+
+    def get_random_sorry_sentence(self):
+        """
+        Returns a random sentence to indicate that the assistant is unable to think about a response.
+        """
+        return get_random_sorry_sentence()
+
+

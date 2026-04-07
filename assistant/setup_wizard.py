@@ -1,3 +1,4 @@
+import os
 import questionary
 import sys
 from pathlib import Path
@@ -127,6 +128,9 @@ def add_provider(cfg) -> None:
             "ollama (Local)",
             "vllm (Local)",
             "openai (API)",
+            "openrouter (API)",
+            "nim (API)",
+            "google (API)",
             "custom (OpenAI-compatible)",
         ],
     ).ask()
@@ -141,10 +145,23 @@ def add_provider(cfg) -> None:
 
     if provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
-        default_key = "EMPTY"
+        default_key = os.environ.get("VLLM_API_KEY", "EMPTY")
     elif provider_type == "openai":
         default_url = "https://api.openai.com/v1"
-        default_key = ""
+        default_key = os.environ.get("OPENAI_API_KEY", "")
+    elif provider_type == "openrouter":
+        default_url = "https://openrouter.ai/api/v1"
+        default_key = os.environ.get("OPENROUTER_API_KEY", "")
+    elif provider_type == "nim":
+        default_url = "https://integrate.api.nvidia.com/v1"
+        default_key = os.environ.get(
+            "NIM_API_KEY", os.environ.get("NVIDIA_API_KEY", "")
+        )
+    elif provider_type == "google":
+        default_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+        default_key = os.environ.get(
+            "GEMINI_API_KEY", os.environ.get("GOOGLE_API_KEY", "")
+        )
     elif provider_type == "custom":
         default_url = "http://localhost:8000/v1"
         default_key = ""
@@ -263,6 +280,8 @@ def add_model(cfg) -> None:
     except (ValueError, TypeError):
         context_length = 128000
 
+    think = questionary.confirm("Enable Reasoning (think mode)?", default=False).ask()
+
     if "model" not in cfg.raw:
         cfg.raw["model"] = {}
 
@@ -271,6 +290,7 @@ def add_model(cfg) -> None:
         "name": name,
         "provider": provider,
         "context_length": context_length,
+        "think": think,
     }
     console.print(f"[green]Model '{model_id}' added[/green]")
 
@@ -284,6 +304,7 @@ def edit_model(cfg, model_id: str) -> None:
         "Edit Name",
         "Edit Provider",
         "Edit Context Length",
+        "Edit Thinking",
         "Remove Model",
         "Back",
     ]
@@ -310,6 +331,12 @@ def edit_model(cfg, model_id: str) -> None:
             cfg.raw["model"][model_id]["context_length"] = int(ctx)
         except (ValueError, TypeError):
             pass
+
+    elif choice == "Edit Thinking":
+        think = questionary.confirm(
+            "Enable Reasoning (think mode)?", default=current.get("think", False)
+        ).ask()
+        cfg.raw["model"][model_id]["think"] = think
 
     elif choice == "Remove Model":
         confirm = questionary.confirm(
@@ -502,11 +529,6 @@ def manage_execution(cfg) -> None:
     """Manage execution settings."""
     exec_cfg = cfg.raw.setdefault("execution", {})
 
-    think = questionary.confirm(
-        "Enable Reasoning (think mode)?", default=exec_cfg.get("think", False)
-    ).ask()
-    exec_cfg["think"] = think
-
     max_turns = questionary.text(
         "Max Turns:", default=str(exec_cfg.get("max_turns", 50))
     ).ask()
@@ -557,7 +579,14 @@ def run_initial_setup() -> bool:
 
     provider_choice = questionary.select(
         "Choose your LLM Provider:",
-        choices=["ollama (Local - Recommended)", "vllm (Local)", "openai (API)"],
+        choices=[
+            "ollama (Local - Recommended)",
+            "vllm (Local)",
+            "openai (API)",
+            "openrouter (API)",
+            "nim (API)",
+            "google (API)",
+        ],
     ).ask()
 
     if not provider_choice:
@@ -571,12 +600,28 @@ def run_initial_setup() -> bool:
 
     if provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
-        default_key = "EMPTY"
+        default_key = os.environ.get("VLLM_API_KEY", "EMPTY")
         default_model = "meta-llama/Llama-3-8b-instruct"
     elif provider_type == "openai":
         default_url = "https://api.openai.com/v1"
-        default_key = ""
+        default_key = os.environ.get("OPENAI_API_KEY", "")
         default_model = "gpt-4o"
+    elif provider_type == "openrouter":
+        default_url = "https://openrouter.ai/api/v1"
+        default_key = os.environ.get("OPENROUTER_API_KEY", "")
+        default_model = "anthropic/claude-3-haiku"
+    elif provider_type == "nim":
+        default_url = "https://integrate.api.nvidia.com/v1"
+        default_key = os.environ.get(
+            "NIM_API_KEY", os.environ.get("NVIDIA_API_KEY", "")
+        )
+        default_model = "deepseek-ai/deepseek-r1"
+    elif provider_type == "google":
+        default_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+        default_key = os.environ.get(
+            "GEMINI_API_KEY", os.environ.get("GOOGLE_API_KEY", "")
+        )
+        default_model = "gemini-2.0-flash-thinking-exp"
 
     base_url = questionary.text("Enter the API Base URL:", default=default_url).ask()
 
@@ -642,10 +687,9 @@ def run_initial_setup() -> bool:
             "name": model_name,
             "provider": provider_type,
             "context_length": context_length,
+            "think": should_think,
         }
     }
-
-    cfg.raw["execution"]["think"] = should_think or False
 
     for a_id in cfg.raw.get("agent", {}):
         cfg.raw["agent"][a_id]["model"] = "default"

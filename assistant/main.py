@@ -547,7 +547,11 @@ def main_assistant(args):
                 shell_obj.kernel_interface.spinner.start()
                 intro = shell_obj.kernel_interface.get_intro()
             except KeyboardInterrupt:
-                intro = None
+                intro = None #shell_obj.kernel_interface.get_random_sorry_sentence()
+            except Exception as e:
+                shell_obj.kernel_interface.spinner.stop()
+                shell_obj.log_error(e)
+                intro = shell_obj.kernel_interface.get_random_sorry_sentence()
             finally:
                 shell_obj.kernel_interface.spinner.text = get_random_thinking_sentence()
                 shell_obj.kernel_interface.spinner.stop()

@@ -28,10 +28,26 @@ def get_provider(provider_type: str) -> BaseProvider:
         from assistant.nlp.providers.ollama import OllamaProvider
 
         return OllamaProvider()
-    elif provider_type == "openai":
+    elif provider_type == "openai" or provider_type == "custom":
         from assistant.nlp.providers.openai import OpenAIProvider
 
         return OpenAIProvider()
+    elif provider_type == "vllm":
+        from assistant.nlp.providers.vllm import VLLMProvider
+        
+        return VLLMProvider()
+    elif provider_type == "openrouter":
+        from assistant.nlp.providers.openrouter import OpenRouterProvider
+        
+        return OpenRouterProvider()
+    elif provider_type == "nim":
+        from assistant.nlp.providers.nim import NIMProvider
+        
+        return NIMProvider()
+    elif provider_type == "google":
+        from assistant.nlp.providers.google import GoogleProvider
+        
+        return GoogleProvider()
     else:
         from assistant.nlp.providers.ollama import OllamaProvider
 

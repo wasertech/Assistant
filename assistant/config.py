@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Optional
 
 # For reading TOML in Python 3.11+
 import tomllib
@@ -31,6 +32,7 @@ DEFAULT_CONFIG = {
             "name": "Qwen 3.5 (9B)",
             "provider": "ollama",
             "context_length": 256000,
+            "think": False,
         },
     },
     "agent": {
@@ -71,7 +73,6 @@ DEFAULT_CONFIG = {
         "max_turns": 50,
         "temperature": 0.1,
         "max_command_output_length": 25000,
-        "think": False,
     },
     "memory": {"enabled": False, "max_entries": 100},
     "private_data_gathering": {"enabled": False},
@@ -94,6 +95,7 @@ DEFAULT_CONFIG = {
         "nano",
         "view",
         "edit",
+        "xonsh"
     ],
 }
 
@@ -155,6 +157,26 @@ class Config:
             standard_key = os.environ.get("OPENAI_API_KEY")
             if standard_key:
                 return standard_key
+        elif provider_id == "openrouter":
+            standard_key = os.environ.get("OPENROUTER_API_KEY")
+            if standard_key:
+                return standard_key
+        elif provider_id == "nim":
+            standard_key = os.environ.get("NIM_API_KEY") or os.environ.get(
+                "NVIDIA_API_KEY"
+            )
+            if standard_key:
+                return standard_key
+        elif provider_id == "google":
+            standard_key = os.environ.get("GEMINI_API_KEY") or os.environ.get(
+                "GOOGLE_API_KEY"
+            )
+            if standard_key:
+                return standard_key
+        elif provider_id == "vllm":
+            standard_key = os.environ.get("VLLM_API_KEY")
+            if standard_key:
+                return standard_key
 
         return cred
 
@@ -163,7 +185,11 @@ class Config:
         return self.raw.get("agent", {}).get(agent_id, {})
 
     def get_model_config(self, model_id: str) -> dict:
-        return self.raw.get("model", {}).get(model_id, {})
+        model_cfg = self.raw.get("model", {}).get(model_id, {})
+        if "think" in model_cfg:
+            model_cfg = model_cfg.copy()
+            model_cfg["think"] = model_cfg.get("think", False)
+        return model_cfg
 
     def get_provider_config(self, provider_id: str) -> dict:
         cfg = self.raw.get("provider", {}).get(provider_id, {})
@@ -235,12 +261,6 @@ class Config:
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
-        )
-
-    @property
-    def think(self) -> bool:
-        return self.raw.get("execution", {}).get(
-            "think", DEFAULT_CONFIG["execution"]["think"]
         )
 
 

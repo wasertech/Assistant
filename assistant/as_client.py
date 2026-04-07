@@ -56,15 +56,21 @@ class AgentClient:
 
     def chat(self, message: str, user_id: str = "anonymous", on_event=None) -> str:
         if self.orchestrator:
-            self.context = self.orchestrator.chat(
-                user_input=message,
-                user_id=user_id,
-                context_messages=self.context,
-                on_event=on_event,
-            )
-            if self.context and self.context[-1].get("role") == "assistant":
-                return self.context[-1].get("content", "")
-            return ""
+            try:
+                self.context = self.orchestrator.chat(
+                    user_input=message,
+                    user_id=user_id,
+                    context_messages=self.context,
+                    on_event=on_event,
+                )
+                if self.context and isinstance(self.context, list):
+                    if isinstance(self.context[-1], dict):
+                        if self.context[-1].get("role") == "assistant":
+                            return self.context[-1].get("content", "")
+                        
+                raise Exception(f"Invalid context format: {self.context}")
+            except Exception as e:
+                raise e
         else:
             try:
                 payload = {
@@ -78,9 +84,10 @@ class AgentClient:
                     self.context = data.get("context", [])
                     return data.get("message", "")
                 else:
-                    return f"Error from service: {r.status_code} {r.text}"
+                    raise Exception(f"Error from service: {r.status_code} {r.text}")
             except Exception as e:
-                return f"Connection error: {e}"
+                raise e
+                # return f"Connection error: {e}"
 
     def reset(self):
         self.context = []

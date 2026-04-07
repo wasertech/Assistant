@@ -33,6 +33,7 @@ class Agent:
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
         self.context_length = model_cfg.get("context_length", 256000)
+        self.think = model_cfg.get("think", False)
 
         # Resolve Provider
         provider_id = model_cfg.get("provider", "ollama")
@@ -241,6 +242,12 @@ class Orchestrator:
         on_event: Callable[[dict], None] = None,
     ) -> List[Dict[str, Any]]:
         self.cfg = get_config(force_reload=True)
+        # Reload agents to pick up new config (model changes, etc.)
+        self.agents = {}
+        agents_dict = self.cfg.raw.get("agent", {})
+        for a_id in agents_dict:
+            self.agents[a_id] = Agent(a_id, self.cfg)
+
         if on_event:
             self.on_event = on_event
 
@@ -391,10 +398,9 @@ class Orchestrator:
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
             # --- CONTEXT COMPACTION (SLIDING WINDOW) ---
-            cfg = get_config()
-            threshold = cfg.compaction_threshold
-            window_first = cfg.sliding_window_first
-            window_last = cfg.sliding_window_last
+            threshold = self.cfg.compaction_threshold
+            window_first = self.cfg.sliding_window_first
+            window_last = self.cfg.sliding_window_last
 
             current_tokens = count_messages_tokens(run_messages)
             context_limit = agent.context_length * threshold
@@ -423,7 +429,7 @@ class Orchestrator:
                     model=agent.model_name,
                     messages=run_messages,
                     temperature=self.cfg.temperature,
-                    think=self.cfg.think,
+                    think=agent.think,
                     tools=agent.tools if agent.tools else None,
                 )
                 response = agent.client.chat.completions.create(**kwargs)
@@ -473,9 +479,10 @@ class Orchestrator:
                     with open(self._conversation_file, "a") as f:
                         f.write(json.dumps(log_entry) + "\n")
             except Exception as e:
-                context_messages.append(
-                    {"role": "assistant", "content": f"API Error ({agent.name}): {e}"}
-                )
+                # context_messages.append(
+                #     {"role": "assistant", "content": f"API Error ({agent.name}): {e}"}
+                # )
+                raise e
                 break
 
             # Update token count if available
@@ -653,5 +660,8 @@ class Orchestrator:
 
 def query_agent(user_input: str, user_id: str) -> str:
     orch = Orchestrator()
-    messages = orch.chat(user_input, user_id)
-    return messages[-1]["content"] if messages else "Error: No response generated."
+    try:
+        messages = orch.chat(user_input, user_id)
+        return messages[-1]["content"] if messages else ""
+    except Exception as e:
+        raise e
