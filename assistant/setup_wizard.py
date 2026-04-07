@@ -20,8 +20,7 @@ DEFAULT_MODELS_BY_PROVIDER = {
     "ollama": ["qwen3.5:latest"],
     "openrouter": ["openrouter/free"],
     "google": ["gemini-flash-lite-latest"],
-    "nim": [],
-    "nvidia": [],
+    "nvidia": ["moonshotai/kimi-k2-thinking", "deepseek-ai/deepseek-v3.1-terminus", "deepseek-ai/deepseek-v3.2", "mistralai/mistral-nemotron", "mistralai/devstral-2-123b-instruct-2512", "mistralai/mistral-large-3-675b-instruct-2512", "stepfun-ai/step-3.5-flash", "z-ai/glm4.7"],
     "vllm": [],
     "openai": [],
     "custom": [],
@@ -195,7 +194,7 @@ def add_provider(cfg) -> None:
             "🗝    vllm (Local)",
             "🗝    openai (API)",
             "🗝    openrouter (API)",
-            "🗝    nim (API)",
+            "🗝    nvidia (API)",
             "🗝    google (API)",
             "🗝    custom (OpenAI-compatible)",
         ],
@@ -218,7 +217,7 @@ def add_provider(cfg) -> None:
     elif provider_type == "openrouter":
         default_url = "https://openrouter.ai/api/v1"
         default_key = os.environ.get("OPENROUTER_API_KEY", "")
-    elif provider_type == "nim":
+    elif provider_type == "nvidia":
         default_url = "https://integrate.api.nvidia.com/v1"
         default_key = os.environ.get(
             "NIM_API_KEY", os.environ.get("NVIDIA_API_KEY", "")
@@ -767,7 +766,7 @@ def run_initial_setup() -> bool:
             "vllm (Local)",
             "openai (API)",
             "openrouter (API)",
-            "nim (API)",
+            "nvidia (API)",
             "google (API)",
         ],
     ).ask()
@@ -793,7 +792,7 @@ def run_initial_setup() -> bool:
         default_url = "https://openrouter.ai/api/v1"
         default_key = os.environ.get("OPENROUTER_API_KEY", "")
         default_model = "anthropic/claude-3-haiku"
-    elif provider_type == "nim":
+    elif provider_type == "nvidia":
         default_url = "https://integrate.api.nvidia.com/v1"
         default_key = os.environ.get(
             "NIM_API_KEY", os.environ.get("NVIDIA_API_KEY", "")
