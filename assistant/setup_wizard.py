@@ -361,13 +361,17 @@ def add_model(cfg) -> None:
             console.print(
                 f"[dim]Using defaults (could not fetch from {provider})[/dim]"
             )
+        if not all_choices:
+            model_choice = questionary.text(
+                "Enter Model ID (e.g., qwen3.5:latest):"
+            ).ask()
+        else:
+            model_choice = questionary.autocomplete(
+                "Select or Enter Model ID:",
+                choices=["Type Manually"] + all_choices,
+            ).ask()
 
-        model_choice = questionary.autocomplete(
-            "Select or Enter Model ID:",
-            choices=all_choices,
-        ).ask()
-
-        if model_choice == "Enter Manually":
+        if model_choice == "Type Manually":
             model_id = questionary.text("🗪    Model ID (e.g., qwen3.5:latest):").ask()
         else:
             model_id = model_choice
@@ -387,12 +391,12 @@ def add_model(cfg) -> None:
     except (ValueError, TypeError):
         context_length = 128000
 
-    temp = questionary.text("Temperature (0.0-2.0):", default="0.7").ask()
+    temp = questionary.text("Temperature (0.0-2.0):", default="0.1").ask()
     try:
         temperature = float(temp)
         temperature = max(0.0, min(2.0, temperature))
     except (ValueError, TypeError):
-        temperature = 0.7
+        temperature = 0.1
 
     think = questionary.confirm("Enable Reasoning (think mode)?", default=False).ask()
 
