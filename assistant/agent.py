@@ -4,6 +4,7 @@ import datetime
 import os
 import random
 import builtins
+import sys
 from typing import List, Dict, Any, Callable
 
 from assistant.config import get_config
@@ -573,6 +574,10 @@ class Orchestrator:
                         )
 
                         res = TOOL_REGISTRY[fn_name]["fn"](args)
+                        print(
+                            f"[DEBUG agent] Executed {fn_name} tool, result: {repr(res)[:80]}",
+                            file=sys.stderr,
+                        )
                         self._emit(
                             {
                                 "type": "tool_output",

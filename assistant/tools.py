@@ -7,6 +7,7 @@ import subprocess
 import time
 
 _sigttou_received = threading.Event()
+_agent_execution_context = False
 
 
 def _get_known_tuis() -> set:
@@ -611,8 +612,9 @@ def _execute_complex_bash(
     if has_tui:
         try:
             rc = run_interactive_fn(code, reset=False)
+            prefix = "[interactive] " if _agent_execution_context else ""
             return {
-                "content": f"[interactive] Command exited with code {rc}.",
+                "content": f"{prefix}Command exited with code {rc}.",
                 "is_error": rc != 0,
             }
         except Exception as e:
@@ -687,8 +689,9 @@ def _execute_complex_bash(
         if needs_interactive:
             try:
                 rc = run_interactive_fn(code)
+                prefix = "[interactive] " if _agent_execution_context else ""
                 return {
-                    "content": f"[interactive] Command exited with code {rc}.",
+                    "content": f"{prefix}Command exited with code {rc}.",
                     "is_error": rc != 0,
                 }
             except Exception as e:
@@ -759,6 +762,8 @@ def execute_xonsh(args: dict) -> dict:
     import termios as _termios
 
     code = args.get("code", "")
+    global _agent_execution_context
+    _agent_execution_context = True
     try:
         import builtins
 
@@ -814,8 +819,9 @@ def execute_xonsh(args: dict) -> dict:
             if is_tui:
                 try:
                     rc = _run_interactive(code, reset=False)
+                    prefix = "[interactive] " if _agent_execution_context else ""
                     return {
-                        "content": f"[interactive] Command exited with code {rc}.",
+                        "content": f"{prefix}Command exited with code {rc}.",
                         "is_error": rc != 0,
                     }
                 except Exception as e:
@@ -1004,8 +1010,9 @@ def execute_xonsh(args: dict) -> dict:
                 if needs_interactive:
                     try:
                         rc = _run_interactive(code)
+                        prefix = "[interactive] " if _agent_execution_context else ""
                         return {
-                            "content": f"[interactive] Command exited with code {rc}.",
+                            "content": f"{prefix}Command exited with code {rc}.",
                             "is_error": rc != 0,
                         }
                     except Exception as e:
@@ -1068,6 +1075,8 @@ def execute_xonsh(args: dict) -> dict:
                             _xenv[_k] = _orig
             except Exception:
                 pass
+
+            _agent_execution_context = False
 
     except Exception as e:
         return {"content": f"Execution error: {e}", "is_error": True}

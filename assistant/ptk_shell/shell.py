@@ -104,6 +104,11 @@ class AssistantShell(PromptToolkitShell):
 
     def default(self, line, raw_line=None):
         """Implements code execution."""
+        # DEBUG: Track entry to default()
+        if self.is_debug:
+            print(
+                f"[DEBUG default] Entering with line={repr(line)[:50]}", file=sys.stderr
+            )
         line = line if line.endswith("\n") else line + "\n"
         if not self.need_more_lines:  # this is the first line
             if not raw_line:
@@ -141,7 +146,7 @@ class AssistantShell(PromptToolkitShell):
         is_pre_detected = False
         try:
             # OS-level fd capture to grab subprocess output
-            import tempfile, os, sys, termios
+            import tempfile, os, termios
 
             # Save terminal state BEFORE execution — TUI programs (nvim, vi)
             # modify terminal attributes (raw mode etc.). We compare after.
@@ -238,6 +243,11 @@ class AssistantShell(PromptToolkitShell):
                     _out = tmp_out.read()
                     _err = tmp_err.read()
                     tee_out = _out + _err
+                    if self.is_debug:
+                        print(
+                            f"[DEBUG default] Captured output: {repr(tee_out)[:100]}",
+                            file=sys.stderr,
+                        )
 
             # --- Interactive command detection (3 checks) ---
             if not needs_interactive:
@@ -299,7 +309,11 @@ class AssistantShell(PromptToolkitShell):
                     raw_line.strip(), reset=(not is_pre_detected)
                 )
                 # Ensure we don't route to NLP if it was 0, but provide dummy output for history
-                tee_out = "[interactive]"
+                # Don't show "[interactive]" for non-TUI commands
+                if is_pre_detected:
+                    tee_out = "[interactive]"
+                else:
+                    tee_out = ""
 
             ts1 = time.time()
             if exc_info != (None, None, None):
@@ -323,6 +337,15 @@ class AssistantShell(PromptToolkitShell):
                 hist.last_cmd_rtn = 1  # return code for failure
         finally:
             save_to_history = True
+            if self.is_debug:
+                print(
+                    f"[DEBUG finally] hist.last_cmd_rtn={hist.last_cmd_rtn}, tee_out={repr(tee_out)[:50]}, is_pre_detected={is_pre_detected}",
+                    file=sys.stderr,
+                )
+                print(
+                    f"[DEBUG finally] Checking condition: hist.last_cmd_rtn == 0 => {hist.last_cmd_rtn == 0}",
+                    file=sys.stderr,
+                )
             if hist.last_cmd_rtn == 0:
                 # Only log tool command/output if it was NOT a pre-detected TUI
                 # This prevents showing redunant "Command/Output" panels for vi/nvim.
@@ -372,6 +395,11 @@ class AssistantShell(PromptToolkitShell):
 
     def _route_to_nlp(self, raw_line, hist=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
+        if self.is_debug:
+            print(
+                f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}",
+                file=sys.stderr,
+            )
         if not raw_line or not raw_line.strip():
             return
         # if self.kernel_interface.is_nlp_server_up():
@@ -644,8 +672,13 @@ class AssistantShell(PromptToolkitShell):
                     line = self.precmd(line)
                     try:
                         self.default(line, raw_line)
-                    except (Exception, SyntaxError, NameError):
+                    except (Exception, SyntaxError, NameError) as e:
                         # Natural language — route directly to NLP, skip xonsh parser
+                        if self.is_debug:
+                            print(
+                                f"[DEBUG] Exception in default: {type(e).__name__}: {e}",
+                                file=sys.stderr,
+                            )
                         self._route_to_nlp(line)
             except SystemExit:
                 # Exit command was called
