@@ -1,93 +1,125 @@
-import requests
-import json
+import threading
+import time
+from typing import Dict, List
 
-from typing import List
 from prompt_toolkit.completion import Completion, Completer
 from prompt_toolkit.document import Document
 
 
 class AssistantCompleter(Completer):
-    def format_query(self, query):
-        formatted_query = f"""<|im_start|>system
-You are to complete/finish given sentence(s), phrase(s) or command(s) with the most appropriate word(s) or phrase(s) that best fits the context. Do not answer the query yet.<|im_end|>
-<|im_start|>user
-{query}"""
+    def __init__(self):
+        self._cache: Dict[str, List[str]] = {}
+        self._cache_ttl = 30
+        self._cache_timestamp: Dict[str, float] = {}
+        self._pending: Dict[str, threading.Event] = {}
+        self._results: Dict[str, List[str]] = {}
+        self._agent = None
+        self._init_agent()
+        super().__init__()
 
-        return formatted_query
-
-    def send_request(
-        self,
-        query,
-        host="localhost",
-        port="5085",
-        n: int = 5,
-        max_tokens: int = 3,
-        stream: bool = False,
-        stop: List[str] | None = [
-            "<|im_end|>",
-            "<|im_stop|>",
-            "<|im_start|>",
-            "<|endoftext|>",
-        ],
-    ):
+    def _init_agent(self):
         try:
-            headers = {"User-Agent": "completer"}
-            payload = {
-                "prompt": query,
-                "use_beam_search": True,
-                "n": n,
-                "temperature": 0,
-                "max_tokens": max_tokens,
-                "stream": stream,
-                "stop": stop,
-            }
-            r = requests.post(
-                f"http://{host}:{port}/generate",
-                json=payload,
-                headers=headers,
-                timeout=2,
+            from assistant.agent import Agent
+            from assistant.config import get_config
+
+            cfg = get_config()
+            self._agent = Agent("completer", cfg)
+        except Exception:
+            pass
+
+    def _get_cache_key(self, text: str) -> str:
+        return text[-30:] if len(text) > 30 else text
+
+    def _is_cache_valid(self, key: str) -> bool:
+        if key not in self._cache:
+            return False
+        timestamp = self._cache_timestamp.get(key, 0)
+        return (time.time() - timestamp) < self._cache_ttl
+
+    def _get_completions_sync(self, text: str) -> List[str]:
+        if not self._agent:
+            return []
+
+        key = self._get_cache_key(text)
+        if self._is_cache_valid(key):
+            return self._cache.get(key, [])
+
+        if key in self._pending and self._pending.get(key):
+            event = self._pending[key]
+            event.wait(timeout=0.3)
+            return self._results.get(key, [])
+
+        event = threading.Event()
+        self._pending[key] = event
+
+        def worker():
+            try:
+                result = self._fetch_completions(text)
+                self._results[key] = result
+                self._cache[key] = result
+                self._cache_timestamp[key] = time.time()
+            except Exception:
+                self._results[key] = []
+            finally:
+                if key in self._pending:
+                    del self._pending[key]
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        event.wait(timeout=0.5)
+        return self._results.get(key, [])
+
+    def _fetch_completions(self, text: str) -> List[str]:
+        if not self._agent:
+            return []
+
+        prompt = f"Complete this text with the most likely next word(s). Be very brief. Text: {text}"
+        messages = [{"role": "user", "content": prompt}]
+
+        try:
+            kwargs = self._agent.provider.build_chat_kwargs(
+                model=self._agent.model_name,
+                messages=messages,
+                temperature=0.3,
+                think=False,
+                tools=None,
             )
-            if r.status_code == 200:
-                rj = r.json()  # json.loads(r.content)
-                if rj:
-                    return self.format_completions(rj.get("text", []))
-            else:
-                raise Exception(r)
-        except ConnectionError as e:
-            return []
-        except Exception as e:
+            response = self._agent.client.chat.completions.create(**kwargs)
+            content = response.choices[0].message.content or ""
+            content = content.strip()
+            return [content]
+        except Exception:
             return []
 
-    def format_completion(self, completion: str):
-        formatted_completion = completion
-        formatted_completion = formatted_completion.split("</s>")[0]
-        formatted_completion = formatted_completion.split("[/INST]")[0]
-        formatted_completion = formatted_completion.strip()
-        return formatted_completion
+    def predict_next_words(self, current_words: str) -> List[str]:
+        if not current_words or not current_words.strip():
+            return []
+        return self._get_completions_sync(current_words)
 
-    def format_completions(self, completions: List[str]):
-        return [self.format_completion(completion) for completion in completions]
-
-    def predict_next_words(self, current_words, host="localhost", port="5085", n=5):
-        query = self.format_query(current_words)
-        return self.send_request(query, host, port, n=n)
-
-    def get_completions(self, document, complete_event):
+    def get_completions(self, document: Document, complete_event):
         try:
             text_before_cursor = document.text_before_cursor
             word_before_cursor = document.get_word_before_cursor()
-            preds = list(
-                set(
-                    [
-                        pred.split()[0] if pred.split() else pred
-                        for pred in self.predict_next_words(text_before_cursor)
-                    ]
-                )
-            )
+
+            if not text_before_cursor or not text_before_cursor.strip():
+                return
+
+            preds = self.predict_next_words(text_before_cursor)
+
+            seen = set()
             for pred in preds:
-                word = word_before_cursor + pred
+                if not pred:
+                    continue
+                pred_clean = pred.split()[0] if pred.split() else pred
+                if not pred_clean:
+                    continue
+                if pred_clean in seen:
+                    continue
+                seen.add(pred_clean)
+
+                word = word_before_cursor + pred_clean
                 yield Completion(
-                    word, start_position=-len(word_before_cursor), display_meta="🔮"
+                    word, start_position=-len(word_before_cursor), display_meta="✨"
                 )
         except Exception:
             pass
@@ -105,7 +137,6 @@ if __name__ == "__main__":
                 completer=completer,
                 complete_while_typing=True,
                 complete_in_thread=True,
-                complete_style="readline",
             )
             print(f"You entered: {text}")
         except KeyboardInterrupt:

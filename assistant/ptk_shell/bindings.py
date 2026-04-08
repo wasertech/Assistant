@@ -4,21 +4,17 @@ from prompt_toolkit.keys import Keys
 from prompt_toolkit.filters import Condition
 from xonsh.built_ins import XSH
 
+# from assistant.ptk_shell.bindings import bindings
+
 # Global key bindings.
 bindings = KeyBindings()
 bindings.add("tab")(focus_next)
 bindings.add("s-tab")(focus_previous)
 
-
+@bindings.add("c-enter")
 @bindings.add("s-enter")
 def _(event):
-    "Insert newline on Shift+Enter"
-    event.app.current_buffer.insert_text("\n")
-
-
-@bindings.add("c-enter")
-def _(event):
-    "Insert newline on Ctrl+Enter"
+    "Insert newline on Shift/Ctrl+Enter"
     event.app.current_buffer.insert_text("\n")
 
 
@@ -34,13 +30,13 @@ def _(event):
     focus_previous(event)
 
 
-@bindings.add("c-s")
+@bindings.add("c-y")
 def _(event):
     "Toggle TTS"
     event.app.do_toggle_speak()
 
 
-@bindings.add("c-l")
+@bindings.add("c-x")
 def _(event):
     "Toggle STT"
     event.app.do_toggle_listen()

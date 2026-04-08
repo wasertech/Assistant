@@ -18,26 +18,25 @@ from rich.text import Text
 from rich.syntax import Syntax
 from rich.live import Live
 
-# from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
-# from prompt_toolkit.completion import merge_completers
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.shortcuts import clear
-from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.keys import Keys
-
 # from prompt_toolkit.key_binding import KeyBindings
+# from prompt_toolkit.keys import Keys
+
 # from prompt_toolkit.filters import Condition
 from xonsh.events import events
 from xonsh.platform import HAS_PYGMENTS
 
 # from xonsh.jobs import jobs  # removed in newer xonsh
-from xonsh.shells.ptk_shell import PromptToolkitShell
+from xonsh.shells.ptk_shell import PromptToolkitShell, EditingMode
 
 # from xonsh.base_shell import Tee  # removed in newer xonsh
 from xonsh.built_ins import XSH
 from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
-# from assistant.ptk_shell.completer import AssistantCompleter
+from assistant.ptk_shell.completer import AssistantCompleter
 # from assistant.ptk_shell.bindings import load_assistant_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
@@ -88,8 +87,7 @@ class AssistantShell(PromptToolkitShell):
         # self.tts_stop_event = threading.Event()
         # self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
         self.last_seen = None
-        # self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()]) # TODO: fix https://github.com/xonsh/xonsh//issues/4986
-        self.pt_completer = None
+        self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
         # self.execer = AssistantExecer()
         # self.subproc_spec_cls = AssistantSubprocSpec
         # jobs.pipeline_class = AssistantCommandPipeline  # jobs module removed
@@ -504,23 +502,23 @@ class AssistantShell(PromptToolkitShell):
         if next_command := env.get("XONSH_PROMPT_NEXT_CMD", ""):
             env["XONSH_PROMPT_NEXT_CMD"] = ""
 
-        # mouse_support = env.get("MOUSE_SUPPORT")
-        # auto_suggest = auto_suggest if env.get("XONSH_PROMPT_AUTO_SUGGEST") else None
+        mouse_support = env.get("MOUSE_SUPPORT")
+        auto_suggest = auto_suggest if env.get("XONSH_PROMPT_AUTO_SUGGEST") else None
         refresh_interval = env.get("PROMPT_REFRESH_INTERVAL")
         refresh_interval = refresh_interval if refresh_interval > 0 else None
         complete_in_thread = env.get("COMPLETION_IN_THREAD")
         completions_display = env.get("COMPLETIONS_DISPLAY")
         complete_style = self.completion_displays_to_styles[completions_display]
 
-        # complete_while_typing = env.get("UPDATE_COMPLETIONS_ON_KEYPRESS")
-        # if complete_while_typing:
-        #     # PTK requires history search to be none when completing while typing
-        #     enable_history_search = False
+        complete_while_typing = env.get("UPDATE_COMPLETIONS_ON_KEYPRESS")
+        if complete_while_typing:
+            # PTK requires history search to be none when completing while typing
+            enable_history_search = False
         if HAS_PYGMENTS:
             self.styler.style_name = env.get("XONSH_COLOR_STYLE")
-        # completer = None if completions_display == "none" else self.pt_completer
+        completer = None if completions_display == "none" else self.pt_completer
 
-        # events.on_timingprobe.fire(name="on_pre_prompt_tokenize")
+        events.on_timingprobe.fire(name="on_pre_prompt_tokenize")
 
         # clear prompt level cache
         env["PROMPT_FIELDS"].reset()
@@ -536,43 +534,43 @@ class AssistantShell(PromptToolkitShell):
                 get_bottom_toolbar_tokens = get_bottom_toolbar_tokens()
         events.on_timingprobe.fire(name="on_post_prompt_tokenize")
 
-        # if env.get("VI_MODE"):
-        #     editing_mode = EditingMode.VI
-        # else:
-        #     editing_mode = EditingMode.EMACS
+        if env.get("VI_MODE"):
+            editing_mode = EditingMode.VI
+        else:
+            editing_mode = EditingMode.EMACS
 
-        # if env.get("XONSH_HISTORY_MATCH_ANYWHERE"):
-        #     self.prompter.default_buffer._history_matches = MethodType(
-        #         _cust_history_matches, self.prompter.default_buffer
-        #     )
-        # elif (
-        #     self.prompter.default_buffer._history_matches
-        #     is not self._history_matches_orig
-        # ):
-        #     self.prompter.default_buffer._history_matches = self._history_matches_orig
+        if env.get("XONSH_HISTORY_MATCH_ANYWHERE"):
+            self.prompter.default_buffer._history_matches = MethodType(
+                _cust_history_matches, self.prompter.default_buffer
+            )
+        elif (
+            self.prompter.default_buffer._history_matches
+            is not self._history_matches_orig
+        ):
+            self.prompter.default_buffer._history_matches = self._history_matches_orig
 
-        # menu_rows = env.get("COMPLETIONS_MENU_ROWS", None)
-        # if menu_rows:
-        #     # https://github.com/xonsh/xonsh/pull/4477#pullrequestreview-767982976
-        #     menu_rows += 1
+        menu_rows = env.get("COMPLETIONS_MENU_ROWS", None)
+        if menu_rows:
+            # https://github.com/xonsh/xonsh/pull/4477#pullrequestreview-767982976
+            menu_rows += 1
 
         prompt_args = {
             "default": next_command,
-            # "mouse_support": mouse_support,
-            # "auto_suggest": auto_suggest,
+            "mouse_support": mouse_support,
+            "auto_suggest": auto_suggest,
             "message": get_prompt_tokens,
             "rprompt": get_rprompt_tokens,
             "bottom_toolbar": get_bottom_toolbar_tokens,
-            # "completer": completer,
-            "multiline": multiline,
-            # "editing_mode": editing_mode,
-            # "prompt_continuation": self.continuation_tokens,
-            # "enable_history_search": enable_history_search,
-            # "reserve_space_for_menu": menu_rows,
+            "completer": completer,
+            "multiline": False,  # multiline,
+            "editing_mode": editing_mode,
+            "prompt_continuation": self.continuation_tokens,
+            "enable_history_search": enable_history_search,
+            "reserve_space_for_menu": menu_rows,
             # "key_bindings": self._key_bindings_merge,
             "complete_style": complete_style,
-            # "complete_while_typing": complete_while_typing,
-            # "include_default_pygments_style": False,
+            "complete_while_typing": complete_while_typing,
+            "include_default_pygments_style": False,
             "refresh_interval": refresh_interval,
             "complete_in_thread": complete_in_thread,
             "input_processors": None,
@@ -619,7 +617,7 @@ class AssistantShell(PromptToolkitShell):
             try:
                 # Use multiline=False for now (Enter sends immediately)
                 # Multiline with Shift+Enter doesn't work reliably in all terminals
-                line = self.singleline(auto_suggest=None, multiline=False)
+                line = self.singleline(auto_suggest=AutoSuggestFromHistory(), multiline=False)
             except EOFError:
                 # Ctrl+D was pressed - exit the shell
                 XSH.exit = True

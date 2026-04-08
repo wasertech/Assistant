@@ -68,6 +68,14 @@ DEFAULT_CONFIG = {
             "tools": ["web_search", "read_webpage"],
             "handoffs": [],
         },
+        "completer": {
+            "name": "Completer",
+            "model": "qwen",
+            "description": "Text completion agent for CLI suggestions",
+            "instructions": "Complete the given text with the most likely next word(s). Be concise. Output only the completion.",
+            "tools": [],
+            "handoffs": [],
+        },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
     "execution": {

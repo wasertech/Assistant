@@ -421,10 +421,7 @@ def start_services(shell_kwargs, args, shell_type, pre_env=None):
     # Disable multiline (Enter submits immediately)
     env["MULTILINE_PROMPT"] = False
     # Prevent accidental Ctrl+D exit
-    env["IGNOREEOF"] = False
-
-    # ChromaDB
-    env["ANONYMIZED_TELEMETRY"] = env.get("ANONYMIZED_TELEMETRY", False)
+    # env["IGNOREEOF"] = False # leave up to user choice
 
     return env
 
