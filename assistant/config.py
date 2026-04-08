@@ -81,7 +81,7 @@ DEFAULT_CONFIG = {
     "execution": {
         "max_turns": 50,
         "temperature": 0.1,
-        "max_command_output_length": 25000,
+        "max_command_output_length": 10000,
     },
     "memory": {"enabled": False, "max_entries": 100},
     "private_data_gathering": {"enabled": False},

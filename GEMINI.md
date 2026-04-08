@@ -25,6 +25,7 @@
 ## Project Structure
 - Main package: `assistant/`
 - Tests: `tests/` with pytest/unittest
+- Cheat-Sheet for Xonsh: `.assistant/xonsh-cheatsheet.md`
 
 ## Dependencies
 - Core: Listed in setup.py
