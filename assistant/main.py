@@ -118,7 +118,9 @@ Fired just after rc files are loaded, if they are.
 """,
 )
 
+events.on_timingprobe.fire(name="pre_setup")
 setup()
+events.on_timingprobe.fire(name="post_setup")
 execer = builtins.__xonsh__.execer
 console = Console()
 
@@ -235,15 +237,15 @@ def parser():
     #     choices=tuple(Shell.shell_type_aliases.keys()),
     #     default=None,
     # )
-    # p.add_argument(
-    #     "--timings",
-    #     help="Prints timing information before the prompt is shown. "
-    #     "This is useful while tracking down performance issues "
-    #     "and investigating startup times.",
-    #     dest="timings",
-    #     action="store_true",
-    #     default=None,
-    # )
+    p.add_argument(
+        "--timings",
+        help="Prints timing information before the prompt is shown. "
+        "This is useful while tracking down performance issues "
+        "and investigating startup times.",
+        dest="timings",
+        action="store_true",
+        default=None,
+    )
     # p.add_argument(
     #     "--start-services",
     #     action="store_true",
@@ -389,13 +391,19 @@ def start_services(shell_kwargs, args, shell_type, pre_env=None):
 
     if not env.get("DEBUG", False):
         _autoload_xontribs(env)
+        events.on_timingprobe.fire(name="pre_load_rc")
         _load_rc_files(shell_kwargs, args, env, execer, ctx)
+        events.on_timingprobe.fire(name="post_load_rc")
     # create shell
+    events.on_timingprobe.fire(name="pre_shell_create")
     from assistant.ptk_shell.shell import AssistantShell
 
     no_intro = shell_kwargs.pop("no_intro", False)
     XSH.shell = Shell(execer=execer, shell_type=shell_type, **shell_kwargs)
+    events.on_timingprobe.fire(name="post_shell_create")
+    events.on_timingprobe.fire(name="pre_assistant_shell_init")
     XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
+    events.on_timingprobe.fire(name="post_assistant_shell_init")
     ctx["__name__"] = "__main__"
 
     env["ASSISTANT_PATH"] = env.get("HOME") + "/.assistant"
@@ -444,6 +452,7 @@ def premain(argv=None):
         parser.exit()
 
     cfg = get_config()
+    events.on_timingprobe.fire(name="post_config_load")
     config_path = getattr(args, "config", None)
     if config_path or not cfg.exists():
         if not run_setup_wizard(config_path):
@@ -455,6 +464,7 @@ def premain(argv=None):
             print("Setup cancelled or failed. Exiting.")
             sys.exit(1)
 
+    events.on_timingprobe.fire(name="pre_start_services")
     shell_kwargs = {
         "completer": False,
         "login": False,
@@ -537,21 +547,29 @@ def main_assistant(args):
             events.on_pre_cmdloop.fire()
             shell_obj = shell.shell
 
-            try:
-                shell_obj.kernel_interface.spinner.text = (
-                    "Model is warming up... (Press [CTRL] + [C] to skip)"
-                )
-                shell_obj.kernel_interface.spinner.start()
-                intro = shell_obj.kernel_interface.get_intro()
-            except KeyboardInterrupt:
-                intro = None #shell_obj.kernel_interface.get_random_sorry_sentence()
-            except Exception as e:
-                shell_obj.kernel_interface.spinner.stop()
-                shell_obj.log_error(e)
-                intro = shell_obj.kernel_interface.get_random_sorry_sentence()
-            finally:
-                shell_obj.kernel_interface.spinner.text = get_random_thinking_sentence()
-                shell_obj.kernel_interface.spinner.stop()
+            intro = None
+            if not shell_obj.no_intro:
+                events.on_timingprobe.fire(name="pre_intro")
+                try:
+                    shell_obj.kernel_interface.spinner.text = (
+                        "Model is warming up... (Press [CTRL] + [C] to skip)"
+                    )
+                    shell_obj.kernel_interface.spinner.start()
+                    intro = shell_obj.kernel_interface.get_intro()
+                except KeyboardInterrupt:
+                    intro = (
+                        None  # shell_obj.kernel_interface.get_random_sorry_sentence()
+                    )
+                except Exception as e:
+                    shell_obj.kernel_interface.spinner.stop()
+                    shell_obj.log_error(e)
+                    intro = shell_obj.kernel_interface.get_random_sorry_sentence()
+                finally:
+                    shell_obj.kernel_interface.spinner.text = (
+                        get_random_thinking_sentence()
+                    )
+                    shell_obj.kernel_interface.spinner.stop()
+                events.on_timingprobe.fire(name="post_intro")
             try:
                 shell_obj.cmdloop(intro=intro)
             except Exception as e:

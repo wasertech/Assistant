@@ -627,8 +627,10 @@ class AssistantShell(PromptToolkitShell):
         if complete_while_typing:
             # PTK requires history search to be none when completing while typing
             enable_history_search = False
+        events.on_timingprobe.fire(name="on_pre_prompt_style")
         if HAS_PYGMENTS:
             self.styler.style_name = env.get("XONSH_COLOR_STYLE")
+        events.on_timingprobe.fire(name="on_post_prompt_style")
         completer = None if completions_display == "none" else self.pt_completer
 
         events.on_timingprobe.fire(name="on_pre_prompt_tokenize")
