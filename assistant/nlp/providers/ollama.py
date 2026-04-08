@@ -1,11 +1,9 @@
 from typing import Any, Optional
-from openai import OpenAI
-
 from assistant.nlp.providers import BaseProvider
 
-
 class OllamaProvider(BaseProvider):
-    def create_client(self, base_url: str, api_key: str) -> OpenAI:
+    def create_client(self, base_url: str, api_key: str) -> Any:
+        from openai import OpenAI
         return OpenAI(base_url=base_url, api_key=api_key)
 
     def build_chat_kwargs(

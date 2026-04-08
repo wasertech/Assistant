@@ -133,6 +133,15 @@ def _is_simple_shell_command(code: str) -> bool:
         "pass",
         "break",
         "continue",
+        "if",
+        "else",
+        "elif",
+        "for",
+        "while",
+        "match",
+        "case",
+        "async",
+        "await",
     }
     if first_token in _python_keywords:
         return False
@@ -204,7 +213,7 @@ def _handle_cd_in_command(code: str) -> tuple[bool, str]:
             os.chdir(target_dir)
             home = os.environ.get("HOME", "~")
             cwd = os.getcwd().replace(home, "~")
-            print(f"[cd to {cwd}]")
+            # print(f"[cd to {cwd}]")
         except FileNotFoundError:
             return True, f'echo "cd: {target_dir}: No such file or directory"'
         except Exception as e:
@@ -247,25 +256,24 @@ def _has_tui_command(code: str) -> bool:
 
 
 # Bash control structures that indicate complex/multi-line bash
-_BASH_CONTROL_KEYWORDS = {
-    # Conditionals
-    "if",
+_BASH_ONLY_KEYWORDS = {
     "then",
+    "do",
+    "fi",
+    "done",
+    "esac",
+    "function",
+}
+
+_SHARED_KEYWORDS = {
+    "if",
     "else",
     "elif",
-    "fi",
-    # Loops
     "for",
     "while",
     "until",
-    "do",
-    "done",
-    # Case statements
     "case",
-    "esac",
     "in",
-    # Functions
-    "function",
 }
 
 
@@ -301,24 +309,61 @@ def _is_complex_bash(code: str) -> bool:
             if not seg:
                 continue
             words = seg.split()
-            if words and words[0] in _BASH_CONTROL_KEYWORDS:
+            if not words:
+                continue
+            first_word = words[0]
+            if first_word in _BASH_ONLY_KEYWORDS:
+                return True
+            if first_word in _SHARED_KEYWORDS:
+                content_no_comment = seg.split("#")[0].strip()
+                if ":" in content_no_comment:
+                    # If it has a colon but also bash keywords like 'then' or 'do', it's bash
+                    if any(
+                        k in content_no_comment
+                        for k in [" then", ";then", " do", ";do", " fi", ";fi", " done", ";done"]
+                    ):
+                        return True
+                    continue
                 return True
         return False
 
     # Multi-line code - check for bash control structures
     for line in lines:
-        stripped = line.strip().lower()
+        stripped_full = line.strip().lower()
         # Skip empty lines and comments
-        if not stripped or stripped.startswith("#"):
+        if not stripped_full or stripped_full.startswith("#"):
             continue
 
         # Check for control keywords at start of line or after semicolon
-        words = re.split(r"[;|&]", stripped)[0].split()
-        if words and words[0] in _BASH_CONTROL_KEYWORDS:
-            return True
+        segments = re.split(r"[;|&]", stripped_full)
+        for seg in segments:
+            seg = seg.strip()
+            if not seg:
+                continue
+            words = seg.split()
+            if not words:
+                continue
+
+            first_word = words[0]
+            if first_word in _BASH_ONLY_KEYWORDS:
+                return True
+
+            if first_word in _SHARED_KEYWORDS:
+                # If it's a shared keyword, check if it looks like Python/Xonsh
+                # Python/Xonsh lines with these keywords typically have a colon
+                content_no_comment = seg.split("#")[0].strip()
+                if ":" in content_no_comment:
+                    # If it has a colon but also bash keywords like 'then' or 'do', it's bash
+                    if any(
+                        k in content_no_comment
+                        for k in [" then", ";then", " do", ";do", " fi", ";fi", " done", ";done"]
+                    ):
+                        return True
+                    continue
+                return True
 
         # Check for heredoc markers
-        if "<<" in stripped:
+        if "<<" in stripped_full:
             return True
 
     return False

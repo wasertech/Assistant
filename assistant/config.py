@@ -250,14 +250,21 @@ class Config:
 
     @property
     def sliding_window_first(self) -> int:
-        return self.raw.get("context", {}).get(
-            "sliding_window_first", DEFAULT_CONFIG["context"]["sliding_window_first"]
+        return int(
+            self.raw.get("context", {}).get(
+                "sliding_window_first",
+                DEFAULT_CONFIG["context"]["sliding_window_first"],
+            )
+            or 0
         )
 
     @property
     def sliding_window_last(self) -> int:
-        return self.raw.get("context", {}).get(
-            "sliding_window_last", DEFAULT_CONFIG["context"]["sliding_window_last"]
+        return int(
+            self.raw.get("context", {}).get(
+                "sliding_window_last", DEFAULT_CONFIG["context"]["sliding_window_last"]
+            )
+            or 0
         )
 
     @property

@@ -1,5 +1,4 @@
 from typing import Any, Optional
-from openai import OpenAI
 from assistant.nlp.providers.openai import OpenAIProvider
 
 class GoogleProvider(OpenAIProvider):

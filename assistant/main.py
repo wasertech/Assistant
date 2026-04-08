@@ -421,12 +421,10 @@ def start_services(shell_kwargs, args, shell_type, pre_env=None):
 
     env["ASSISTANT_PATH"] = env.get("HOME") + "/.assistant"
     env["SETTINGS_PATH"] = env.get("ASSISTANT_PATH")[0] + "/settings.tml"
-    env["I18N"], env["L10N"] = (
-        x
-        for x in env.get("LANG", os.environ.get("LANG", "en_EN.UTF-8"))
-        .split(".")[0]
-        .split("_")
-    )
+    _lang = env.get("LANG", os.environ.get("LANG", "en_EN.UTF-8")).split(".")[0]
+    _lang_parts = _lang.split("_")
+    env["I18N"] = _lang_parts[0]
+    env["L10N"] = _lang_parts[1] if len(_lang_parts) > 1 else _lang_parts[0]
     env["RAISE_SUBPROC_ERROR"] = False
     env["XONSH_APPEND_NEWLINE"] = False
     env["XONSH_SHOW_COMPLETIONS"] = True
@@ -467,13 +465,11 @@ def premain(argv=None):
     cfg = get_config()
     events.on_timingprobe.fire(name="post_config_load")
     config_path = getattr(args, "config", None)
-    if config_path or not cfg.exists():
+    if config_path:
+        cfg = get_config(force_reload=True, path=config_path)
+
+    if not cfg.exists():
         if not get_setup_wizard()(config_path):
-            if not cfg.exists():
-                print("Setup cancelled or failed. Exiting.")
-                sys.exit(1)
-        print("No configuration found. Running setup wizard...")
-        if not get_setup_wizard()():
             print("Setup cancelled or failed. Exiting.")
             sys.exit(1)
 

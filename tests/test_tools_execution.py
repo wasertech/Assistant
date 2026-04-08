@@ -387,3 +387,64 @@ class TestIsSimpleShellCommand:
         """Shell commands with VAR=val syntax should be allowed."""
         assert _is_simple_shell_command("GIT_PAGER=cat git diff") is True
         assert _is_simple_shell_command("LANG=C sort file") is True
+
+
+class TestRefinedCommandDetection:
+    """Tests for refined _is_complex_bash and _is_simple_shell_command logic."""
+
+    def test_multiline_xonsh_python_scenarios(self):
+        # Case from user: nested xonsh capture and python logic
+        code = """summary = $(git diff --stat).strip()
+detailed_changes = $(git diff).strip()
+commit_message = f"Summary: {summary}"
+if len(detailed_changes) > 500:
+    commit_message += "..."
+"""
+        assert _is_complex_bash(code) is False
+
+    def test_xonsh_features_in_multiline(self):
+        # Using @() and $() in multiline
+        code = """
+filename = "test.txt"
+if $(test -f @(filename)):
+    print("Found")
+"""
+        assert _is_complex_bash(code) is False
+
+    def test_bash_edge_cases(self):
+        # Bash script with comments
+        code = """
+# This is a bash script
+if [ -z "$VAR" ]; then
+    export VAR=1
+fi
+"""
+        assert _is_complex_bash(code) is True
+
+    def test_bash_on_one_line_complex(self):
+        # Semicolon separated bash
+        assert _is_complex_bash("if true; then echo hi; fi") is True
+        assert _is_complex_bash("for i in 1 2; do echo $i; done") is True
+
+    def test_python_one_line_not_complex(self):
+        # Python-like if on one line (though normally multi-line)
+        assert _is_complex_bash("if True: print('hi')") is False
+
+    def test_complex_bash_with_heredoc(self):
+        code = """
+cat <<EOF > file.txt
+hello
+world
+EOF
+"""
+        assert _is_complex_bash(code) is True
+
+    def test_simple_shell_command_variations_refined(self):
+        # Ensure these are still recognized as simple
+        assert _is_simple_shell_command("GIT_PAGER=cat git diff") is True
+        assert _is_simple_shell_command("env VAR=val cmd") is True
+
+        # Ensure these are NOT simple (Python/Xonsh)
+        assert _is_simple_shell_command("x = 1") is False
+        assert _is_simple_shell_command("print(1)") is False
+        assert _is_simple_shell_command("if True: pass") is False

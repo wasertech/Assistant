@@ -5,12 +5,15 @@ import os
 import random
 import builtins
 import sys
+import time
+import inspect
+import types
 from typing import List, Dict, Any, Callable
 
-from assistant.config import get_config
+from assistant.config import get_config, DEFAULT_CONFIG_PATH
 from assistant.memory import memory
 from assistant.tools import TOOL_REGISTRY
-from assistant.utils import count_messages_tokens
+from assistant.utils import count_messages_tokens, count_message_tokens
 from assistant import ASSISTANT_PATH
 from assistant.nlp.providers import get_provider
 
@@ -41,11 +44,9 @@ class Agent:
         provider_cfg = cfg.get_provider_config(provider_id)
 
         # Initialize Client via provider
-        base_url = provider_cfg.get("endpoint", "http://localhost:11434/v1")
-        api_key = provider_cfg.get("credential", "ollama")
+        self.base_url = provider_cfg.get("endpoint", "http://localhost:11434/v1")
+        self.api_key = provider_cfg.get("credential", "ollama")
         self.provider = get_provider(provider_id)
-        self._base_url = base_url
-        self._api_key = api_key
         self._client = None
 
         # Gather Tools
@@ -80,14 +81,12 @@ class Agent:
     @property
     def client(self):
         if self._client is None:
-            self._client = self.provider.create_client(self._base_url, self._api_key)
+            self._client = self.provider.create_client(self.base_url, self.api_key)
         return self._client
 
 
 class Orchestrator:
     def __init__(self, on_event: Callable[[dict], None] = None):
-        import builtins
-
         if not (
             hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
         ):
@@ -95,153 +94,157 @@ class Orchestrator:
 
             setup()
 
-        self.cfg = get_config()
         self.on_event = on_event
         self._last_hist_idx = 0
+        self._source_cache = {}  # Cache for function source code {func_id: source}
+        self._cfg = None
+        self._cfg_mtime = 0
+        self.agents = {}
 
-        # Private data gathering: generate session ID
+        self._ensure_config()
+
+        # Session setup
         self._session_id = None
         self._conversation_file = None
-        if self.cfg.private_data_gathering_enabled:
-            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            random_suffix = "".join(
-                random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
-            )
-            self._session_id = f"conv_{timestamp}_{random_suffix}"
-            data_dir = os.path.join(ASSISTANT_PATH, "data", "conversations")
-            os.makedirs(data_dir, exist_ok=True)
-            self._conversation_file = os.path.join(
-                data_dir, f"{self._session_id}.jsonl"
-            )
+        if self._cfg.private_data_gathering_enabled:
+            self._init_session_logging()
 
-        # Load all agents dynamically
-        self.agents = {}
-        agents_dict = self.cfg.raw.get("agent", {})
-        for a_id in agents_dict:
-            self.agents[a_id] = Agent(a_id, self.cfg)
-
-        # Ensure we have an orchestrator
-        if "orchestrator" not in self.agents:
-            print(
-                "Warning: No 'orchestrator' agent found in config. Relying on fallback."
+    def _ensure_config(self, force=False):
+        """Reload config and agents only if config file changed."""
+        try:
+            mtime = (
+                os.path.getmtime(DEFAULT_CONFIG_PATH)
+                if os.path.exists(DEFAULT_CONFIG_PATH)
+                else 0
             )
+        except OSError:
+            mtime = 0
+
+        if force or self._cfg is None or mtime > self._cfg_mtime:
+            self._cfg = get_config(force_reload=True)
+            self._cfg_mtime = mtime
+            # Reload agents but KEEP clients if parameters are identical
+            new_agents = {}
+            agents_dict = self._cfg.raw.get("agent", {})
+            for a_id in agents_dict:
+                new_agent = Agent(a_id, self._cfg)
+                # If we had this agent before and it's compatible, keep the client
+                if a_id in self.agents:
+                    old = self.agents[a_id]
+                    if (
+                        old.model_name == new_agent.model_name
+                        and old.base_url == new_agent.base_url
+                    ):
+                        new_agent._client = old._client
+                new_agents[a_id] = new_agent
+            self.agents = new_agents
+
+    def _init_session_logging(self):
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        random_suffix = "".join(
+            random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
+        )
+        self._session_id = f"conv_{timestamp}_{random_suffix}"
+        data_dir = os.path.join(ASSISTANT_PATH, "data", "conversations")
+        os.makedirs(data_dir, exist_ok=True)
+        self._conversation_file = os.path.join(data_dir, f"{self._session_id}.jsonl")
+
+    def reset_session(self, context_messages=None):
+        """Create a new session and optionally compact the context."""
+        if context_messages is None:
+            context_messages = []
+        if self._cfg.private_data_gathering_enabled:
+            self._init_session_logging()
+        return {"session_id": self._session_id, "compacted": False}
 
     def _emit(self, event: dict):
         if self.on_event:
             self.on_event(event)
 
-    def reset_session(self, context_messages: List[Dict[str, Any]] = None) -> dict:
-        """Create a new session and optionally compact the context."""
-        if context_messages is None:
-            context_messages = []
-
-        result = {"session_id": None, "compacted": False}
-
-        if self.cfg.private_data_gathering_enabled:
-            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            random_suffix = "".join(
-                random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
-            )
-            self._session_id = f"conv_{timestamp}_{random_suffix}"
-            result["session_id"] = self._session_id
-
-        if context_messages:
-            cfg = get_config()
-            threshold = cfg.compaction_threshold
-            window_first = cfg.sliding_window_first
-            window_last = cfg.sliding_window_last
-            context_limit = 32000 * threshold
-
-            if count_messages_tokens(context_messages) > context_limit:
-                self._emit(
-                    {"type": "status", "text": "Compacting conversation context..."}
-                )
-                compact_info = self._compact_context(
-                    context_messages,
-                    context_limit,
-                    window_first,
-                    window_last,
-                )
-                result["compacted"] = True
-                result["compact_info"] = compact_info
-
-        return result
-
-    def _compact_context(
-        self,
-        context_messages: List[Dict[str, Any]],
-        context_limit: int,
-        window_first: int,
-        window_last: int,
-    ) -> dict:
-        """
-        Compact context using sliding window strategy.
-
-        Keeps first N messages (system/memory), last N messages (recent),
-        and summarizes middle messages.
-        """
-        total_messages = len(context_messages)
-        if total_messages <= window_first + window_last:
-            return {
-                "dropped": 0,
-                "message": "Not enough messages to compact",
-            }
-
-        first_part = context_messages[:window_first]
-        middle_part = (
-            context_messages[window_first:-window_last]
-            if window_last > 0
-            else context_messages[window_first:]
-        )
-        last_part = context_messages[-window_last:] if window_last > 0 else []
-
-        middle_content = ""
-        dropped_count = len(middle_part)
-
-        for msg in middle_part:
-            role = msg.get("role", "unknown")
-            content = msg.get("content", "")
-            if content:
-                middle_content += f"[{role}]: {content[:200]}... "
-
-        summarize_msg = (
-            f"[Compacted {dropped_count} previous message(s). "
-            f"Topics covered: {middle_content[:300] if middle_content else 'general conversation'}]"
-        )
-
-        if last_part:
-            new_context = (
-                first_part + [{"role": "system", "content": summarize_msg}] + last_part
-            )
-        else:
-            new_context = first_part + [{"role": "system", "content": summarize_msg}]
-
-        context_messages.clear()
-        context_messages.extend(new_context)
-
-        compact_info = {
-            "dropped": dropped_count,
-            "message": summarize_msg,
-            "first_kept": window_first,
-            "last_kept": window_last,
-        }
-
-        self._emit(
-            {
-                "type": "status",
-                "text": f"Compacted {dropped_count} messages (kept first {window_first}, last {window_last})",
-            }
-        )
-
-        return compact_info
-
     def _extract_think_and_content(self, content: str) -> tuple:
         if not content:
             return ("", "")
-        think_match = re.search(r"<think>(.*?)</think>", content, flags=re.DOTALL)
-        think_text = think_match.group(1).strip() if think_match else ""
-        visible = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+        think_match = re.search(r"<think>(.*?)", content, flags=re.DOTALL)
+        if think_match is None:
+            return (content.strip(), "")
+        think_text = think_match.group(1).strip() if think_match.group(1) else ""
+        visible = re.sub(r"<think>.*?", "", content, flags=re.DOTALL).strip()
         return (visible, think_text)
+
+    def _get_env_summary(self) -> str:
+        """Efficiently collect environment info with caching and KV-cache optimization."""
+        cwd = os.getcwd()
+        hist_len = 0
+        try:
+            if hasattr(builtins, "__xonsh__") and hasattr(
+                builtins.__xonsh__, "history"
+            ):
+                hist_len = len(builtins.__xonsh__.history)
+        except:
+            pass
+
+        now = time.time()
+        # Format the dynamic part here so it's fresh even on cache hit
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        dynamic_info = f"--- Runtime ---\n$DATE={now_str}\n$CWD={cwd}"
+
+        # Cache check: use a 5-second TTL instead of expensive history checks
+        if (
+            hasattr(self, "_cached_env_summary")
+            and getattr(self, "_cached_env_cwd", "") == cwd
+            and now - getattr(self, "_cached_env_time", 0) < 5
+        ):
+            return self._cached_env_summary, dynamic_info
+
+        # Static part starts first to allow KV-caching
+        summary_blocks = []
+
+        # User functions/variables (HYPER-MINIMAL)
+        var_texts = []
+        try:
+            if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "ctx"):
+                ctx = builtins.__xonsh__.ctx
+                _safe_types = (int, float, str, bool)
+
+                keys = sorted(
+                    [k for k in ctx.keys() if not k.startswith("_") and not k.isupper()]
+                )
+                for k in keys:
+                    try:
+                        v = ctx[k]
+                        if isinstance(v, types.FunctionType):
+                            mod = getattr(v, "__module__", "")
+                            if mod in ("__main__", "<run_path>"):
+                                v_id = id(v)
+                                if v_id in self._source_cache:
+                                    var_texts.append(self._source_cache[v_id])
+                                else:
+                                    src = inspect.getsource(v)
+                                    self._source_cache[v_id] = src[:500]
+                                    var_texts.append(self._source_cache[v_id])
+                        elif isinstance(v, _safe_types):
+                            if k in ("XSH", "builtins", "ctx") or k in self._cfg.tuis:
+                                continue
+                            var_texts.append(f"${k}={repr(v)[:100]}")
+                    except:
+                        pass
+                    if len(var_texts) >= 10:
+                        break  # STRICT LIMIT OF 10 ITEMS
+        except:
+            pass
+
+        if var_texts:
+            summary_blocks.append("--- User Context ---\n" + "\n".join(var_texts))
+
+        final_summary = "\n\n".join(summary_blocks)
+        if len(final_summary) > 2000:
+            final_summary = final_summary[:1997] + "..."
+
+        self._cached_env_summary = final_summary
+        self._cached_env_cwd = cwd
+        self._cached_env_time = now
+
+        return final_summary, dynamic_info
 
     def chat(
         self,
@@ -250,269 +253,125 @@ class Orchestrator:
         context_messages: List[Dict[str, Any]] = None,
         on_event: Callable[[dict], None] = None,
     ) -> List[Dict[str, Any]]:
-        self.cfg = get_config(force_reload=True)
-        # Reload agents to pick up new config (model changes, etc.)
-        self.agents = {}
-        agents_dict = self.cfg.raw.get("agent", {})
-        for a_id in agents_dict:
-            self.agents[a_id] = Agent(a_id, self.cfg)
-
+        # sys.stderr.write(f"[DEBUG] chat() started\n")
+        _t_start = time.time()
+        self._ensure_config()
         if on_event:
             self.on_event = on_event
-
         if context_messages is None:
             context_messages = []
 
         self._emit({"type": "status", "text": "Analyzing..."})
 
-        # Prepend memory text only if enabled
+        # Memory Search (if enabled)
         memory_str = ""
-        if self.cfg.memory_enabled:
+        if self._cfg.memory_enabled:
             try:
                 mem = memory.search(query=user_input, user_id=user_id, limit=3)
                 results = mem.get("results", [])
                 memory_str = "\n".join(f"- {e['memory']}" for e in results)
+                if memory_str:
+                    memory_str = f"\nRecent Memories:\n{memory_str}"
             except:
                 pass
 
-        context_messages.append({"role": "user", "content": user_input})
+        _u_t0 = time.time()
+        user_msg = {"role": "user", "content": user_input}
+        user_msg["_tokens"] = count_message_tokens(user_msg)
+        context_messages.append(user_msg)
+        # sys.stderr.write(f"[DEBUG] User msg added & tokens counted in {time.time() - _u_t0:.4f}s\n")
 
-        # Start with the orchestrator
         active_agent_id = "orchestrator"
-
         total_turns = 0
-        max_turns = self.cfg.max_turns
+        max_turns = self._cfg.max_turns
 
         while total_turns < max_turns:
-            if active_agent_id not in self.agents:
-                context_messages.append(
-                    {
-                        "role": "assistant",
-                        "content": f"Error: Agent '{active_agent_id}' not found.",
-                    }
-                )
+            agent = self.agents.get(active_agent_id)
+            if not agent:
+                error_msg = {
+                    "role": "assistant",
+                    "content": f"Error: Agent '{active_agent_id}' not found.",
+                }
+                context_messages.append(error_msg)
                 break
 
-            agent = self.agents[active_agent_id]
             self._emit({"type": "status", "text": f"[{agent.name}] Thinking..."})
 
-            sys_prompt = agent.instructions
-
-            # --- Inject Context (Date/Time, Working Directory, Xonsh Variables) ---
-            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            cwd_str = os.getcwd()
-            lang_str = os.environ.get("LANG", "en_US.UTF-8")
-
-            var_texts = []
-            try:
-                if hasattr(builtins, "__xonsh__") and hasattr(
-                    builtins.__xonsh__, "ctx"
-                ):
-                    ctx = builtins.__xonsh__.ctx
-                    import types as _types
-                    import inspect as _inspect
-
-                    # Only collect simple scalar user variables — avoid touching
-                    # complex xonsh internal objects that may have circular refs.
-                    _safe_types = (
-                        int,
-                        float,
-                        str,
-                        bool,
-                        list,
-                        tuple,
-                        dict,
-                        set,
-                        type(None),
-                    )
-                    for k in list(ctx.keys()):
-                        if k.startswith("_") or k.isupper() or k in ("In", "Out"):
-                            continue
-                        try:
-                            v = ctx[k]
-                            # Capture user-defined functions
-                            if isinstance(v, _types.FunctionType):
-                                try:
-                                    sig = str(_inspect.signature(v))
-                                    try:
-                                        src = _inspect.getsource(v).strip()
-                                        if len(src) <= 200:
-                                            var_texts.append(src)
-                                        else:
-                                            var_texts.append(f"def {k}{sig}: ...")
-                                    except (OSError, TypeError):
-                                        var_texts.append(f"def {k}{sig}: ...")
-                                except (ValueError, TypeError):
-                                    var_texts.append(f"{k} = <function>")
-                                continue
-                            if not isinstance(v, _safe_types):
-                                continue
-                            val_str = repr(v)
-                            if len(val_str) > 100:
-                                val_str = val_str[:97] + "..."
-                            var_texts.append(f"{k} = {val_str}")
-                        except BaseException:
-                            continue
-            except BaseException:
-                pass
-
-            # --- Inject recent shell history (commands typed between agent interactions) ---
-            shell_history_lines = []
-            try:
-                if hasattr(builtins, "__xonsh__") and hasattr(
-                    builtins.__xonsh__, "history"
-                ):
-                    hist = builtins.__xonsh__.history
-                    buf = getattr(hist, "buffer", None) or []
-                    start = getattr(self, "_last_hist_idx", 0)
-                    for item in buf[start:]:
-                        try:
-                            inp = (
-                                item.get("inp", "")
-                                if isinstance(item, dict)
-                                else str(getattr(item, "inp", ""))
-                            ).strip()
-                            out = (
-                                item.get("out", "")
-                                if isinstance(item, dict)
-                                else str(getattr(item, "out", "") or "")
-                            ).strip()
-                            if inp:
-                                entry = f">>> {inp}"
-                                if out:
-                                    entry += f"\n{out}"
-                                shell_history_lines.append(entry)
-                        except BaseException:
-                            continue
-                    self._last_hist_idx = len(buf)
-            except BaseException:
-                pass
-
-            sys_prompt += f"\n\n--- Current Environment ---\n$DATE={now_str}\n$CWD={cwd_str}\n$LANG={lang_str}\n"
-            if var_texts:
-                sys_prompt += "\nUser-Defined Variables & Functions:\n" + "\n".join(
-                    var_texts
-                )
-            if shell_history_lines:
-                sys_prompt += (
-                    "\nRecent Shell Activity (by user, between interactions):\n"
-                    + "\n".join(shell_history_lines[-20:])
-                )
-
+            # Recalculate env_summary based on current state (cache-aware)
+            env_summary, dynamic_env = self._get_env_summary()
             if memory_str:
-                sys_prompt += f"\n\nRecent Memories:\n{memory_str}"
+                env_summary += memory_str
 
-            # Filter existing system prompts and prepend the active one
-            run_messages = [{"role": "system", "content": sys_prompt}]
+            # Prepare messages
+            sys_prompt = agent.instructions + "\n\n" + env_summary
+            sys_msg = {"role": "system", "content": sys_prompt}
+
+            # Optimization: Cache system prompt tokens if env_summary is cached
+            if (
+                hasattr(self, "_cached_sys_tokens")
+                and getattr(self, "_cached_sys_agent", "") == active_agent_id
+                and getattr(self, "_cached_env_hist_last", -2)
+                == getattr(self, "_cached_env_hist", -1)
+            ):
+                sys_msg["_tokens"] = self._cached_sys_tokens
+            else:
+                sys_msg["_tokens"] = count_message_tokens(sys_msg)
+                self._cached_sys_tokens = sys_msg["_tokens"]
+                self._cached_sys_agent = active_agent_id
+                self._cached_env_hist_last = getattr(self, "_cached_env_hist", -1)
+
+            run_messages = [sys_msg]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
-            # --- CONTEXT COMPACTION (SLIDING WINDOW) ---
-            threshold = self.cfg.compaction_threshold
-            window_first = self.cfg.sliding_window_first
-            window_last = self.cfg.sliding_window_last
+            # Inject dynamic info (Date/CWD) at the end to preserve perfect KV-cache for history
+            # We append it to the text of the last message to avoid strict role-sequence errors in some models
+            if run_messages:
+                last_msg = run_messages[-1].copy()
+                last_msg["content"] = str(last_msg["content"]) + "\n\n" + dynamic_env
+                run_messages[-1] = last_msg
+            else:
+                run_messages.append({"role": "system", "content": dynamic_env})
 
-            current_tokens = count_messages_tokens(run_messages)
-            context_limit = agent.context_length * threshold
+            # Sync tokens and compact if needed
+            _ctx_t0 = time.time()
+            self._manage_context(run_messages, context_messages, agent)
+            # sys.stderr.write(f"[DEBUG] Context management took {time.time() - _ctx_t0:.4f}s\n")
 
-            if current_tokens > context_limit:
-                self._emit(
-                    {"type": "status", "text": "Compacting conversation context..."}
-                )
+            # Clean messages for API: remove internal _tokens field that some providers reject
+            api_messages = []
+            for msg in run_messages:
+                clean_msg = {k: v for k, v in msg.items() if k != "_tokens"}
+                api_messages.append(clean_msg)
 
-                compact_info = self._compact_context(
-                    context_messages,
-                    context_limit,
-                    window_first,
-                    window_last,
-                )
-
-                run_messages = [{"role": "system", "content": sys_prompt}]
-                run_messages.extend(
-                    [m for m in context_messages if m["role"] != "system"]
-                )
-            # --------------------------
-
-            # Call API
+            # Call API with streaming
             try:
                 kwargs = agent.provider.build_chat_kwargs(
                     model=agent.model_name,
-                    messages=run_messages,
-                    temperature=self.cfg.temperature,
+                    messages=api_messages,
+                    temperature=self._cfg.temperature,
                     think=agent.think,
                     tools=agent.tools if agent.tools else None,
                 )
-                response = agent.client.chat.completions.create(**kwargs)
-
-                # Private data gathering: log request and response
-                if self._conversation_file:
-                    log_entry = {
-                        "request_args": {
-                            "model": kwargs.get("model"),
-                            "messages": run_messages,
-                            "temperature": kwargs.get("temperature"),
-                            "tools": kwargs.get("tools"),
-                        },
-                        "response": {
-                            "id": response.id,
-                            "choices": [
-                                {
-                                    "message": {
-                                        "role": c.message.role,
-                                        "content": c.message.content,
-                                    },
-                                    "finish_reason": c.finish_reason,
-                                }
-                                for c in response.choices
-                            ],
-                            "usage": {
-                                "prompt_tokens": (
-                                    response.usage.prompt_tokens
-                                    if response.usage
-                                    else None
-                                ),
-                                "completion_tokens": (
-                                    response.usage.completion_tokens
-                                    if response.usage
-                                    else None
-                                ),
-                                "total_tokens": (
-                                    response.usage.total_tokens
-                                    if response.usage
-                                    else None
-                                ),
-                            },
-                            "model": response.model,
-                            "created": response.created,
-                        },
-                    }
-                    with open(self._conversation_file, "a") as f:
-                        f.write(json.dumps(log_entry) + "\n")
+                # sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
+                _api_t0 = time.time()
+                visible, think_text, tool_calls, was_streamed = self._stream_response(
+                    agent, kwargs, run_messages
+                )
+                # sys.stderr.write(f"[DEBUG] API Response completed in {time.time() - _api_t0:.4f}s\n")
             except Exception as e:
-                # context_messages.append(
-                #     {"role": "assistant", "content": f"API Error ({agent.name}): {e}"}
-                # )
+                # sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
                 raise e
-                break
 
-            # Update token count if available
-            usage = getattr(response, "usage", None)
-            if usage:
-                self._last_token_count = getattr(usage, "total_tokens", 0)
+            # (thinking event removed to prevent duplicate UI rendering,
+            # shell handles finalizing the block via thinking_stream)
 
-            msg = response.choices[0].message
-            content_raw = msg.content or ""
-            visible, think_text = self._extract_think_and_content(content_raw)
-
-            provider_thinking = agent.provider.extract_thinking(response)
-            if provider_thinking and not think_text:
-                think_text = provider_thinking
-
-            if think_text:
-                self._emit({"type": "thinking", "text": think_text})
+            if was_streamed:
+                self._emit({"type": "response_done"})
 
             assistant_msg = {"role": "assistant", "content": visible}
+            assistant_msg["_tokens"] = count_message_tokens(assistant_msg)
 
-            if msg.tool_calls:
+            if tool_calls:
                 assistant_msg["tool_calls"] = [
                     {
                         "id": t.id,
@@ -522,142 +381,30 @@ class Orchestrator:
                             "arguments": t.function.arguments,
                         },
                     }
-                    for t in msg.tool_calls
+                    for t in tool_calls
                 ]
                 context_messages.append(assistant_msg)
 
-                handoff_target = None
-                for t in msg.tool_calls:
-                    fn_name = t.function.name
-
-                    # Process Handoffs
-                    if fn_name.startswith("transfer_to_"):
-                        target = fn_name.replace("transfer_to_", "")
-                        self._emit(
-                            {
-                                "type": "status",
-                                "text": f"Handing off to {target}...",
-                            }
-                        )
-                        # Save state to return the sub-agent's response as the tool output later
-                        self._active_handoff_call_id = t.id
-                        self._handoff_context_len = len(context_messages)
-                        handoff_target = target
-                        continue
-
-                    # Standard Tools
-                    if fn_name in TOOL_REGISTRY:
-                        args = {}
-                        try:
-                            args = json.loads(t.function.arguments)
-                        except:
-                            pass
-
-                        # Build display command based on tool type
-                        if fn_name == "xonsh":
-                            cmd_display = args.get("code", "")
-                        elif fn_name == "web_search":
-                            query = args.get("query", "")
-                            num = args.get("num_results", 5)
-                            cmd_display = f'web_search("{query}"{f", num_results={num}" if num != 5 else ""})'
-                        elif fn_name == "memory_search":
-                            cmd_display = f'memory_search("{args.get("query", "")}")'
-                        elif fn_name == "memory_add":
-                            text = args.get("text", "")[:50]
-                            cmd_display = (
-                                f'memory_add("{text}...")'
-                                if len(args.get("text", "")) > 50
-                                else f'memory_add("{text}")'
-                            )
-                        else:
-                            cmd_display = fn_name
-
-                        self._emit(
-                            {
-                                "type": "tool_command",
-                                "tool": fn_name,
-                                "command": cmd_display,
-                                "args": args,
-                            }
-                        )
-
-                        res = TOOL_REGISTRY[fn_name]["fn"](args)
-                        # print(
-                        #     f"[DEBUG agent] Executed {fn_name} tool, result: {repr(res)[:80]}",
-                        #     file=sys.stderr,
-                        # )
-                        self._emit(
-                            {
-                                "type": "tool_output",
-                                "command": cmd_display,
-                                "output": res["content"],
-                                "is_error": res["is_error"],
-                            }
-                        )
-
-                        context_messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": t.id,
-                                "name": fn_name,
-                                "content": res["content"],
-                            }
-                        )
-                    else:
-                        context_messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": t.id,
-                                "name": fn_name,
-                                "content": f"Error: Tool {fn_name} not found.",
-                            }
-                        )
-
+                handoff_target = self._process_tool_calls(tool_calls, context_messages)
                 if handoff_target:
                     active_agent_id = handoff_target
                     total_turns += 1
-                    continue  # Start inner loop with new agent
-
-                # Tool calls processed, continue to get agent's response
+                    continue
                 total_turns += 1
-                continue  # Loop back to get agent's response to tool outputs
+                continue
 
-            # No tool calls - agent has generated a response
+            # No tool calls - agent finished
             if active_agent_id != "orchestrator":
-                # Sub-agent finished: inject its response as the tool output
-                # for the orchestrator's transfer_to_* tool call.
-                sub_agent_name = agent.name
-                sub_response = visible
-                self._emit(
-                    {
-                        "type": "status",
-                        "text": f"[{sub_agent_name}] Done, returning to orchestrator...",
-                    }
+                self._handle_handoff_return(
+                    agent.name, visible, context_messages, active_agent_id
                 )
-
-                # Revert context up to the orchestrator's handoff call
-                if hasattr(self, "_handoff_context_len"):
-                    context_messages = context_messages[: self._handoff_context_len]
-
-                tool_call_id = getattr(self, "_active_handoff_call_id", "unknown")
-
-                context_messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call_id,
-                        "name": f"transfer_to_{active_agent_id}",
-                        "content": f"[Sub-agent '{sub_agent_name}' response]:\n{sub_response}",
-                    }
-                )
-
                 active_agent_id = "orchestrator"
                 total_turns += 1
                 continue
 
             self._emit({"type": "status", "text": "Generating response..."})
             context_messages.append(assistant_msg)
-
-            if self.cfg.memory_enabled:
+            if self._cfg.memory_enabled:
                 try:
                     memory.add(context_messages, user_id=user_id)
                 except:
@@ -669,6 +416,355 @@ class Orchestrator:
             )
 
         return context_messages
+
+    def _stream_response(self, agent, kwargs, run_messages):
+        kwargs["stream"] = True
+        response_stream = agent.client.chat.completions.create(**kwargs)
+
+        visible = ""
+        think_text = ""
+        tool_calls = []
+        is_streamed = True
+
+        in_think_tag = False
+        full_content = ""
+
+        class MockFunction:
+            def __init__(self):
+                self.name = ""
+                self.arguments = ""
+
+        class MockToolCall:
+            def __init__(self):
+                self.id = ""
+                self.type = "function"
+                self.function = MockFunction()
+
+        for chunk in response_stream:
+            if not chunk.choices:
+                continue
+
+            delta = chunk.choices[0].delta
+
+            # 1. Native reasoning_content
+            reasoning = getattr(delta, "reasoning_content", None)
+            if (
+                reasoning is None
+                and hasattr(delta, "model_extra")
+                and delta.model_extra
+            ):
+                reasoning = delta.model_extra.get(
+                    "reasoning_content"
+                ) or delta.model_extra.get("reasoning")
+
+            if reasoning:
+                think_text += reasoning
+                self._emit({"type": "thinking_stream", "text": reasoning})
+                continue
+
+            # 2. Content (with potential <think> tags)
+            content = getattr(delta, "content", None)
+            if content:
+                full_content += content
+
+                # Streaming parser: switch modes based on tags
+                temp_content = content
+                while temp_content:
+                    if not in_think_tag:
+                        if "<think>" in temp_content:
+                            parts = temp_content.split("<think>", 1)
+                            if len(parts) == 2:
+                                before, after = parts
+                                if before:
+                                    visible += before
+                                    self._emit(
+                                        {"type": "response_stream", "text": before}
+                                    )
+                                in_think_tag = True
+                                temp_content = after
+                            else:
+                                # No split happened, treat as visible
+                                visible += temp_content
+                                self._emit(
+                                    {"type": "response_stream", "text": temp_content}
+                                )
+                                temp_content = ""
+                        else:
+                            visible += temp_content
+                            self._emit(
+                                {"type": "response_stream", "text": temp_content}
+                            )
+                            temp_content = ""
+                    else:
+                        if "" in temp_content:
+                            parts = temp_content.split("", 1)
+                            if len(parts) == 2:
+                                before, after = parts
+                                if before:
+                                    think_text += before
+                                    self._emit(
+                                        {"type": "thinking_stream", "text": before}
+                                    )
+                                in_think_tag = False
+                                temp_content = after
+                            else:
+                                # No split happened, treat as thinking
+                                think_text += temp_content
+                                self._emit(
+                                    {"type": "thinking_stream", "text": temp_content}
+                                )
+                                temp_content = ""
+                        else:
+                            think_text += temp_content
+                            self._emit(
+                                {"type": "thinking_stream", "text": temp_content}
+                            )
+                            temp_content = ""
+
+            # 3. Tool calls
+            if delta.tool_calls:
+                for tc_delta in delta.tool_calls:
+                    idx = int(getattr(tc_delta, "index", 0) or 0)
+                    while len(tool_calls) <= idx:
+                        tool_calls.append(MockToolCall())
+
+                    if getattr(tc_delta, "id", None):
+                        tool_calls[idx].id = tc_delta.id
+                    if getattr(tc_delta, "function", None):
+                        if getattr(tc_delta.function, "name", None):
+                            tool_calls[idx].function.name += tc_delta.function.name
+                        if getattr(tc_delta.function, "arguments", None):
+                            tool_calls[
+                                idx
+                            ].function.arguments += tc_delta.function.arguments
+
+        # Final pass to ensure clean split if tags were half-generated or weirdly chunked
+        # Safety Fallback: If we finished and have no visible content but had full_content, try to re-parse.
+        # If still nothing, treat the whole thing as visible.
+        if not visible and full_content and not tool_calls:
+            rescued_visible, rescued_think = self._extract_think_and_content(
+                full_content
+            )
+            if not rescued_visible:  # Still nothing? The whole thing is the response.
+                rescued_visible = full_content
+            visible = rescued_visible
+            think_text = rescued_think or think_text
+            # Emit the rescued content so the UI actually displays it!
+            if visible:
+                self._emit({"type": "response_stream", "text": visible})
+        elif not think_text and "<think>" in full_content:
+            visible, think_text = self._extract_think_and_content(full_content)
+            if visible and not tool_calls:
+                # If we had to re-extract and found new visible content, emit it?
+                # (Usually visible was already streamed if not in tags, but just in case)
+                pass
+
+        return visible, think_text, tool_calls, is_streamed
+
+    def _manage_context(self, run_messages, context_messages, agent):
+        # Defensive: ensure config values are valid
+        threshold = float(self._cfg.compaction_threshold or 0.8)
+        # Safety: Hard-cap context for local models at 32k to avoid CPU swapping
+        effective_limit = min(agent.context_length or 32000, 32000)
+        context_limit = effective_limit * threshold
+
+        current_tokens = count_messages_tokens(run_messages)
+        if current_tokens > context_limit:
+            self._emit({"type": "status", "text": "Compacting conversation context..."})
+            # Defensive: ensure window params are valid integers
+            window_first = int(self._cfg.sliding_window_first or 2)
+            window_last = int(self._cfg.sliding_window_last or 8)
+            self._compact_context(
+                context_messages,
+                context_limit,
+                window_first,
+                window_last,
+            )
+            # Rebuild run_messages
+            orig_system = run_messages[0]
+            run_messages.clear()
+            run_messages.append(orig_system)
+            run_messages.extend([m for m in context_messages if m["role"] != "system"])
+
+    def _process_tool_calls(self, tool_calls, context_messages):
+        handoff_target = None
+        for t in tool_calls:
+            fn_name = t.function.name
+            if fn_name.startswith("transfer_to_"):
+                target = fn_name.replace("transfer_to_", "")
+                self._emit({"type": "status", "text": f"Handing off to {target}..."})
+                self._active_handoff_call_id = t.id
+                self._handoff_context_len = len(context_messages)
+                handoff_target = target
+                continue
+
+            if fn_name in TOOL_REGISTRY:
+                args = {}
+                try:
+                    args = json.loads(t.function.arguments)
+                except:
+                    pass
+
+                cmd_display = self._get_tool_display_name(fn_name, args)
+                self._emit(
+                    {
+                        "type": "tool_command",
+                        "tool": fn_name,
+                        "command": cmd_display,
+                        "args": args,
+                    }
+                )
+                res = TOOL_REGISTRY[fn_name]["fn"](args)
+                self._emit(
+                    {
+                        "type": "tool_output",
+                        "command": cmd_display,
+                        "output": res["content"],
+                        "is_error": res["is_error"],
+                    }
+                )
+
+                tool_msg = {
+                    "role": "tool",
+                    "tool_call_id": t.id,
+                    "name": fn_name,
+                    "content": res["content"],
+                }
+                # Optimization: populate cache immediately
+                tool_msg["_tokens"] = count_message_tokens(tool_msg)
+                context_messages.append(tool_msg)
+            else:
+                error_msg = {
+                    "role": "tool",
+                    "tool_call_id": t.id,
+                    "name": fn_name,
+                    "content": f"Error: Tool {fn_name} not found.",
+                }
+                error_msg["_tokens"] = count_message_tokens(error_msg)
+                context_messages.append(error_msg)
+        return handoff_target
+
+    def _get_tool_display_name(self, name, args):
+        if name == "xonsh":
+            return args.get("code", "")
+        if name == "web_search":
+            return f'web_search("{args.get("query", "")}")'
+        return name
+
+    def _handle_handoff_return(self, agent_name, response, context_messages, agent_id):
+        self._emit(
+            {
+                "type": "status",
+                "text": f"[{agent_name}] Done, returning to orchestrator...",
+            }
+        )
+        if hasattr(self, "_handoff_context_len"):
+            # Truncate inner tool turns to keep context clean
+            keep_len = getattr(self, "_handoff_context_len")
+            # But we must keep the initial handoff call
+            context_messages[:] = context_messages[:keep_len]
+
+        tool_call_id = getattr(self, "_active_handoff_call_id", "unknown")
+        context_messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": tool_call_id,
+                "name": f"transfer_to_{agent_id}",
+                "content": f"[Sub-agent '{agent_name}' response]:\n{response}",
+            }
+        )
+
+    def _log_interaction(self, kwargs, run_messages, response):
+        try:
+            log_entry = {
+                "request_args": {
+                    "model": kwargs.get("model"),
+                    "messages": run_messages,
+                    "temperature": kwargs.get("temperature"),
+                    "tools": kwargs.get("tools"),
+                },
+                "response": {
+                    "id": response.id,
+                    "choices": [
+                        {
+                            "message": {
+                                "role": c.message.role,
+                                "content": c.message.content,
+                            },
+                            "finish_reason": c.finish_reason,
+                        }
+                        for c in response.choices
+                    ],
+                    "usage": {
+                        "prompt_tokens": response.usage.prompt_tokens
+                        if response.usage
+                        else None,
+                        "completion_tokens": response.usage.completion_tokens
+                        if response.usage
+                        else None,
+                        "total_tokens": response.usage.total_tokens
+                        if response.usage
+                        else None,
+                    },
+                    "model": response.model,
+                    "created": response.created,
+                },
+            }
+            with open(self._conversation_file, "a") as f:
+                f.write(json.dumps(log_entry) + "\n")
+        except:
+            pass
+
+    def _compact_context(
+        self,
+        context_messages: List[Dict[str, Any]],
+        context_limit: int,
+        window_first: int,
+        window_last: int,
+    ) -> dict:
+        """Compact context using sliding window strategy."""
+        # Defensive: ensure window params are valid integers
+        try:
+            window_first = int(window_first) if window_first is not None else 0
+        except (TypeError, ValueError):
+            window_first = 0
+        try:
+            window_last = int(window_last) if window_last is not None else 0
+        except (TypeError, ValueError):
+            window_last = 0
+
+        total_messages = len(context_messages)
+        try:
+            window_sum = window_first + window_last
+        except TypeError:
+            window_sum = 10  # Default fallback
+        if total_messages <= window_sum:
+            return {"dropped": 0, "message": "Not enough messages to compact"}
+
+        first_part = context_messages[:window_first]
+        middle_part = (
+            context_messages[window_first:-window_last]
+            if window_last > 0
+            else context_messages[window_first:]
+        )
+        last_part = context_messages[-window_last:] if window_last > 0 else []
+
+        middle_content = ""
+        dropped_count = len(middle_part)
+        for msg in middle_part:
+            role = msg.get("role", "unknown")
+            content = msg.get("content", "")
+            if content:
+                middle_content += f"[{role}]: {content[:100]}... "
+
+        summarize_msg = f"[Compacted {dropped_count} previous message(s). Topics covered: {middle_content[:200] if middle_content else 'general conversation'}]"
+        new_context = (
+            first_part + [{"role": "system", "content": summarize_msg}] + last_part
+        )
+        context_messages.clear()
+        context_messages.extend(new_context)
+        self._emit({"type": "status", "text": f"Compacted {dropped_count} messages"})
+        return {"dropped": dropped_count}
 
 
 def query_agent(user_input: str, user_id: str) -> str:

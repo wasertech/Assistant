@@ -20,7 +20,14 @@ DEFAULT_MODELS_BY_PROVIDER = {
     "ollama": ["qwen3.5:latest"],
     "openrouter": ["openrouter/free"],
     "google": ["gemini-flash-lite-latest"],
-    "nvidia": ["moonshotai/kimi-k2-thinking", "deepseek-ai/deepseek-v3.1-terminus", "deepseek-ai/deepseek-v3.2", "mistralai/mistral-nemotron", "mistralai/devstral-2-123b-instruct-2512", "mistralai/mistral-large-3-675b-instruct-2512", "stepfun-ai/step-3.5-flash"],
+    "nvidia": [
+        "moonshotai/kimi-k2-thinking",
+        "deepseek-ai/deepseek-v3.2",
+        "mistralai/mistral-nemotron",
+        "mistralai/devstral-2-123b-instruct-2512",
+        "mistralai/mistral-large-3-675b-instruct-2512",
+        "stepfun-ai/step-3.5-flash",
+    ],
     "vllm": [],
     "openai": [],
     "custom": [],
@@ -122,7 +129,7 @@ def run_main_menu() -> bool:
             "⚙    Execution Settings",
             "🗘    Reload Config",
             "🗙    Exit Without Saving ([Ctrl] + [C])",
-            "🖫    Save & Exit"
+            "🖫    Save & Exit",
         ]
 
         choice = questionary.select(
@@ -203,7 +210,7 @@ def add_provider(cfg) -> None:
     if not provider_choice or provider_choice == "❮    Back ([Ctrl] + [C])":
         return
 
-    provider_type = provider_choice.replce("🗝    ", "").split(" ")[0].strip()
+    provider_type = provider_choice.replace("🗝    ", "").split(" ")[0].strip()
 
     default_url = "http://localhost:11434/v1"
     default_key = "ollama"
@@ -529,9 +536,7 @@ def _select_model_with_add_option(
                 f"     {m}" for m in model_ids if m != current_model
             ]
         else:
-            marked_models = [
-                f"     {m}" for m in model_ids if m != current_model
-            ]
+            marked_models = [f"     {m}" for m in model_ids if m != current_model]
 
         choices = ["❮    Back ([Ctrl] + [C])", "+    Add New Model"] + marked_models
 
@@ -755,65 +760,70 @@ def run_setup_wizard(config_path: Optional[str] = None) -> bool:
 
 
 def run_initial_setup() -> bool:
-    """Run the initial configuration wizard (original behavior)."""
+    """Run the initial configuration wizard."""
     console.print("\n[bold cyan]Assistant TOML Configuration Wizard[/bold cyan]")
     console.print("Let's configure your multi-agent architecture.\n")
 
     provider_choice = questionary.select(
-        "Choose your LLM Provider:",
+        "Choose your primary LLM Provider:",
         choices=[
-            "ollama (Local - Recommended)",
-            "vllm (Local)",
-            "openai (API)",
-            "openrouter (API)",
-            "nvidia (API)",
-            "google (API)",
+            "🗝    ollama (Local)",
+            "🗝    vllm (Local)",
+            "🗝    openai (API)",
+            "🗝    openrouter (API)",
+            "🗝    nvidia (API)",
+            "🗝    google (API)",
+            "🗝    custom (OpenAI-compatible)",
         ],
     ).ask()
 
     if not provider_choice:
         return False
 
-    provider_type = provider_choice.split(" ")[0]
+    provider_type = provider_choice.replace("🗝    ", "").split(" ")[0].strip()
 
     default_url = "http://localhost:11434/v1"
     default_key = "ollama"
-    default_model = "qwen3.5:latest"
 
     if provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
         default_key = os.environ.get("VLLM_API_KEY", "EMPTY")
-        default_model = "meta-llama/Llama-3-8b-instruct"
     elif provider_type == "openai":
         default_url = "https://api.openai.com/v1"
         default_key = os.environ.get("OPENAI_API_KEY", "")
-        default_model = "gpt-4o"
     elif provider_type == "openrouter":
         default_url = "https://openrouter.ai/api/v1"
         default_key = os.environ.get("OPENROUTER_API_KEY", "")
-        default_model = "anthropic/claude-3-haiku"
     elif provider_type == "nvidia":
         default_url = "https://integrate.api.nvidia.com/v1"
         default_key = os.environ.get(
             "NIM_API_KEY", os.environ.get("NVIDIA_API_KEY", "")
         )
-        default_model = "deepseek-ai/deepseek-r1"
     elif provider_type == "google":
         default_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
         default_key = os.environ.get(
             "GEMINI_API_KEY", os.environ.get("GOOGLE_API_KEY", "")
         )
-        default_model = "gemini-2.0-flash-thinking-exp"
+    elif provider_type == "custom":
+        default_url = "http://localhost:8000/v1"
+        default_key = ""
+        provider_type = questionary.text("🗝    Provider ID (unique identifier):").ask()
+        if not provider_type:
+            return False
 
-    base_url = questionary.text("Enter the API Base URL:", default=default_url).ask()
+    base_url = questionary.text("API Base URL:", default=default_url).ask()
+    if not base_url:
+        return False
 
     api_key = questionary.password(
-        "Enter API Key (leave default for local Ollama/vLLM unless secured):",
+        "API Key:",
         default=default_key,
     ).ask()
+    if not api_key:
+        return False
 
     store_in_keyring = questionary.confirm(
-        "Store API key in system keyring (recommended for security)?",
+        "Store API key in system keyring?",
         default=True,
     ).ask()
 
@@ -829,27 +839,62 @@ def run_initial_setup() -> bool:
                 f"[dim]Could not store in keyring: {e}. Using plain text.[/dim]"
             )
 
-    model_name = questionary.text(
-        "Enter Default Model Name:", default=default_model
-    ).ask()
+    console.print("[dim]Fetching available models...[/dim]")
+    fetched_models = fetch_provider_models(provider_type, base_url, api_key)
+
+    fallback_defaults = DEFAULT_MODELS_BY_PROVIDER.get(provider_type, [])
+    if fetched_models:
+        all_choices = fetched_models
+        console.print(
+            f"[dim]Found {len(fetched_models)} models from {provider_type}[/dim]"
+        )
+    else:
+        all_choices = fallback_defaults if fallback_defaults else []
+        console.print(
+            f"[dim]Using defaults (could not fetch from {provider_type})[/dim]"
+        )
+
+    if not all_choices:
+        model_choice = questionary.text(
+            "Enter Default Model ID (e.g., qwen3.5:latest):"
+        ).ask()
+    else:
+        model_choice = questionary.autocomplete(
+            "Select or Enter Default Model ID:",
+            choices=["Type Manually"] + all_choices,
+        ).ask()
+
+    if model_choice == "Type Manually":
+        model_name = questionary.text("🗪    Model ID (e.g., qwen3.5:latest):").ask()
+    else:
+        model_name = model_choice
+
+    if not model_name:
+        return False
 
     context_length = questionary.text(
-        "Enter model context length (tokens):", default="128000"
+        "Context Length (tokens):", default="128000"
     ).ask()
 
-    should_think = questionary.confirm("Enable reasoning?", default=False).ask()
+    temp = questionary.text("Temperature (0.0-2.0):", default="0.1").ask()
+    try:
+        temperature = float(temp)
+        temperature = max(0.0, min(2.0, temperature))
+    except (ValueError, TypeError):
+        temperature = 0.1
+
+    should_think = questionary.confirm(
+        "Enable reasoning (think mode)?", default=False
+    ).ask()
 
     web_search_enabled = questionary.confirm(
         "Enable web search (SearXNG)?", default=True
     ).ask()
 
-    if not all([base_url, model_name]):
-        return False
-
     searxng_url = "http://localhost:8888"
     if web_search_enabled:
         searxng_url = questionary.text(
-            "Enter SearXNG URL:", default="http://localhost:8888"
+            "SearXNG URL:", default="http://localhost:8888"
         ).ask()
 
     cfg = _get_config_instance()
@@ -869,6 +914,7 @@ def run_initial_setup() -> bool:
             "name": model_name,
             "provider": provider_type,
             "context_length": context_length,
+            "temperature": temperature,
             "think": should_think,
         }
     }

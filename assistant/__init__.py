@@ -8,8 +8,9 @@ HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/r
 ASSISTANT_PATH = f"{HOME}/.assistant" if USERNAME != "root" else "/usr/share/assistant"
 LANG = os.environ.get("LANG", "en_EN.UTF-8")
 try:
-    I18N, L10N = (x for x in LANG.split(".")[0].split("_"))
-except ValueError:
+    lang_parts = LANG.split(".")[0].split("_")
+    I18N, L10N = lang_parts[0], lang_parts[1] if len(lang_parts) > 1 else "EN"
+except (ValueError, IndexError):
     I18N, L10N = ("en", "EN")
 LANGUAGE = f"{I18N} ({L10N})"
 LANGUAGE_CODE = f"{I18N}_{L10N}"
