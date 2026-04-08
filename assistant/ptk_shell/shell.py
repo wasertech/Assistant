@@ -1,13 +1,16 @@
 # import warnings
 # warnings.filterwarnings("ignore", category=DeprecationWarning, module="prompt_toolkit.eventloop.utils", lineno=118)
 
-from symtable import Symbol
+# from symtable import Symbol
 import os, sys, re
 import time
 import xonsh.tools as xt
 import subprocess
 import threading
 import asyncio
+# import builtins
+import signal
+import traceback
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
@@ -48,7 +51,7 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
-
+from assistant.tools import _run_interactive
 
 def _get_known_tuis() -> set:
     """Get the set of known TUI commands from config."""
@@ -160,6 +163,17 @@ class AssistantShell(PromptToolkitShell):
             if cmd_base in _get_known_tuis():
                 needs_interactive = True
                 is_pre_detected = True
+
+            # PRE-DETECTION: If it's xonsh-specific syntax (not a simple shell command),
+            # skip capture phase to avoid xonsh execer issues with output redirection
+            xonsh_syntax_detected = False
+            if not needs_interactive:
+                from assistant.tools import _is_simple_shell_command
+
+                if not _is_simple_shell_command(raw_line.strip()):
+                    needs_interactive = True
+                    xonsh_syntax_detected = True
+                    # Don't set is_pre_detected here - we'll run via xonsh execer, not terminal
 
             if not needs_interactive:
                 with (
@@ -300,18 +314,58 @@ class AssistantShell(PromptToolkitShell):
                             needs_interactive = True
 
             if needs_interactive:
-                from assistant.tools import _run_interactive
+                # If xonsh-specific syntax detected, run via xonsh execer (not terminal)
+                if xonsh_syntax_detected:
+                    # Run through xonsh's execer for proper xonsh syntax handling
+                    execer = XSH.shell.execer
+                    # Ignore SIGTTOU to prevent xonsh subprocess from suspending
+                    old_sigttou = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+                    old_sigttin = signal.signal(signal.SIGTTIN, signal.SIG_IGN)
+                    # Capture stdout/stderr before running xonsh code
+                    import io
 
-                # If pre-detected, skip aggressive terminal reset (prevent screen clearing)
-                hist.last_cmd_rtn = _run_interactive(
-                    raw_line.strip(), reset=(not is_pre_detected)
-                )
-                # Ensure we don't route to NLP if it was 0, but provide dummy output for history
-                # Don't show "[interactive]" for non-TUI commands
-                if is_pre_detected:
-                    tee_out = "[interactive]"
-                else:
+                    old_stdout = sys.stdout
+                    old_stderr = sys.stderr
+                    captured_out = io.StringIO()
+                    captured_err = io.StringIO()
+                    try:
+                        sys.stdout = captured_out
+                        sys.stderr = captured_err
+                        execer.exec(
+                            raw_line.strip(), glbs=self.ctx, locs=None, mode="single"
+                        )
+                        sys.stdout = old_stdout
+                        sys.stderr = old_stderr
+                        # Print captured output
+                        out_val = captured_out.getvalue()
+                        err_val = captured_err.getvalue()
+                        if out_val:
+                            print(out_val, end="")
+                        if err_val:
+                            print(err_val, end="", file=sys.stderr)
+                        hist.last_cmd_rtn = 0
+                    except BaseException:
+                        sys.stdout = old_stdout
+                        sys.stderr = old_stderr
+                        hist.last_cmd_rtn = 1
+                    finally:
+                        # Restore signal handlers
+                        signal.signal(signal.SIGTTOU, old_sigttou)
+                        signal.signal(signal.SIGTTIN, old_sigttin)
                     tee_out = ""
+                else:
+                    # TUI command - run via terminal
+
+                    # If pre-detected, skip aggressive terminal reset (prevent screen clearing)
+                    hist.last_cmd_rtn = _run_interactive(
+                        raw_line.strip(), reset=(not is_pre_detected)
+                    )
+                    # Ensure we don't route to NLP if it was 0, but provide dummy output for history
+                    # Don't show "[interactive]" for non-TUI commands
+                    if is_pre_detected:
+                        tee_out = "[interactive]"
+                    else:
+                        tee_out = ""
 
             ts1 = time.time()
             if exc_info != (None, None, None):
@@ -328,7 +382,6 @@ class AssistantShell(PromptToolkitShell):
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
-            import traceback
 
             traceback.print_exc()
             if hist is not None and hist.last_cmd_rtn is None:
@@ -351,14 +404,12 @@ class AssistantShell(PromptToolkitShell):
                     # self.log_tool_command(raw_line.strip())
                     print(tee_out.strip())
             else:
-                # t = tee_out.split(": ")
-                # if all(
-                #     item in t
-                #     for item in ["xonsh", "subprocess mode", "command not found"]
-                # ):
-                #     self._route_to_nlp(raw_line, hist)
-                # else:
-                self._route_to_nlp(raw_line, hist)
+                # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
+                # These ran via terminal and the user already saw the output/error.
+                if is_pre_detected:
+                    pass  # User saw error on terminal, no need to re-process
+                else:
+                    self._route_to_nlp(raw_line, hist)
             if save_to_history:
                 self._append_history(
                     inp=src,
@@ -376,6 +427,7 @@ class AssistantShell(PromptToolkitShell):
                 print(os.linesep, end="")
             # tee.close()  # tee removed
             self._fix_cwd()
+        
         if XSH.exit:  # pylint: disable=no-member
             self.set_last_seen()
             if self.kernel_interface.is_asr and self.is_listening:
@@ -606,7 +658,7 @@ class AssistantShell(PromptToolkitShell):
 
         # Set environment to handle Ctrl+C and Ctrl+D correctly
         env = XSH.env
-        env["IGNOREEOF"] = False  # Allow Ctrl+D to exit immediately
+        # env["IGNOREEOF"] = False  # Allow Ctrl+D to exit immediately
         env["XONSH_AUTOPAIR"] = False  # Disable auto-pairing of quotes/brackets
 
         _paragraph = ""
@@ -617,7 +669,9 @@ class AssistantShell(PromptToolkitShell):
             try:
                 # Use multiline=False for now (Enter sends immediately)
                 # Multiline with Shift+Enter doesn't work reliably in all terminals
-                line = self.singleline(auto_suggest=AutoSuggestFromHistory(), multiline=False)
+                line = self.singleline(
+                    auto_suggest=AutoSuggestFromHistory(), multiline=False
+                )
             except EOFError:
                 # Ctrl+D was pressed - exit the shell
                 XSH.exit = True

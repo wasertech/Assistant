@@ -5,6 +5,8 @@ import signal
 import threading
 import subprocess
 import time
+import re
+
 
 _sigttou_received = threading.Event()
 _agent_execution_context = False
@@ -70,6 +72,44 @@ def _is_simple_shell_command(code: str) -> bool:
         return False
     # Xonsh-specific syntax
     if any(s in stripped for s in ["$(", "!(", "@(", "${", "$["]):
+        return False
+    # Xonsh environment variable at start (standalone like $HOME)
+
+    if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*$", stripped):
+        return False
+    # Xonsh environment variable assignment: $VAR = value
+    if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*\s*=", stripped):
+        return False
+    # Xonsh path objects: p'/path' or p"/path"
+    if stripped.startswith("p'") or stripped.startswith('p"'):
+        return False
+    # Xonsh @.imp module access: @.imp.json, @.imp.pandas, etc.
+    if "@.imp." in stripped:
+        return False
+    # Xonsh environment variable attribute/method access: $VAR.attr or $VAR.method()
+
+    xonsh_env_attr = re.compile(r"^\$[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_]")
+    if xonsh_env_attr.match(stripped):
+        return False
+    # Xonsh alias assignment: aliases['key'] = ...
+    if stripped.startswith("aliases["):
+        return False
+    # Xonsh xontrib command
+    if stripped.startswith("xontrib "):
+        return False
+    # Xonsh bang subprocess: cmd!(args)
+    if "!(" in stripped:
+        return False
+    # Python list/set/dict comprehensions or generator expressions
+
+    if re.match(r"^\[.+\s+for\s+.+in\s+", stripped):
+        return False
+    if re.match(r"^\{.+\s+for\s+.+in\s+", stripped):
+        return False
+    if re.match(r"^\(.+\s+for\s+.+in\s+", stripped):
+        return False
+    # Python arithmetic expressions at start (e.g., 2 + 2, 10 * 5)
+    if re.match(r"^[\d\.\-\+\*\/\%\s]+$", stripped):
         return False
     # Python keywords / syntax at the start of the line
     first_token = stripped.split()[0] if stripped.split() else ""
