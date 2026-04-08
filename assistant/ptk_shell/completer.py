@@ -121,6 +121,10 @@ class AssistantCompleter(Completer):
                 yield Completion(
                     word, start_position=-len(word_before_cursor), display_meta="✨"
                 )
+        except KeyboardInterrupt as ki:
+            raise ki
+        except EOFError as eofe:
+            raise eofe
         except Exception:
             pass
 
