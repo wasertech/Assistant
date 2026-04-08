@@ -333,21 +333,14 @@ XONSH_TOOL = {
     "function": {
         "name": "xonsh",
         "description": (
-            "Execute shell commands or Python code.\n"
-            "IMPORTANT - Use this tool correctly:\n"
-            "1. For SIMPLE shell commands (echo, ls, cat, grep, date, sensors, etc.): write them directly\n"
-            "2. For Python code: write Python code with print()\n"
-            "3. For COMPLEX BASH scripts (if/then/fi, for/done, while/done, case/esac, multi-line with pipes & conditionals):\n"
-            "   - You MUST wrap them in: $(cat << 'BASH'\\nYOUR_BASH_CODE\\nBASH)\n"
-            "   - Example: $(cat << 'BASH'\\necho test\\nif true; then echo ok; fi\\nBASH)\n"
-            "   - Or use Python subprocess: import subprocess; subprocess.run('your command', shell=True)\n"
+            "Execute xonsh code.\n"
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "code": {
                     "type": "string",
-                    "description": "Shell command or Python code to execute.",
+                    "description": "Xonsh code to evaluate and execute.",
                 }
             },
             "required": ["code"],
@@ -446,7 +439,8 @@ READ_FILE_TOOL = {
     "function": {
         "name": "read_file",
         "description": (
-            "Read the contents of a file from the local filesystem. "
+            "Read the contents of a (text) file from the local filesystem. "
+            "Mostly used to read text files, prefer parsing option when applicable. "
             "Returns the file contents with line numbers. "
             "Use start_line and end_line to read specific sections of large files."
         ),
@@ -476,7 +470,7 @@ EDIT_FILE_TOOL = {
     "function": {
         "name": "edit_file",
         "description": (
-            "Edit a file by replacing exact text content. "
+            "Edit a (text) file by replacing exact text content. "
             "Specify the file path, the exact text to find (old_text), and the replacement text (new_text). "
             "The old_text must match exactly (including whitespace and indentation). "
             "Only the first occurrence is replaced by default; set replace_all to true to replace all occurrences."

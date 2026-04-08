@@ -8,6 +8,7 @@ import xonsh.tools as xt
 import subprocess
 import threading
 import asyncio
+
 # import builtins
 import signal
 import traceback
@@ -52,6 +53,7 @@ from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
 from assistant.tools import _run_interactive
+
 
 def _get_known_tuis() -> set:
     """Get the set of known TUI commands from config."""
@@ -104,12 +106,36 @@ class AssistantShell(PromptToolkitShell):
                 XSH.aliases[name] = fn
 
     def default(self, line, raw_line=None):
-        """Implements code execution."""
+        """Handle a single line of input."""
+        # DEBUG: First print statement ever in this function
+        if self.is_debug:
+            print("[DEBUG] default() started", file=sys.stderr)
+        sys.stderr.flush()
+        if raw_line is None:
+            raw_line = line
+        if self.is_debug:
+            print(f"[DEBUG] got line: {repr(line)[:30]}", file=sys.stderr)
+        sys.stderr.flush()
+
+        # CRITICAL FIX: Redirect OS-level stderr EARLY to catch any subprocess error messages
+        # that might escape through the terminal before our other redirections take effect
+        saved_stderr_early = os.dup(2)
+        devnull_early = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull_early, 2)  # Redirect stderr to /dev/null
+
+        # DEBUG: Track entry to default()
+        if self.is_debug:
+            raw_line = line
+
         # DEBUG: Track entry to default()
         if self.is_debug:
             print(
                 f"[DEBUG default] Entering with line={repr(line)[:50]}", file=sys.stderr
             )
+            print(f"[DEBUG default] raw_line={repr(raw_line)[:50]}", file=sys.stderr)
+            # DEBUG: Add flush to ensure ordering
+            sys.stderr.flush()
+            sys.stdout.flush()
         line = line if line.endswith("\n") else line + "\n"
         if not self.need_more_lines:  # this is the first line
             if not raw_line:
@@ -261,6 +287,13 @@ class AssistantShell(PromptToolkitShell):
                             file=sys.stderr,
                         )
 
+            # DEBUG: Print whether we're taking the non-interactive path
+            if self.is_debug:
+                print(
+                    f"[DEBUG] tee_out initial: {repr(tee_out[:80])}",
+                    file=sys.stderr,
+                )
+
             # --- Interactive command detection (3 checks) ---
             if not needs_interactive:
                 # 1) Xonsh suspended a child with SIGTTOU/SIGTTIN (e.g. gping, htop)
@@ -314,6 +347,11 @@ class AssistantShell(PromptToolkitShell):
                             needs_interactive = True
 
             if needs_interactive:
+                if self.is_debug:
+                    print(
+                        f"[DEBUG] needs_interactive={needs_interactive}, xonsh_syntax_detected={xonsh_syntax_detected}",
+                        file=sys.stderr,
+                    )
                 # If xonsh-specific syntax detected, run via xonsh execer (not terminal)
                 if xonsh_syntax_detected:
                     # Run through xonsh's execer for proper xonsh syntax handling
@@ -321,37 +359,46 @@ class AssistantShell(PromptToolkitShell):
                     # Ignore SIGTTOU to prevent xonsh subprocess from suspending
                     old_sigttou = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
                     old_sigttin = signal.signal(signal.SIGTTIN, signal.SIG_IGN)
-                    # Capture stdout/stderr before running xonsh code
+                    # Capture at BOTH Python level AND OS level to catch all output
+                    # (xonsh may write to sys.stderr OR directly to fd 2)
                     import io
 
                     old_stdout = sys.stdout
                     old_stderr = sys.stderr
                     captured_out = io.StringIO()
                     captured_err = io.StringIO()
+
+                    # Also save and redirect OS-level file descriptors
+                    saved_stderr_fd = os.dup(2)
+                    devnull = os.open(os.devnull, os.O_WRONLY)
+
                     try:
+                        # Redirect both Python-level and OS-level stderr
                         sys.stdout = captured_out
                         sys.stderr = captured_err
+                        os.dup2(devnull, 2)  # Redirect fd 2 to /dev/null
+
                         execer.exec(
                             raw_line.strip(), glbs=self.ctx, locs=None, mode="single"
                         )
+                    except BaseException:
+                        pass  # Don't print - error will route to NLP
+                    finally:
+                        # Restore everything
                         sys.stdout = old_stdout
                         sys.stderr = old_stderr
-                        # Print captured output
+                        os.dup2(saved_stderr_fd, 2)  # Restore real stderr
+                        os.close(saved_stderr_fd)
+                        os.close(devnull)
+
+                        # Get captured output (but we don't print it for failures)
                         out_val = captured_out.getvalue()
                         err_val = captured_err.getvalue()
-                        if out_val:
-                            print(out_val, end="")
-                        if err_val:
-                            print(err_val, end="", file=sys.stderr)
-                        hist.last_cmd_rtn = 0
-                    except BaseException:
-                        sys.stdout = old_stdout
-                        sys.stderr = old_stderr
-                        hist.last_cmd_rtn = 1
-                    finally:
-                        # Restore signal handlers
-                        signal.signal(signal.SIGTTOU, old_sigttou)
-                        signal.signal(signal.SIGTTIN, old_sigttin)
+                        hist.last_cmd_rtn = 1  # Mark as failure so we route to NLP
+
+                    # Restore signal handlers
+                    signal.signal(signal.SIGTTOU, old_sigttou)
+                    signal.signal(signal.SIGTTIN, old_sigttin)
                     tee_out = ""
                 else:
                     # TUI command - run via terminal
@@ -382,7 +429,6 @@ class AssistantShell(PromptToolkitShell):
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
-
             traceback.print_exc()
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
@@ -397,12 +443,25 @@ class AssistantShell(PromptToolkitShell):
                     f"[DEBUG finally] Checking condition: hist.last_cmd_rtn == 0 => {hist.last_cmd_rtn == 0}",
                     file=sys.stderr,
                 )
+                print(
+                    f"[DEBUG finally] About to check print conditions...",
+                    file=sys.stderr,
+                )
+                sys.stderr.flush()
+            # DEBUG: Print what we're about to print
+            if self.is_debug and tee_out.strip() != "":
+                print(
+                    f"[DEBUG] About to print tee_out: {repr(tee_out[:100])}",
+                    file=sys.stderr,
+                )
             if hist.last_cmd_rtn == 0:
                 # Only log tool command/output if it was NOT a pre-detected TUI
                 # This prevents showing redunant "Command/Output" panels for vi/nvim.
                 if tee_out.strip() != "" and not is_pre_detected:
-                    # self.log_tool_command(raw_line.strip())
-                    print(tee_out.strip())
+                    # Filter out terminal noise before printing
+                    if not self._is_terminal_noise(tee_out):
+                        # self.log_tool_command(raw_line.strip())
+                        print(tee_out.strip())
             else:
                 # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
                 # These ran via terminal and the user already saw the output/error.
@@ -410,6 +469,8 @@ class AssistantShell(PromptToolkitShell):
                     pass  # User saw error on terminal, no need to re-process
                 else:
                     self._route_to_nlp(raw_line, hist)
+            # NEW: Clear tee_out after processing to prevent any accidental printing
+            tee_out = ""
             if save_to_history:
                 self._append_history(
                     inp=src,
@@ -427,7 +488,7 @@ class AssistantShell(PromptToolkitShell):
                 print(os.linesep, end="")
             # tee.close()  # tee removed
             self._fix_cwd()
-        
+
         if XSH.exit:  # pylint: disable=no-member
             self.set_last_seen()
             if self.kernel_interface.is_asr and self.is_listening:
@@ -820,6 +881,52 @@ class AssistantShell(PromptToolkitShell):
             return os.get_terminal_size().columns
         except OSError:
             return 80
+
+    def _is_terminal_noise(self, text: str) -> bool:
+        """Check if output is just terminal control codes (noise), not real output.
+
+        This detects escape sequences like window title changes that occur when
+        xonsh tries to execute a command that doesn't exist (like "Assistant?").
+        Real output should have printable content beyond just escape codes.
+        """
+        if not text:
+            return True
+        # Strip all ANSI escape codes and check if anything printable remains
+        import re
+
+        cleaned = re.sub(r"\x1b\]0;[^\x07]*\x07", "", text)  # Window title
+        cleaned = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", cleaned)  # ANSI codes
+        cleaned = re.sub(r"\x1b\?.*h|\x1b\[.*l", "", cleaned)  # Terminal modes
+        cleaned = cleaned.strip()
+        # Also check for shell "command not found" errors in stderr
+        # (French: "commande introuvable", English: "command not found")
+        if re.search(
+            r"(commande .* introuvable|command not found|not found$)",
+            cleaned,
+            re.IGNORECASE,
+        ):
+            return True
+        # If only whitespace remains, it's terminal noise
+        return len(cleaned) == 0
+
+    def _has_printable_content(self, text: str) -> bool:
+        """Check if text has actual printable content beyond escape codes.
+
+        Returns True if there's meaningful text output, False if it's just
+        terminal control sequences (like window title changes).
+        """
+        if not text:
+            return False
+        import re
+
+        # Remove all ANSI escape sequences
+        cleaned = re.sub(r"\x1b\]0;[^\x07]*\x07", "", text)
+        cleaned = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", cleaned)
+        cleaned = re.sub(r"\x1b\?.*h|\x1b\[.*l", "", cleaned)
+        cleaned = re.sub(r"\x1b\[.*\a", "", cleaned)  # Bell sequences
+
+        # Check if there's any actual readable content
+        return len(cleaned.strip()) > 0
 
     def _print_separator(self, label, color):
         """Print a labeled separator line: 'Label ────────────────'"""
