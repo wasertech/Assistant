@@ -107,56 +107,53 @@ class AssistantShell(PromptToolkitShell):
 
     def default(self, line, raw_line=None):
         """Handle a single line of input."""
-        # DEBUG: First print statement ever in this function
-        if self.is_debug:
-            print("[DEBUG] default() started", file=sys.stderr)
-        sys.stderr.flush()
         if raw_line is None:
             raw_line = line
-        if self.is_debug:
-            print(f"[DEBUG] got line: {repr(line)[:30]}", file=sys.stderr)
-        sys.stderr.flush()
 
-        # CRITICAL FIX: Redirect OS-level stderr EARLY to catch any subprocess error messages
-        # that might escape through the terminal before our other redirections take effect
-        saved_stderr_early = os.dup(2)
-        devnull_early = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull_early, 2)  # Redirect stderr to /dev/null
-
-        # DEBUG: Track entry to default()
-        if self.is_debug:
-            raw_line = line
-
-        # DEBUG: Track entry to default()
-        if self.is_debug:
-            print(
-                f"[DEBUG default] Entering with line={repr(line)[:50]}", file=sys.stderr
-            )
-            print(f"[DEBUG default] raw_line={repr(raw_line)[:50]}", file=sys.stderr)
-            # DEBUG: Add flush to ensure ordering
-            sys.stderr.flush()
-            sys.stdout.flush()
-        line = line if line.endswith("\n") else line + "\n"
-        if not self.need_more_lines:  # this is the first line
-            if not raw_line:
-                self.src_starts_with_space = False
-            else:
-                self.src_starts_with_space = raw_line[0].isspace()
+        # NO stderr redirect anymore - let xonsh handle it
         try:
-            with (
-                StringIO() as stdout_buf,
-                StringIO() as stderr_buf,
-                redirect_stdout(stdout_buf),
-                redirect_stderr(stderr_buf),
-            ):
-                src, code = self.push(line)
-                if "SyntaxError" in stderr_buf.getvalue():
-                    raise SyntaxError(stderr_buf.getvalue())
+            if self.is_debug:
+                print(
+                    f"[DEBUG default] Entering with line={repr(line)[:50]}",
+                    file=sys.stderr,
+                )
+                print(
+                    f"[DEBUG default] raw_line={repr(raw_line)[:50]}", file=sys.stderr
+                )
+                sys.stderr.flush()
+                sys.stdout.flush()
+            line = line if line.endswith("\n") else line + "\n"
+            if not self.need_more_lines:  # this is the first line
+                if not raw_line:
+                    self.src_starts_with_space = False
+                else:
+                    self.src_starts_with_space = raw_line[0].isspace()
+            try:
+                with (
+                    StringIO() as stdout_buf,
+                    StringIO() as stderr_buf,
+                    redirect_stdout(stdout_buf),
+                    redirect_stderr(stderr_buf),
+                ):
+                    src, code = self.push(line)
+                    if "SyntaxError" in stderr_buf.getvalue():
+                        raise SyntaxError(stderr_buf.getvalue())
+            except Exception as e:
+                src, code = line, None
+                raise e
         except Exception as e:
             src, code = line, None
             raise e
         if code is None:
-            return  # Should probably feed src to LM instead
+            # Xonsh couldn't parse this - route to NLP instead of silently returning
+            # This handles cases like $PATH, unknown commands, etc.
+            if self.is_debug:
+                print(
+                    f"[DEBUG] code is None, routing '{line}' to NLP",
+                    file=sys.stderr,
+                )
+            self._route_to_nlp(line, None)
+            return
 
         events.on_precommand.fire(cmd=src)
 
@@ -173,7 +170,7 @@ class AssistantShell(PromptToolkitShell):
         is_pre_detected = False
         try:
             # OS-level fd capture to grab subprocess output
-            import tempfile, os, termios
+            import tempfile, termios
 
             # Save terminal state BEFORE execution — TUI programs (nvim, vi)
             # modify terminal attributes (raw mode etc.). We compare after.
@@ -371,6 +368,7 @@ class AssistantShell(PromptToolkitShell):
                     # Also save and redirect OS-level file descriptors
                     saved_stderr_fd = os.dup(2)
                     devnull = os.open(os.devnull, os.O_WRONLY)
+                    xonsh_exec_success = True
 
                     try:
                         # Redirect both Python-level and OS-level stderr
@@ -382,7 +380,7 @@ class AssistantShell(PromptToolkitShell):
                             raw_line.strip(), glbs=self.ctx, locs=None, mode="single"
                         )
                     except BaseException:
-                        pass  # Don't print - error will route to NLP
+                        xonsh_exec_success = False  # Execution failed
                     finally:
                         # Restore everything
                         sys.stdout = old_stdout
@@ -391,10 +389,12 @@ class AssistantShell(PromptToolkitShell):
                         os.close(saved_stderr_fd)
                         os.close(devnull)
 
-                        # Get captured output (but we don't print it for failures)
+                        # Get captured output
                         out_val = captured_out.getvalue()
                         err_val = captured_err.getvalue()
-                        hist.last_cmd_rtn = 1  # Mark as failure so we route to NLP
+                        # Only mark as failure if execution actually failed
+                        if not xonsh_exec_success:
+                            hist.last_cmd_rtn = 1  # Mark as failure so we route to NLP
 
                     # Restore signal handlers
                     signal.signal(signal.SIGTTOU, old_sigttou)
@@ -434,34 +434,15 @@ class AssistantShell(PromptToolkitShell):
                 hist.last_cmd_rtn = 1  # return code for failure
         finally:
             save_to_history = True
-            if self.is_debug:
-                print(
-                    f"[DEBUG finally] hist.last_cmd_rtn={hist.last_cmd_rtn}, tee_out={repr(tee_out)[:50]}, is_pre_detected={is_pre_detected}",
-                    file=sys.stderr,
-                )
-                print(
-                    f"[DEBUG finally] Checking condition: hist.last_cmd_rtn == 0 => {hist.last_cmd_rtn == 0}",
-                    file=sys.stderr,
-                )
-                print(
-                    f"[DEBUG finally] About to check print conditions...",
-                    file=sys.stderr,
-                )
-                sys.stderr.flush()
-            # DEBUG: Print what we're about to print
-            if self.is_debug and tee_out.strip() != "":
-                print(
-                    f"[DEBUG] About to print tee_out: {repr(tee_out[:100])}",
-                    file=sys.stderr,
-                )
+
             if hist.last_cmd_rtn == 0:
-                # Only log tool command/output if it was NOT a pre-detected TUI
-                # This prevents showing redunant "Command/Output" panels for vi/nvim.
+                # Success - print output but DON'T route to NLP
                 if tee_out.strip() != "" and not is_pre_detected:
                     # Filter out terminal noise before printing
                     if not self._is_terminal_noise(tee_out):
-                        # self.log_tool_command(raw_line.strip())
+                        # Print to stdout (not captured)
                         print(tee_out.strip())
+                        sys.stdout.flush()
             else:
                 # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
                 # These ran via terminal and the user already saw the output/error.

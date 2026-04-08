@@ -49,11 +49,24 @@ from xonsh import main as xmain
 from rich.console import Console
 from rich.markdown import Markdown
 from assistant.version import print_version
-from assistant.nlp.interface import get_random_thinking_sentence
 from assistant.codecache import run_script_with_cache, run_code_with_cache
 
 from assistant.config import get_config
-from assistant.setup_wizard import run_setup_wizard
+
+
+def get_setup_wizard():
+    """Lazy load setup wizard to avoid importing it at startup."""
+    from assistant.setup_wizard import run_setup_wizard
+
+    return run_setup_wizard
+
+
+def get_random_thinking_sentence():
+    """Lazy load thinking sentences to avoid importing interface at startup."""
+    from assistant.nlp.interface import get_random_thinking_sentence as fn
+
+    return fn
+
 
 # from assistant import builtin_cmds
 # from assistant.history import XonshJsonHistory
@@ -455,12 +468,12 @@ def premain(argv=None):
     events.on_timingprobe.fire(name="post_config_load")
     config_path = getattr(args, "config", None)
     if config_path or not cfg.exists():
-        if not run_setup_wizard(config_path):
+        if not get_setup_wizard()(config_path):
             if not cfg.exists():
                 print("Setup cancelled or failed. Exiting.")
                 sys.exit(1)
         print("No configuration found. Running setup wizard...")
-        if not run_setup_wizard():
+        if not get_setup_wizard()():
             print("Setup cancelled or failed. Exiting.")
             sys.exit(1)
 
@@ -566,7 +579,7 @@ def main_assistant(args):
                     intro = shell_obj.kernel_interface.get_random_sorry_sentence()
                 finally:
                     shell_obj.kernel_interface.spinner.text = (
-                        get_random_thinking_sentence()
+                        get_random_thinking_sentence()()
                     )
                     shell_obj.kernel_interface.spinner.stop()
                 events.on_timingprobe.fire(name="post_intro")

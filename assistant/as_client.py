@@ -24,35 +24,41 @@ class AgentClient:
 
     def __init__(self, host="0.0.0.0", port=5068):
         self.service_url = f"http://{host}:{port}/api/v1"
-        self.orchestrator = None
+        self._orchestrator = None
         self.context = []
+        self._host = host
+        self._port = port
+        self._service_available = None
 
-        # Check if service is up
-        r = None
-        try:
-            r = requests.get(f"http://{host}:{port}/health", timeout=1)
-        except requests.exceptions.RequestException:
-            pass
-
-        if r and r.status_code == 200:
-            console.print(
-                f"[dim]Connected to Assistant Service at {self.service_url}[/dim]"
-            )
-        else:
-            # console.print(
-            #     "[dim]Service not found, falling back to local Orchestrator[/dim]"
-            # )
-            if Orchestrator:
-                try:
-                    self.orchestrator = Orchestrator()
-                except Exception as e:
+    @property
+    def orchestrator(self):
+        if self._orchestrator is None:
+            if self._service_available is None:
+                self._check_service()
+            if not self._service_available:
+                if Orchestrator:
+                    try:
+                        self._orchestrator = Orchestrator()
+                    except Exception as e:
+                        console.print(
+                            f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]"
+                        )
+                else:
                     console.print(
-                        f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]"
+                        "[bold red]Failed to load Orchestrator fallback (ImportError)![/bold red]"
                     )
-            else:
+        return self._orchestrator
+
+    def _check_service(self):
+        try:
+            r = requests.get(f"http://{self._host}:{self._port}/health", timeout=1)
+            self._service_available = r and r.status_code == 200
+            if self._service_available:
                 console.print(
-                    "[bold red]Failed to load Orchestrator fallback (ImportError)![/bold red]"
+                    f"[dim]Connected to Assistant Service at {self.service_url}[/dim]"
                 )
+        except requests.exceptions.RequestException:
+            self._service_available = False
 
     def chat(self, message: str, user_id: str = "anonymous", on_event=None) -> str:
         if self.orchestrator:
@@ -67,7 +73,7 @@ class AgentClient:
                     if isinstance(self.context[-1], dict):
                         if self.context[-1].get("role") == "assistant":
                             return self.context[-1].get("content", "")
-                        
+
                 raise Exception(f"Invalid context format: {self.context}")
             except Exception as e:
                 raise e

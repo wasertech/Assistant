@@ -44,7 +44,9 @@ class Agent:
         base_url = provider_cfg.get("endpoint", "http://localhost:11434/v1")
         api_key = provider_cfg.get("credential", "ollama")
         self.provider = get_provider(provider_id)
-        self.client = self.provider.create_client(base_url, api_key)
+        self._base_url = base_url
+        self._api_key = api_key
+        self._client = None
 
         # Gather Tools
         tool_names = config.get("tools", [])
@@ -74,6 +76,12 @@ class Agent:
                     },
                 }
             )
+
+    @property
+    def client(self):
+        if self._client is None:
+            self._client = self.provider.create_client(self._base_url, self._api_key)
+        return self._client
 
 
 class Orchestrator:
@@ -573,7 +581,7 @@ class Orchestrator:
                             }
                         )
 
-                        res = TOOL_REGISTRY[fn_name]["fn"](args)                       
+                        res = TOOL_REGISTRY[fn_name]["fn"](args)
                         # print(
                         #     f"[DEBUG agent] Executed {fn_name} tool, result: {repr(res)[:80]}",
                         #     file=sys.stderr,

@@ -14,18 +14,24 @@ class AssistantCompleter(Completer):
         self._pending: Dict[str, threading.Event] = {}
         self._results: Dict[str, List[str]] = {}
         self._agent = None
-        self._init_agent()
+        self._agent_lazy = True
         super().__init__()
 
     def _init_agent(self):
-        try:
-            from assistant.agent import Agent
-            from assistant.config import get_config
+        if self._agent_lazy and self._agent is None:
+            try:
+                from assistant.agent import Agent
+                from assistant.config import get_config
 
-            cfg = get_config()
-            self._agent = Agent("completer", cfg)
-        except Exception:
-            pass
+                cfg = get_config()
+                self._agent = Agent("completer", cfg)
+            except Exception:
+                pass
+
+    @property
+    def agent(self):
+        self._init_agent()
+        return self._agent
 
     def _get_cache_key(self, text: str) -> str:
         return text[-30:] if len(text) > 30 else text
@@ -37,7 +43,7 @@ class AssistantCompleter(Completer):
         return (time.time() - timestamp) < self._cache_ttl
 
     def _get_completions_sync(self, text: str) -> List[str]:
-        if not self._agent:
+        if not self.agent:
             return []
 
         key = self._get_cache_key(text)
@@ -70,7 +76,7 @@ class AssistantCompleter(Completer):
         return self._results.get(key, [])
 
     def _fetch_completions(self, text: str) -> List[str]:
-        if not self._agent:
+        if not self.agent:
             return []
 
         prompt = f"Complete this text with the most likely next word(s). Be very brief. Text: {text}"
