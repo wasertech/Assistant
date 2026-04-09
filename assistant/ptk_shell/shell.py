@@ -18,7 +18,7 @@ from typing import List, Optional
 from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
-from rich.console import Group, Console
+from rich.console import Console, Group
 from rich.markdown import Markdown
 import signal
 import traceback
@@ -570,25 +570,25 @@ class AssistantShell(PromptToolkitShell):
                     think_ctx["live"] = None
                     final = "".join(think_ctx["chunks"]).strip()
                     if final: self.log_thinking(final)
-                    think_ctx["chunks"] = []
+                if resp_ctx["live"] is None:
+                    from rich.live import Live
                     
+                    resp_ctx["live"] = Live("", auto_refresh=True, transient=True)
+                    resp_ctx["live"].start()
+                
                 chunk = event.get("text", "")
-                if chunk:
-                    resp_ctx["chunks"].append(chunk)
-                    full_so_far = "".join(resp_ctx["chunks"])
-                    if resp_ctx["live"] is None:
-                        resp_ctx["live"] = Live(
-                            Markdown(full_so_far),
-                            console=self.console,
-                            transient=True, # Erase raw stream when done
-                        )
-                        resp_ctx["live"].start()
-                    else:
-                        resp_ctx["live"].update(Markdown(full_so_far))
+                resp_ctx["chunks"].append(chunk)
+                resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
             elif etype == "response_done":
                 if resp_ctx["live"] is not None:
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
+                
+                final_text = "".join(resp_ctx["chunks"])
+                if final_text.strip():
+                    self.log_response(Markdown(final_text))
+                    resp_ctx["chunks"] = []
+                    resp_ctx["handled"] = True
                 
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
@@ -675,9 +675,19 @@ class AssistantShell(PromptToolkitShell):
             _on_event(event)
 
         try:
+            # Execution loop
             response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event_wrapper)
-        except KeyboardInterrupt:
-            response = None
+            
+            # Backup: if event-driven logging didn't happen (e.g. streaming off), log the final response
+            if response and response.strip() and not resp_ctx["handled"]:
+                self.log_response(Markdown(response.strip()))
+        except (KeyboardInterrupt, SystemExit):
+            if resp_ctx["live"]: resp_ctx["live"].stop()
+            if think_ctx["live"]: think_ctx["live"].stop()
+            # If interrupted during explaining an error, just stop.
+            pass 
+        except Exception as e:
+            self.log_error(e)
         finally:
             self.kernel_interface.spinner.stop()
             # Clean up any lingering live context
@@ -688,16 +698,9 @@ class AssistantShell(PromptToolkitShell):
             if resp_ctx["live"] is not None:
                 resp_ctx["live"].stop()
             
-        if response and response.strip() and not resp_ctx["handled"]:
-            # Only use self.say if we didn't already stream/log it via events
-            if hist is not None:
-                hist.last_cmd_rtn = 0
-            self.say(response.strip())
-        elif response and response.strip():
-             if hist is not None:
-                hist.last_cmd_rtn = 0
-        # else:
-        #     self.log_error(Markdown(f"NLP server is not available."))
+        # History update
+        if hist is not None:
+            hist.last_cmd_rtn = 0
 
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
@@ -712,7 +715,6 @@ class AssistantShell(PromptToolkitShell):
                 fn(parts[1:] if len(parts) > 1 else [])
                 return True
         return False
-
     def singleline(
         self, auto_suggest=None, enable_history_search=True, multiline=False, **kwargs
     ):
@@ -1037,7 +1039,7 @@ class AssistantShell(PromptToolkitShell):
 
     def log_response(self, response):
         self._print_separator("Assistant", "cyan")
-        from rich.markdown import Markdown
+        
         if isinstance(response, str):
             response = Markdown(response)
         self.console.print(response)
@@ -1169,7 +1171,7 @@ class AssistantShell(PromptToolkitShell):
 
     def log_error(self, error):
         self._print_separator("Error", "red")
-        from rich.markdown import Markdown
+        
         if isinstance(error, str):
             error = Markdown(error)
         self.error_console.print(error)

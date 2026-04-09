@@ -108,11 +108,27 @@ def _is_simple_shell_command(code: str) -> bool:
         return False
     if re.match(r"^\(.+\s+for\s+.+in\s+", stripped):
         return False
+        
+    # Python keywords / syntax at the start of the line
+    first_token = stripped.split()[0] if stripped.split() else ""
+    
+    # Natural Language Heuristics:
+    # 1. Questions ending in '?' (unless they looks like globbing with spaces)
+    if stripped.endswith("?"):
+        return False
+    # 2. Common natural language markers and punctuation patterns
+    if any(s in stripped for s in [", ", "; ", "..."]):
+        return False
+    # 3. Conversational starters (French/English)
+    _nl_starters = {"salut", "hello", "hi", "assistant", "alors", "dis", "peux-tu", "comment", "pourquoi", "est-ce"}
+    if first_token.lower() in _nl_starters:
+        # Check if it's likely a command (e.g., 'hello' might be a binary, but 'alors?' is not)
+        if len(stripped.split()) > 1 or stripped.endswith("!"):
+            return False
+            
     # Python arithmetic expressions at start (e.g., 2 + 2, 10 * 5)
     if re.match(r"^[\d\.\-\+\*\/\%\s]+$", stripped):
         return False
-    # Python keywords / syntax at the start of the line
-    first_token = stripped.split()[0] if stripped.split() else ""
     _python_keywords = {
         "import",
         "from",

@@ -215,10 +215,17 @@ class Orchestrator:
                 ctx = builtins.__xonsh__.ctx
                 _safe_types = (int, float, str, bool)
 
-                # Limit keys inspection to avoid slow loops in huge contexts
-                all_keys = list(ctx.keys())
-                # If context is huge, we only look at a subset of keys to avoid latency
-                keys = sorted([k for k in all_keys if not k.startswith("_") and not k.isupper()])[:20]
+                # Limit keys inspection to avoid slow loops or hangs in huge contexts.
+                # Avoid list() or sorted() on all keys if possible.
+                keys = []
+                try:
+                    for k in ctx.keys():
+                        if not k.startswith("_") and not k.isupper():
+                            keys.append(k)
+                        if len(keys) >= 20:
+                            break
+                except:
+                    pass
 
                 for k in keys:
                     try:
