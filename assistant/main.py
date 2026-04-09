@@ -573,7 +573,7 @@ def main_assistant(args):
                             etype = event.get("type", "")
                             if etype == "status" and not intro_chunks:
                                 # live.update(f"[dim]{event['text']}[/dim]")
-                                _stext = f"{event['text']} (Press [CTRL] + [C] to skip)"
+                                _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
                                 if _stext != shell_obj.kernel_interface.spinner.text:
                                     shell_obj.kernel_interface.spinner.text = (
                                         _stext

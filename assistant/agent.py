@@ -418,6 +418,8 @@ class Orchestrator:
                 visible, think_text, tool_calls, was_streamed = self._stream_response(
                     agent, kwargs, run_messages
                 )
+                if was_streamed:
+                    self._emit({"type": "response_done"})
                 if _is_debug:
                     sys.stderr.write(
                         f"[DEBUG] API Response completed in {time.perf_counter() - _api_t0:.4f}s\n"
