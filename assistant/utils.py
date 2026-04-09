@@ -128,7 +128,10 @@ def count_messages_tokens(
 
     total = 0
     for msg in messages:
-        total += count_message_tokens(msg, encoding_name)
+        if "_tokens" in msg:
+            total += msg["_tokens"]
+        else:
+            total += count_message_tokens(msg, encoding_name)
 
     total += 3  # conversation overhead
     return total

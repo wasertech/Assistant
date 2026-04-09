@@ -181,15 +181,23 @@ class Orchestrator:
             
         return (content.strip(), "")
 
+    def _get_dynamic_env(self):
+        """Coarsened dynamic info for KV-cache stability."""
+        cwd = os.getcwd()
+        t_now = time.time()
+        # Round time to 5 minutes to maximize KV-cache reuse.
+        epoch_mins = int(t_now // 300)
+        coarse_timestamp = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(epoch_mins * 300))
+        
+        dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}"
+        return cwd, dynamic_env
+
     def _get_env_summary(self) -> str:
         """Efficiently collect environment info with caching and KV-cache optimization."""
-        cwd = os.getcwd()
         now = time.time()
-        # Format the dynamic part here so it's fresh even on cache hit
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        dynamic_info = f"--- Runtime ---\n$DATE={now_str}\n$CWD={cwd}"
+        cwd, dynamic_info = self._get_dynamic_env()
 
-        # Cache check: use a 5-second TTL instead of expensive history checks
+        # Cache check: use a 5-second TTL
         if (
             hasattr(self, "_cached_env_summary")
             and getattr(self, "_cached_env_cwd", "") == cwd
@@ -252,14 +260,8 @@ class Orchestrator:
 
         self._cached_env_summary = final_summary
         self._cached_env_cwd = cwd
-        # Dynamic info: Round time to 30s to allow KV-cache reuse across turns within the same half-minute.
-        # This significantly speeds up prompt processing in local providers like Ollama.
-        t_now = time.time()
-        coarse_time = time.strftime('%Y-%m-%d %H:%M:', time.localtime(t_now))
-        rounded_seconds = (int(time.strftime('%S', time.localtime(t_now))) // 30) * 30
-        coarse_timestamp = f"{coarse_time}{rounded_seconds:02d}"
-        
-        dynamic_env = f"Date: {coarse_timestamp}\nCWD: {os.getcwd()}"
+        # Force fresh timestamp but using the same rounding logic
+        _, dynamic_env = self._get_dynamic_env()
         self._cached_env_time = now
         return final_summary, dynamic_env
 
@@ -309,7 +311,7 @@ class Orchestrator:
             if _is_debug:
                 sys.stderr.write(f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n")
 
-        self._emit({"type": "status", "text": "Contextualizing..."})
+        self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
         user_msg = {"role": "user", "content": user_input}
         user_msg["_tokens"] = count_message_tokens(user_msg)
@@ -368,9 +370,12 @@ class Orchestrator:
             if run_messages:
                 last_msg = run_messages[-1].copy()
                 last_msg["content"] = str(last_msg["content"]) + "\n\n" + dynamic_env
+                # Re-calculate tokens because content changed
+                last_msg["_tokens"] = count_message_tokens(last_msg)
                 run_messages[-1] = last_msg
             else:
                 run_messages.append({"role": "system", "content": dynamic_env})
+                run_messages[-1]["_tokens"] = count_message_tokens(run_messages[-1])
 
             # Sync tokens and compact if needed
             _ctx_t0 = time.perf_counter()
@@ -461,7 +466,25 @@ class Orchestrator:
                 {"role": "assistant", "content": "Max tool executions reached."}
             )
 
+        # Cleanup history for NEXT turn: 
+        # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
+        self._cleanup_history_for_storage(context_messages)
         return context_messages
+
+    def _cleanup_history_for_storage(self, messages):
+        """Prune massive tool returns and thinking blocks from history to save tokens."""
+        for msg in messages:
+            # 1. Truncate massive tool results (anything over 4k chars)
+            if msg.get("role") == "tool":
+                content = str(msg.get("content", ""))
+                if len(content) > 4000:
+                    msg["content"] = content[:2000] + "\n... (truncated for history) ...\n" + content[-2000:]
+                    msg["_tokens"] = count_message_tokens(msg)
+            
+            # 2. Never keep reasoning in long-term history (already done in chat() but safety check)
+            if "think" in msg:
+                del msg["think"]
+                msg["_tokens"] = count_message_tokens(msg)
 
     def _stream_response(self, agent, kwargs, run_messages):
         kwargs["stream"] = True
