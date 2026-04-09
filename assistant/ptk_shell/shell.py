@@ -18,6 +18,7 @@ from typing import List, Optional
 from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
+
 # from rich.console import Console, Group
 from rich.live import Live
 from rich.markdown import Markdown
@@ -76,6 +77,7 @@ class AssistantShell(PromptToolkitShell):
     def console(self):
         if self._console is None:
             from rich.console import Console
+
             self._console = Console()
         return self._console
 
@@ -83,6 +85,7 @@ class AssistantShell(PromptToolkitShell):
     def error_console(self):
         if self._error_console is None:
             from rich.console import Console
+
             self._error_console = Console(stderr=True, style="bold red")
         return self._error_console
 
@@ -515,6 +518,11 @@ class AssistantShell(PromptToolkitShell):
 
         def _on_event(event):
             etype = event.get("type", "")
+            if self.is_debug:
+                print(
+                    f"[DEBUG _on_event] type={etype}, text={repr(event.get('text', ''))[:80]}",
+                    file=sys.stderr,
+                )
 
             # Guard to avoid repeated spinner stops/starts
             if etype == "status":
@@ -528,14 +536,15 @@ class AssistantShell(PromptToolkitShell):
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
                     final = "".join(think_ctx["chunks"]).strip()
-                    if final: self.log_thinking(final)
+                    if final:
+                        self.log_thinking(final)
                     think_ctx["chunks"] = []
                 self.log_thinking(event["text"])
                 # self.kernel_interface.spinner.start()
             elif etype == "thinking_stream":
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
-                
+
                 chunk = event.get("text", "")
                 if chunk:
                     think_ctx["chunks"].append(chunk)
@@ -565,13 +574,14 @@ class AssistantShell(PromptToolkitShell):
             elif etype == "response_stream":
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
-                
+
                 # Cleanup thinking context
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
                     final = "".join(think_ctx["chunks"]).strip()
-                    if final: self.log_thinking(final)
+                    if final:
+                        self.log_thinking(final)
                     think_ctx["chunks"] = []
 
                 # Unified block start
@@ -579,26 +589,26 @@ class AssistantShell(PromptToolkitShell):
                     self._print_separator("Assistant", "cyan")
                     resp_ctx["header_printed"] = True
 
-                if resp_ctx["live"] is None:                    
+                if resp_ctx["live"] is None:
                     resp_ctx["live"] = Live("", auto_refresh=True, transient=False)
                     resp_ctx["live"].start()
-                
+
                 chunk = event.get("text", "")
                 if chunk:
                     # Append new chunk to current response session
                     resp_ctx["chunks"].append(chunk)
-                    # We might want to keep the whole history of chunks for the final log, 
-                    # but only show the current turn in the live update? 
+                    # We might want to keep the whole history of chunks for the final log,
+                    # but only show the current turn in the live update?
                     # Actually, for seamlessness, showing the accumulated chunks of the current routing is fine.
                     resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
 
             elif etype == "response_done":
-                # Finalize the LIVE display for this turn, but don't print the rule yet 
+                # Finalize the LIVE display for this turn, but don't print the rule yet
                 # because we might have another turn (tool call).
                 if resp_ctx["live"] is not None:
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
-                
+
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
 
@@ -607,23 +617,25 @@ class AssistantShell(PromptToolkitShell):
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
                     final = "".join(think_ctx["chunks"]).strip()
-                    if final: self.log_thinking(final)
+                    if final:
+                        self.log_thinking(final)
                     think_ctx["chunks"] = []
-                
+
                 resp_ctx["chunks"] = []
                 resp_ctx["handled"] = True
             elif etype == "tool_command":
                 if resp_ctx["live"] is not None:
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
-                
+
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
                     final = "".join(think_ctx["chunks"]).strip()
-                    if final: self.log_thinking(final)
+                    if final:
+                        self.log_thinking(final)
                     think_ctx["chunks"] = []
                 self.log_tool_command(
                     event.get("tool", "unknown"), event["command"], event.get("args")
@@ -672,10 +684,10 @@ class AssistantShell(PromptToolkitShell):
 
         self.kernel_interface.spinner.text = "Recalling memories..."
         self.kernel_interface.spinner.start()
-        
+
         # Track if the response was already handled by streaming events
         resp_ctx["handled"] = False
-        
+
         def _on_event_wrapper(event):
             if event.get("type") == "response_done":
                 resp_ctx["handled"] = True
@@ -683,18 +695,27 @@ class AssistantShell(PromptToolkitShell):
 
         try:
             # Execution loop
-            response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event_wrapper)
-            
+            response = self.kernel_interface.assistant(
+                raw_line.strip(), on_event=_on_event_wrapper
+            )
+
             # Finalize the block with the rule if it was started
             if resp_ctx.get("header_printed"):
                 self._print_rule("cyan")
             elif response and response.strip() and not resp_ctx["handled"]:
                 self.log_response(Markdown(response.strip()))
         except (KeyboardInterrupt, SystemExit):
-            if resp_ctx["live"]: resp_ctx["live"].stop()
-            if think_ctx["live"]: think_ctx["live"].stop()
+            if resp_ctx["live"]:
+                resp_ctx["live"].stop()
+            if think_ctx["live"]:
+                think_ctx["live"].stop()
+            # Abort any ongoing API request
+            try:
+                self.kernel_interface.agent_client.abort()
+            except:
+                pass
             # If interrupted during explaining an error, just stop.
-            pass 
+            pass
         except Exception as e:
             self.log_error(e)
         finally:
@@ -706,7 +727,7 @@ class AssistantShell(PromptToolkitShell):
                 think_ctx["live"].stop()
             if resp_ctx["live"] is not None:
                 resp_ctx["live"].stop()
-            
+
         # History update
         if hist is not None:
             hist.last_cmd_rtn = 0
@@ -724,6 +745,7 @@ class AssistantShell(PromptToolkitShell):
                 fn(parts[1:] if len(parts) > 1 else [])
                 return True
         return False
+
     def singleline(
         self, auto_suggest=None, enable_history_search=True, multiline=False, **kwargs
     ):
@@ -734,7 +756,9 @@ class AssistantShell(PromptToolkitShell):
         events.on_pre_prompt_format.fire()
         env = XSH.env
 
-        if env.get("XONSH_PROMPT_NEXT_CMD", ""): # using if instead of walrus for compatibility
+        if env.get(
+            "XONSH_PROMPT_NEXT_CMD", ""
+        ):  # using if instead of walrus for compatibility
             next_command = env.get("XONSH_PROMPT_NEXT_CMD")
             env["XONSH_PROMPT_NEXT_CMD"] = ""
         else:
@@ -781,8 +805,10 @@ class AssistantShell(PromptToolkitShell):
 
         if env.get("XONSH_HISTORY_MATCH_ANYWHERE"):
             from types import MethodType
+
             def _cust_history_matches(buffer):
-                return buffer._history_matches_orig(buffer) # dummy
+                return buffer._history_matches_orig(buffer)  # dummy
+
             self.prompter.default_buffer._history_matches = MethodType(
                 _cust_history_matches, self.prompter.default_buffer
             )
@@ -1011,6 +1037,7 @@ class AssistantShell(PromptToolkitShell):
         if not text:
             return True
         import re
+
         cleaned = re.sub(r"\x1b\]0;[^\x07]*\x07", "", text)  # Window title
         cleaned = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", cleaned)  # ANSI codes
         cleaned = re.sub(r"\x1b\?.*h|\x1b\[.*l", "", cleaned)  # Terminal modes
@@ -1032,23 +1059,26 @@ class AssistantShell(PromptToolkitShell):
         rule_len = max(width - len(label) - 2, 4)
         line = f"{label} {'─' * rule_len}"
         from rich.text import Text
+
         self.console.print(Text(line, style=f"bold {color}"))
 
     def _print_rule(self, color):
         """Print a closing separator line."""
         width = self._get_term_width()
         from rich.text import Text
+
         self.console.print(Text("─" * width, style=f"dim {color}"))
 
     def log_query(self, query):
         self._print_separator("Query", "blue")
         from rich.text import Text
+
         self.console.print(Text(query, style="italic blue"))
         self._print_rule("blue")
 
     def log_response(self, response):
         self._print_separator("Assistant", "cyan")
-        
+
         if isinstance(response, str):
             response = Markdown(response)
         self.console.print(response)
@@ -1058,6 +1088,7 @@ class AssistantShell(PromptToolkitShell):
         """Display agent's inner thoughts in a dim Panel."""
         from rich.panel import Panel
         from rich.text import Text
+
         panel = Panel(
             Text(text, style="dim italic"),
             title=Text("💭 Thinking", style="dim bold"),
@@ -1145,13 +1176,25 @@ class AssistantShell(PromptToolkitShell):
                 self.kernel_interface.spinner.start()
                 self.is_speaking = True
                 for sentence in response:
-                    for _sentence in self.kernel_interface.say_interface.engine.split_sentences(sentence):
+                    for (
+                        _sentence
+                    ) in self.kernel_interface.say_interface.engine.split_sentences(
+                        sentence
+                    ):
                         try:
                             asyncio.run(
                                 self.kernel_interface.say_interface.engine.tts(
                                     _sentence,
-                                    language=("EN-NEWEST" if I18N.lower() == "en" else I18N.upper()),
-                                    speaker=("en-newest" if I18N.lower() == "en" else I18N.lower()),
+                                    language=(
+                                        "EN-NEWEST"
+                                        if I18N.lower() == "en"
+                                        else I18N.upper()
+                                    ),
+                                    speaker=(
+                                        "en-newest"
+                                        if I18N.lower() == "en"
+                                        else I18N.lower()
+                                    ),
                                     style_wav=f"{self.kernel_interface.say_interface.engine.config['tts']['speaker_wav']}",
                                     save_output=False,
                                 )
@@ -1160,7 +1203,9 @@ class AssistantShell(PromptToolkitShell):
                             pass
                         except Exception as tts_e:
                             raise tts_e
-                        self.kernel_interface.spinner.text = "Speaking... (Press [Ctrl] + [C] to stop)"
+                        self.kernel_interface.spinner.text = (
+                            "Speaking... (Press [Ctrl] + [C] to stop)"
+                        )
 
                     try:
                         self.kernel_interface.say_interface.engine.playback_engine.wait_done()
@@ -1174,13 +1219,15 @@ class AssistantShell(PromptToolkitShell):
                 self.log_response("\n".join(response))
             except KeyboardInterrupt:
                 self.kernel_interface.spinner.stop()
-                if hasattr(self.kernel_interface.say_interface.engine, "playback_engine"):
+                if hasattr(
+                    self.kernel_interface.say_interface.engine, "playback_engine"
+                ):
                     self.kernel_interface.say_interface.engine.playback_engine.stop()
                 self.is_speaking = False
 
     def log_error(self, error):
         self._print_separator("Error", "red")
-        
+
         if isinstance(error, str):
             error = Markdown(error)
         self.error_console.print(error)

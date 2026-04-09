@@ -569,31 +569,35 @@ def main_assistant(args):
 
                     intro_chunks = []
                     with Live("", auto_refresh=True, transient=True) as live:
+
                         def _on_event(event):
                             etype = event.get("type", "")
                             if etype == "status" and not intro_chunks:
                                 # live.update(f"[dim]{event['text']}[/dim]")
                                 _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
                                 if _stext != shell_obj.kernel_interface.spinner.text:
-                                    shell_obj.kernel_interface.spinner.text = (
-                                        _stext
-                                    )
+                                    shell_obj.kernel_interface.spinner.text = _stext
                             elif etype == "response_stream":
                                 if not intro_chunks:
                                     shell_obj.kernel_interface.spinner.stop()
-                                
+
                                 chunk = event.get("text", "")
                                 intro_chunks.append(chunk)
                                 live.update(Markdown("".join(intro_chunks)))
                             elif etype == "response_done":
-                                pass # Handled by return
-                        
+                                pass  # Handled by return
+
                         intro = shell_obj.kernel_interface.get_intro(on_event=_on_event)
-                    
+
                     if intro_chunks:
-                         intro = "".join(intro_chunks)
-                    
+                        intro = "".join(intro_chunks)
+
                 except KeyboardInterrupt:
+                    # Abort any ongoing intro request
+                    try:
+                        shell_obj.kernel_interface.agent_client.abort()
+                    except:
+                        pass
                     intro = (
                         None  # shell_obj.kernel_interface.get_random_sorry_sentence()
                     )

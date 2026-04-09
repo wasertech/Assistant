@@ -125,7 +125,7 @@ Direct assistant commands:
         _log_md(shell, output)
         return 0
 
-    if args and args[0] in ("version", "--version"):
+    if args and args[0] in ("version", "--version", "-V"):
         from assistant import __version__
 
         _log_md(shell, f"Assistant version {__version__}")

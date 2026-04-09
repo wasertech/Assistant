@@ -85,6 +85,15 @@ class Agent:
             self._client = self.provider.create_client(self.base_url, self.api_key)
         return self._client
 
+    def close_client(self):
+        """Close the client connection to abort any ongoing request."""
+        if self._client:
+            try:
+                self._client.close()
+            except:
+                pass
+            self._client = None
+
 
 class Orchestrator:
     def __init__(self, on_event: Callable[[dict], None] = None):
@@ -102,6 +111,11 @@ class Orchestrator:
         self._cfg_mtime = 0
         self.agents = {}
 
+        # Abort control for cancelling ongoing requests
+        import threading
+
+        self._abort_event = threading.Event()
+
         self._ensure_config()
 
         # Session setup
@@ -109,6 +123,30 @@ class Orchestrator:
         self._conversation_file = None
         if self._cfg.private_data_gathering_enabled:
             self._init_session_logging()
+
+    def abort(self):
+        """Abort any ongoing request by closing all agent clients."""
+        self._abort_event.set()
+
+        # Close all agent clients to abort ongoing requests
+        for agent in self.agents.values():
+            if hasattr(agent, "close_client"):
+                agent.close_client()
+
+        if self._is_debug():
+            sys.stderr.write("[DEBUG] Abort signal sent, clients closed\n")
+
+        # Note: Ollama doesn't support request cancellation server-side.
+        # The request will continue processing on the server but client disconnects.
+        # To fully cancel, user would need to restart Ollama manually.
+
+    def _check_abort(self):
+        """Check if abort was requested. Returns True if should abort."""
+        if self._abort_event.is_set():
+            if self._is_debug():
+                sys.stderr.write("[DEBUG] Abort detected, stopping stream\n")
+            return True
+        return False
 
     def _ensure_config(self, force=False):
         """Reload config and agents only if config file changed."""
@@ -165,21 +203,23 @@ class Orchestrator:
     def _extract_think_and_content(self, content: str) -> tuple:
         if not content:
             return ("", "")
-        
+
         # Try to find a complete think block
         think_match = re.search(r"<think>(.*?)</think>", content, flags=re.DOTALL)
         if think_match:
             think_text = think_match.group(1).strip()
-            visible = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+            visible = re.sub(
+                r"<think>.*?</think>", "", content, flags=re.DOTALL
+            ).strip()
             return (visible, think_text)
-            
+
         # If no closing tag, everything after <think> is thinking
         if "<think>" in content:
             parts = content.split("<think>", 1)
             visible = parts[0].strip()
             think_text = parts[1].strip()
             return (visible, think_text)
-            
+
         return (content.strip(), "")
 
     def _get_dynamic_env(self):
@@ -188,8 +228,10 @@ class Orchestrator:
         t_now = time.time()
         # Round time to 5 minutes to maximize KV-cache reuse.
         epoch_mins = int(t_now // 300)
-        coarse_timestamp = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(epoch_mins * 300))
-        
+        coarse_timestamp = time.strftime(
+            "%Y-%m-%d %H:%M:%S", time.localtime(epoch_mins * 300)
+        )
+
         dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}"
         return cwd, dynamic_env
 
@@ -291,16 +333,21 @@ class Orchestrator:
         if _is_debug:
             sys.stderr.write(f"[DEBUG] chat() started for user_id={user_id}\n")
         _t_start = time.perf_counter()
-        
+
         _p_t0 = time.perf_counter()
         self._ensure_config()
         if _is_debug:
-            sys.stderr.write(f"[DEBUG] _ensure_config took {time.perf_counter() - _p_t0:.4f}s\n")
-            
+            sys.stderr.write(
+                f"[DEBUG] _ensure_config took {time.perf_counter() - _p_t0:.4f}s\n"
+            )
+
         if on_event:
             self.on_event = on_event
         if context_messages is None:
             context_messages = []
+
+        # Clear abort event at start of new request
+        self._abort_event.clear()
 
         self._emit({"type": "status", "text": "Searching memory..."})
 
@@ -317,7 +364,9 @@ class Orchestrator:
             except:
                 pass
             if _is_debug:
-                sys.stderr.write(f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n")
+                sys.stderr.write(
+                    f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
+                )
 
         self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
@@ -332,7 +381,7 @@ class Orchestrator:
         active_agent_id = "orchestrator"
         total_turns = 0
         max_turns = self._cfg.max_turns or 50
-        
+
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
         while total_turns < max_turns:
@@ -345,7 +394,9 @@ class Orchestrator:
             _e_t0 = time.perf_counter()
             env_summary, dynamic_env = self._get_env_summary()
             if _is_debug:
-                sys.stderr.write(f"[DEBUG] _get_env_summary took {time.perf_counter() - _e_t0:.4f}s\n")
+                sys.stderr.write(
+                    f"[DEBUG] _get_env_summary took {time.perf_counter() - _e_t0:.4f}s\n"
+                )
 
             # Construct system prompt (instructions + env + memory)
             sys_prompt = agent.instructions + "\n\n" + env_summary
@@ -354,20 +405,22 @@ class Orchestrator:
 
             sys_msg = {"role": "system", "content": sys_prompt}
             _s_t0 = time.perf_counter()
-            
+
             # Optimization: Cache system prompt tokens
             cache_key = (active_agent_id, hash(sys_prompt))
             if not hasattr(self, "_sys_token_cache"):
                 self._sys_token_cache = {}
-            
+
             if cache_key in self._sys_token_cache:
                 sys_msg["_tokens"] = self._sys_token_cache[cache_key]
             else:
                 sys_msg["_tokens"] = count_message_tokens(sys_msg)
                 self._sys_token_cache[cache_key] = sys_msg["_tokens"]
-                
+
             if _is_debug:
-                sys.stderr.write(f"[DEBUG] Sys prompt tokens ({sys_msg['_tokens']}) counted in {time.perf_counter() - _s_t0:.4f}s\n")
+                sys.stderr.write(
+                    f"[DEBUG] Sys prompt tokens ({sys_msg['_tokens']}) counted in {time.perf_counter() - _s_t0:.4f}s\n"
+                )
 
             # Rebuild candidate messages
             run_messages = [sys_msg]
@@ -410,14 +463,35 @@ class Orchestrator:
                 )
                 if _is_debug:
                     sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
-                
-                # Update status
-                self._emit({"type": "status", "text": f"{agent.name}: {get_random_thinking_sentence()()}..."})
-                
+
+                # Update status - this also starts the thinking spinner in the UI
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": f"{agent.name}: {get_random_thinking_sentence()()}...",
+                    }
+                )
+                if _is_debug:
+                    sys.stderr.write(f"[DEBUG] Emitted status event for {agent.name}\n")
+
                 _api_t0 = time.perf_counter()
                 visible, think_text, tool_calls, was_streamed = self._stream_response(
                     agent, kwargs, run_messages
                 )
+                if _is_debug:
+                    sys.stderr.write(
+                        f"[DEBUG] _stream_response returned: visible={repr(visible[:100])}, think_text_len={len(think_text)}, tool_calls={bool(tool_calls)}, was_streamed={was_streamed}\n"
+                    )
+                if was_streamed:
+                    self._emit({"type": "response_done"})
+                if _is_debug:
+                    sys.stderr.write(
+                        f"[DEBUG] API Response completed in {time.perf_counter() - _api_t0:.4f}s\n"
+                    )
+                if _is_debug:
+                    sys.stderr.write(
+                        f"[DEBUG] _stream_response returned: visible={repr(visible[:100])}, tool_calls={bool(tool_calls)}, was_streamed={was_streamed}\n"
+                    )
                 if was_streamed:
                     self._emit({"type": "response_done"})
                 if _is_debug:
@@ -427,6 +501,16 @@ class Orchestrator:
             except Exception as e:
                 if _is_debug:
                     sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
+                # Check if this is an abort
+                if "Aborted" in str(e) or isinstance(e, KeyboardInterrupt):
+                    if _is_debug:
+                        sys.stderr.write(
+                            "[DEBUG] Abort exception caught, returning empty response\n"
+                        )
+                    self._abort_event.clear()
+                    # Return empty response instead of raising
+                    ctx = context_messages or []
+                    return ctx + [{"role": "assistant", "content": ""}]
                 raise e
 
             assistant_msg = {"role": "assistant", "content": visible}
@@ -476,7 +560,7 @@ class Orchestrator:
                 {"role": "assistant", "content": "Max tool executions reached."}
             )
 
-        # Cleanup history for NEXT turn: 
+        # Cleanup history for NEXT turn:
         # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
         self._cleanup_history_for_storage(context_messages)
         return context_messages
@@ -488,9 +572,13 @@ class Orchestrator:
             if msg.get("role") == "tool":
                 content = str(msg.get("content", ""))
                 if len(content) > 4000:
-                    msg["content"] = content[:2000] + "\n... (truncated for history) ...\n" + content[-2000:]
+                    msg["content"] = (
+                        content[:2000]
+                        + "\n... (truncated for history) ...\n"
+                        + content[-2000:]
+                    )
                     msg["_tokens"] = count_message_tokens(msg)
-            
+
             # 2. Never keep reasoning in long-term history (already done in chat() but safety check)
             if "think" in msg:
                 del msg["think"]
@@ -520,7 +608,29 @@ class Orchestrator:
                 self.function = MockFunction()
 
         first_chunk = True
+        chunk_count = 0
+        last_emit_time = time.time()
         for chunk in response_stream:
+            # Check for abort - raise exception to immediately stop streaming
+            if self._abort_event.is_set():
+                # Close the client to cancel the request server-side
+                for agent in self.agents.values():
+                    if hasattr(agent, "close_client"):
+                        agent.close_client()
+                if self._is_debug():
+                    sys.stderr.write("[DEBUG] Abort detected, stopping stream\n")
+                raise KeyboardInterrupt("Aborted by user")
+
+            chunk_count += 1
+            if chunk_count % 20 == 0:
+                # Debug every 20 chunks to see progress
+                now = time.time()
+                if now - last_emit_time > 5:
+                    sys.stderr.write(
+                        f"[DEBUG] Stream stalled: {chunk_count} chunks, no output for {now - last_emit_time:.1f}s\n"
+                    )
+                    last_emit_time = now
+
             if first_chunk:
                 self._emit({"type": "status", "text": "Receiving stream..."})
                 first_chunk = False
@@ -586,7 +696,9 @@ class Orchestrator:
                                 if before:
                                     think_text += before
                                     if self._is_debug():
-                                        sys.stderr.write(f"[DEBUG] Input: {repr(before)[:50]}\n")
+                                        sys.stderr.write(
+                                            f"[DEBUG] Input: {repr(before)[:50]}\n"
+                                        )
                                         sys.stderr.flush()
                                     self._emit(
                                         {"type": "thinking_stream", "text": before}
@@ -650,7 +762,7 @@ class Orchestrator:
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
         threshold = float(self._cfg.compaction_threshold or 0.8)
-        # Use config limit or a generous 64k default. 
+        # Use config limit or a generous 64k default.
         # We no longer hard-cap at 32k to allow modern large-context models.
         effective_limit = int(agent.context_length or 64000)
         context_limit = effective_limit * threshold
@@ -739,6 +851,17 @@ class Orchestrator:
         return name
 
     def _handle_handoff_return(self, agent_name, response, context_messages, agent_id):
+        _is_debug = self._is_debug()
+        if _is_debug:
+            sys.stderr.write(
+                f"[DEBUG] _handle_handoff_return called: agent_name={agent_name}, response={repr(response[:100]) if response else 'empty'}\n"
+            )
+
+        # Emit the sub-agent's response to the UI so it gets displayed
+        if response:
+            self._emit({"type": "response_stream", "text": response})
+            self._emit({"type": "response_done"})
+
         self._emit(
             {
                 "type": "status",

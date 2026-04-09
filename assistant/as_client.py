@@ -15,6 +15,7 @@ except ImportError as e:
 def _get_console():
     """Lazy-load Rich Console only when needed for error display."""
     from rich.console import Console
+
     return Console()
 
 
@@ -98,6 +99,14 @@ class AgentClient:
                 # return f"Connection error: {e}"
 
     def reset(self):
+        self.context = []
+
+    def abort(self):
+        """Abort any ongoing request by resetting the orchestrator."""
+        if self._orchestrator and hasattr(self._orchestrator, "abort"):
+            self._orchestrator.abort()
+        # Force fresh orchestrator on next call
+        self._orchestrator = None
         self.context = []
 
     def clear_context(self):
