@@ -128,18 +128,12 @@ class AssistantShell(PromptToolkitShell):
         if raw_line is None:
             raw_line = line
 
-        # NO stderr redirect anymore - let xonsh handle it
+        interrupted = False
         try:
             if self.is_debug:
-                print(
-                    f"[DEBUG default] Entering with line={repr(line)[:50]}",
-                    file=sys.stderr,
-                )
-                print(
-                    f"[DEBUG default] raw_line={repr(raw_line)[:50]}", file=sys.stderr
-                )
+                # Use sys.stderr.write to avoid any potential print-induced latency
+                sys.stderr.write(f"[DEBUG] Input: {repr(raw_line)[:50]}\n")
                 sys.stderr.flush()
-                sys.stdout.flush()
             line = line if line.endswith("\n") else line + "\n"
             if not self.need_more_lines:  # this is the first line
                 if not raw_line:
@@ -444,6 +438,7 @@ class AssistantShell(PromptToolkitShell):
         except NameError as e:
             raise e
         except (SystemExit, KeyboardInterrupt) as err:
+            interrupted = True
             raise err
         except BaseException:
             traceback.print_exc()
@@ -463,8 +458,8 @@ class AssistantShell(PromptToolkitShell):
             else:
                 # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
                 # These ran via terminal and the user already saw the output/error.
-                if is_pre_detected:
-                    pass  # User saw error on terminal, no need to re-process
+                if is_pre_detected or interrupted:
+                    pass  # User saw error on terminal OR interrupted, no need to re-process
                 else:
                     self._route_to_nlp(raw_line, hist)
             # NEW: Clear tee_out after processing to prevent any accidental printing
@@ -679,13 +674,19 @@ class AssistantShell(PromptToolkitShell):
                 resp_ctx["handled"] = True
             _on_event(event)
 
-        response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event_wrapper)
-        self.kernel_interface.spinner.stop()
-        # Clean up any lingering live context
-        if live_ctx["live"] is not None:
-            live_ctx["live"].stop()
-        if think_ctx["live"] is not None:
-            think_ctx["live"].stop()
+        try:
+            response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event_wrapper)
+        except KeyboardInterrupt:
+            response = None
+        finally:
+            self.kernel_interface.spinner.stop()
+            # Clean up any lingering live context
+            if live_ctx["live"] is not None:
+                live_ctx["live"].stop()
+            if think_ctx["live"] is not None:
+                think_ctx["live"].stop()
+            if resp_ctx["live"] is not None:
+                resp_ctx["live"].stop()
             
         if response and response.strip() and not resp_ctx["handled"]:
             # Only use self.say if we didn't already stream/log it via events

@@ -164,25 +164,26 @@ class Orchestrator:
     def _extract_think_and_content(self, content: str) -> tuple:
         if not content:
             return ("", "")
-        think_match = re.search(r"<think>(.*?)", content, flags=re.DOTALL)
-        if think_match is None:
-            return (content.strip(), "")
-        think_text = think_match.group(1).strip() if think_match.group(1) else ""
-        visible = re.sub(r"<think>.*?", "", content, flags=re.DOTALL).strip()
-        return (visible, think_text)
+        
+        # Try to find a complete think block
+        think_match = re.search(r"<think>(.*?)</think>", content, flags=re.DOTALL)
+        if think_match:
+            think_text = think_match.group(1).strip()
+            visible = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+            return (visible, think_text)
+            
+        # If no closing tag, everything after <think> is thinking
+        if "<think>" in content:
+            parts = content.split("<think>", 1)
+            visible = parts[0].strip()
+            think_text = parts[1].strip()
+            return (visible, think_text)
+            
+        return (content.strip(), "")
 
     def _get_env_summary(self) -> str:
         """Efficiently collect environment info with caching and KV-cache optimization."""
         cwd = os.getcwd()
-        hist_len = 0
-        try:
-            if hasattr(builtins, "__xonsh__") and hasattr(
-                builtins.__xonsh__, "history"
-            ):
-                hist_len = len(builtins.__xonsh__.history)
-        except:
-            pass
-
         now = time.time()
         # Format the dynamic part here so it's fresh even on cache hit
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -206,11 +207,15 @@ class Orchestrator:
                 ctx = builtins.__xonsh__.ctx
                 _safe_types = (int, float, str, bool)
 
-                keys = sorted(
-                    [k for k in ctx.keys() if not k.startswith("_") and not k.isupper()]
-                )
+                # Limit keys inspection to avoid slow loops in huge contexts
+                all_keys = list(ctx.keys())
+                # If context is huge, we only look at a subset of keys to avoid latency
+                keys = sorted([k for k in all_keys if not k.startswith("_") and not k.isupper()])[:20]
+
                 for k in keys:
                     try:
+                        # Defensive: skip anything that looks like a lazy object or property
+                        # by using type() check before access if possible, but ctx[k] is needed.
                         v = ctx[k]
                         if isinstance(v, types.FunctionType):
                             mod = getattr(v, "__module__", "")
@@ -219,17 +224,22 @@ class Orchestrator:
                                 if v_id in self._source_cache:
                                     var_texts.append(self._source_cache[v_id])
                                 else:
-                                    src = inspect.getsource(v)
-                                    self._source_cache[v_id] = src[:500]
-                                    var_texts.append(self._source_cache[v_id])
+                                    # Heavy operation: only do in debug mode or skip
+                                    if self._is_debug():
+                                        try:
+                                            src = inspect.getsource(v)
+                                            self._source_cache[v_id] = src[:500]
+                                            var_texts.append(self._source_cache[v_id])
+                                        except:
+                                            pass
                         elif isinstance(v, _safe_types):
                             if k in ("XSH", "builtins", "ctx") or k in self._cfg.tuis:
                                 continue
                             var_texts.append(f"${k}={repr(v)[:100]}")
                     except:
                         pass
-                    if len(var_texts) >= 10:
-                        break  # STRICT LIMIT OF 10 ITEMS
+                    if len(var_texts) >= 5:
+                        break  # VERY STRICT LIMIT
         except:
             pass
 
@@ -242,9 +252,23 @@ class Orchestrator:
 
         self._cached_env_summary = final_summary
         self._cached_env_cwd = cwd
+        # Dynamic info: Round time to 30s to allow KV-cache reuse across turns within the same half-minute.
+        # This significantly speeds up prompt processing in local providers like Ollama.
+        t_now = time.time()
+        coarse_time = time.strftime('%Y-%m-%d %H:%M:', time.localtime(t_now))
+        rounded_seconds = (int(time.strftime('%S', time.localtime(t_now))) // 30) * 30
+        coarse_timestamp = f"{coarse_time}{rounded_seconds:02d}"
+        
+        dynamic_env = f"Date: {coarse_timestamp}\nCWD: {os.getcwd()}"
         self._cached_env_time = now
+        return final_summary, dynamic_env
 
-        return final_summary, dynamic_info
+    def _is_debug(self):
+        """Check if debug mode is active via config or ENV."""
+        if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "env"):
+            if builtins.__xonsh__.env.get("DEBUG"):
+                return True
+        return os.environ.get("DEBUG", "false").lower() == "true"
 
     def chat(
         self,
@@ -253,19 +277,27 @@ class Orchestrator:
         context_messages: List[Dict[str, Any]] = None,
         on_event: Callable[[dict], None] = None,
     ) -> List[Dict[str, Any]]:
-        # sys.stderr.write(f"[DEBUG] chat() started\n")
-        _t_start = time.time()
+        _is_debug = self._is_debug()
+        if _is_debug:
+            sys.stderr.write(f"[DEBUG] chat() started for user_id={user_id}\n")
+        _t_start = time.perf_counter()
+        
+        _p_t0 = time.perf_counter()
         self._ensure_config()
+        if _is_debug:
+            sys.stderr.write(f"[DEBUG] _ensure_config took {time.perf_counter() - _p_t0:.4f}s\n")
+            
         if on_event:
             self.on_event = on_event
         if context_messages is None:
             context_messages = []
 
-        self._emit({"type": "status", "text": "Analyzing..."})
+        self._emit({"type": "status", "text": "Searching memory..."})
 
         # Memory Search (if enabled)
         memory_str = ""
         if self._cfg.memory_enabled:
+            _m_t0 = time.perf_counter()
             try:
                 mem = memory.search(query=user_input, user_id=user_id, limit=3)
                 results = mem.get("results", [])
@@ -274,57 +306,65 @@ class Orchestrator:
                     memory_str = f"\nRecent Memories:\n{memory_str}"
             except:
                 pass
+            if _is_debug:
+                sys.stderr.write(f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n")
 
-        _u_t0 = time.time()
+        self._emit({"type": "status", "text": "Contextualizing..."})
+        _u_t0 = time.perf_counter()
         user_msg = {"role": "user", "content": user_input}
         user_msg["_tokens"] = count_message_tokens(user_msg)
         context_messages.append(user_msg)
-        # sys.stderr.write(f"[DEBUG] User msg added & tokens counted in {time.time() - _u_t0:.4f}s\n")
+        if _is_debug:
+            sys.stderr.write(
+                f"[DEBUG] User msg added & tokens counted in {time.perf_counter() - _u_t0:.4f}s\n"
+            )
 
         active_agent_id = "orchestrator"
         total_turns = 0
-        max_turns = self._cfg.max_turns
-
+        max_turns = self._cfg.max_turns or 50
+        
+        # Sync the static sys prompt once per session if possible
+        # Cache for system prompt tokens to avoid re-calculating identical blocks
         while total_turns < max_turns:
+            _turn_t0 = time.perf_counter()
             agent = self.agents.get(active_agent_id)
             if not agent:
-                error_msg = {
-                    "role": "assistant",
-                    "content": f"Error: Agent '{active_agent_id}' not found.",
-                }
-                context_messages.append(error_msg)
-                break
+                raise ValueError(f"Agent {active_agent_id} not found")
 
-            self._emit({"type": "status", "text": f"[{agent.name}] Thinking..."})
-
-            # Recalculate env_summary based on current state (cache-aware)
+            # Get fresh env info
+            _e_t0 = time.perf_counter()
             env_summary, dynamic_env = self._get_env_summary()
-            if memory_str:
-                env_summary += memory_str
+            if _is_debug:
+                sys.stderr.write(f"[DEBUG] _get_env_summary took {time.perf_counter() - _e_t0:.4f}s\n")
 
-            # Prepare messages
+            # Construct system prompt (instructions + env + memory)
             sys_prompt = agent.instructions + "\n\n" + env_summary
-            sys_msg = {"role": "system", "content": sys_prompt}
+            if memory_str:
+                sys_prompt += memory_str
 
-            # Optimization: Cache system prompt tokens if env_summary is cached
-            if (
-                hasattr(self, "_cached_sys_tokens")
-                and getattr(self, "_cached_sys_agent", "") == active_agent_id
-                and getattr(self, "_cached_env_hist_last", -2)
-                == getattr(self, "_cached_env_hist", -1)
-            ):
-                sys_msg["_tokens"] = self._cached_sys_tokens
+            sys_msg = {"role": "system", "content": sys_prompt}
+            _s_t0 = time.perf_counter()
+            
+            # Optimization: Cache system prompt tokens
+            cache_key = (active_agent_id, hash(sys_prompt))
+            if not hasattr(self, "_sys_token_cache"):
+                self._sys_token_cache = {}
+            
+            if cache_key in self._sys_token_cache:
+                sys_msg["_tokens"] = self._sys_token_cache[cache_key]
             else:
                 sys_msg["_tokens"] = count_message_tokens(sys_msg)
-                self._cached_sys_tokens = sys_msg["_tokens"]
-                self._cached_sys_agent = active_agent_id
-                self._cached_env_hist_last = getattr(self, "_cached_env_hist", -1)
+                self._sys_token_cache[cache_key] = sys_msg["_tokens"]
+                
+            if _is_debug:
+                sys.stderr.write(f"[DEBUG] Sys prompt tokens ({sys_msg['_tokens']}) counted in {time.perf_counter() - _s_t0:.4f}s\n")
 
+            # Rebuild candidate messages
             run_messages = [sys_msg]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
-            # Inject dynamic info (Date/CWD) at the end to preserve perfect KV-cache for history
-            # We append it to the text of the last message to avoid strict role-sequence errors in some models
+            # Append dynamic context (time, cwd) to the LAST message only
+            # to keep the static prompt/history stable in the KV cache
             if run_messages:
                 last_msg = run_messages[-1].copy()
                 last_msg["content"] = str(last_msg["content"]) + "\n\n" + dynamic_env
@@ -333,9 +373,12 @@ class Orchestrator:
                 run_messages.append({"role": "system", "content": dynamic_env})
 
             # Sync tokens and compact if needed
-            _ctx_t0 = time.time()
+            _ctx_t0 = time.perf_counter()
             self._manage_context(run_messages, context_messages, agent)
-            # sys.stderr.write(f"[DEBUG] Context management took {time.time() - _ctx_t0:.4f}s\n")
+            if _is_debug:
+                sys.stderr.write(
+                    f"[DEBUG] Context management took {time.perf_counter() - _ctx_t0:.4f}s\n"
+                )
 
             # Clean messages for API: remove internal _tokens field that some providers reject
             api_messages = []
@@ -352,21 +395,24 @@ class Orchestrator:
                     think=agent.think,
                     tools=agent.tools if agent.tools else None,
                 )
-                # sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
-                _api_t0 = time.time()
+                if _is_debug:
+                    sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
+                
+                # Update status
+                self._emit({"type": "status", "text": f"Thinking ({agent.name})..."})
+                
+                _api_t0 = time.perf_counter()
                 visible, think_text, tool_calls, was_streamed = self._stream_response(
                     agent, kwargs, run_messages
                 )
-                # sys.stderr.write(f"[DEBUG] API Response completed in {time.time() - _api_t0:.4f}s\n")
+                if _is_debug:
+                    sys.stderr.write(
+                        f"[DEBUG] API Response completed in {time.perf_counter() - _api_t0:.4f}s\n"
+                    )
             except Exception as e:
-                # sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
+                if _is_debug:
+                    sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
                 raise e
-
-            # (thinking event removed to prevent duplicate UI rendering,
-            # shell handles finalizing the block via thinking_stream)
-
-            if was_streamed:
-                self._emit({"type": "response_done"})
 
             assistant_msg = {"role": "assistant", "content": visible}
             assistant_msg["_tokens"] = count_message_tokens(assistant_msg)
@@ -440,12 +486,16 @@ class Orchestrator:
                 self.type = "function"
                 self.function = MockFunction()
 
+        first_chunk = True
         for chunk in response_stream:
+            if first_chunk:
+                self._emit({"type": "status", "text": "Receiving stream..."})
+                first_chunk = False
+
             if not chunk.choices:
                 continue
 
             delta = chunk.choices[0].delta
-
             # 1. Native reasoning_content
             reasoning = getattr(delta, "reasoning_content", None)
             if (
@@ -496,12 +546,15 @@ class Orchestrator:
                             )
                             temp_content = ""
                     else:
-                        if "" in temp_content:
-                            parts = temp_content.split("", 1)
+                        if "</think>" in temp_content:
+                            parts = temp_content.split("</think>", 1)
                             if len(parts) == 2:
                                 before, after = parts
                                 if before:
                                     think_text += before
+                                    if self._is_debug():
+                                        sys.stderr.write(f"[DEBUG] Input: {repr(before)[:50]}\n")
+                                        sys.stderr.flush()
                                     self._emit(
                                         {"type": "thinking_stream", "text": before}
                                     )
@@ -564,8 +617,9 @@ class Orchestrator:
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
         threshold = float(self._cfg.compaction_threshold or 0.8)
-        # Safety: Hard-cap context for local models at 32k to avoid CPU swapping
-        effective_limit = min(agent.context_length or 32000, 32000)
+        # Use config limit or a generous 64k default. 
+        # We no longer hard-cap at 32k to allow modern large-context models.
+        effective_limit = int(agent.context_length or 64000)
         context_limit = effective_limit * threshold
 
         current_tokens = count_messages_tokens(run_messages)

@@ -43,6 +43,9 @@ def say(text):
         print(text)
 
 
+_ENCODING_CACHE = {}
+
+
 def count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:
     """
     Count tokens in text using tiktoken.
@@ -64,8 +67,11 @@ def count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:
         return len(text) // 4
 
     try:
-        # tiktoken.get_encoding is cached by the library
-        encoding = tiktoken.get_encoding(encoding_name)
+        # tiktoken.get_encoding is cached by the library, but we add an extra layer
+        # for safety and to avoid any overhead in high-frequency calls.
+        if encoding_name not in _ENCODING_CACHE:
+            _ENCODING_CACHE[encoding_name] = tiktoken.get_encoding(encoding_name)
+        encoding = _ENCODING_CACHE[encoding_name]
         return len(encoding.encode(text))
     except Exception:
         warnings.warn(f"Failed to load {encoding_name}, using heuristic estimation")

@@ -142,7 +142,7 @@ class AssistantInterface:
             raise e
         return answer or ""
 
-    def get_intro(self, prompt_into="Assistant?"):
+    def get_intro(self, prompt_into="Assistant?", on_event=None):
         """
         Returns the introduction prompt for the assistant.
 
@@ -150,7 +150,7 @@ class AssistantInterface:
         str: The introduction prompt for the assistant.
         """
         try:
-            return self.assistant(prompt_into)
+            return self.assistant(prompt_into, on_event=on_event)
         except Exception as e:
             raise e
             #get_random_sorry_sentence()

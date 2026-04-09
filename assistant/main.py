@@ -564,7 +564,13 @@ def main_assistant(args):
                         "Model is warming up... (Press [CTRL] + [C] to skip)"
                     )
                     shell_obj.kernel_interface.spinner.start()
-                    intro = shell_obj.kernel_interface.get_intro()
+
+                    def _on_event(event):
+                        etype = event.get("type", "")
+                        if etype == "status":
+                            shell_obj.kernel_interface.spinner.text = event["text"]
+
+                    intro = shell_obj.kernel_interface.get_intro(on_event=_on_event)
                 except KeyboardInterrupt:
                     intro = (
                         None  # shell_obj.kernel_interface.get_random_sorry_sentence()
