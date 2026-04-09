@@ -16,6 +16,7 @@ from assistant.tools import TOOL_REGISTRY
 from assistant.utils import count_messages_tokens, count_message_tokens
 from assistant import ASSISTANT_PATH
 from assistant.nlp.providers import get_provider
+from assistant.main import get_random_thinking_sentence
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -411,7 +412,7 @@ class Orchestrator:
                     sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
                 
                 # Update status
-                self._emit({"type": "status", "text": f"Thinking ({agent.name})..."})
+                self._emit({"type": "status", "text": f"{agent.name}: {get_random_thinking_sentence()()}..."})
                 
                 _api_t0 = time.perf_counter()
                 visible, think_text, tool_calls, was_streamed = self._stream_response(
@@ -460,7 +461,7 @@ class Orchestrator:
                 total_turns += 1
                 continue
 
-            self._emit({"type": "status", "text": "Generating response..."})
+            # self._emit({"type": "status", "text": "Generating response..."})
             context_messages.append(assistant_msg)
             if self._cfg.memory_enabled:
                 try:

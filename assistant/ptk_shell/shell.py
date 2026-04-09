@@ -18,7 +18,8 @@ from typing import List, Optional
 from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
-from rich.console import Console, Group
+# from rich.console import Console, Group
+from rich.live import Live
 from rich.markdown import Markdown
 import signal
 import traceback
@@ -522,7 +523,7 @@ class AssistantShell(PromptToolkitShell):
                 if not getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.start()
             elif etype == "thinking":
-                self.kernel_interface.spinner.stop()
+                # self.kernel_interface.spinner.stop()
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
@@ -530,7 +531,7 @@ class AssistantShell(PromptToolkitShell):
                     if final: self.log_thinking(final)
                     think_ctx["chunks"] = []
                 self.log_thinking(event["text"])
-                self.kernel_interface.spinner.start()
+                # self.kernel_interface.spinner.start()
             elif etype == "thinking_stream":
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
@@ -565,33 +566,43 @@ class AssistantShell(PromptToolkitShell):
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
                 
+                # Cleanup thinking context
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
                     final = "".join(think_ctx["chunks"]).strip()
                     if final: self.log_thinking(final)
-                if resp_ctx["live"] is None:
-                    from rich.live import Live
-                    
-                    resp_ctx["live"] = Live("", auto_refresh=True, transient=True)
+                    think_ctx["chunks"] = []
+
+                # Unified block start
+                if not resp_ctx.get("header_printed"):
+                    self._print_separator("Assistant", "cyan")
+                    resp_ctx["header_printed"] = True
+
+                if resp_ctx["live"] is None:                    
+                    resp_ctx["live"] = Live("", auto_refresh=True, transient=False)
                     resp_ctx["live"].start()
                 
                 chunk = event.get("text", "")
-                resp_ctx["chunks"].append(chunk)
-                resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
+                if chunk:
+                    # Append new chunk to current response session
+                    resp_ctx["chunks"].append(chunk)
+                    # We might want to keep the whole history of chunks for the final log, 
+                    # but only show the current turn in the live update? 
+                    # Actually, for seamlessness, showing the accumulated chunks of the current routing is fine.
+                    resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
+
             elif etype == "response_done":
+                # Finalize the LIVE display for this turn, but don't print the rule yet 
+                # because we might have another turn (tool call).
                 if resp_ctx["live"] is not None:
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
                 
-                final_text = "".join(resp_ctx["chunks"])
-                if final_text.strip():
-                    self.log_response(Markdown(final_text))
-                    resp_ctx["chunks"] = []
-                    resp_ctx["handled"] = True
-                
                 if getattr(self.kernel_interface.spinner, "_spinner_id", None):
                     self.kernel_interface.spinner.stop()
+
+                # Cleanup lingering thinking context
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
@@ -599,12 +610,8 @@ class AssistantShell(PromptToolkitShell):
                     if final: self.log_thinking(final)
                     think_ctx["chunks"] = []
                 
-                full_resp = "".join(resp_ctx["chunks"])
-                if full_resp:
-                    self.log_response(full_resp)
-                else:
-                    self.console.print()
                 resp_ctx["chunks"] = []
+                resp_ctx["handled"] = True
             elif etype == "tool_command":
                 if resp_ctx["live"] is not None:
                     resp_ctx["live"].stop()
@@ -678,8 +685,10 @@ class AssistantShell(PromptToolkitShell):
             # Execution loop
             response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event_wrapper)
             
-            # Backup: if event-driven logging didn't happen (e.g. streaming off), log the final response
-            if response and response.strip() and not resp_ctx["handled"]:
+            # Finalize the block with the rule if it was started
+            if resp_ctx.get("header_printed"):
+                self._print_rule("cyan")
+            elif response and response.strip() and not resp_ctx["handled"]:
                 self.log_response(Markdown(response.strip()))
         except (KeyboardInterrupt, SystemExit):
             if resp_ctx["live"]: resp_ctx["live"].stop()
