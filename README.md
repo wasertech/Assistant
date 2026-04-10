@@ -83,7 +83,7 @@ assistant config
 
 The wizard asks you to choose:
 
-1. **Provider** — Ollama *(local, recommended)*, vLLM *(local)*, or OpenAI *(API)*.
+1. **Provider** — Ollama *(local)*, vLLM *(local)*, or OpenAI *(API)*.
 2. **Endpoint** — API base URL (e.g. `http://localhost:11434/v1`).
 3. **API Key** — leave the default for local providers, or enter your API key.
 4. **Store in keyring** — optionally store the API key securely in your system keyring.

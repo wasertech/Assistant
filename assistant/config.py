@@ -34,6 +34,7 @@ DEFAULT_CONFIG = {
             "context_length": 256000,
             "think": False,
             "temperature": 0.1,
+            "max_token": 50,
         },
     },
     "agent": {
@@ -78,6 +79,7 @@ DEFAULT_CONFIG = {
         },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
+    "completion": {"enabled": True},
     "execution": {
         "max_turns": 50,
         "temperature": 0.1,
@@ -186,6 +188,10 @@ class Config:
             standard_key = os.environ.get("VLLM_API_KEY")
             if standard_key:
                 return standard_key
+        elif provider_id == "llama_cpp":
+            standard_key = os.environ.get("LLAMA_CPP_API_KEY")
+            if standard_key:
+                return standard_key
 
         return cred
 
@@ -198,6 +204,9 @@ class Config:
         if "think" in model_cfg:
             model_cfg = model_cfg.copy()
             model_cfg["think"] = model_cfg.get("think", False)
+        if "max_token" not in model_cfg:
+            model_cfg = model_cfg.copy() if model_cfg else {}
+            model_cfg["max_token"] = DEFAULT_CONFIG["model"]["qwen"]["max_token"]
         return model_cfg
 
     def get_provider_config(self, provider_id: str) -> dict:
@@ -277,6 +286,12 @@ class Config:
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+        )
+
+    @property
+    def completion_enabled(self) -> bool:
+        return self.raw.get("completion", {}).get(
+            "enabled", DEFAULT_CONFIG["completion"]["enabled"]
         )
 
 

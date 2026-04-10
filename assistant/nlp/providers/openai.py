@@ -14,6 +14,7 @@ class OpenAIProvider(BaseProvider):
         messages: list,
         temperature: float,
         think: bool,
+        max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
     ) -> dict:
         kwargs = {
@@ -21,6 +22,8 @@ class OpenAIProvider(BaseProvider):
             "messages": messages,
             "temperature": temperature,
         }
+        if max_tokens:
+            kwargs["max_tokens"] = max_tokens
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"

@@ -18,6 +18,7 @@ The common Xonsh shell session is a shared Xonsh REPL when you and the user can 
 
 DEFAULT_MODELS_BY_PROVIDER = {
     "ollama": ["qwen3.5:latest"],
+    "llama_cpp": ["qwen3.5:latest"],
     "openrouter": ["openrouter/free"],
     "google": ["gemini-flash-lite-latest"],
     "nvidia": [
@@ -107,10 +108,8 @@ def load_existing_config(config_path: Optional[str] = None) -> bool:
     global _config_path
     if config_path:
         _config_path = config_path
-        get_config(force_reload=True, path=config_path)
-    else:
-        get_config(force_reload=True)
-    cfg = _get_config_instance()
+    get_config(force_reload=True, path=_config_path)
+    cfg = get_config(force_reload=False)
     if cfg.exists() and cfg.raw:
         return True
     return False
@@ -118,44 +117,47 @@ def load_existing_config(config_path: Optional[str] = None) -> bool:
 
 def run_main_menu() -> bool:
     """Main interactive menu for configuration management."""
-    cfg = _get_config_instance()
+    cfg = get_config(force_reload=False)
 
     while True:
         choices = [
-            "🗝    Provider Settings",
-            "🗪    Model Management",
-            "🗯    Agent Management",
-            "🗺    Web Search Settings",
-            "⚙    Execution Settings",
-            "🗘    Reload Config",
-            "🗙    Exit Without Saving ([Ctrl] + [C])",
-            "🖫    Save & Exit",
+            "Provider Settings",
+            "Model Management",
+            "Agent Management",
+            "Web Search Settings",
+            "Completion Settings",
+            "Execution Settings",
+            "Reload Config",
+            "Exit Without Saving ([Ctrl] + [C])",
+            "Save & Exit",
         ]
 
         choice = questionary.select(
-            "Configuration Menu",
+            "What would you like to configure?",
             choices=choices,
         ).ask()
 
-        if choice == "🗝    Provider Settings":
+        if choice == "Provider Settings":
             manage_providers(cfg)
-        elif choice == "🗪    Model Management":
+        elif choice == "Model Management":
             manage_models(cfg)
-        elif choice == "🗯    Agent Management":
+        elif choice == "Agent Management":
             manage_agents(cfg)
-        elif choice == "🗺    Web Search Settings":
+        elif choice == "Web Search Settings":
             manage_web_search(cfg)
-        elif choice == "⚙    Execution Settings":
+        elif choice == "Completion Settings":
+            manage_completion(cfg)
+        elif choice == "Execution Settings":
             manage_execution(cfg)
-        elif choice == "🗘    Reload Config":
+        elif choice == "Reload Config":
             get_config(force_reload=True)
             console.print("[dim]Configuration reloaded from disk[/dim]")
-        elif choice == "🖫    Save & Exit":
+        elif choice == "Save & Exit":
             cfg.save()
             get_config(force_reload=True)
             console.print(f"[bold green]Configuration saved to {cfg.path}[/bold green]")
             return True
-        elif choice == "🗙    Exit Without Saving ([Ctrl] + [C])":
+        elif choice == "Exit Without Saving ([Ctrl] + [C])":
             choice = None
 
         if choice is None:
@@ -173,21 +175,21 @@ def manage_providers(cfg) -> None:
     """Manage LLM providers."""
     while True:
         providers = cfg.raw.get("provider", {})
-        choices = ["❮    Back ([Ctrl] + [C])", "+    Add New Provider"]
+        choices = ["Back", "Add New Provider"]
 
         for p_id in providers:
             p = providers[p_id]
             ep = p.get("endpoint", "N/A")
-            choices.append(f"🖎    Edit: {p_id} ({ep})")
+            choices.append(f"Edit: {p_id} ({ep})")
 
         choice = questionary.select("Provider Settings", choices=choices).ask()
 
-        if choice == "+    Add New Provider":
+        if choice == "Add New Provider":
             add_provider(cfg)
-        elif choice == "❮    Back ([Ctrl] + [C])" or choice is None:
+        elif choice == "Back" or choice is None:
             break
-        elif choice and choice.startswith("🖎    Edit: "):
-            p_id = choice.replace("🖎    Edit: ", "").split(" (")[0]
+        elif choice and choice.startswith("Edit: "):
+            p_id = choice.replace("Edit: ", "").split(" (")[0]
             edit_provider(cfg, p_id)
 
 
@@ -196,26 +198,30 @@ def add_provider(cfg) -> None:
     provider_choice = questionary.select(
         "Choose Provider Type:",
         choices=[
-            "❮    Back ([Ctrl] + [C])",
-            "🗝    ollama (Local)",
-            "🗝    vllm (Local)",
-            "🗝    openai (API)",
-            "🗝    openrouter (API)",
-            "🗝    nvidia (API)",
-            "🗝    google (API)",
-            "🗝    custom (OpenAI-compatible)",
+            "Back",
+            "ollama (Local)",
+            "llama.cpp (Local)",
+            "vllm (Local)",
+            "openai (API)",
+            "openrouter (API)",
+            "nvidia (API)",
+            "google (API)",
+            "custom (OpenAI-compatible)",
         ],
     ).ask()
 
-    if not provider_choice or provider_choice == "❮    Back ([Ctrl] + [C])":
+    if not provider_choice or provider_choice == "Back":
         return
 
-    provider_type = provider_choice.replace("🗝    ", "").split(" ")[0].strip()
+    provider_type = provider_choice.split(" ")[0].strip()
 
     default_url = "http://localhost:11434/v1"
     default_key = "ollama"
 
-    if provider_type == "vllm":
+    if provider_type == "llama.cpp":
+        default_url = "http://localhost:8080/v1"
+        default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
+    elif provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
         default_key = os.environ.get("VLLM_API_KEY", "EMPTY")
     elif provider_type == "openai":
@@ -237,7 +243,7 @@ def add_provider(cfg) -> None:
     elif provider_type == "custom":
         default_url = "http://localhost:8000/v1"
         default_key = ""
-        provider_type = questionary.text("🗝    Provider ID (unique identifier):").ask()
+        provider_type = questionary.text("Provider ID (unique identifier):").ask()
         if not provider_type:
             return
 
@@ -246,14 +252,18 @@ def add_provider(cfg) -> None:
         return
 
     api_key = questionary.password("API Key:", default=default_key).ask()
-    if not api_key:
+    # Allow empty API key (use default or empty string)
+    if api_key is None:
         return
 
-    store_keyring = questionary.confirm(
-        "Store API key in system keyring?", default=True
-    ).ask()
+    # Only ask about keyring if API key is not empty
+    store_keyring = False
+    if api_key and api_key not in ("ollama", "EMPTY"):
+        store_keyring = questionary.confirm(
+            "Store API key in system keyring?", default=True
+        ).ask()
 
-    if store_keyring and api_key and api_key not in ("ollama", "EMPTY", ""):
+    if store_keyring and api_key:
         try:
             import keyring
 
@@ -279,30 +289,30 @@ def edit_provider(cfg, provider_id: str) -> None:
     current = providers.get(provider_id, {})
 
     choices = [
-        "❮    Back ([Ctrl] + [C])",
-        "🖎    Edit Endpoint",
-        "🖎    Edit Credential",
-        "🗑    Remove Provider",
+        "Back",
+        "Edit Endpoint",
+        "Edit Credential",
+        "Remove Provider",
     ]
-    choice = questionary.select(f"🖎    Edit {provider_id}", choices=choices).ask()
+    choice = questionary.select(f"Edit {provider_id}", choices=choices).ask()
 
-    if choice == "🖎    Edit Endpoint":
+    if choice == "Edit Endpoint":
         new_endpoint = questionary.text(
             "API Base URL:", default=current.get("endpoint", "")
         ).ask()
         if new_endpoint:
             cfg.raw["provider"][provider_id]["endpoint"] = new_endpoint
 
-    elif choice == "🖎    Edit Credential":
+    elif choice == "Edit Credential":
         new_key = questionary.password(
             "API Key:", default=current.get("credential", "")
         ).ask()
         if new_key:
             cfg.raw["provider"][provider_id]["credential"] = new_key
 
-    elif choice == "🗑    Remove Provider":
+    elif choice == "Remove Provider":
         confirm = questionary.confirm(
-            f"🗑    Remove provider '{provider_id}'?", default=False
+            f"Remove provider '{provider_id}'?", default=False
         ).ask()
         if confirm:
             del cfg.raw["provider"][provider_id]
@@ -313,20 +323,20 @@ def manage_models(cfg) -> None:
     """Manage models."""
     while True:
         models = cfg.raw.get("model", {})
-        choices = ["❮    Back ([Ctrl] + [C])", "+    Add New Model"]
+        choices = ["Back", "Add New Model"]
 
         for m_id, m in models.items():
             p = m.get("provider", "N/A")
-            choices.append(f"🖎    Edit: {m_id} ({p})")
+            choices.append(f"Edit: {m_id} ({p})")
 
         choice = questionary.select("Model Management", choices=choices).ask()
 
-        if choice == "+    Add New Model":
+        if choice == "Add New Model":
             add_model(cfg)
-        elif choice == "❮    Back ([Ctrl] + [C])" or choice is None:
+        elif choice == "Back" or choice is None:
             break
-        elif choice and choice.startswith("🖎    Edit: "):
-            m_id = choice.replace("🖎    Edit: ", "").split(" (")[0]
+        elif choice and choice.startswith("Edit: "):
+            m_id = choice.replace("Edit: ", "").split(" (")[0]
             edit_model(cfg, m_id)
 
 
@@ -337,16 +347,21 @@ def add_model(cfg) -> None:
         if not providers:
             console.print("[red]No providers configured. Add a provider first.[/red]")
             add_provider(cfg)
-            continue
+            providers = list(cfg.raw.get("provider", {}).keys())
+            if not providers:
+                return
 
-        choices = ["❮    Back ([Ctrl] + [C])", "+    Add New Provider"] + providers
+        choices = ["Back", "Add New Provider"] + providers
         provider = questionary.select("Select Provider:", choices=choices).ask()
 
-        if not provider or provider == "❮    Back ([Ctrl] + [C])":
+        if not provider or provider == "Back":
             return
 
-        if provider == "+    Add New Provider":
+        if provider == "Add New Provider":
             add_provider(cfg)
+            providers = list(cfg.raw.get("provider", {}).keys())
+            if not providers:
+                return
             continue
 
         provider_config = cfg.raw.get("provider", {}).get(provider, {})
@@ -378,7 +393,7 @@ def add_model(cfg) -> None:
             ).ask()
 
         if model_choice == "Type Manually":
-            model_id = questionary.text("🗪    Model ID (e.g., qwen3.5:latest):").ask()
+            model_id = questionary.text("Model ID (e.g., qwen3.5:latest):").ask()
         else:
             model_id = model_choice
 
@@ -426,39 +441,39 @@ def edit_model(cfg, model_id: str) -> None:
     current = models.get(model_id, {})
 
     choices = [
-        "❮    Back ([Ctrl] + [C])",
-        "🗑    Remove Model",
-        "🖎    Edit Name",
-        "🖎    Edit Provider",
-        "🖎    Edit Context Length",
-        "🖎    Edit Temperature",
-        "🖎    Edit Thinking",
+        "Back",
+        "Remove Model",
+        "Edit Name",
+        "Edit Provider",
+        "Edit Context Length",
+        "Edit Temperature",
+        "Edit Thinking",
     ]
-    choice = questionary.select(f"🖎    Edit {model_id}", choices=choices).ask()
+    choice = questionary.select(f"Edit {model_id}", choices=choices).ask()
 
-    if choice == "🖎    Edit Name":
+    if choice == "Edit Name":
         new_name = questionary.text(
             "Display Name:", default=current.get("name", "")
         ).ask()
         if new_name:
             cfg.raw["model"][model_id]["name"] = new_name
 
-    elif choice == "🖎    Edit Provider":
+    elif choice == "Edit Provider":
         providers = list(cfg.raw.get("provider", {}).keys())
         current_provider = current.get("provider")
         if current_provider and current_provider in providers:
-            marked_providers = [f"☉ {current_provider} (current)"] + [
+            marked_providers = [f"{current_provider} (current)"] + [
                 p for p in providers if p != current_provider
             ]
         else:
             marked_providers = providers
         new_provider = questionary.select("Provider:", choices=marked_providers).ask()
         if new_provider:
-            if new_provider.startswith("☉ "):
-                new_provider = new_provider.replace("☉ ", "").split(" (current)")[0]
+            if new_provider.endswith(" (current)"):
+                new_provider = new_provider.replace(" (current)", "")
             cfg.raw["model"][model_id]["provider"] = new_provider
 
-    elif choice == "🖎    Edit Context Length":
+    elif choice == "Edit Context Length":
         ctx = questionary.text(
             "Context Length:", default=str(current.get("context_length", 128000))
         ).ask()
@@ -467,7 +482,7 @@ def edit_model(cfg, model_id: str) -> None:
         except (ValueError, TypeError):
             pass
 
-    elif choice == "🖎    Edit Temperature":
+    elif choice == "Edit Temperature":
         temp = questionary.text(
             "Temperature (0.0-2.0):", default=str(current.get("temperature", 0.1))
         ).ask()
@@ -478,15 +493,15 @@ def edit_model(cfg, model_id: str) -> None:
         except (ValueError, TypeError):
             pass
 
-    elif choice == "🖎    Edit Thinking":
+    elif choice == "Edit Thinking":
         think = questionary.confirm(
             "Enable Reasoning (think mode)?", default=current.get("think", False)
         ).ask()
         cfg.raw["model"][model_id]["think"] = think
 
-    elif choice == "🗑    Remove Model":
+    elif choice == "Remove Model":
         confirm = questionary.confirm(
-            f"🗑    Remove model '{model_id}'?", default=False
+            f"Remove model '{model_id}'?", default=False
         ).ask()
         if confirm:
             del cfg.raw["model"][model_id]
@@ -497,19 +512,19 @@ def manage_agents(cfg) -> None:
     """Manage agents."""
     while True:
         agents = cfg.raw.get("agent", {})
-        choices = ["❮    Back ([Ctrl] + [C])", "+    Create New Agent"]
+        choices = ["Back", "Create New Agent"]
 
         for a_id, a in agents.items():  # type: ignore
-            choices.append(f"🖎    Edit: {a_id}")
+            choices.append(f"Edit: {a_id}")
 
-        choice = questionary.select("🗯    Agent Management", choices=choices).ask()
+        choice = questionary.select("Agent Management", choices=choices).ask()
 
-        if choice == "+    Create New Agent":
+        if choice == "Create New Agent":
             create_agent(cfg)
-        elif choice == "❮    Back ([Ctrl] + [C])" or choice is None:
+        elif choice == "Back" or choice is None:
             break
-        elif choice and choice.startswith("🖎    Edit: "):
-            a_id = choice.replace("🖎    Edit: ", "")
+        elif choice and choice.startswith("Edit: "):
+            a_id = choice.replace("Edit: ", "")
             edit_agent(cfg, a_id)
 
 
@@ -532,19 +547,19 @@ def _select_model_with_add_option(
 
         model_ids = list(models.keys())
         if current_model and current_model in model_ids:
-            marked_models = [f"☉    {current_model} (current)"] + [
-                f"     {m}" for m in model_ids if m != current_model
+            marked_models = [f"{current_model} (current)"] + [
+                m for m in model_ids if m != current_model
             ]
         else:
-            marked_models = [f"     {m}" for m in model_ids if m != current_model]
+            marked_models = model_ids
 
-        choices = ["❮    Back ([Ctrl] + [C])", "+    Add New Model"] + marked_models
+        choices = ["Back", "Add New Model"] + marked_models
 
         choice = questionary.select("Select Model:", choices=choices).ask()
 
-        if choice == "❮    Back ([Ctrl] + [C])" or choice is None:
+        if choice == "Back" or choice is None:
             return None
-        elif choice == "+    Add New Model":
+        elif choice == "Add New Model":
             add_model(cfg)
             new_models = cfg.raw.get("model", {})
             if model_ids != list(new_models.keys()):
@@ -557,14 +572,14 @@ def _select_model_with_add_option(
                     if set_active:
                         return new_model_id[0]
         else:
-            if choice and choice.startswith("☉    "):
-                choice = choice.replace("☉    ", "").split(" (current)")[0]
+            if choice and choice.endswith(" (current)"):
+                choice = choice.replace(" (current)", "")
             return choice.strip()
 
 
 def create_agent(cfg) -> None:
-    """+    Create a new agent."""
-    agent_id = questionary.text("🗯    Agent ID (unique identifier):").ask()
+    """Create a new agent."""
+    agent_id = questionary.text("Agent ID (unique identifier):").ask()
     if not agent_id:
         return
 
@@ -618,48 +633,48 @@ def create_agent(cfg) -> None:
 
 
 def edit_agent(cfg, agent_id: str) -> None:
-    """🖎    Edit an existing agent."""
+    """Edit an existing agent."""
     agents = cfg.raw.get("agent", {})
     current = agents.get(agent_id, {})
 
     choices = [
-        "❮    Back ([Ctrl] + [C])",
-        "🗑    Remove Agent",
-        "🖎    Edit Name",
-        "🖎    Edit Model",
-        "🖎    Edit Description",
-        "🖎    Edit Instructions",
-        "🖎    Edit Tools",
-        "🖎    Edit Handoffs",
+        "Back",
+        "Remove Agent",
+        "Edit Name",
+        "Edit Model",
+        "Edit Description",
+        "Edit Instructions",
+        "Edit Tools",
+        "Edit Handoffs",
     ]
-    choice = questionary.select(f"🖎    Edit {agent_id}", choices=choices).ask()
+    choice = questionary.select(f"Edit {agent_id}", choices=choices).ask()
 
-    if choice == "🖎    Edit Name":
+    if choice == "Edit Name":
         new_name = questionary.text("Name:", default=current.get("name", "")).ask()
         if new_name:
             cfg.raw["agent"][agent_id]["name"] = new_name
 
-    elif choice == "🖎    Edit Model":
+    elif choice == "Edit Model":
         current_model = current.get("model")
         new_model = _select_model_with_add_option(cfg, current_model)
         if new_model:
             cfg.raw["agent"][agent_id]["model"] = new_model
 
-    elif choice == "🖎    Edit Description":
+    elif choice == "Edit Description":
         new_desc = questionary.text(
             "Description:", default=current.get("description", "")
         ).ask()
         if new_desc:
             cfg.raw["agent"][agent_id]["description"] = new_desc
 
-    elif choice == "🖎    Edit Instructions":
+    elif choice == "Edit Instructions":
         new_inst = questionary.text(
             "Instructions:", default=current.get("instructions", "")
         ).ask()
         if new_inst:
             cfg.raw["agent"][agent_id]["instructions"] = new_inst
 
-    elif choice == "🖎    Edit Tools":
+    elif choice == "Edit Tools":
         all_tools = [
             "xonsh",
             "web_search",
@@ -675,7 +690,7 @@ def edit_agent(cfg, agent_id: str) -> None:
         if tools is not None:
             cfg.raw["agent"][agent_id]["tools"] = tools
 
-    elif choice == "🖎    Edit Handoffs":
+    elif choice == "Edit Handoffs":
         all_agents = list(cfg.raw.get("agent", {}).keys())
         handoffs = questionary.checkbox(
             "Select Handoffs:",
@@ -684,9 +699,9 @@ def edit_agent(cfg, agent_id: str) -> None:
         if handoffs is not None:
             cfg.raw["agent"][agent_id]["handoffs"] = handoffs
 
-    elif choice == "🗑    Remove Agent":
+    elif choice == "Remove Agent":
         confirm = questionary.confirm(
-            f"🗑    Remove agent '{agent_id}'?", default=False
+            f"Remove agent '{agent_id}'?", default=False
         ).ask()
         if confirm:
             del cfg.raw["agent"][agent_id]
@@ -742,6 +757,49 @@ def manage_execution(cfg) -> None:
         pass
 
 
+def manage_completion(cfg) -> None:
+    """Manage completion settings."""
+    comp_cfg = cfg.raw.setdefault("completion", {})
+
+    enabled = questionary.confirm(
+        "Enable AI-powered CLI text completion?", default=comp_cfg.get("enabled", True)
+    ).ask()
+
+    comp_cfg["enabled"] = enabled
+
+    if enabled:
+        models = cfg.raw.get("model", {})
+        if models:
+            current_model = (
+                cfg.raw.get("agent", {}).get("completer", {}).get("model", "default")
+            )
+            model_choices = list(models.keys())
+            if current_model in model_choices:
+                idx = model_choices.index(current_model)
+                model_choice = questionary.select(
+                    "Model for completion:",
+                    choices=model_choices,
+                    default=model_choices[idx],
+                ).ask()
+            else:
+                model_choice = questionary.select(
+                    "Model for completion:",
+                    choices=model_choices,
+                ).ask()
+
+            if model_choice and model_choice in models:
+                cfg.raw["agent"]["completer"]["model"] = model_choice
+                m = models[model_choice]
+                max_tok = questionary.text(
+                    "Max tokens per completion:",
+                    default=str(m.get("max_token", 50)),
+                ).ask()
+                try:
+                    models[model_choice]["max_token"] = int(max_tok)
+                except (ValueError, TypeError):
+                    pass
+
+
 def run_setup_wizard(config_path: Optional[str] = None) -> bool:
     """Run the setup wizard - entry point."""
     global _config_path
@@ -767,25 +825,29 @@ def run_initial_setup() -> bool:
     provider_choice = questionary.select(
         "Choose your primary LLM Provider:",
         choices=[
-            "🗝    ollama (Local)",
-            "🗝    vllm (Local)",
-            "🗝    openai (API)",
-            "🗝    openrouter (API)",
-            "🗝    nvidia (API)",
-            "🗝    google (API)",
-            "🗝    custom (OpenAI-compatible)",
+            "ollama (Local)",
+            "llama.cpp (Local)",
+            "vllm (Local)",
+            "openai (API)",
+            "openrouter (API)",
+            "nvidia (API)",
+            "google (API)",
+            "custom (OpenAI-compatible)",
         ],
     ).ask()
 
     if not provider_choice:
         return False
 
-    provider_type = provider_choice.replace("🗝    ", "").split(" ")[0].strip()
+    provider_type = provider_choice.split(" ")[0].strip()
 
     default_url = "http://localhost:11434/v1"
     default_key = "ollama"
 
-    if provider_type == "vllm":
+    if provider_type == "llama.cpp":
+        default_url = "http://localhost:8080/v1"
+        default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
+    elif provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
         default_key = os.environ.get("VLLM_API_KEY", "EMPTY")
     elif provider_type == "openai":
@@ -807,7 +869,7 @@ def run_initial_setup() -> bool:
     elif provider_type == "custom":
         default_url = "http://localhost:8000/v1"
         default_key = ""
-        provider_type = questionary.text("🗝    Provider ID (unique identifier):").ask()
+        provider_type = questionary.text("Provider ID (unique identifier):").ask()
         if not provider_type:
             return False
 
@@ -887,6 +949,21 @@ def run_initial_setup() -> bool:
         "Enable reasoning (think mode)?", default=False
     ).ask()
 
+    completion_enabled = questionary.confirm(
+        "Enable AI-powered CLI text completion? (suggests next words as you type)",
+        default=True,
+    ).ask()
+
+    max_token = 50
+    if completion_enabled:
+        max_token_input = questionary.text(
+            "Max tokens per completion:", default="50"
+        ).ask()
+        try:
+            max_token = int(max_token_input)
+        except (ValueError, TypeError):
+            max_token = 50
+
     web_search_enabled = questionary.confirm(
         "Enable web search (SearXNG)?", default=True
     ).ask()
@@ -916,6 +993,7 @@ def run_initial_setup() -> bool:
             "context_length": context_length,
             "temperature": temperature,
             "think": should_think,
+            "max_token": max_token,
         }
     }
 
@@ -923,6 +1001,8 @@ def run_initial_setup() -> bool:
         cfg.raw["agent"][a_id]["model"] = "default"
 
     cfg.raw["web_search"] = {"enabled": web_search_enabled, "searxng_url": searxng_url}
+
+    cfg.raw["completion"] = {"enabled": completion_enabled}
 
     console.print("\n[dim]Initializing multi-agent structure...[/dim]")
     cfg.save()
