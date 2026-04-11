@@ -434,9 +434,9 @@ def start_services(shell_kwargs, args, shell_type, pre_env=None):
     env["COMPLETION_IN_THREAD"] = True
     env["UPDATE_COMPLETIONS_ON_KEYPRESS"] = True
     env["TITLE"] = "{current_job:{} | }{user}@{hostname}: {cwd} | Assistant"
-    env["PROMPT"] = (
-        "{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ "
-    )
+    # env["PROMPT"] = (
+    #     "{YELLOW}{env_name} {BLUE}{user}@{hostname} {BOLD_GREEN}{cwd}{branch_color}{curr_branch: {}}{RESET} {RED}{last_return_code_if_nonzero:[{BOLD_INTENSE_RED}{}{RED}] }{RESET}\n{BLUE}❯ "
+    # )
     # Disable multiline (Enter submits immediately)
     env["MULTILINE_PROMPT"] = False
     # Prevent accidental Ctrl+D exit

@@ -60,6 +60,13 @@ def user_input_match_builtin_commands(input_text):
         try:
             parts = input_text.split()
             os.chdir(parts[0] if parts else ".")
+            try:
+                from xonsh import XSH
+
+                if hasattr(XSH, "shell") and hasattr(XSH.shell, "shell"):
+                    XSH.shell.shell._fix_cwd()
+            except Exception:
+                pass
             return f"Welcome in `{os.getcwd().replace(HOME, '~')}`!"
         except FileNotFoundError:
             parts = input_text.split()
@@ -70,9 +77,15 @@ def user_input_match_builtin_commands(input_text):
     elif input_text.split():  # Check if not empty after split
         if input_text.lower().split()[0] == "cd":
             try:
-                parts = input_text.split()
-                os.chdir(parts[1] if len(parts) > 1 else os.path.expanduser("~"))
-                return f"Welcome in `{os.getcwd().replace(HOME, '~')}`!"
+            parts = input_text.split()
+            os.chdir(parts[1] if len(parts) > 1 else os.path.expanduser("~"))
+            try:
+                from xonsh import XSH
+                if hasattr(XSH, "shell") and hasattr(XSH.shell, "shell"):
+                    XSH.shell.shell._fix_cwd()
+            except Exception:
+                pass
+            return f"Welcome in `{os.getcwd().replace(HOME, '~')}`!"
             except FileNotFoundError:
                 parts = input_text.split()
                 return f"You want to change directory but there is no such file or directory named {parts[1] if len(parts) > 1 else 'home'}."

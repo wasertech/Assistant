@@ -24,6 +24,7 @@ The common Xonsh shell session is a shared Xonsh REPL when you and the user can 
 DEFAULT_MODELS_BY_PROVIDER = {
     "ollama": ["qwen3.5:latest"],
     "llama_cpp": ["qwen3.5:latest"],
+    "lmstudio": ["qwen3.5:latest"],
     "openrouter": ["openrouter/free"],
     "google": ["gemini-flash-lite-latest"],
     "nvidia": [
@@ -107,6 +108,7 @@ DEFAULT_CONFIG = {
         "max_turns": 50,
         "temperature": 0.1,
         "max_command_output_length": 10000,
+        "command_timeout": 1,
     },
     "memory": {"enabled": False, "max_entries": 100},
     "private_data_gathering": {"enabled": False},
@@ -131,5 +133,7 @@ DEFAULT_CONFIG = {
         "view",
         "edit",
         "xonsh",
+        "python",
+        "ipython",
     ],
 }

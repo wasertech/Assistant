@@ -178,6 +178,7 @@ def add_provider(cfg) -> None:
             "vllm",
             "llama.cpp",
             "ollama",
+            "lmstudio",
             "openai",
             "google",
             "openrouter",
@@ -197,6 +198,9 @@ def add_provider(cfg) -> None:
     if provider_type == "llama.cpp":
         default_url = "http://localhost:8080/v1"
         default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
+    elif provider_type == "lmstudio":
+        default_url = "http://localhost:1234/v1"
+        default_key = os.environ.get("LMSTUDIO_API_KEY", "")
     elif provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
         default_key = os.environ.get("VLLM_API_KEY", "EMPTY")
@@ -732,6 +736,15 @@ def manage_execution(cfg) -> None:
     except (ValueError, TypeError):
         pass
 
+    timeout = questionary.text(
+        "Command Timeout (seconds, for interactive commands):",
+        default=str(exec_cfg.get("command_timeout", 1)),
+    ).ask()
+    try:
+        exec_cfg["command_timeout"] = int(timeout)
+    except (ValueError, TypeError):
+        pass
+
 
 def manage_completion(cfg) -> None:
     """Manage completion settings."""
@@ -823,6 +836,9 @@ def run_initial_setup() -> bool:
     if provider_type == "llama.cpp":
         default_url = "http://localhost:8080/v1"
         default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
+    elif provider_type == "lmstudio":
+        default_url = "http://localhost:1234/v1"
+        default_key = os.environ.get("LMSTUDIO_API_KEY", "")
     elif provider_type == "vllm":
         default_url = "http://localhost:8000/v1"
         default_key = os.environ.get("VLLM_API_KEY", "EMPTY")

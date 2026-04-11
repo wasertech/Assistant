@@ -5,12 +5,10 @@ from typing import Optional
 # For reading TOML in Python 3.11+
 import tomllib
 
-from assistant import (
-    DEFAULT_CONFIG_PATH,
-    DEFAULT_CONFIG
-)
+from assistant import DEFAULT_CONFIG_PATH, DEFAULT_CONFIG
 # For writing TOML, we'll install and use tomli_w
 # (imported in save() method when needed)
+
 
 class Config:
     def __init__(self, path: str = DEFAULT_CONFIG_PATH):
@@ -127,6 +125,12 @@ class Config:
     def temperature(self) -> float:
         return self.raw.get("execution", {}).get(
             "temperature", DEFAULT_CONFIG["execution"]["temperature"]
+        )
+
+    @property
+    def command_timeout(self) -> int:
+        return self.raw.get("execution", {}).get(
+            "command_timeout", DEFAULT_CONFIG["execution"]["command_timeout"]
         )
 
     @property

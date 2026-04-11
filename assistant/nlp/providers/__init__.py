@@ -53,6 +53,10 @@ def get_provider(provider_type: str) -> BaseProvider:
         from assistant.nlp.providers.llama_cpp import LlamaCppProvider
 
         return LlamaCppProvider()
+    elif provider_type == "lmstudio":
+        from assistant.nlp.providers.openai import OpenAIProvider
+
+        return OpenAIProvider()
     else:
         from assistant.nlp.providers.ollama import OllamaProvider
 

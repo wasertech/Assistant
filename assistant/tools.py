@@ -255,6 +255,16 @@ def _handle_cd_in_command(code: str) -> tuple[bool, str]:
 
         try:
             os.chdir(target_dir)
+
+            # Update shell's precwd so prompt updates correctly
+            try:
+                from xonsh import XSH
+
+                if hasattr(XSH, "shell") and hasattr(XSH.shell, "shell"):
+                    XSH.shell.shell._fix_cwd()
+            except Exception:
+                pass
+
             home = os.environ.get("HOME", "~")
             cwd = os.getcwd().replace(home, "~")
             # Return success message showing new directory instead of running echo ""
@@ -764,6 +774,12 @@ def _execute_complex_bash(
         tempfile.TemporaryFile(mode="w+") as tmp_out,
         tempfile.TemporaryFile(mode="w+") as tmp_err,
     ):
+        from assistant.config import get_config
+
+        _cfg = get_config()
+        _timeout = _cfg.command_timeout
+        proc = None
+        timed_out = False
         try:
             # Run the bash code via subprocess, redirecting stdout/stderr to temp files
             proc = subprocess.run(
@@ -772,10 +788,30 @@ def _execute_complex_bash(
                 stdout=tmp_out,
                 stderr=tmp_err,
                 text=True,
+                timeout=_timeout,
             )
             returncode = proc.returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            # Kill any remaining process
+            if proc:
+                proc.kill()
         except Exception as e:
             return {"content": f"Subprocess execution failed: {e}", "is_error": True}
+
+        if timed_out:
+            # Retry in interactive mode
+            try:
+                rc = run_interactive_fn(code)
+                return {
+                    "content": f"[interactive] Command exited with code {rc}.",
+                    "is_error": rc != 0,
+                }
+            except Exception as e:
+                return {
+                    "content": f"Interactive fallback failed: {e}",
+                    "is_error": True,
+                }
 
         tmp_out.seek(0)
         tmp_err.seek(0)
@@ -861,12 +897,59 @@ def _execute_python_code(code: str, ctx: dict) -> None:
 
     Tries exec() first (statements: def, class, import, assignments),
     then eval() (expressions: variable names, calculations).
+    For potentially interactive commands (help(), input()), uses subprocess
+    with timeout to avoid blocking on stdin.
     """
-    import builtins as _builtins
+    import subprocess as _subprocess
 
     code = code.strip()
     if not code:
         return
+
+    # Check if this looks like an interactive Python call that needs stdin
+    # help(), input(), and similar that block waiting for user input
+    if re.match(r"^\s*help\s*\(\s*\)", code):
+        try:
+            result = _subprocess.run(
+                ["python", "-c", code],
+                input="quit\n",
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if result.stdout:
+                print(result.stdout)
+            if result.stderr:
+                print(result.stderr, file=sys.stderr)
+            return
+        except _subprocess.TimeoutExpired:
+            print(
+                "Error: Command requires interactive terminal. Use 'run_interactive' command or execute directly in terminal.",
+                file=sys.stderr,
+            )
+            return
+
+    # For input() calls, try to provide empty input to avoid hanging
+    if re.match(r"^\s*input\s*\(\s*\)", code):
+        try:
+            result = _subprocess.run(
+                ["python", "-c", code],
+                input="\n",
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if result.stdout:
+                print(result.stdout)
+            if result.stderr:
+                print(result.stderr, file=sys.stderr)
+            return
+        except _subprocess.TimeoutExpired:
+            print(
+                "Error: Command requires interactive terminal. Use 'run_interactive' command or execute directly in terminal.",
+                file=sys.stderr,
+            )
+            return
 
     exec_error = None
     try:
@@ -1002,6 +1085,11 @@ def execute_xonsh(args: dict) -> dict:
             if _use_subprocess:
                 import subprocess as _sp
 
+                from assistant.config import get_config
+
+                _cfg = get_config()
+                _timeout = _cfg.command_timeout
+
                 try:
                     result = _sp.run(
                         code,
@@ -1009,7 +1097,7 @@ def execute_xonsh(args: dict) -> dict:
                         capture_output=True,
                         text=True,
                         env=os.environ,
-                        timeout=30,
+                        timeout=_timeout,
                     )
                     out = result.stdout.strip()
                     err = result.stderr.strip()
@@ -1033,20 +1121,40 @@ def execute_xonsh(args: dict) -> dict:
                             + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
                         )
 
+                    # Check for "not a terminal" error - retry interactive
+                    if err and (
+                        "not a terminal" in err.lower()
+                        or "pas un terminal" in err.lower()
+                    ):
+                        try:
+                            rc = _run_interactive(code, reset=True)
+                            prefix = (
+                                "[interactive] " if _agent_execution_context else ""
+                            )
+                            return {
+                                "content": f"{prefix}Command exited with code {rc}.",
+                                "is_error": rc != 0,
+                            }
+                        except Exception:
+                            pass
+
                     return {"content": res, "is_error": result.returncode != 0}
                 except _sp.TimeoutExpired:
-                    return {
-                        "content": "[timeout] Command did not complete in 30s.",
-                        "is_error": True,
-                    }
-                except Exception as e:
-                    err_msg = str(e)
-                    if "git" in code.lower() and "commit" in code.lower():
+                    # Timeout means command is waiting for input (interactive) or hung.
+                    # Retry in interactive mode - this handles vim, htop, less, etc.
+                    # without needing them in the config list.
+                    try:
+                        rc = _run_interactive(code, reset=True)
+                        prefix = "[interactive] " if _agent_execution_context else ""
                         return {
-                            "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
+                            "content": f"{prefix}Command exited with code {rc}.",
+                            "is_error": rc != 0,
+                        }
+                    except Exception as e:
+                        return {
+                            "content": f"Interactive fallback after timeout failed: {e}",
                             "is_error": True,
                         }
-                    return {"content": f"Execution error: {err_msg}", "is_error": True}
 
             # --- Python / xonsh-specific code path (execer) ---
             out = ""
@@ -1153,6 +1261,15 @@ def execute_xonsh(args: dict) -> dict:
                         t_lower.strip().startswith("vim")
                         or t_lower.strip().startswith("nvim")
                     ) and "terminal" in t_lower:
+                        needs_interactive = True
+
+                # 4) Command is waiting for interactive input (stdin) - help(), python interactive, etc.
+                if not needs_interactive and combined:
+                    if _re.search(
+                        r"(^|\n)help>\s*$|^Enter the name\b|prompt:\s*$|^\S+>\s*$",
+                        combined,
+                        _re.MULTILINE,
+                    ):
                         needs_interactive = True
 
                 if needs_interactive:
