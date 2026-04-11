@@ -1,7 +1,16 @@
 """Implements a simple echo command for xonsh."""
 
+import os
+
 from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
+
+
+def _expand_env_vars(args):
+    """Expand environment variables in command arguments."""
+    if not args:
+        return args
+    return [os.path.expandvars(arg) for arg in args]
 
 
 def _log_md(shell, content):
@@ -80,6 +89,7 @@ def echo_fn(args, stdin=None):
     """Echo the STRING(s) to standard output."""
     if args is None:
         args = []
+    args = _expand_env_vars(args)
     if "-h" in args or "--help" in args:
         print(ECHO_HELP)
         return 0
