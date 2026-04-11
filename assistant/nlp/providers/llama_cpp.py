@@ -6,11 +6,9 @@ class LlamaCppProvider(BaseProvider):
     """Llama.cpp server provider - compatible with OpenAI API."""
 
     def create_client(self, base_url: str, api_key: str) -> Any:
-        from openai import OpenAI
-        from httpx import Timeout
+        from assistant.nlp.http_client import HTTPChatClient
 
-        timeout = Timeout(connect=10.0, read=300.0, write=300.0, pool=300.0)
-        return OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
+        return HTTPChatClient(base_url=base_url, api_key=api_key, timeout=(10.0, 300.0))
 
     def build_chat_kwargs(
         self,

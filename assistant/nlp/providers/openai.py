@@ -4,9 +4,9 @@ from assistant.nlp.providers import BaseProvider
 
 class OpenAIProvider(BaseProvider):
     def create_client(self, base_url: str, api_key: str) -> Any:
-        from openai import OpenAI
+        from assistant.nlp.http_client import HTTPChatClient
 
-        return OpenAI(base_url=base_url, api_key=api_key)
+        return HTTPChatClient(base_url=base_url, api_key=api_key, timeout=(10.0, 300.0))
 
     def build_chat_kwargs(
         self,
