@@ -1,5 +1,7 @@
+import os
 import threading
 import time
+from pathlib import Path
 from typing import Dict, List
 
 from prompt_toolkit.completion import Completion, Completer
@@ -15,6 +17,8 @@ class AssistantCompleter(Completer):
         self._results: Dict[str, List[str]] = {}
         self._agent = None
         self._agent_lazy = True
+        self._completion_enabled: bool = True
+        self._max_token: int = 50
         super().__init__()
 
     def _init_agent(self):
@@ -24,6 +28,13 @@ class AssistantCompleter(Completer):
                 from assistant.config import get_config
 
                 cfg = get_config()
+                self._completion_enabled = cfg.completion_enabled
+
+                agent_cfg = cfg.get_agent_config("completer")
+                model_id = agent_cfg.get("model", "qwen")
+                model_cfg = cfg.get_model_config(model_id)
+                self._max_token = model_cfg.get("max_token", 50)
+
                 self._agent = Agent("completer", cfg)
             except Exception:
                 pass
@@ -42,9 +53,59 @@ class AssistantCompleter(Completer):
         timestamp = self._cache_timestamp.get(key, 0)
         return (time.time() - timestamp) < self._cache_ttl
 
-    def _get_completions_sync(self, text: str) -> List[str]:
-        if not self.agent:
+    def _get_history_completions(self, word: str) -> List[str]:
+        history_path = Path.home() / ".assistant_history"
+        completions: List[str] = []
+        seen = set()
+
+        if history_path.exists():
+            try:
+                with open(history_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        parts = line.split(maxsplit=1)
+                        if len(parts) >= 1:
+                            cmd = parts[0]
+                            if cmd.startswith(word) and cmd not in seen:
+                                seen.add(cmd)
+                                completions.append(cmd)
+            except Exception:
+                pass
+
+        return completions[:20]
+
+    def _get_local_completions(self, text: str) -> List[str]:
+        word = text.split()[-1] if text.split() else ""
+        if not word:
             return []
+
+        completions = self._get_history_completions(word)
+
+        try:
+            cwd = os.getcwd()
+            for entry in os.listdir(cwd):
+                if entry.startswith(word):
+                    completions.append(entry)
+        except Exception:
+            pass
+
+        seen = set()
+        unique = []
+        for c in completions:
+            if c not in seen:
+                seen.add(c)
+                unique.append(c)
+
+        return unique[:20]
+
+    def _get_completions_sync(self, text: str) -> List[str]:
+        if not self._completion_enabled:
+            return self._get_local_completions(text)
+
+        if not self.agent:
+            return self._get_local_completions(text)
 
         key = self._get_cache_key(text)
         if self._is_cache_valid(key):
@@ -88,6 +149,7 @@ class AssistantCompleter(Completer):
                 messages=messages,
                 temperature=0.3,
                 think=False,
+                max_tokens=self._max_token,
                 tools=None,
             )
             response = self._agent.client.chat.completions.create(**kwargs)
@@ -124,8 +186,9 @@ class AssistantCompleter(Completer):
                 seen.add(pred_clean)
 
                 word = word_before_cursor + pred_clean
+                meta = "✨" if self._completion_enabled else "📋"
                 yield Completion(
-                    word, start_position=-len(word_before_cursor), display_meta="✨"
+                    word, start_position=-len(word_before_cursor), display_meta=meta
                 )
         except KeyboardInterrupt as ki:
             raise ki

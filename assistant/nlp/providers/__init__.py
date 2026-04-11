@@ -14,6 +14,7 @@ class BaseProvider(ABC):
         messages: list,
         temperature: float,
         think: bool,
+        max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
     ) -> dict:
         pass
@@ -34,20 +35,24 @@ def get_provider(provider_type: str) -> BaseProvider:
         return OpenAIProvider()
     elif provider_type == "vllm":
         from assistant.nlp.providers.vllm import VLLMProvider
-        
+
         return VLLMProvider()
     elif provider_type == "openrouter":
         from assistant.nlp.providers.openrouter import OpenRouterProvider
-        
+
         return OpenRouterProvider()
     elif provider_type == "nim":
         from assistant.nlp.providers.nim import NIMProvider
-        
+
         return NIMProvider()
     elif provider_type == "google":
         from assistant.nlp.providers.google import GoogleProvider
-        
+
         return GoogleProvider()
+    elif provider_type == "llama_cpp":
+        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+
+        return LlamaCppProvider()
     else:
         from assistant.nlp.providers.ollama import OllamaProvider
 

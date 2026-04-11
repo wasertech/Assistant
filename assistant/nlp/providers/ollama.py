@@ -1,12 +1,20 @@
 from typing import Any, Optional
-from openai import OpenAI
-
 from assistant.nlp.providers import BaseProvider
 
 
 class OllamaProvider(BaseProvider):
-    def create_client(self, base_url: str, api_key: str) -> OpenAI:
-        return OpenAI(base_url=base_url, api_key=api_key)
+    """
+    Ollama server doesn't support request abortion,
+    this can build up a backlog of requests in queue
+    that can drastically undermine usability in Real-Time context.
+    Use Ollama to test various models,
+    prefer alternative provider for production.
+    """
+
+    def create_client(self, base_url: str, api_key: str) -> Any:
+        from assistant.nlp.http_client import HTTPChatClient
+
+        return HTTPChatClient(base_url=base_url, api_key=api_key, timeout=(10.0, 300.0))
 
     def build_chat_kwargs(
         self,
@@ -14,6 +22,7 @@ class OllamaProvider(BaseProvider):
         messages: list,
         temperature: float,
         think: bool,
+        max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
     ) -> dict:
         kwargs = {
@@ -21,6 +30,8 @@ class OllamaProvider(BaseProvider):
             "messages": messages,
             "temperature": temperature,
         }
+        if max_tokens:
+            kwargs["max_tokens"] = max_tokens
         if think:
             kwargs["extra_body"] = {"think": True}
         if tools:

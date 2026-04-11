@@ -10,17 +10,23 @@ import threading
 import asyncio
 
 # import builtins
+import glob
+import shlex
+import time
+from typing import List, Optional
+
+from rich.live import Live
+from rich.panel import Panel
+from rich.text import Text
+
+# from rich.console import Console, Group
+from rich.live import Live
+from rich.markdown import Markdown
 import signal
 import traceback
 
 from io import StringIO
 from contextlib import redirect_stderr, redirect_stdout
-from rich.console import Console
-from rich.markdown import Markdown
-from rich.panel import Panel
-from rich.text import Text
-from rich.syntax import Syntax
-from rich.live import Live
 
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
@@ -64,8 +70,24 @@ def _get_known_tuis() -> set:
 
 
 class AssistantShell(PromptToolkitShell):
-    console = Console()
-    error_console = Console(stderr=True, style="bold red")
+    _console = None
+    _error_console = None
+
+    @property
+    def console(self):
+        if self._console is None:
+            from rich.console import Console
+
+            self._console = Console()
+        return self._console
+
+    @property
+    def error_console(self):
+        if self._error_console is None:
+            from rich.console import Console
+
+            self._error_console = Console(stderr=True, style="bold red")
+        return self._error_console
 
     def __init__(self, no_intro=False, **kwargs):
         super().__init__(**kwargs)
@@ -110,18 +132,12 @@ class AssistantShell(PromptToolkitShell):
         if raw_line is None:
             raw_line = line
 
-        # NO stderr redirect anymore - let xonsh handle it
+        interrupted = False
         try:
             if self.is_debug:
-                print(
-                    f"[DEBUG default] Entering with line={repr(line)[:50]}",
-                    file=sys.stderr,
-                )
-                print(
-                    f"[DEBUG default] raw_line={repr(raw_line)[:50]}", file=sys.stderr
-                )
+                # Use sys.stderr.write to avoid any potential print-induced latency
+                sys.stderr.write(f"[DEBUG] Input: {repr(raw_line)[:50]}\n")
                 sys.stderr.flush()
-                sys.stdout.flush()
             line = line if line.endswith("\n") else line + "\n"
             if not self.need_more_lines:  # this is the first line
                 if not raw_line:
@@ -413,22 +429,27 @@ class AssistantShell(PromptToolkitShell):
                         tee_out = "[interactive]"
                     else:
                         tee_out = ""
-
             ts1 = time.time()
             if exc_info != (None, None, None):
+                self.kernel_interface.spinner.stop()
                 raise exc_info[1]
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 0  # returncode for success
         except xt.XonshError as e:
             if str(e.args[0]).strip() != "":
+                self.kernel_interface.spinner.stop()
                 self.log_error(str(e.args[0]).strip())
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
         except NameError as e:
+            self.kernel_interface.spinner.stop()
             raise e
         except (SystemExit, KeyboardInterrupt) as err:
+            self.kernel_interface.spinner.stop()
+            interrupted = True
             raise err
         except BaseException:
+            self.kernel_interface.spinner.stop()
             traceback.print_exc()
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
@@ -446,8 +467,8 @@ class AssistantShell(PromptToolkitShell):
             else:
                 # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
                 # These ran via terminal and the user already saw the output/error.
-                if is_pre_detected:
-                    pass  # User saw error on terminal, no need to re-process
+                if is_pre_detected or interrupted:
+                    pass  # User saw error on terminal OR interrupted, no need to re-process
                 else:
                     self._route_to_nlp(raw_line, hist)
             # NEW: Clear tee_out after processing to prevent any accidental printing
@@ -495,27 +516,138 @@ class AssistantShell(PromptToolkitShell):
         if not raw_line or not raw_line.strip():
             return
         # if self.kernel_interface.is_nlp_server_up():
-        # Accumulator for streaming output
+        # Accumulators for streaming output
         live_ctx = {"live": None, "chunks": []}
+        think_ctx = {"live": None, "chunks": []}
+        resp_ctx = {"live": None, "chunks": []}
 
         def _on_event(event):
             etype = event.get("type", "")
+            if self.is_debug:
+                print(
+                    f"[DEBUG _on_event] type={etype}, text={repr(event.get('text', ''))[:80]}",
+                    file=sys.stderr,
+                )
+
+            # Guard to avoid repeated spinner stops/starts
             if etype == "status":
-                self.kernel_interface.spinner.text = event["text"]
-                self.kernel_interface.spinner.start()  # Ensure spinner is visible
+                if getattr(self.kernel_interface.spinner, "text", "") != event["text"]:
+                    self.kernel_interface.spinner.text = event["text"]
+                if not getattr(self.kernel_interface.spinner, "_spinner_id", None):
+                    self.kernel_interface.spinner.start()
             elif etype == "thinking":
-                self.kernel_interface.spinner.stop()
+                # self.kernel_interface.spinner.stop()
+                if think_ctx["live"] is not None:
+                    think_ctx["live"].stop()
+                    think_ctx["live"] = None
+                    final = "".join(think_ctx["chunks"]).strip()
+                    if final:
+                        self.log_thinking(final)
+                    think_ctx["chunks"] = []
                 self.log_thinking(event["text"])
-                self.kernel_interface.spinner.start()
+                # self.kernel_interface.spinner.start()
+            elif etype == "thinking_stream":
+                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
+                    self.kernel_interface.spinner.stop()
+
+                chunk = event.get("text", "")
+                if chunk:
+                    think_ctx["chunks"].append(chunk)
+                    output_so_far = "".join(think_ctx["chunks"]).strip()
+                    if think_ctx["live"] is None:
+                        think_ctx["live"] = Live(
+                            Panel(
+                                Text(output_so_far, style="dim italic"),
+                                title=Text("🧠 Thinking", style="dim italic"),
+                                border_style="dim",
+                                padding=(0, 1),
+                            ),
+                            console=self.console,
+                            refresh_per_second=8,
+                            transient=True,
+                        )
+                        think_ctx["live"].start()
+                    else:
+                        think_ctx["live"].update(
+                            Panel(
+                                Text(output_so_far, style="dim italic"),
+                                title=Text("🧠 Thinking", style="dim italic"),
+                                border_style="dim",
+                                padding=(0, 1),
+                            )
+                        )
+            elif etype == "response_stream":
+                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
+                    self.kernel_interface.spinner.stop()
+
+                # Cleanup thinking context
+                if think_ctx["live"] is not None:
+                    think_ctx["live"].stop()
+                    think_ctx["live"] = None
+                    final = "".join(think_ctx["chunks"]).strip()
+                    if final:
+                        self.log_thinking(final)
+                    think_ctx["chunks"] = []
+
+                # Unified block start
+                if not resp_ctx.get("header_printed"):
+                    self._print_separator("Assistant", "cyan")
+                    resp_ctx["header_printed"] = True
+
+                if resp_ctx["live"] is None:
+                    resp_ctx["live"] = Live("", auto_refresh=True, transient=False)
+                    resp_ctx["live"].start()
+
+                chunk = event.get("text", "")
+                if chunk:
+                    # Append new chunk to current response session
+                    resp_ctx["chunks"].append(chunk)
+                    # We might want to keep the whole history of chunks for the final log,
+                    # but only show the current turn in the live update?
+                    # Actually, for seamlessness, showing the accumulated chunks of the current routing is fine.
+                    resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
+
+            elif etype == "response_done":
+                # Finalize the LIVE display for this turn, but don't print the rule yet
+                # because we might have another turn (tool call).
+                if resp_ctx["live"] is not None:
+                    resp_ctx["live"].stop()
+                    resp_ctx["live"] = None
+
+                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
+                    self.kernel_interface.spinner.stop()
+
+                # Cleanup lingering thinking context
+                if think_ctx["live"] is not None:
+                    think_ctx["live"].stop()
+                    think_ctx["live"] = None
+                    final = "".join(think_ctx["chunks"]).strip()
+                    if final:
+                        self.log_thinking(final)
+                    think_ctx["chunks"] = []
+
+                resp_ctx["chunks"] = []
+                resp_ctx["handled"] = True
             elif etype == "tool_command":
-                self.kernel_interface.spinner.stop()
+                if resp_ctx["live"] is not None:
+                    resp_ctx["live"].stop()
+                    resp_ctx["live"] = None
+
+                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
+                    self.kernel_interface.spinner.stop()
+                if think_ctx["live"] is not None:
+                    think_ctx["live"].stop()
+                    think_ctx["live"] = None
+                    final = "".join(think_ctx["chunks"]).strip()
+                    if final:
+                        self.log_thinking(final)
+                    think_ctx["chunks"] = []
                 self.log_tool_command(
                     event.get("tool", "unknown"), event["command"], event.get("args")
                 )
-                # self.kernel_interface.spinner.start()
             elif etype == "tool_output_stream":
-                # Live-stream output chunks
-                self.kernel_interface.spinner.stop()
+                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
+                    self.kernel_interface.spinner.stop()
                 chunk = event.get("chunk", "")
                 if chunk:
                     live_ctx["chunks"].append(chunk)
@@ -532,7 +664,7 @@ class AssistantShell(PromptToolkitShell):
                             console=self.console,
                             refresh_per_second=8,
                         )
-                        # live_ctx["live"].start()
+                        live_ctx["live"].start()
                     else:
                         live_ctx["live"].update(
                             Panel(
@@ -557,17 +689,53 @@ class AssistantShell(PromptToolkitShell):
 
         self.kernel_interface.spinner.text = "Recalling memories..."
         self.kernel_interface.spinner.start()
-        response = self.kernel_interface.assistant(raw_line.strip(), on_event=_on_event)
-        self.kernel_interface.spinner.stop()
-        # Clean up any lingering live context
-        if live_ctx["live"] is not None:
-            live_ctx["live"].stop()
-        if response and response.strip():
-            if hist is not None:
-                hist.last_cmd_rtn = 0
-            self.say(response.strip())
-        # else:
-        #     self.log_error(Markdown(f"NLP server is not available."))
+
+        # Track if the response was already handled by streaming events
+        resp_ctx["handled"] = False
+
+        def _on_event_wrapper(event):
+            if event.get("type") == "response_done":
+                resp_ctx["handled"] = True
+            _on_event(event)
+
+        try:
+            # Execution loop
+            response = self.kernel_interface.assistant(
+                raw_line.strip(), on_event=_on_event_wrapper
+            )
+
+            # Finalize the block with the rule if it was started
+            if resp_ctx.get("header_printed"):
+                self._print_rule("cyan")
+            elif response and response.strip() and not resp_ctx["handled"]:
+                self.log_response(Markdown(response.strip()))
+        except (KeyboardInterrupt, SystemExit):
+            if resp_ctx["live"]:
+                resp_ctx["live"].stop()
+            if think_ctx["live"]:
+                think_ctx["live"].stop()
+            # Abort any ongoing API request
+            try:
+                self.kernel_interface.agent_client.abort()
+            except:
+                pass
+            # If interrupted during explaining an error, just stop.
+            pass
+        except Exception as e:
+            self.log_error(e)
+        finally:
+            self.kernel_interface.spinner.stop()
+            # Clean up any lingering live context
+            if live_ctx["live"] is not None:
+                live_ctx["live"].stop()
+            if think_ctx["live"] is not None:
+                think_ctx["live"].stop()
+            if resp_ctx["live"] is not None:
+                resp_ctx["live"].stop()
+
+        # History update
+        if hist is not None:
+            hist.last_cmd_rtn = 0
 
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
@@ -593,8 +761,13 @@ class AssistantShell(PromptToolkitShell):
         events.on_pre_prompt_format.fire()
         env = XSH.env
 
-        if next_command := env.get("XONSH_PROMPT_NEXT_CMD", ""):
+        if env.get(
+            "XONSH_PROMPT_NEXT_CMD", ""
+        ):  # using if instead of walrus for compatibility
+            next_command = env.get("XONSH_PROMPT_NEXT_CMD")
             env["XONSH_PROMPT_NEXT_CMD"] = ""
+        else:
+            next_command = ""
 
         mouse_support = env.get("MOUSE_SUPPORT")
         auto_suggest = auto_suggest if env.get("XONSH_PROMPT_AUTO_SUGGEST") else None
@@ -636,6 +809,11 @@ class AssistantShell(PromptToolkitShell):
             editing_mode = EditingMode.EMACS
 
         if env.get("XONSH_HISTORY_MATCH_ANYWHERE"):
+            from types import MethodType
+
+            def _cust_history_matches(buffer):
+                return buffer._history_matches_orig(buffer)  # dummy
+
             self.prompter.default_buffer._history_matches = MethodType(
                 _cust_history_matches, self.prompter.default_buffer
             )
@@ -759,7 +937,7 @@ class AssistantShell(PromptToolkitShell):
                     clear()
                     self.kernel_interface.agent_client.clear_context()
                 elif self.is_line_which_builtin(line):
-                    self.log_response(Markdown(f"Using builtin function."))
+                    self.log_response("Using builtin function.")
                 elif self._try_builtin(line):
                     pass  # Builtin command was executed
                 else:
@@ -781,12 +959,6 @@ class AssistantShell(PromptToolkitShell):
                 XSH.exit = True
                 break
             except KeyboardInterrupt:
-                # self.reset_buffer()
-                # self.log_error(
-                #     Markdown(
-                #         "# KeyboardInterrupt\n[Ctrl] + [C]: cannot be used to exit a shell.\n\nTry to ask nicely with exit or be rude: [Ctrl] + [D]"
-                #     )
-                # )
                 continue
             except EOFError:
                 if XSH.env.get("IGNOREEOF"):
@@ -866,50 +1038,22 @@ class AssistantShell(PromptToolkitShell):
             return 80
 
     def _is_terminal_noise(self, text: str) -> bool:
-        """Check if output is just terminal control codes (noise), not real output.
-
-        This detects escape sequences like window title changes that occur when
-        xonsh tries to execute a command that doesn't exist (like "Assistant?").
-        Real output should have printable content beyond just escape codes.
-        """
+        """Check if output is just terminal control codes (noise), not real output."""
         if not text:
             return True
-        # Strip all ANSI escape codes and check if anything printable remains
         import re
 
         cleaned = re.sub(r"\x1b\]0;[^\x07]*\x07", "", text)  # Window title
         cleaned = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", cleaned)  # ANSI codes
         cleaned = re.sub(r"\x1b\?.*h|\x1b\[.*l", "", cleaned)  # Terminal modes
         cleaned = cleaned.strip()
-        # Also check for shell "command not found" errors in stderr
-        # (French: "commande introuvable", English: "command not found")
         if re.search(
             r"(commande .* introuvable|command not found|not found$)",
             cleaned,
             re.IGNORECASE,
         ):
             return True
-        # If only whitespace remains, it's terminal noise
         return len(cleaned) == 0
-
-    def _has_printable_content(self, text: str) -> bool:
-        """Check if text has actual printable content beyond escape codes.
-
-        Returns True if there's meaningful text output, False if it's just
-        terminal control sequences (like window title changes).
-        """
-        if not text:
-            return False
-        import re
-
-        # Remove all ANSI escape sequences
-        cleaned = re.sub(r"\x1b\]0;[^\x07]*\x07", "", text)
-        cleaned = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", cleaned)
-        cleaned = re.sub(r"\x1b\?.*h|\x1b\[.*l", "", cleaned)
-        cleaned = re.sub(r"\x1b\[.*\a", "", cleaned)  # Bell sequences
-
-        # Check if there's any actual readable content
-        return len(cleaned.strip()) > 0
 
     def _print_separator(self, label, color):
         """Print a labeled separator line: 'Label ────────────────'"""
@@ -919,20 +1063,27 @@ class AssistantShell(PromptToolkitShell):
             label = label[: max_label - 1] + "…"
         rule_len = max(width - len(label) - 2, 4)
         line = f"{label} {'─' * rule_len}"
+        from rich.text import Text
+
         self.console.print(Text(line, style=f"bold {color}"))
 
     def _print_rule(self, color):
         """Print a closing separator line."""
         width = self._get_term_width()
+        from rich.text import Text
+
         self.console.print(Text("─" * width, style=f"dim {color}"))
 
     def log_query(self, query):
         self._print_separator("Query", "blue")
+        from rich.text import Text
+
         self.console.print(Text(query, style="italic blue"))
         self._print_rule("blue")
 
     def log_response(self, response):
         self._print_separator("Assistant", "cyan")
+
         if isinstance(response, str):
             response = Markdown(response)
         self.console.print(response)
@@ -940,6 +1091,9 @@ class AssistantShell(PromptToolkitShell):
 
     def log_thinking(self, text):
         """Display agent's inner thoughts in a dim Panel."""
+        from rich.panel import Panel
+        from rich.text import Text
+
         panel = Panel(
             Text(text, style="dim italic"),
             title=Text("💭 Thinking", style="dim bold"),
@@ -950,8 +1104,11 @@ class AssistantShell(PromptToolkitShell):
 
     def log_tool_command(self, tool_name, command, args=None):
         """Display the command/code being executed in a syntax-highlighted Panel."""
-        cmd_display = command.strip()
+        from rich.panel import Panel
+        from rich.text import Text
+        from rich.syntax import Syntax
 
+        cmd_display = command.strip()
         title_text = "⚙ Command"
         style = "yellow"
 
@@ -993,6 +1150,9 @@ class AssistantShell(PromptToolkitShell):
 
     def log_tool_output(self, output, is_error=False):
         """Display tool execution output in a Rich Panel."""
+        from rich.panel import Panel
+        from rich.text import Text
+
         border = "red" if is_error else "green"
         title_style = "bold red" if is_error else "bold green"
         title_text = "❌ Error" if is_error else "📤 Output"
@@ -1009,141 +1169,99 @@ class AssistantShell(PromptToolkitShell):
         )
         self.console.print(panel)
 
-    # def speak(self, sentence: str | list[str], stop_event: threading.Event):
-    #     is_tts = self.kernel_interface.is_tts
-    #     if isinstance(sentence, str):
-    #         sentence = sentence.split("\n")
-
-    #     for sentence in sentence:
-    #         if is_tts and not stop_event.is_set():
-    #             # self.kernel_interface.spinner.info("Speaking...")
-    #             self.is_speaking = True
-    #             self.kernel_interface.say(sentence)
-    #             self.is_speaking = False
-    #             # self.kernel_interface.spinner.info("Stopped speaking.")
-    #         self.log_response(Markdown(sentence))
-
     def say(self, response: str | list[str]):
         if isinstance(response, str):
             response = response.split("\n")
-
-        # self.bg_speak_thread.daemon = True
-        # self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"sentence": response, "stop_event": self.tts_stop_event})
-        # self.bg_speak_thread.start()
-        # self.bg_speak_thread.join()
         is_tts = self.kernel_interface.is_tts
 
         if not is_tts:
-            self.log_response(Markdown("\n".join(response)))
-            return
-
-        try:
-            for sentence in response:
-                self.kernel_interface.spinner.stop()
-                self.log_response(Markdown(sentence))
-                time.sleep(0.01)
-                self.kernel_interface.spinner.text = (
-                    "Synthesizing speech... (Press [Ctrl] + [C] to stop)"
-                )
+            self.log_response("\n".join(response))
+        else:
+            try:
                 self.kernel_interface.spinner.start()
                 self.is_speaking = True
-                for (
-                    _sentence
-                ) in self.kernel_interface.say_interface.engine.split_sentences(
-                    sentence
-                ):
-                    # self.log_response(Markdown(_sentence))
+                for sentence in response:
+                    for (
+                        _sentence
+                    ) in self.kernel_interface.say_interface.engine.split_sentences(
+                        sentence
+                    ):
+                        try:
+                            asyncio.run(
+                                self.kernel_interface.say_interface.engine.tts(
+                                    _sentence,
+                                    language=(
+                                        "EN-NEWEST"
+                                        if I18N.lower() == "en"
+                                        else I18N.upper()
+                                    ),
+                                    speaker=(
+                                        "en-newest"
+                                        if I18N.lower() == "en"
+                                        else I18N.lower()
+                                    ),
+                                    style_wav=f"{self.kernel_interface.say_interface.engine.config['tts']['speaker_wav']}",
+                                    save_output=False,
+                                )
+                            )
+                        except (ConnectionRefusedError, OSError):
+                            pass
+                        except Exception as tts_e:
+                            raise tts_e
+                        self.kernel_interface.spinner.text = (
+                            "Speaking... (Press [Ctrl] + [C] to stop)"
+                        )
 
                     try:
-                        asyncio.run(
-                            self.kernel_interface.say_interface.engine.tts(
-                                _sentence,
-                                language=(
-                                    "EN-NEWEST"
-                                    if I18N.lower() == "en"
-                                    else I18N.upper()
-                                ),
-                                speaker=(
-                                    "en-newest"
-                                    if I18N.lower() == "en"
-                                    else I18N.lower()
-                                ),
-                                style_wav=f"{self.kernel_interface.say_interface.engine.config['tts']['speaker_wav']}",
-                                save_output=False,
-                            )
-                        )
-                    except (ConnectionRefusedError, OSError):
-                        pass  # Server is not active or something
-                    except Exception as tts_e:
-                        raise tts_e
-                    self.kernel_interface.spinner.text = (
-                        "Speaking... (Press [Ctrl] + [C] to stop)"
-                    )
-
-                try:
-                    self.kernel_interface.say_interface.engine.playback_engine.wait_done()
-                except KeyboardInterrupt:
-                    self.kernel_interface.spinner.stop()
-                    self.kernel_interface.say_interface.engine.playback_engine.stop()
-                    break
-                # self.kernel_interface.say(sentence)
+                        self.kernel_interface.say_interface.engine.playback_engine.wait_done()
+                    except KeyboardInterrupt:
+                        self.kernel_interface.spinner.stop()
+                        self.kernel_interface.say_interface.engine.playback_engine.stop()
+                        self.is_speaking = False
+                        break
                 self.kernel_interface.spinner.stop()
                 self.is_speaking = False
-                # self.kernel_interface.spinner.info("Stopped speaking.")
-                # self.log_response(Markdown(sentence))
-        except KeyboardInterrupt:
-            self.kernel_interface.spinner.stop()
-            self.kernel_interface.say_interface.engine.playback_engine.stop()
-            self.is_speaking = False
-
-    # def stop_speaking(self):
-    #     self.tts_stop_event.set()
-    #     self.is_speaking = False
-    #     try:
-    #         self.bg_speak_thread.join(1)
-    #         self.tts_stop_event = threading.Event()
-    #         self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
-    #     except Exception:
-    #         pass
-    #     # self.kernel_interface.spinner.info("Stopped speaking.")
-    #     return self.is_speaking
+                self.log_response("\n".join(response))
+            except KeyboardInterrupt:
+                self.kernel_interface.spinner.stop()
+                if hasattr(
+                    self.kernel_interface.say_interface.engine, "playback_engine"
+                ):
+                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                self.is_speaking = False
 
     def log_error(self, error):
+        self.kernel_interface.spinner.stop()
         self._print_separator("Error", "red")
+
+        if isinstance(error, str):
+            error = Markdown(error)
         self.error_console.print(error)
         self._print_rule("red")
 
     def handle_xonsh_error(self, error, raw_line):
-        # Handle the NameError here using your LLM or any other logic.
         self.kernel_interface.spinner.stop()
-        self.log_error(Markdown(f"# Xonsh\nYou said '{raw_line}' but {error}"))
+        self.log_error(f"# Xonsh\nYou said '{raw_line}' but {error}")
 
     def handle_name_error(self, error, raw_line):
-        # Handle the NameError here using your LLM or any other logic.
         self.kernel_interface.spinner.stop()
-        self.log_error(Markdown(f"# NameError\nYou said '{raw_line}' but {error}"))
+        self.log_error(f"# NameError\nYou said '{raw_line}' but {error}")
 
     def handle_syntax_error(self, error, raw_line):
-        # Handle the SyntaxError here using your LLM or provide guidance.
         self.kernel_interface.spinner.stop()
-        self.log_error(Markdown(f"# SyntaxError\nYou said '{raw_line}' but {error}"))
+        self.log_error(f"# SyntaxError\nYou said '{raw_line}' but {error}")
 
     def handle_other_exceptions(self, error, raw_line):
-        # Handle other exceptions as needed using your logic.
         self.kernel_interface.spinner.stop()
         self.log_error(
-            Markdown(
-                f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{error}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
-            )
+            f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{error}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
         )
 
     def listen(self, stop_event):
         while not stop_event.is_set():
             if self.kernel_interface.listen_interface.is_asr_server_up():
                 self.kernel_interface.spinner.info("Listening...")
-                # It will take time to get the query
                 query = self.kernel_interface.listen_interface.listen()
-                # Therefor we shall assert stop_event isn't set to proceed
                 self.kernel_interface.spinner.info("Stopped listening.")
                 if stop_event.is_set():
                     break
@@ -1153,34 +1271,18 @@ class AssistantShell(PromptToolkitShell):
                     if answer:
                         self.say(answer)
                     else:
-                        self.log_error(Markdown("Assistant failed to reply."))
+                        self.log_error("Assistant failed to reply.")
                 else:
-                    self.log_error(Markdown("Nothing heard."))
+                    self.log_error("Nothing heard.")
             else:
-                self.log_error(Markdown("ASR Server is not up."))
+                self.log_error("ASR Server is not up.")
             if stop_event.is_set():
                 break
 
     def start_listening(self):
-        """Start listening for user input.
-
-        Returns:
-        bool: True if the listen server is up, False otherwise.
-        """
         if not self.kernel_interface.is_asr:
-            self.log_error(
-                Markdown("#Connection Error\nCould not reach the ASR Server.")
-            )
+            self.log_error("# Connection Error\nCould not reach the ASR Server.")
             return False
-        self.kernel_interface.spinner.info("Listening continuously...")
-        # try:
-        #     self.bg_listen_thread.join(1)
-        # except Exception:
-        #     pass
-        # self.asr_stop_event = threading.Event()
-        # self.bg_listen_thread = threading.Thread(target=self.listen, args=(self.asr_stop_event,))
-        # self.bg_listen_thread.daemon = True
-        # self.bg_listen_thread.start()
         should_exit = False
         try:
             while not should_exit:
@@ -1191,31 +1293,24 @@ class AssistantShell(PromptToolkitShell):
                 self.kernel_interface.spinner.info("Stopped listening.")
                 if query and len(query.split()) > 1:
                     self.log_query(query)
-                    time.sleep(
-                        0.1
-                    )  # just to make sure the query is logged before the spinner starts
+                    time.sleep(0.1)
                     answer = self.kernel_interface.assistant(query)
                     if answer:
                         self.say(answer)
                     else:
-                        self.log_error(Markdown("Assistant failed to reply."))
+                        self.log_error("Assistant failed to reply.")
                 else:
-                    self.log_error(Markdown("Nothing heard."))
+                    self.log_error("Nothing heard.")
         except (KeyboardInterrupt, EOFError) as end:
             should_exit = True
-            self.log_error(Markdown("Stopped listening."))
+            self.log_error("Stopped listening.")
             raise end
         except Exception as e:
             should_exit = True
-            self.log_error(Markdown("Assistant failed to reply."))
-            if XSH.env.get(
-                "DEBUG",
-                True if os.environ.get("DEBUG", "False").lower() == "true" else False,
-            ):
+            self.log_error("Assistant failed to reply.")
+            if XSH.env.get("DEBUG", False):
                 raise e
-
         self.is_listening = False
-        self.kernel_interface.spinner.info("Stopped listening.")
         return self.is_listening
 
     def stop_listening(self):
@@ -1231,3 +1326,15 @@ class AssistantShell(PromptToolkitShell):
         self.is_listening = False
         self.kernel_interface.spinner.info("Stopped listening.")
         return self.is_listening
+
+    def set_last_seen(self):
+        last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
+        try:
+            os.makedirs(os.path.join(ASSISTANT_PATH, "history"), exist_ok=True)
+            with open(last_seen_file, "w") as f:
+                f.write(str(time.time()))
+        except Exception:
+            pass
+
+    def _fix_cwd(self):
+        self.precwd = os.getcwd()

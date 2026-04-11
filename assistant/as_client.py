@@ -4,8 +4,6 @@ import json
 import builtins
 import subprocess
 
-from rich.console import Console
-
 try:
     from assistant.agent import Orchestrator
     from assistant.config import get_config
@@ -13,7 +11,12 @@ except ImportError as e:
     Orchestrator = None
     print(f"Warning: Failed to import Orchestrator: {e}")
 
-console = Console()
+
+def _get_console():
+    """Lazy-load Rich Console only when needed for error display."""
+    from rich.console import Console
+
+    return Console()
 
 
 class AgentClient:
@@ -40,11 +43,11 @@ class AgentClient:
                     try:
                         self._orchestrator = Orchestrator()
                     except Exception as e:
-                        console.print(
+                        _get_console().print(
                             f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]"
                         )
                 else:
-                    console.print(
+                    _get_console().print(
                         "[bold red]Failed to load Orchestrator fallback (ImportError)![/bold red]"
                     )
         return self._orchestrator
@@ -54,7 +57,7 @@ class AgentClient:
             r = requests.get(f"http://{self._host}:{self._port}/health", timeout=1)
             self._service_available = r and r.status_code == 200
             if self._service_available:
-                console.print(
+                _get_console().print(
                     f"[dim]Connected to Assistant Service at {self.service_url}[/dim]"
                 )
         except requests.exceptions.RequestException:
@@ -96,6 +99,14 @@ class AgentClient:
                 # return f"Connection error: {e}"
 
     def reset(self):
+        self.context = []
+
+    def abort(self):
+        """Abort any ongoing request by resetting the orchestrator."""
+        if self._orchestrator and hasattr(self._orchestrator, "abort"):
+            self._orchestrator.abort()
+        # Force fresh orchestrator on next call
+        self._orchestrator = None
         self.context = []
 
     def clear_context(self):

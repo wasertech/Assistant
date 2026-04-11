@@ -6,14 +6,6 @@ try:
 except ImportError:
     tiktoken = None
 
-import warnings
-from typing import Union, List, Dict
-
-try:
-    import tiktoken
-except ImportError:
-    tiktoken = None
-
 from xonsh.built_ins import XSH
 
 
@@ -51,83 +43,7 @@ def say(text):
         print(text)
 
 
-def count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:
-    """
-    Count tokens in text using tiktoken.
-
-    Args:
-        text: Text to count tokens for
-        encoding_name: Tiktoken encoding to use (default: cl100k_base for GPT-4/GPT-3.5)
-
-    Returns:
-        Token count as integer
-
-    Falls back to heuristic (len(text) // 4) if tiktoken unavailable.
-    """
-    if not text:
-        return 0
-
-    if tiktoken is None:
-        warnings.warn("tiktoken not available, using heuristic estimation")
-        return len(text) // 4
-
-    try:
-        encoding = tiktoken.get_encoding(encoding_name)
-        return len(encoding.encode(text))
-    except Exception:
-        warnings.warn(f"Failed to load {encoding_name}, using heuristic estimation")
-        return len(text) // 4
-
-
-def count_message_tokens(
-    message: Dict[str, Union[str, List]], encoding_name: str = "cl100k_base"
-) -> int:
-    """
-    Count tokens in a message dict with role, content, and optionally tool_calls.
-
-    Args:
-        message: Dict with 'role', 'content', and optional 'tool_calls'
-        encoding_name: Tiktoken encoding to use
-
-    Returns:
-        Token count for the message
-    """
-    tokens = count_tokens(message.get("content", "") or "", encoding_name)
-
-    if "tool_calls" in message and message["tool_calls"]:
-        for tc in message["tool_calls"]:
-            if isinstance(tc, dict) and "function" in tc:
-                func = tc["function"]
-                tokens += count_tokens(func.get("arguments", "") or "", encoding_name)
-
-    tokens += 4
-
-    return tokens
-
-
-def count_messages_tokens(
-    messages: List[Dict[str, Union[str, List]]], encoding_name: str = "cl100k_base"
-) -> int:
-    """
-    Count total tokens in a list of messages.
-
-    Args:
-        messages: List of message dicts
-        encoding_name: Tiktoken encoding to use
-
-    Returns:
-        Total token count
-    """
-    if not messages:
-        return 0
-
-    total = 0
-    for msg in messages:
-        total += count_message_tokens(msg, encoding_name)
-
-    total += 3
-
-    return total
+_ENCODING_CACHE = {}
 
 
 def count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:
@@ -151,7 +67,11 @@ def count_tokens(text: str, encoding_name: str = "cl100k_base") -> int:
         return len(text) // 4
 
     try:
-        encoding = tiktoken.get_encoding(encoding_name)
+        # tiktoken.get_encoding is cached by the library, but we add an extra layer
+        # for safety and to avoid any overhead in high-frequency calls.
+        if encoding_name not in _ENCODING_CACHE:
+            _ENCODING_CACHE[encoding_name] = tiktoken.get_encoding(encoding_name)
+        encoding = _ENCODING_CACHE[encoding_name]
         return len(encoding.encode(text))
     except Exception:
         warnings.warn(f"Failed to load {encoding_name}, using heuristic estimation")
@@ -171,7 +91,14 @@ def count_message_tokens(
     Returns:
         Token count for the message
     """
-    tokens = count_tokens(message.get("content", "") or "", encoding_name)
+    # Use cache if available on the message object (internal optimization)
+    if "_tokens" in message:
+        return message["_tokens"]
+
+    tokens = 0
+    content = message.get("content", "")
+    if content:
+        tokens += count_tokens(content, encoding_name)
 
     if "tool_calls" in message and message["tool_calls"]:
         for tc in message["tool_calls"]:
@@ -179,8 +106,7 @@ def count_message_tokens(
                 func = tc["function"]
                 tokens += count_tokens(func.get("arguments", "") or "", encoding_name)
 
-    tokens += 4
-
+    tokens += 4  # message overhead
     return tokens
 
 
@@ -202,8 +128,10 @@ def count_messages_tokens(
 
     total = 0
     for msg in messages:
-        total += count_message_tokens(msg, encoding_name)
+        if "_tokens" in msg:
+            total += msg["_tokens"]
+        else:
+            total += count_message_tokens(msg, encoding_name)
 
-    total += 3
-
+    total += 3  # conversation overhead
     return total

@@ -1,10 +1,14 @@
 """Implements a simple echo command for xonsh."""
 
-from rich.markdown import Markdown
 from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
-# TODO: fix built in not loaded in assistant shell or command mode
+
+def _log_md(shell, content):
+    """Helper to lazily load and log Markdown content."""
+    from rich.markdown import Markdown
+
+    shell.log_response(Markdown(content))
 
 
 def echo(args, stdin, stdout, stderr, env):
@@ -118,13 +122,13 @@ Direct assistant commands:
   version         Show version
 ```
 """
-        shell.log_response(Markdown(output))
+        _log_md(shell, output)
         return 0
 
-    if args and args[0] in ("version", "--version"):
+    if args and args[0] in ("version", "--version", "-V"):
         from assistant import __version__
 
-        shell.log_response(Markdown(f"Assistant version {__version__}"))
+        _log_md(shell, f"Assistant version {__version__}")
         return 0
 
     response = None
@@ -135,7 +139,7 @@ Direct assistant commands:
         response = shell.kernel_interface.assistant("assistant " + " ".join(args))
 
     if response:
-        shell.log_response(Markdown(response))
+        _log_md(shell, response)
     return 0
 
 
@@ -149,7 +153,7 @@ def listen_fn(args, stdin=None):
     if args is None:
         args = []
     if args:
-        if args[0] == "-h" or args[0] == "--help":
+        if args[0] in ("-h", "--help"):
             output = """# Help for the `listen` command
 ```text
 Usage: `listen [OPTIONS]... [INT]...`
@@ -159,7 +163,7 @@ To listen continuously, type `listen start` (or `stop` to stop).
 You can also specify the number of sentences to listen for.
 ```
 """
-            shell.log_response(Markdown(output))
+            _log_md(shell, output)
             return 0
 
         if not shell.kernel_interface.is_asr:
@@ -171,7 +175,7 @@ Run the following command:
 pip install -r stt-listen
 ```
 """
-            shell.log_response(Markdown(output))
+            _log_md(shell, output)
             return 0
 
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
@@ -186,7 +190,7 @@ To start the server, run the following command (outside of Assistant in a separa
 uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
 """
-            shell.log_response(Markdown(output))
+            _log_md(shell, output)
             return 0
 
         try:
@@ -199,14 +203,14 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
                 return 0
             elif args[0] == "stop":
                 shell.stop_listening()
-                shell.log_response(Markdown("# Stopped listening"))
+                _log_md(shell, "# Stopped listening")
                 return 0
             else:
                 n = int(args[0])
-                shell.log_response(Markdown(f"Listening for {n} sentences..."))
+                _log_md(shell, f"Listening for {n} sentences...")
                 return 0
         except ValueError:
-            shell.log_response(Markdown("Usage: `listen [OPTIONS]... [INT]...`"))
+            _log_md(shell, "Usage: `listen [OPTIONS]... [INT]...`")
             return 0
     else:
         if not shell.kernel_interface.is_asr:
@@ -218,7 +222,7 @@ Run the following command:
 pip install -r stt-listen
 ```
 """
-            shell.log_response(Markdown(output))
+            _log_md(shell, output)
             return 0
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
             output = """# Connection Error
@@ -232,7 +236,7 @@ To start the server, run the following command (outside of Assistant in a separa
 uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
 """
-            shell.log_response(Markdown(output))
+            _log_md(shell, output)
             return 0
         shell.kernel_interface.spinner.text = "Listening..."
         shell.kernel_interface.spinner.start()
@@ -240,14 +244,16 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
         shell.kernel_interface.spinner.stop()
         shell.kernel_interface.spinner.info("Stopped listening.")
         if query:
+            from rich.markdown import Markdown
+
             shell.log_query(Markdown(f"> {query}"))
             answer = shell.kernel_interface.session_assistant(query)
             if answer:
                 shell.say(answer)
             else:
-                shell.log_response(Markdown("Assistant failed to reply."))
+                _log_md(shell, "Assistant failed to reply.")
         else:
-            shell.log_response(Markdown(f"# Nothing heard\nTranscript: '{query}'"))
+            _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
     return 0
 
 
@@ -257,7 +263,7 @@ def say_fn(args, stdin=None):
     if args is None:
         args = []
     if args:
-        if args[0] == "-h" or args[0] == "--help":
+        if args[0] in ("-h", "--help"):
             output = """# Help for the `say` command
 ```text
 Usage: `say [OPTIONS]... [STRING]...`
@@ -268,17 +274,17 @@ Options:
 stop: stop speaking
 ```
 """
-            shell.log_response(Markdown(output))
+            _log_md(shell, output)
             return 0
         elif args[0] == "stop":
             shell.stop_speaking()
-            shell.log_response(Markdown("stop"))
+            _log_md(shell, "stop")
             return 0
         else:
             shell.say(" ".join(args))
             return 0
     else:
-        shell.log_response(Markdown("Usage: `say [OPTIONS]... [STRING]...`"))
+        _log_md(shell, "Usage: `say [OPTIONS]... [STRING]...`")
         return 1
 
 
@@ -294,41 +300,41 @@ def memory_fn(args, stdin=None):
     if not args or args[0] == "list":
         memories = memory.get_all()
         if not memories:
-            shell.log_response(Markdown("No memories stored."))
+            _log_md(shell, "No memories stored.")
         else:
             n = min(len(memories), 10)
             lines = [f"Last {n} memories (of {len(memories)} total):\n"]
             for i, mem in enumerate(memories[-n:], 1):
                 display = mem[:120] + "..." if len(mem) > 120 else mem
                 lines.append(f"  {i}. {display}\n")
-            shell.log_response(Markdown("\n".join(lines)))
+            _log_md(shell, "\n".join(lines))
         return 0
 
     subcmd = args[0]
 
     if subcmd in ("-h", "--help", "help"):
-        shell.log_response(Markdown(MEMORY_HELP))
+        _log_md(shell, MEMORY_HELP)
         return 0
     elif subcmd == "search":
         if len(args) < 2:
-            shell.log_response(Markdown("Usage: memory search <query>"))
+            _log_md(shell, "Usage: memory search <query>")
             return 1
         query = " ".join(args[1:])
         results = memory.search(query=query, limit=5)
         entries = results.get("results", [])
         if not entries:
-            shell.log_response(Markdown("No matching memories found."))
+            _log_md(shell, "No matching memories found.")
         else:
             lines = [f"Found {len(entries)} matching memories:\n"]
             for i, entry in enumerate(entries, 1):
                 mem = entry.get("memory", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
                 lines.append(f"  {i}. {display}\n")
-            shell.log_response(Markdown("\n".join(lines)))
+            _log_md(shell, "\n".join(lines))
         return 0
     elif subcmd == "add":
         if len(args) < 2:
-            shell.log_response(Markdown("Usage: memory add <text>"))
+            _log_md(shell, "Usage: memory add <text>")
             return 1
         text = " ".join(args[1:])
         import json
@@ -342,17 +348,17 @@ def memory_fn(args, stdin=None):
         if len(data) > 100:
             data = data[-100:]
         filepath.write_text(json.dumps(data, indent=2))
-        shell.log_response(Markdown(f"Memory added: {text}"))
+        _log_md(shell, f"Memory added: {text}")
         return 0
     elif subcmd == "count":
-        shell.log_response(Markdown(f"Total memories: {memory.count()}"))
+        _log_md(shell, f"Total memories: {memory.count()}")
         return 0
     elif subcmd == "clear":
         memory.clear()
-        shell.log_response(Markdown("All memories cleared."))
+        _log_md(shell, "All memories cleared.")
         return 0
     else:
-        shell.log_response(Markdown(f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}"))
+        _log_md(shell, f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}")
         return 1
 
 
@@ -390,7 +396,7 @@ Arguments:
   PATH    Optional path to config file (default: ~/.assistant/config.toml)
 ```
 """
-        shell.log_response(Markdown(output))
+        _log_md(shell, output)
         return 0
 
     config_path = None
@@ -412,7 +418,7 @@ def help_fn(args, stdin=None):
         output = f"  {args[0]:12s} {cmd['description']}"
         if cmd.get("usage"):
             output += f"\n\n{cmd['usage']}"
-        shell.log_response(Markdown(output))
+        _log_md(shell, output)
         return 0
 
     lines = ["Available built-in commands:\n"]
@@ -420,7 +426,7 @@ def help_fn(args, stdin=None):
         lines.append(f"  {name:12s} {info['description']}")
     lines.append("\nType 'help <command>' for detailed usage.")
     lines.append("Natural language queries are processed by the AI agent.")
-    shell.log_response(Markdown("\n".join(lines)))
+    _log_md(shell, "\n".join(lines))
     return 0
 
 
@@ -430,9 +436,9 @@ def reset_fn(args, stdin=None):
     try:
         client = shell.kernel_interface.agent_client
         client.reset()
-        shell.log_response(Markdown("Conversation context has been reset."))
+        _log_md(shell, "Conversation context has been reset.")
     except Exception as e:
-        shell.log_response(Markdown(f"Error resetting context: {e}"))
+        _log_md(shell, f"Error resetting context: {e}")
     return 0
 
 
