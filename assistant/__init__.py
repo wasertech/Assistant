@@ -133,7 +133,6 @@ DEFAULT_CONFIG = {
         "view",
         "edit",
         "xonsh",
-        "python",
         "ipython",
     ],
 }
