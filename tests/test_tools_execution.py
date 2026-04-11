@@ -312,6 +312,22 @@ class TestIsSimpleShellCommand:
         assert _is_simple_shell_command("git log --oneline -10") is True
         assert _is_simple_shell_command("git diff HEAD -- file.py") is True
 
+    def test_commands_with_comma_in_quoted_strings(self):
+        """Commands with commas inside quoted strings should be allowed as simple shell."""
+        assert _is_simple_shell_command("python3 -c 'import sys, json'") is True
+        assert (
+            _is_simple_shell_command(
+                'curl -s "url" | python3 -c "import sys, json" | grep pattern'
+            )
+            is True
+        )
+        assert (
+            _is_simple_shell_command(
+                "curl -s \"https://api.github.com/repos/xonsh/xonsh/commits?per_page=5\" | python3 -c \"import sys, json; [print(c['commit']['message']) for c in json.load(sys.stdin)]\" | grep -i 'fix' | wc -l > stats.txt && cat stats.txt"
+            )
+            is True
+        )
+
     def test_pipes_and_chains(self):
         assert _is_simple_shell_command("git diff | head -100") is True
         assert _is_simple_shell_command("cat file | grep pattern") is True

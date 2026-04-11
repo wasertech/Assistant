@@ -116,8 +116,11 @@ def _is_simple_shell_command(code: str) -> bool:
     # 1. Questions ending in '?' (unless they looks like globbing with spaces)
     if stripped.endswith("?"):
         return False
-    # 2. Common natural language markers and punctuation patterns
-    if any(s in stripped for s in [", ", "; ", "..."]):
+    # 2. Common natural language markers at START of line (not inside quoted strings)
+    # Check for patterns at the beginning that indicate natural language
+    if re.match(r"^[,;]\s", stripped):
+        return False
+    if stripped.startswith("..."):
         return False
     # 3. Conversational starters (French/English)
     _nl_starters = {
