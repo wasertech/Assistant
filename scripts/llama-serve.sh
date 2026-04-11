@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 
 # 1. Créer un dossier sain
-mkdir -p ~/.local/lib/llama
+# mkdir -p ~/.local/lib/llama
 cd ~/.local/lib/llama
 
 # 2. Copier physiquement le binaire et les libs (pas de liens, des copies !)
-cp /usr/bin/llama-server .
-cp /usr/lib/libggml* .
-cp /usr/lib/libllama* .
+# cp /usr/bin/llama-server .
+# cp /usr/lib/libggml* .
+# cp /usr/lib/libllama* .
 
 # 3. On vide la variable PATH pour le lancement et on force le chemin des libs
 export LD_LIBRARY_PATH=$(pwd)
