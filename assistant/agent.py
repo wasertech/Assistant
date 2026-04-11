@@ -261,10 +261,27 @@ class Orchestrator:
                 # Limit keys inspection to avoid slow loops or hangs in huge contexts.
                 # Avoid list() or sorted() on all keys if possible.
                 keys = []
+                _xonsh_prefixes = ("XONSH_", "BASH_")
+                _system_vars = {
+                    "USER",
+                    # "SHELL",
+                    "TERM",
+                    "PWD",
+                    "LANG",
+                    "HOME",
+                }
                 try:
                     for k in ctx.keys():
                         if not k.startswith("_") and not k.isupper():
-                            keys.append(k)
+                            if k in _system_vars:
+                                continue
+                            skip = False
+                            for prefix in _xonsh_prefixes:
+                                if k.startswith(prefix):
+                                    skip = True
+                                    break
+                            if not skip:
+                                keys.append(k)
                         if len(keys) >= 20:
                             break
                 except:

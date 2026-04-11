@@ -15,13 +15,14 @@ export GGML_BACKEND_DL_PATH=$(pwd)
 
 # 4. On lance le binaire LOCAL
 ./llama-server \
-	-hf unsloth/Qwen3.5-9B-GGUF:Q4_K_M \
-	--ctx-size 16384 \
+	-hf "bartowski/Qwen_Qwen3.5-9B-GGUF:Q6_K_L" \
+	-hfd "bartowski/Qwen_Qwen3.5-2B-GGUF:Q8_0" \
+	--ctx-size 64000 \
 	--temp 0.6 \
 	--top-p 0.95 \
 	--top-k 20 \
 	--min-p 0.00 \
-	--alias "unsloth/Qwen3.5-9B-GGUF" \
+	--alias "qwen3.5-9b" \
 	--port 8001 \
-	--chat-template-kwargs '{"enable_thinking":true}' \
-	--cont-batching -np 2 -ngl 99
+	--cont-batching -np 2 -ngl 99 -ngld 99 \
+	--reasoning on

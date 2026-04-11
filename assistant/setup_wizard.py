@@ -8,8 +8,8 @@ from typing import Any, Optional
 from assistant.config import get_config, DEFAULT_CONFIG, Config
 from assistant import SYSTEM_PERSONA, SYSTEM_ROLE, DEFAULT_MODELS_BY_PROVIDER
 
-
 console = Console()
+
 
 def fetch_provider_models(provider_type: str, endpoint: str, api_key: str) -> list[str]:
     """Fetch available models from a provider's API.
@@ -979,6 +979,18 @@ def run_initial_setup() -> bool:
     cfg.raw["web_search"] = {"enabled": web_search_enabled, "searxng_url": searxng_url}
 
     cfg.raw["completion"] = {"enabled": completion_enabled}
+
+    if not web_search_enabled:
+        cfg.raw["agent"].pop("web", None)
+        orchestrator = cfg.raw["agent"].get("orchestrator", {})
+        if "web" in orchestrator.get("handoffs", []):
+            orchestrator["handoffs"] = [
+                h for h in orchestrator.get("handoffs", []) if h != "web"
+            ]
+        web_tools = {"web_search", "read_webpage"}
+        orchestrator["tools"] = [
+            t for t in orchestrator.get("tools", []) if t not in web_tools
+        ]
 
     console.print("\n[dim]Initializing multi-agent structure...[/dim]")
     cfg.save()

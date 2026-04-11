@@ -1,0 +1,16 @@
+[Unit]
+Description=Llama Serveur IA
+After=network.target
+
+[Service]
+Type=simple
+User=waser
+Group=waser
+WorkingDirectory=/home/waser/Projets/Assistant/scripts
+ExecStart=/home/waser/Projets/Assistant/scripts/llama-serve.sh
+Restart=on-failure
+RestartSec=10
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

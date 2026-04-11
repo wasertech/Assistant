@@ -108,10 +108,10 @@ def _is_simple_shell_command(code: str) -> bool:
         return False
     if re.match(r"^\(.+\s+for\s+.+in\s+", stripped):
         return False
-        
+
     # Python keywords / syntax at the start of the line
     first_token = stripped.split()[0] if stripped.split() else ""
-    
+
     # Natural Language Heuristics:
     # 1. Questions ending in '?' (unless they looks like globbing with spaces)
     if stripped.endswith("?"):
@@ -120,12 +120,23 @@ def _is_simple_shell_command(code: str) -> bool:
     if any(s in stripped for s in [", ", "; ", "..."]):
         return False
     # 3. Conversational starters (French/English)
-    _nl_starters = {"salut", "hello", "hi", "assistant", "alors", "dis", "peux-tu", "comment", "pourquoi", "est-ce"}
+    _nl_starters = {
+        "salut",
+        "hello",
+        "hi",
+        "assistant",
+        "alors",
+        "dis",
+        "peux-tu",
+        "comment",
+        "pourquoi",
+        "est-ce",
+    }
     if first_token.lower() in _nl_starters:
         # Check if it's likely a command (e.g., 'hello' might be a binary, but 'alors?' is not)
         if len(stripped.split()) > 1 or stripped.endswith("!"):
             return False
-            
+
     # Python arithmetic expressions at start (e.g., 2 + 2, 10 * 5)
     if re.match(r"^[\d\.\-\+\*\/\%\s]+$", stripped):
         return False
@@ -215,11 +226,28 @@ def _handle_cd_in_command(code: str) -> tuple[bool, str]:
     """
     import re as _re
 
-    cd_pattern = _re.compile(r"^\s*cd\s+(\S+)\s*(?:&&\s*)?(.*)", _re.IGNORECASE)
+    # Match cd at start of first line, capture everything after the first line as remaining
+    # Handle both "cd dir\nnext command" AND "cd dir && next command"
+    cd_pattern = _re.compile(r"^\s*cd\s+(\S+)(.*)$", _re.IGNORECASE | _re.MULTILINE)
     match = cd_pattern.match(code)
     if match:
         target_dir = match.group(1)
-        remaining = match.group(2).strip()
+        rest_of_line = match.group(2).strip()
+
+        # Get everything after the first line as remaining
+        lines = code.split("\n")
+        remaining_from_newlines = "\n".join(lines[1:]).strip()
+
+        # Combine rest_of_line (after && on same line) and remaining from newlines
+        if rest_of_line:
+            # Remove leading && if present
+            rest_of_line = rest_of_line.lstrip("&").strip()
+            if remaining_from_newlines:
+                remaining = f"{rest_of_line}\n{remaining_from_newlines}"
+            else:
+                remaining = rest_of_line
+        else:
+            remaining = remaining_from_newlines
 
         # Expand ~ to HOME
         if target_dir.startswith("~"):
@@ -229,16 +257,16 @@ def _handle_cd_in_command(code: str) -> tuple[bool, str]:
             os.chdir(target_dir)
             home = os.environ.get("HOME", "~")
             cwd = os.getcwd().replace(home, "~")
-            # print(f"[cd to {cwd}]")
+            # Return success message showing new directory instead of running echo ""
+            if remaining:
+                # Prepend directory change message to the output
+                return True, remaining
+            else:
+                return True, f'echo "Changed directory to {cwd}"'
         except FileNotFoundError:
             return True, f'echo "cd: {target_dir}: No such file or directory"'
         except Exception as e:
             return True, f'echo "cd: {target_dir}: {e}"'
-
-        if remaining:
-            return True, remaining
-        else:
-            return True, 'echo ""'
 
     return False, code
 
@@ -336,7 +364,16 @@ def _is_complex_bash(code: str) -> bool:
                     # If it has a colon but also bash keywords like 'then' or 'do', it's bash
                     if any(
                         k in content_no_comment
-                        for k in [" then", ";then", " do", ";do", " fi", ";fi", " done", ";done"]
+                        for k in [
+                            " then",
+                            ";then",
+                            " do",
+                            ";do",
+                            " fi",
+                            ";fi",
+                            " done",
+                            ";done",
+                        ]
                     ):
                         return True
                     continue
@@ -372,7 +409,16 @@ def _is_complex_bash(code: str) -> bool:
                     # If it has a colon but also bash keywords like 'then' or 'do', it's bash
                     if any(
                         k in content_no_comment
-                        for k in [" then", ";then", " do", ";do", " fi", ";fi", " done", ";done"]
+                        for k in [
+                            " then",
+                            ";then",
+                            " do",
+                            ";do",
+                            " fi",
+                            ";fi",
+                            " done",
+                            ";done",
+                        ]
                     ):
                         return True
                     continue
@@ -393,9 +439,7 @@ XONSH_TOOL = {
     "type": "function",
     "function": {
         "name": "xonsh",
-        "description": (
-            "Execute xonsh code.\n"
-        ),
+        "description": ("Execute xonsh code.\n"),
         "parameters": {
             "type": "object",
             "properties": {
@@ -932,6 +976,23 @@ def execute_xonsh(args: dict) -> dict:
                     code, orig_term_attrs, _get_known_tuis(), _run_interactive
                 )
 
+            # Handle cd commands early - before checking if it's simple shell command
+            # This ensures cd + multi-line commands work correctly
+            cd_handled, remaining_code = _handle_cd_in_command(code)
+            if cd_handled:
+                if not remaining_code:
+                    return {"content": "Changed directory.", "is_error": False}
+                # Use the remaining code for further processing
+                code = remaining_code
+                # Re-check if the remaining code can run via subprocess
+                # (cd was handled, so we check what remains)
+                # If remaining is multi-line, we need to handle it specially
+                # to ensure output is captured (execer path doesn't capture subprocess output)
+                if "\n" in code:
+                    return _execute_complex_bash(
+                        code, orig_term_attrs, _get_known_tuis(), _run_interactive
+                    )
+
             # Detect if this is a simple external shell command vs Python/xonsh code.
             # Simple shell commands are run via subprocess.run for reliable output capture.
             # Xonsh's execer in uncaptured mode connects subprocesses to saved terminal fds,
@@ -940,14 +1001,6 @@ def execute_xonsh(args: dict) -> dict:
 
             if _use_subprocess:
                 import subprocess as _sp
-
-                # Handle cd commands in the parent process before running via subprocess
-                cd_handled, remaining_code = _handle_cd_in_command(code)
-                if cd_handled:
-                    if not remaining_code:
-                        return {"content": "", "is_error": False}
-                    # Execute the remaining part (without cd)
-                    code = remaining_code
 
                 try:
                     result = _sp.run(

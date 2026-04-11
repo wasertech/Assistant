@@ -117,6 +117,7 @@ DEFAULT_CONFIG = {
         "use_summarization": True,
     },
     "tuis": [
+        "sudo",
         "vi",
         "vim",
         "nvim",
