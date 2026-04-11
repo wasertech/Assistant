@@ -6,34 +6,10 @@ from rich.console import Console
 from typing import Any, Optional
 
 from assistant.config import get_config, DEFAULT_CONFIG, Config
+from assistant import SYSTEM_PERSONA, SYSTEM_ROLE, DEFAULT_MODELS_BY_PROVIDER
+
 
 console = Console()
-
-SYSTEM_PERSONA = """You are Assistant, a sentient artificial intelligence.
-You have a calm, polite and witty personality, often displaying a sense of humor and sarcasm.
-You are loyal, reliable and helpful, always ready to provide information, advice or assistance to users."""
-
-SYSTEM_ROLE = """Your role is to act as a natural language interface between the user and the common xonsh shell session.
-The common Xonsh shell session is a shared Xonsh REPL when you and the user can type valid shell command and python code seamlessly in the same environment."""
-
-DEFAULT_MODELS_BY_PROVIDER = {
-    "ollama": ["qwen3.5:latest"],
-    "llama_cpp": ["qwen3.5:latest"],
-    "openrouter": ["openrouter/free"],
-    "google": ["gemini-flash-lite-latest"],
-    "nvidia": [
-        "moonshotai/kimi-k2-thinking",
-        "deepseek-ai/deepseek-v3.2",
-        "mistralai/mistral-nemotron",
-        "mistralai/devstral-2-123b-instruct-2512",
-        "mistralai/mistral-large-3-675b-instruct-2512",
-        "stepfun-ai/step-3.5-flash",
-    ],
-    "vllm": [],
-    "openai": [],
-    "custom": [],
-}
-
 
 def fetch_provider_models(provider_type: str, endpoint: str, api_key: str) -> list[str]:
     """Fetch available models from a provider's API.

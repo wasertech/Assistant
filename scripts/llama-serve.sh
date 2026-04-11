@@ -15,7 +15,7 @@ export GGML_BACKEND_DL_PATH=$(pwd)
 
 # 4. On lance le binaire LOCAL
 ./llama-server \
-	-hf unsloth/Qwen3.5-9B-GGUF:UD-Q4_K_XL \
+	-hf unsloth/Qwen3.5-9B-GGUF:Q4_K_M \
 	--ctx-size 16384 \
 	--temp 0.6 \
 	--top-p 0.95 \

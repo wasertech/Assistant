@@ -431,20 +431,25 @@ class AssistantShell(PromptToolkitShell):
                         tee_out = ""
             ts1 = time.time()
             if exc_info != (None, None, None):
+                self.kernel_interface.spinner.stop()
                 raise exc_info[1]
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 0  # returncode for success
         except xt.XonshError as e:
             if str(e.args[0]).strip() != "":
+                self.kernel_interface.spinner.stop()
                 self.log_error(str(e.args[0]).strip())
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
         except NameError as e:
+            self.kernel_interface.spinner.stop()
             raise e
         except (SystemExit, KeyboardInterrupt) as err:
+            self.kernel_interface.spinner.stop()
             interrupted = True
             raise err
         except BaseException:
+            self.kernel_interface.spinner.stop()
             traceback.print_exc()
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
@@ -1226,6 +1231,7 @@ class AssistantShell(PromptToolkitShell):
                 self.is_speaking = False
 
     def log_error(self, error):
+        self.kernel_interface.spinner.stop()
         self._print_separator("Error", "red")
 
         if isinstance(error, str):

@@ -232,7 +232,7 @@ class Orchestrator:
             "%Y-%m-%d %H:%M:%S", time.localtime(epoch_mins * 300)
         )
 
-        dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}"
+        dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}\nLANG: {os.environ.get('LANG', 'en_US.UTF_8')}"
         return cwd, dynamic_env
 
     def _get_env_summary(self) -> str:
@@ -625,7 +625,7 @@ class Orchestrator:
             if chunk_count % 20 == 0:
                 # Debug every 20 chunks to see progress
                 now = time.time()
-                if now - last_emit_time > 5:
+                if now - last_emit_time > 5 and self._is_debug():
                     sys.stderr.write(
                         f"[DEBUG] Stream stalled: {chunk_count} chunks, no output for {now - last_emit_time:.1f}s\n"
                     )
