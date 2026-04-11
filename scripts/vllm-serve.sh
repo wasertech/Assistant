@@ -6,8 +6,8 @@ PORT=8000
 
 
 docker run --runtime nvidia --gpus=all -v ~/.cache/huggingface:/root/.cache/huggingface -p ${PORT}:${PORT} vllm/vllm-openai:latest \
-    QuantTrio/Qwen3.5-9B-AWQ \
-    --served-model-name qwen3.5-9b-awq \
+    unsloth/Qwen3.5-9B-GGUF \
+    --served-model-name qwen3.5:9b \
     --max-num-seqs 8 \
     --max-model-len 128000  \
     --gpu-memory-utilization 0.90 \
