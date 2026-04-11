@@ -5,109 +5,12 @@ from typing import Optional
 # For reading TOML in Python 3.11+
 import tomllib
 
+from assistant import (
+    DEFAULT_CONFIG_PATH,
+    DEFAULT_CONFIG
+)
 # For writing TOML, we'll install and use tomli_w
 # (imported in save() method when needed)
-
-DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
-
-system_persona = """You are Assistant, a sentient artificial intelligence.
-You have a calm, polite and witty personality, often displaying a sense of humor and sarcasm.
-You are loyal, reliable and helpful, always ready to provide information, advice or assistance to users."""
-
-system_role = """Your role is to act as a natural language interface between the user and the common xonsh shell session.
-The common Xonsh shell session is a shared Xonsh REPL when you and the user can type valid shell command and python code seamlessly."""
-
-
-# TODO: improve prompts to imporove conversation flow for agents. (act as one, understand xonsh repl properly)
-DEFAULT_CONFIG = {
-    "provider": {
-        "ollama": {
-            "endpoint": "http://localhost:11434/v1",
-            "credential": "keyring:ollama",
-        },
-    },
-    "model": {
-        "qwen": {
-            "id": "qwen3.5:latest",
-            "name": "Qwen 3.5 (9B)",
-            "provider": "ollama",
-            "context_length": 256000,
-            "think": False,
-            "temperature": 0.1,
-        },
-    },
-    "agent": {
-        "orchestrator": {
-            "name": "Orchestrator",
-            "model": "qwen",
-            "description": "Main orchestrator; Handles general conversations and delegates tasks.",
-            "instructions": f"{system_persona}\n\n{system_role}",
-            "tools": [
-                "xonsh",
-                "web_search",
-                "read_webpage",
-                "read_file",
-                "write_file",
-                "edit_file",
-            ],
-            "handoffs": ["system", "web"],
-        },
-        "system": {
-            "name": "System",
-            "model": "qwen",
-            "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
-            "instructions": f"{system_persona}\n\n{system_role}",
-            "tools": ["xonsh", "read_file", "write_file", "edit_file"],
-            "handoffs": [],
-        },
-        "web": {
-            "name": "Web Researcher",
-            "model": "qwen",
-            "description": "Web research agent. Use for complex web searches requiring synthesis and analysis from multiple sources. Produces comprehensive reports with citations.",
-            "instructions": "You are a web research agent. Your role is to:\n1. Formulate effective search queries\n2. Search and analyze results from multiple sources\n3. Cross-reference information for accuracy\n4. Synthesize findings into clear, comprehensive reports with citations\n\nUse web_search to find information and read_webpage to fetch full page content when search snippets are insufficient. Always cite your sources with URLs. When information conflicts between sources, acknowledge it and explain the discrepancies.\n\nIMPORTANT: Always verify URLs are included for each source you reference.",
-            "tools": ["web_search", "read_webpage"],
-            "handoffs": [],
-        },
-        "completer": {
-            "name": "Completer",
-            "model": "qwen",
-            "description": "Text completion agent for CLI suggestions",
-            "instructions": "Complete the given text with the most likely next word(s). Be concise. Output only the completion.",
-            "tools": [],
-            "handoffs": [],
-        },
-    },
-    "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
-    "execution": {
-        "max_turns": 50,
-        "temperature": 0.1,
-        "max_command_output_length": 10000,
-    },
-    "memory": {"enabled": False, "max_entries": 100},
-    "private_data_gathering": {"enabled": False},
-    "context": {
-        "compaction_threshold": 0.8,
-        "sliding_window_first": 2,
-        "sliding_window_last": 8,
-        "use_summarization": True,
-    },
-    "tuis": [
-        "vi",
-        "vim",
-        "nvim",
-        "htop",
-        "top",
-        "gping",
-        "less",
-        "more",
-        "man",
-        "nano",
-        "view",
-        "edit",
-        "xonsh",
-    ],
-}
-
 
 class Config:
     def __init__(self, path: str = DEFAULT_CONFIG_PATH):
@@ -186,6 +89,10 @@ class Config:
             standard_key = os.environ.get("VLLM_API_KEY")
             if standard_key:
                 return standard_key
+        elif provider_id == "llama_cpp":
+            standard_key = os.environ.get("LLAMA_CPP_API_KEY")
+            if standard_key:
+                return standard_key
 
         return cred
 
@@ -198,6 +105,9 @@ class Config:
         if "think" in model_cfg:
             model_cfg = model_cfg.copy()
             model_cfg["think"] = model_cfg.get("think", False)
+        if "max_token" not in model_cfg:
+            model_cfg = model_cfg.copy() if model_cfg else {}
+            model_cfg["max_token"] = DEFAULT_CONFIG["model"]["qwen"]["max_token"]
         return model_cfg
 
     def get_provider_config(self, provider_id: str) -> dict:
@@ -250,14 +160,21 @@ class Config:
 
     @property
     def sliding_window_first(self) -> int:
-        return self.raw.get("context", {}).get(
-            "sliding_window_first", DEFAULT_CONFIG["context"]["sliding_window_first"]
+        return int(
+            self.raw.get("context", {}).get(
+                "sliding_window_first",
+                DEFAULT_CONFIG["context"]["sliding_window_first"],
+            )
+            or 0
         )
 
     @property
     def sliding_window_last(self) -> int:
-        return self.raw.get("context", {}).get(
-            "sliding_window_last", DEFAULT_CONFIG["context"]["sliding_window_last"]
+        return int(
+            self.raw.get("context", {}).get(
+                "sliding_window_last", DEFAULT_CONFIG["context"]["sliding_window_last"]
+            )
+            or 0
         )
 
     @property
@@ -270,6 +187,12 @@ class Config:
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
+        )
+
+    @property
+    def completion_enabled(self) -> bool:
+        return self.raw.get("completion", {}).get(
+            "enabled", DEFAULT_CONFIG["completion"]["enabled"]
         )
 
 

@@ -22,8 +22,6 @@ required_packages = [
     "rich",
     "halo",
     "requests",
-    "openai",
-    "ollama",
     # 'textual',
     # 'requests',
     "tomli-w",
