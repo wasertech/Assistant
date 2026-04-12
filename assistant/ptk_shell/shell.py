@@ -63,6 +63,169 @@ from assistant.builtin_cmds import BUILTIN_COMMANDS
 from assistant.tools import _run_interactive
 
 
+def _is_natural_language(text: str) -> bool:
+    """Detect if input is natural language rather than shell commands."""
+    if not text or not text.strip():
+        return False
+
+    text_lower = text.lower().strip()
+
+    # French natural language indicators
+    french_starts = {
+        "tu",
+        "je",
+        "nous",
+        "vous",
+        "il",
+        "elle",
+        "ils",
+        "elles",
+        "peux",
+        "peut",
+        "pouvez",
+        "pourrais",
+        "pourrait",
+        "pourriez",
+        "dois",
+        "doit",
+        "devons",
+        "devez",
+        "doivent",
+        "veux",
+        "veut",
+        "voulons",
+        "voulez",
+        "veulent",
+        "sais",
+        "sait",
+        "savons",
+        "savez",
+        "savent",
+        "dis",
+        "dites",
+        "dit",
+        "dise",
+        "dises",
+        "disent",
+        "explique",
+        "expliques",
+        "expliquez",
+        "expliquent",
+        "aide",
+        "aides",
+        "aidez",
+        "aident",
+        "montre",
+        "montres",
+        "montrez",
+        "montrent",
+        "crée",
+        "crées",
+        "créez",
+        "créent",
+        "créer",
+        "fais",
+        "fait",
+        "faisons",
+        "faites",
+        "font",
+        "lis",
+        "lit",
+        "lisons",
+        "lisez",
+        "lisent",
+        "écris",
+        "écrit",
+        "écrivons",
+        "écrivez",
+        "écrivent",
+        "observe",
+        "observes",
+        "observez",
+        "observent",
+        "regarde",
+        "regardes",
+        "regardez",
+        "regardent",
+        "cherche",
+        "cherches",
+        "cherchez",
+        "cherchent",
+        "comment",
+        "pourquoi",
+        "quand",
+        "où",
+        "qui",
+        "que",
+        "quel",
+        "quelle",
+        "quels",
+        "quelles",
+    }
+
+    # English natural language indicators
+    english_starts = {
+        "can",
+        "could",
+        "would",
+        "should",
+        "will",
+        "do",
+        "does",
+        "did",
+        "please",
+        "help",
+        "show",
+        "tell",
+        "explain",
+        "create",
+        "make",
+        "find",
+        "search",
+        "look",
+        "see",
+        "check",
+        "get",
+        "give",
+        "what",
+        "how",
+        "why",
+        "when",
+        "where",
+        "which",
+        "who",
+        "i",
+        "you",
+        "we",
+        "they",
+        "he",
+        "she",
+        "it",
+    }
+
+    first_word = text_lower.split()[0] if text_lower.split() else ""
+
+    # Check if it starts with natural language indicators
+    if first_word in french_starts or first_word in english_starts:
+        return True
+
+    # Check for imperative forms or questions
+    if text_lower.startswith(
+        ("comment", "pourquoi", "quand", "où", "qui", "que", "quel")
+    ):
+        return True
+
+    # Check for common git/dev commands in natural language context
+    dev_commands = {"git", "branch", "commit", "push", "pull", "merge", "clone"}
+    words = set(text_lower.split())
+    if (
+        len(words.intersection(dev_commands)) >= 2
+    ):  # Multiple dev commands suggest natural language
+        return True
+
+    return False
+
+
 class AssistantShell(PromptToolkitShell):
     _console = None
     _error_console = None
@@ -163,6 +326,16 @@ class AssistantShell(PromptToolkitShell):
                     file=sys.stderr,
                 )
             self._route_to_nlp(line, None)
+            return
+
+        # Check if this looks like natural language before attempting shell execution
+        if _is_natural_language(raw_line):
+            if self.is_debug:
+                print(
+                    f"[DEBUG] Detected natural language, routing '{raw_line}' to NLP",
+                    file=sys.stderr,
+                )
+            self._route_to_nlp(raw_line, None)
             return
 
         # Intercept all commands and route through our execute_xonsh function
