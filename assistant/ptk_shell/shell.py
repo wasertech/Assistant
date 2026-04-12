@@ -238,7 +238,6 @@ def _is_natural_language(text: str) -> bool:
         "status",
         "diff",
         "log",
-        "show",
         "tag",
         "gc",
         "fsck",
@@ -276,7 +275,7 @@ def _is_natural_language(text: str) -> bool:
         "bzr",
     }
     shell_operators = {"|", ">", "<", ">>", "2>", "&", "&&", "||", ";", "`", "$(", "${"}
-    flags_regex = r"^-{1,2}[a-zA-Z0-9_\-]+$"  # Matches -f, --flag, -flag, etc.
+    flags_regex = r"^-{1,2}[a-zA-Z0-9_\-]+"  # Matches -f, --flag, -flag, etc.
 
     question_starters = {
         "comment",
@@ -475,11 +474,8 @@ def _is_natural_language(text: str) -> bool:
         "disk",
     }
 
-    if XSH and hasattr(XSH, "env") and XSH.env and XSH.env.get("DEBUG_NLP", False):
-        print(
-            f"DEBUG NL: text='{text}', first_word='{repr(first_word)}', in imperative_verbs={first_word in imperative_verbs}",
-            file=sys.stderr,
-        )
+    # Debug print - always enabled for now
+    # print(f"DEBUG NL: text='{text}', first_word='{repr(first_word)}', in imperative_verbs={first_word in imperative_verbs}", file=sys.stderr)
 
     # --- NEW: Prioritize Shell Command Detection ---
     is_command_like = False
@@ -487,33 +483,42 @@ def _is_natural_language(text: str) -> bool:
     # If the first word is a common shell command
     if first_word in common_shell_commands:
         is_command_like = True
+        # print(f"DEBUG NL: Condition 'first_word in common_shell_commands' is True for '{text}'", file=sys.stderr)
     # If any word looks like a flag
     elif any(re.fullmatch(flags_regex, word) for word in words[1:]):
         is_command_like = True
+        # print(f"DEBUG NL: Condition 'any(flags_regex)' is True for '{text}'", file=sys.stderr)
     # If it contains common shell operators
     elif any(op in text for op in shell_operators):
         is_command_like = True
+        # print(f"DEBUG NL: Condition 'any(shell_operators)' is True for '{text}'", file=sys.stderr)
     # If it starts with an explicit path
     elif first_word.startswith("./") or first_word.startswith("/"):
         is_command_like = True
+        # print(f"DEBUG NL: Condition 'first_word.startswith(./ or /)' is True for '{text}'", file=sys.stderr)
 
+    # print(f"DEBUG NL: Final is_command_like={is_command_like} for '{text}'", file=sys.stderr)
     if is_command_like:
+        # print(f"DEBUG NL: Returning False (is_command_like=True) for '{text}'", file=sys.stderr)
         return False
     # --- END NEW ---
 
-    # Continue with natural language detection heuristics
+    # 1. Check for question words (very strong indicator)
     if first_word in question_starters or any(q in text_lower for q in ["? ", " ?"]):
+        # print(f"DEBUG NL: Returning True (question_starters) for '{text}'", file=sys.stderr)
         return True
 
-    if (
-        first_word in imperative_verbs and len(words) > 1
-    ):  # Need context for imperatives
+    # 2. Check for imperative verbs (French/English)
+    if first_word in imperative_verbs:
+        # print(f"DEBUG NL: Returning True (imperative_verbs) for '{text}'", file=sys.stderr)
         return True
 
+    # 3. Check for conversational patterns
     if first_word in conversational_indicators:
+        # print(f"DEBUG NL: Returning True (conversational_indicators) for '{text}'", file=sys.stderr)
         return True
 
-    # Check for polite forms and requests
+    # 4. Check for polite forms and requests
     if any(
         phrase in text_lower
         for phrase in [
@@ -537,31 +542,34 @@ def _is_natural_language(text: str) -> bool:
             "find me",
         ]
     ):
+        # print(f"DEBUG NL: Returning True (polite forms) for '{text}'", file=sys.stderr)
         return True
 
-    # Check for sentence-like structure
+    # 5. Check for sentence-like structure (contains multiple words, punctuation)
     if len(words) > 1 and any(char in text for char in [".", "!", "?", ",", ";"]):
+        # print(f"DEBUG NL: Returning True (sentence structure) for '{text}'", file=sys.stderr)
         return True
 
-    # Check for development context with multiple tech terms
+    # 6. Check for development context with multiple tech terms
     tech_word_count = len(set(words).intersection(tech_terms))
     if tech_word_count >= 2 and len(words) > 3:
-        # Additional check: if it looks like a command pipeline, it's shell
-        if any(char in text for char in ["|", ">", "<", "&", ";"]):
-            return False
+        # print(f"DEBUG NL: Returning True (tech terms) for '{text}'", file=sys.stderr)
         return True
 
-    # Length and structure check
-    if len(words) >= 5 and len(set(words)) >= 4:
+    # 7. Length and structure check - long inputs with varied words are likely natural language
+    if len(words) >= 4 and len(set(words)) >= 3:
+        # print(f"DEBUG NL: Returning True (length/structure) for '{text}'", file=sys.stderr)
         return True
 
-    # Check for quotes or special characters
+    # 8. Check for mixed case or special characters (less likely in simple commands)
     if (
-        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"])
+        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"]) 
         and len(words) > 1
     ):
+        # print(f"DEBUG NL: Returning True (mixed case/special chars) for '{text}'", file=sys.stderr)
         return True
-
+    
+    # print(f"DEBUG NL: Returning False (default) for '{text}'", file=sys.stderr)
     return False
 
 
@@ -682,7 +690,8 @@ class AssistantShell(PromptToolkitShell):
         from assistant.tools import execute_xonsh
 
         result = execute_xonsh({"code": src})
-        self.log_response(result["content"])
+        # self.log_response(result["content"])
+        print(result["content"])
         if result["is_error"]:
             self._last_return_code = 1
         else:
@@ -944,7 +953,11 @@ class AssistantShell(PromptToolkitShell):
         return False
 
     def singleline(
-        self, auto_suggest=None, enable_history_search=True, multiline=False, **kwargs
+        self,
+        auto_suggest=None,
+        enable_history_search=True,
+        multiline=False,
+        **kwargs,
     ):
         """Reads a single line of input from the shell. The store_in_history
         kwarg flags whether the input should be stored in PTK's in-memory
@@ -954,7 +967,7 @@ class AssistantShell(PromptToolkitShell):
         env = XSH.env
 
         if env.get(
-            "XONSH_PROMPT_NEXT_CMD", ""
+            "XONSH_PROMPT_NEXT_CMD", "" 
         ):  # using if instead of walrus for compatibility
             next_command = env.get("XONSH_PROMPT_NEXT_CMD")
             env["XONSH_PROMPT_NEXT_CMD"] = ""
@@ -1111,7 +1124,7 @@ class AssistantShell(PromptToolkitShell):
 
             if any(
                 [
-                    line.strip().endswith("\\"),
+                    line.strip().endswith("\\\\"),
                     line.strip().endswith("\\n"),
                 ]
             ):
@@ -1210,7 +1223,7 @@ class AssistantShell(PromptToolkitShell):
                 ):
                     raise e
                 else:
-                    _e = f"""{type(e).__name__}: {str(e)}"""
+                    _e = f"{type(e).__name__}: {str(e)}"
                     self.handle_other_exceptions(_e, raw_line)
 
     def set_last_seen(self):
@@ -1254,7 +1267,7 @@ class AssistantShell(PromptToolkitShell):
         if len(label) > max_label:
             label = label[: max_label - 1] + "…"
         rule_len = max(width - len(label) - 2, 4)
-        line = f"{label} {'─' * rule_len}"
+        line = f"{label} {"─" * rule_len}"
         from rich.text import Text
 
         self.console.print(Text(line, style=f"bold {color}"))
@@ -1446,7 +1459,7 @@ class AssistantShell(PromptToolkitShell):
     def handle_other_exceptions(self, error, raw_line):
         self.kernel_interface.spinner.stop()
         self.log_error(
-            f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{error}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
+            f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{{error}}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
         )
 
     def listen(self, stop_event):
