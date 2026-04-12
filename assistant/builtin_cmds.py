@@ -459,25 +459,10 @@ Examples:
         remaining = args_to_process[1:]
 
         if subcmd == "provider":
-            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
-                providers = cfg.raw.get("provider", {})
-                if not providers:
-                    _log_md(shell, "No providers configured.")
-                else:
-                    lines = ["# Configured providers\n"]
-                    for p_id, p_cfg in providers.items():
-                        ep = p_cfg.get("endpoint", "N/A")
-                        lines.append(f"- **{p_id}**: `{ep}`")
-                    _log_md(shell, "\n".join(lines))
-            elif len(remaining) >= 2:
-                p_id = remaining[0]
-                key = remaining[1]
-                val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
-                cfg.set_value(["provider", p_id, key], val)
-                _log_md(shell, f"Updated provider '{p_id}': {key} = '{val}'")
-            elif len(remaining) == 1:
-                p_id = remaining[0]
-                p_cfg = cfg.raw.get("provider", {}).get(p_id, {})
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                p_id = filtered[0]
+                p_cfg = cfg.raw.get("provider", {}).get(p_id)
                 if p_cfg:
                     ep = p_cfg.get("endpoint", "N/A")
                     cred = p_cfg.get("credential", "")
@@ -487,11 +472,39 @@ Examples:
                     )
                 else:
                     _log_md(shell, f"Provider '{p_id}' not found.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
+                providers = cfg.raw.get("provider", {})
+                if not providers:
+                    _log_md(shell, "No providers configured.")
+                else:
+                    lines = ["# Configured providers\n"]
+                    for p_id, p_cfg in providers.items():
+                        ep = p_cfg.get("endpoint", "N/A")
+                        lines.append(f"- **{p_id}**: `{ep}`")
+                    _log_md(shell, "\n".join(lines))
+                return 0
+            elif len(remaining) >= 2:
+                p_id = remaining[0]
+                key = remaining[1]
+                val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
+                cfg.set_value(["provider", p_id, key], val)
+                _log_md(shell, f"Updated provider '{p_id}': {key} = '{val}'")
             cfg.save()
             return 0
 
         elif subcmd == "agent":
-            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                a_id = filtered[0]
+                a_cfg = cfg.raw.get("agent", {}).get(a_id)
+                if a_cfg:
+                    model = a_cfg.get("model", "N/A")
+                    _log_md(shell, f"# Agent '{a_id}'\n\n- model: `{model}`")
+                else:
+                    _log_md(shell, f"Agent '{a_id}' not found.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 agents = cfg.raw.get("agent", {})
                 if not agents:
                     _log_md(shell, "No agents configured.")
@@ -501,6 +514,7 @@ Examples:
                         model = a_cfg.get("model", "N/A")
                         lines.append(f"- **{a_id}**: model=`{model}`")
                     _log_md(shell, "\n".join(lines))
+                return 0
             elif len(remaining) >= 2:
                 a_id = remaining[0]
                 key = remaining[1]
@@ -508,11 +522,23 @@ Examples:
                 cfg.set_value(["agent", a_id, key], val)
                 _log_md(shell, f"Updated agent '{a_id}': {key} = '{val}'")
             else:
-                _log_md(shell, "Usage: config agent <id> <key> <value>")
+                _log_md(shell, "Usage: config agent <id> [key> <value>]")
                 return 1
 
         elif subcmd == "model":
-            if len(remaining) == 0 or remaining[0] == "-h" or remaining[0] == "--help":
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                m_id = filtered[0]
+                m_cfg = cfg.get_model_config(m_id)
+                if m_cfg:
+                    lines = [f"# Model: {m_id}\n"]
+                    for k, v in m_cfg.items():
+                        lines.append(f"- {k}: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+                else:
+                    _log_md(shell, f"Model '{m_id}' not found.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 models = cfg.raw.get("model", {})
                 if not models:
                     _log_md(shell, "No models configured.")
@@ -530,6 +556,7 @@ Examples:
                         detail_str = f" ({', '.join(details)})"
                         lines.append(f"- **{m_id}**{detail_str}")
                     _log_md(shell, "\n".join(lines))
+                return 0
             elif len(remaining) >= 2:
                 m_id = remaining[0]
                 key = remaining[1]
@@ -537,11 +564,20 @@ Examples:
                 cfg.set_value(["model", m_id, key], val)
                 _log_md(shell, f"Updated model '{m_id}': {key} = '{val}'")
             else:
-                _log_md(shell, "Usage: config model <id> <key> <value>")
+                _log_md(shell, "Usage: config model <id> [key> <value>]")
                 return 1
 
         elif subcmd == "completion":
-            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                key = filtered[0]
+                val = cfg.raw.get("completion", {}).get(key)
+                if val is not None:
+                    _log_md(shell, f"# completion.{key}\n\n`{val}`")
+                else:
+                    _log_md(shell, f"Key '{key}' not found in completion.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 comp = cfg.raw.get("completion", {})
                 if not comp:
                     _log_md(shell, "No completion settings.")
@@ -550,17 +586,27 @@ Examples:
                     for k, v in comp.items():
                         lines.append(f"- **{k}**: `{v}`")
                     _log_md(shell, "\n".join(lines))
+                return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["completion", key], val)
                 _log_md(shell, f"Updated completion: {key} = '{val}'")
             else:
-                _log_md(shell, "Usage: config completion <key> <value>")
+                _log_md(shell, "Usage: config completion <key> [value]")
                 return 1
 
         elif subcmd == "execution":
-            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                key = filtered[0]
+                val = cfg.raw.get("execution", {}).get(key)
+                if val is not None:
+                    _log_md(shell, f"# execution.{key}\n\n`{val}`")
+                else:
+                    _log_md(shell, f"Key '{key}' not found in execution.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 exec_cfg = cfg.raw.get("execution", {})
                 if not exec_cfg:
                     _log_md(shell, "No execution settings.")
@@ -569,17 +615,27 @@ Examples:
                     for k, v in exec_cfg.items():
                         lines.append(f"- **{k}**: `{v}`")
                     _log_md(shell, "\n".join(lines))
+                return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["execution", key], val)
                 _log_md(shell, f"Updated execution: {key} = '{val}'")
             else:
-                _log_md(shell, "Usage: config execution <key> <value>")
+                _log_md(shell, "Usage: config execution <key> [value]")
                 return 1
 
         elif subcmd == "web_search":
-            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                key = filtered[0]
+                val = cfg.raw.get("web_search", {}).get(key)
+                if val is not None:
+                    _log_md(shell, f"# web_search.{key}\n\n`{val}`")
+                else:
+                    _log_md(shell, f"Key '{key}' not found in web_search.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 ws = cfg.raw.get("web_search", {})
                 if not ws:
                     _log_md(shell, "No web_search settings.")
@@ -588,17 +644,27 @@ Examples:
                     for k, v in ws.items():
                         lines.append(f"- **{k}**: `{v}`")
                     _log_md(shell, "\n".join(lines))
+                return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["web_search", key], val)
                 _log_md(shell, f"Updated web_search: {key} = '{val}'")
             else:
-                _log_md(shell, "Usage: config web_search <key> <value>")
+                _log_md(shell, "Usage: config web_search <key> [value]")
                 return 1
 
         elif subcmd == "context":
-            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                key = filtered[0]
+                val = cfg.raw.get("context", {}).get(key)
+                if val is not None:
+                    _log_md(shell, f"# context.{key}\n\n`{val}`")
+                else:
+                    _log_md(shell, f"Key '{key}' not found in context.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 ctx = cfg.raw.get("context", {})
                 if not ctx:
                     _log_md(shell, "No context settings.")
@@ -607,13 +673,14 @@ Examples:
                     for k, v in ctx.items():
                         lines.append(f"- **{k}**: `{v}`")
                     _log_md(shell, "\n".join(lines))
+                return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["context", key], val)
                 _log_md(shell, f"Updated context: {key} = '{val}'")
             else:
-                _log_md(shell, "Usage: config context <key> <value>")
+                _log_md(shell, "Usage: config context <key> [value]")
                 return 1
         else:
             _log_md(shell, f"Unknown subcommand or insufficient arguments: {subcmd}")
