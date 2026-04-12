@@ -422,6 +422,7 @@ Examples:
     subcommands = (
         "provider",
         "agent",
+        "model",
         "completion",
         "execution",
         "web_search",
@@ -458,7 +459,7 @@ Examples:
         remaining = args_to_process[1:]
 
         if subcmd == "provider":
-            if len(remaining) == 0:
+            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
                 providers = cfg.raw.get("provider", {})
                 if not providers:
                     _log_md(shell, "No providers configured.")
@@ -490,7 +491,7 @@ Examples:
             return 0
 
         elif subcmd == "agent":
-            if len(remaining) == 0:
+            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
                 agents = cfg.raw.get("agent", {})
                 if not agents:
                     _log_md(shell, "No agents configured.")
@@ -510,8 +511,37 @@ Examples:
                 _log_md(shell, "Usage: config agent <id> <key> <value>")
                 return 1
 
+        elif subcmd == "model":
+            if len(remaining) == 0 or remaining[0] == "-h" or remaining[0] == "--help":
+                models = cfg.raw.get("model", {})
+                if not models:
+                    _log_md(shell, "No models configured.")
+                else:
+                    lines = ["# Configured models\n"]
+                    for m_id, m_cfg in models.items():
+                        provider = m_cfg.get("provider", "N/A")
+                        think = m_cfg.get("think")
+                        max_tok = m_cfg.get("max_token", "")
+                        details = [f"provider={provider}"]
+                        if think:
+                            details.append(f"think={think}")
+                        if max_tok:
+                            details.append(f"max_token={max_tok}")
+                        detail_str = f" ({', '.join(details)})"
+                        lines.append(f"- **{m_id}**{detail_str}")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                m_id = remaining[0]
+                key = remaining[1]
+                val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
+                cfg.set_value(["model", m_id, key], val)
+                _log_md(shell, f"Updated model '{m_id}': {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config model <id> <key> <value>")
+                return 1
+
         elif subcmd == "completion":
-            if len(remaining) == 0:
+            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
                 comp = cfg.raw.get("completion", {})
                 if not comp:
                     _log_md(shell, "No completion settings.")
@@ -530,7 +560,7 @@ Examples:
                 return 1
 
         elif subcmd == "execution":
-            if len(remaining) == 0:
+            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
                 exec_cfg = cfg.raw.get("execution", {})
                 if not exec_cfg:
                     _log_md(shell, "No execution settings.")
@@ -549,7 +579,7 @@ Examples:
                 return 1
 
         elif subcmd == "web_search":
-            if len(remaining) == 0:
+            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
                 ws = cfg.raw.get("web_search", {})
                 if not ws:
                     _log_md(shell, "No web_search settings.")
@@ -568,7 +598,7 @@ Examples:
                 return 1
 
         elif subcmd == "context":
-            if len(remaining) == 0:
+            if len(remaining) == 0 or remaining and remaining[0] in ("-h", "--help"):
                 ctx = cfg.raw.get("context", {})
                 if not ctx:
                     _log_md(shell, "No context settings.")
