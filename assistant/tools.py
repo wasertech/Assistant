@@ -58,71 +58,65 @@ def _is_tui_invocation(segment: str, known_tuis: set) -> bool:
     return False
 
 
-def _is_simple_shell_command(code: str) -> bool:
-    """Check if code is a simple external shell command (not Python/xonsh-specific).
+def _is_python_runner(code: str) -> str:
+    """Check if code should be run as Python via python interpreter.
 
-    Returns True for commands like: git diff, ls -la, cat file, echo hello
-    Returns False for Python code, xonsh captures, assignments, multi-line scripts.
+    Returns "python" for Python code that should run via python3 -c,
+    "execer" for xonsh-specific code that needs execer,
+    "shell" for simple shell commands.
     """
     stripped = code.strip()
     if not stripped:
-        return False
+        return "execer"
     # Multi-line code is likely Python or complex bash (handled elsewhere)
     if "\n" in stripped:
-        return False
-    # Xonsh-specific syntax
+        return "execer"
+    # Xonsh-specific syntax - needs execer
     if any(s in stripped for s in ["$(", "!(", "@(", "${", "$["]):
-        return False
+        return "execer"
     # Xonsh environment variable at start (standalone like $HOME)
-
     if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*$", stripped):
-        return False
+        return "execer"
     # Xonsh environment variable assignment: $VAR = value
     if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*\s*=", stripped):
-        return False
+        return "execer"
     # Xonsh path objects: p'/path' or p"/path"
     if stripped.startswith("p'") or stripped.startswith('p"'):
-        return False
+        return "execer"
     # Xonsh @.imp module access: @.imp.json, @.imp.pandas, etc.
     if "@.imp." in stripped:
-        return False
+        return "execer"
     # Xonsh environment variable attribute/method access: $VAR.attr or $VAR.method()
-
     xonsh_env_attr = re.compile(r"^\$[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_]")
     if xonsh_env_attr.match(stripped):
-        return False
+        return "execer"
     # Xonsh alias assignment: aliases['key'] = ...
     if stripped.startswith("aliases["):
-        return False
+        return "execer"
     # Xonsh xontrib command
     if stripped.startswith("xontrib "):
-        return False
+        return "execer"
     # Xonsh bang subprocess: cmd!(args)
     if "!(" in stripped:
-        return False
+        return "execer"
     # Python list/set/dict comprehensions or generator expressions
-
     if re.match(r"^\[.+\s+for\s+.+in\s+", stripped):
-        return False
+        return "execer"
     if re.match(r"^\{.+\s+for\s+.+in\s+", stripped):
-        return False
+        return "execer"
     if re.match(r"^\(.+\s+for\s+.+in\s+", stripped):
-        return False
+        return "execer"
 
     # Python keywords / syntax at the start of the line
     first_token = stripped.split()[0] if stripped.split() else ""
 
     # Natural Language Heuristics:
-    # 1. Questions ending in '?' (unless they looks like globbing with spaces)
     if stripped.endswith("?"):
-        return False
-    # 2. Common natural language markers at START of line (not inside quoted strings)
-    # Check for patterns at the beginning that indicate natural language
+        return "execer"
     if re.match(r"^[,;]\s", stripped):
-        return False
+        return "execer"
     if stripped.startswith("..."):
-        return False
-    # 3. Conversational starters (French/English)
+        return "execer"
     _nl_starters = {
         "salut",
         "hello",
@@ -136,13 +130,12 @@ def _is_simple_shell_command(code: str) -> bool:
         "est-ce",
     }
     if first_token.lower() in _nl_starters:
-        # Check if it's likely a command (e.g., 'hello' might be a binary, but 'alors?' is not)
         if len(stripped.split()) > 1 or stripped.endswith("!"):
-            return False
+            return "execer"
 
-    # Python arithmetic expressions at start (e.g., 2 + 2, 10 * 5)
+    # Python arithmetic expressions at start
     if re.match(r"^[\d\.\-\+\*\/\%\s]+$", stripped):
-        return False
+        return "execer"
     _python_keywords = {
         "import",
         "from",
@@ -174,50 +167,157 @@ def _is_simple_shell_command(code: str) -> bool:
         "await",
     }
     if first_token in _python_keywords:
-        return False
+        return "python"
     # Python function calls / assignments: x = ..., foo(...)
-    # But allow shell commands with VAR=val syntax (e.g., GIT_PAGER=cat git diff)
+    # But allow shell commands with VAR=val syntax
     if "=" in stripped and "==" not in stripped:
         lhs = stripped.split("=", 1)[0].strip()
-        # If LHS is a valid Python identifier, check further
         if lhs.isidentifier():
-            # Python uses `x = val` (spaces around =). Shell uses `VAR=val cmd` (no spaces).
-            # If format is `VAR=val something_else`, it's a shell env prefix.
             rhs = stripped.split("=", 1)[1]
-            # Shell: no space before =, and there are more tokens after VAR=val
             if " " in stripped.split("=")[0]:
-                # `x = 42` → Python assignment (space before =)
-                return False
+                return "python"
             elif " " in rhs and not rhs.startswith(" "):
-                # `GIT_PAGER=cat git diff` → shell env prefix (tokens after val)
-                pass  # allow
+                pass
             else:
-                return False
+                return "python"
     # Python function calls: f(x), math.sin(x)
     if stripped.endswith(")"):
         if "(" in stripped:
             caller = stripped.split("(", 1)[0].strip()
             if all(c.isalnum() or c in "_." for c in caller) and caller:
-                return False
-
+                return "python"
     # print(...) is Python
     if stripped.startswith("print(") or stripped.startswith("print ("):
-        return False
-
-    # Detect Python subprocess calls - these should run via subprocess, not xonsh
-    # subprocess.run(...) subprocess.call(...) subprocess.Popen(...) etc.
+        return "python"
+    # Python subprocess calls
     import re as _re_python
 
     subprocess_pattern = _re_python.compile(
         r"^\s*(subprocess\.(run|call|Popen|check_output|check_call|DEVNULL)|"
-        r"import\s+subprocess\s*;?\s*subprocess\.(run|call|Popen|check_output|check_call)|"
-        r"from\s+subprocess\s+import.*\s*;?\s*subprocess\.(run|call|Popen|check_output|check_call))",
+        r"import\s+subprocess\s*;?\s*subprocess\.|"
+        r"from\s+subprocess\s+import.*\s*;?\s*subprocess\.)",
         _re_python.IGNORECASE,
     )
     if subprocess_pattern.search(stripped):
-        return False
+        return "execer"
 
-    return True
+    return "shell"
+
+
+def _is_simple_shell_command(code: str) -> bool:
+    """Check if code is a simple external shell command (not Python/xonsh-specific).
+
+    Returns True for shell commands, False for Python/xonsh code.
+    """
+    return _is_python_runner(code) == "shell"
+
+
+def _is_python_code(code: str) -> bool:
+    """Check if code is Python code that should run via python interpreter."""
+    stripped = code.strip()
+    if not stripped:
+        return False
+    if "\n" in stripped:
+        return True
+    if any(s in stripped for s in ["$(", "!(", "@(", "${", "$["]):
+        return True
+    if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*$", stripped):
+        return True
+    if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*\s*=", stripped):
+        return True
+    if stripped.startswith("p'") or stripped.startswith('p"'):
+        return True
+    if "@.imp." in stripped:
+        return True
+    xonsh_env_attr = re.compile(r"^\$[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_]")
+    if xonsh_env_attr.match(stripped):
+        return True
+    if stripped.startswith("aliases["):
+        return True
+    if stripped.startswith("xontrib "):
+        return True
+    if "!(" in stripped:
+        return True
+    if re.match(r"^\[.+\s+for\s+.+in\s+", stripped):
+        return True
+    if re.match(r"^\{.+\s+for\s+.+in\s+", stripped):
+        return True
+    if re.match(r"^\(.+\s+for\s+.+in\s+", stripped):
+        return True
+    first_token = stripped.split()[0] if stripped.split() else ""
+    if stripped.endswith("?"):
+        return True
+    if re.match(r"^[,;]\s", stripped):
+        return True
+    if stripped.startswith("..."):
+        return True
+    _nl_starters = {
+        "salut",
+        "hello",
+        "hi",
+        "assistant",
+        "alors",
+        "dis",
+        "peux-tu",
+        "comment",
+        "pourquoi",
+        "est-ce",
+    }
+    if first_token.lower() in _nl_starters:
+        if len(stripped.split()) > 1 or stripped.endswith("!"):
+            return True
+    if re.match(r"^[\d\.\-\+\*\/\%\s]+$", stripped):
+        return True
+    _python_keywords = {
+        "import",
+        "from",
+        "def",
+        "class",
+        "return",
+        "yield",
+        "lambda",
+        "raise",
+        "try",
+        "except",
+        "finally",
+        "with",
+        "assert",
+        "del",
+        "global",
+        "nonlocal",
+        "pass",
+        "break",
+        "continue",
+        "if",
+        "else",
+        "elif",
+        "for",
+        "while",
+        "match",
+        "case",
+        "async",
+        "await",
+    }
+    if first_token in _python_keywords:
+        return True
+    if "=" in stripped and "==" not in stripped:
+        lhs = stripped.split("=", 1)[0].strip()
+        if lhs.isidentifier():
+            rhs = stripped.split("=", 1)[1]
+            if " " in stripped.split("=")[0]:
+                return True
+            elif " " in rhs and not rhs.startswith(" "):
+                pass
+            else:
+                return True
+    if stripped.endswith(")"):
+        if "(" in stripped:
+            caller = stripped.split("(", 1)[0].strip()
+            if all(c.isalnum() or c in "_." for c in caller) and caller:
+                return True
+    if stripped.startswith("print(") or stripped.startswith("print ("):
+        return True
+    return False
 
 
 def _handle_cd_in_command(code: str) -> tuple[bool, str]:
@@ -374,19 +474,8 @@ def _is_complex_bash(code: str) -> bool:
             if first_word in _SHARED_KEYWORDS:
                 content_no_comment = seg.split("#")[0].strip()
                 if ":" in content_no_comment:
-                    # If it has a colon but also bash keywords like 'then' or 'do', it's bash
-                    if any(
-                        k in content_no_comment
-                        for k in [
-                            " then",
-                            ";then",
-                            " do",
-                            ";do",
-                            " fi",
-                            ";fi",
-                            " done",
-                            ";done",
-                        ]
+                    if re.search(
+                        r"\bthen\b|\bdo\b|\bfi\b|\bdone\b", content_no_comment
                     ):
                         return True
                     continue
@@ -420,18 +509,9 @@ def _is_complex_bash(code: str) -> bool:
                 content_no_comment = seg.split("#")[0].strip()
                 if ":" in content_no_comment:
                     # If it has a colon but also bash keywords like 'then' or 'do', it's bash
-                    if any(
-                        k in content_no_comment
-                        for k in [
-                            " then",
-                            ";then",
-                            " do",
-                            ";do",
-                            " fi",
-                            ";fi",
-                            " done",
-                            ";done",
-                        ]
+                    # Use word boundary to avoid matching 'fi' in 'file', 'do' in 'done', etc.
+                    if re.search(
+                        r"\bthen\b|\bdo\b|\bfi\b|\bdone\b", content_no_comment
                     ):
                         return True
                     continue
@@ -1083,9 +1163,46 @@ def execute_xonsh(args: dict) -> dict:
             # Simple shell commands are run via subprocess.run for reliable output capture.
             # Xonsh's execer in uncaptured mode connects subprocesses to saved terminal fds,
             # which bypasses our dup2 redirect and leaks output to the terminal.
-            _use_subprocess = _is_simple_shell_command(code)
+            _runner = _is_python_runner(code)
 
-            if _use_subprocess:
+            if _runner == "python" and not _is_complex_bash(code):
+                import subprocess as _sp
+
+                from assistant.config import get_config
+
+                _cfg = get_config()
+                _timeout = _cfg.command_timeout
+
+                try:
+                    result = _sp.run(
+                        ["python3", "-c", code],
+                        capture_output=True,
+                        text=True,
+                        timeout=_timeout,
+                    )
+                    out = result.stdout.strip()
+                    err = result.stderr.strip()
+
+                    res = out
+                    if err:
+                        res += f"\nError: {err}"
+
+                    from assistant.config import get_config
+
+                    cfg = get_config()
+                    max_len = cfg.max_command_output_length
+                    if len(res) > max_len:
+                        res = (
+                            res[:max_len] + "\n...[OUTPUT TRUNCATED] Output too large."
+                        )
+
+                    return {"content": res, "is_error": result.returncode != 0}
+                except _sp.TimeoutExpired:
+                    return {"content": "Python command timed out", "is_error": True}
+                except Exception as e:
+                    return {"content": f"Python execution error: {e}", "is_error": True}
+
+            if _is_shell:
                 import subprocess as _sp
 
                 from assistant.config import get_config
