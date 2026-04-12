@@ -64,93 +64,221 @@ from assistant.tools import _run_interactive
 
 
 def _is_natural_language(text: str) -> bool:
-    """Detect if input is natural language rather than shell commands."""
+    """Detect if input is natural language rather than shell commands.
+
+    Uses multiple heuristics to distinguish conversational input from shell commands.
+    """
     if not text or not text.strip():
         return False
 
     text_lower = text.lower().strip()
+    words = text_lower.split()
+    if not words:
+        return False
 
-    # French natural language indicators
-    french_starts = {
-        "tu",
-        "je",
-        "nous",
-        "vous",
-        "il",
-        "elle",
-        "ils",
-        "elles",
-        "peux",
-        "peut",
-        "pouvez",
-        "pourrais",
-        "pourrait",
-        "pourriez",
-        "dois",
-        "doit",
-        "devons",
-        "devez",
-        "doivent",
-        "veux",
-        "veut",
-        "voulons",
-        "voulez",
-        "veulent",
-        "sais",
-        "sait",
-        "savons",
-        "savez",
-        "savent",
-        "dis",
-        "dites",
-        "dit",
-        "dise",
-        "dises",
-        "disent",
-        "explique",
-        "expliques",
-        "expliquez",
-        "expliquent",
-        "aide",
-        "aides",
-        "aidez",
-        "aident",
-        "montre",
-        "montres",
-        "montrez",
-        "montrent",
-        "crée",
-        "crées",
-        "créez",
-        "créent",
-        "créer",
-        "fais",
-        "fait",
-        "faisons",
-        "faites",
-        "font",
-        "lis",
-        "lit",
-        "lisons",
-        "lisez",
-        "lisent",
-        "écris",
-        "écrit",
-        "écrivons",
-        "écrivez",
-        "écrivent",
-        "observe",
-        "observes",
-        "observez",
-        "observent",
-        "regarde",
-        "regardes",
-        "regardez",
-        "regardent",
-        "cherche",
-        "cherches",
-        "cherchez",
-        "cherchent",
+    first_word = words[0]
+
+    # Define all sets at the beginning of the function
+    common_shell_commands = {
+        "ls",
+        "grep",
+        "python",
+        "make",
+        "cmake",
+        "gcc",
+        "g++",
+        "git",
+        "cd",
+        "sudo",
+        "pip",
+        "ssh",
+        "find",
+        "echo",
+        "which",
+        "pwd",
+        "export",
+        "alias",
+        "unalias",
+        "cat",
+        "less",
+        "more",
+        "head",
+        "tail",
+        "cp",
+        "mv",
+        "rm",
+        "mkdir",
+        "rmdir",
+        "touch",
+        "chmod",
+        "chown",
+        "ps",
+        "kill",
+        "top",
+        "df",
+        "du",
+        "man",
+        "help",
+        "source",
+        "tar",
+        "unzip",
+        "zip",
+        "apt",
+        "yum",
+        "dnf",
+        "pacman",
+        "brew",
+        "nala",
+        "nala-upgrade",
+        "nala-install",
+        "apt-get",
+        "apt-cache",
+        "npm",
+        "yarn",
+        "docker",
+        "docker-compose",
+        "kubectl",
+        "helm",
+        "terraform",
+        "ansible",
+        "go",
+        "rustc",
+        "gcc",
+        "g++",
+        "java",
+        "javac",
+        "node",
+        "php",
+        "ruby",
+        "perl",
+        "awk",
+        "sed",
+        "xargs",
+        "env",
+        "history",
+        "clear",
+        "exit",
+        "xonsh",
+        "assistant",
+        "test",
+        "if",
+        "for",
+        "while",
+        "function",
+        "def",
+        "class",
+        "return",
+        "import",
+        "from",
+        "with",
+        "as",
+        "try",
+        "except",
+        "finally",
+        "raise",
+        "break",
+        "continue",
+        "pass",
+        "elif",
+        "else",
+        "in",
+        "is",
+        "not",
+        "and",
+        "or",
+        "del",
+        "global",
+        "nonlocal",
+        "lambda",
+        "yield",
+        "assert",
+        "async",
+        "await",
+        "print",
+        "set",
+        "get",
+        "add",
+        "remove",
+        "update",
+        "create",
+        "delete",
+        "start",
+        "stop",
+        "restart",
+        "status",
+        "version",
+        "config",
+        "install",
+        "uninstall",
+        "enable",
+        "disable",
+        "login",
+        "logout",
+        "push",
+        "pull",
+        "clone",
+        "commit",
+        "branch",
+        "merge",
+        "checkout",
+        "reset",
+        "revert",
+        "diff",
+        "log",
+        "remote",
+        "fetch",
+        "rebase",
+        "stash",
+        "submodule",
+        "init",
+        "config",
+        "add",
+        "mv",
+        "rm",
+        "status",
+        "diff",
+        "log",
+        "show",
+        "tag",
+        "gc",
+        "fsck",
+        "daemon",
+        "upload-pack",
+        "receive-pack",
+        "archive",
+        "blame",
+        "bisect",
+        "bundle",
+        "citool",
+        "clean",
+        "describe",
+        "format-patch",
+        "fsck",
+        "gc",
+        "instaweb",
+        "mergetool",
+        "notes",
+        "prune",
+        "reflog",
+        "relink",
+        "request-pull",
+        "rev-parse",
+        "shortlog",
+        "show-branch",
+        "verify-commit",
+        "web--browse",
+        "worktree",
+        "send-email",
+        "svn",
+        "p4",
+        "cvs",
+        "hg",
+        "bzr",
+    }
+    shell_operators = {"|", ">", "<", ">>", "2>", "&", "&&", "||", ";", "`", "$(", "${"}
+    flags_regex = r"^-{1,2}[a-zA-Z0-9_\-]+$"  # Matches -f, --flag, -flag, etc.
+
+    question_starters = {
         "comment",
         "pourquoi",
         "quand",
@@ -161,23 +289,77 @@ def _is_natural_language(text: str) -> bool:
         "quelle",
         "quels",
         "quelles",
-    }
-
-    # English natural language indicators
-    english_starts = {
+        "what",
+        "how",
+        "why",
+        "when",
+        "where",
+        "which",
+        "who",
+        "whose",
+        "how",
         "can",
         "could",
         "would",
         "should",
-        "will",
         "do",
         "does",
         "did",
-        "please",
-        "help",
+        "est-ce",
+        "y-a-t-il",
+        "peux-tu",
+        "pourrais-tu",
+        "sais-tu",
+    }
+
+    imperative_verbs = {
+        "donne",
+        "donnes",
+        "donnez",
+        "montre",
+        "montres",
+        "montrez",
+        "explique",
+        "expliques",
+        "expliquez",
+        "aide",
+        "aides",
+        "aidez",
+        "crée",
+        "crées",
+        "créez",
+        "fais",
+        "faites",
+        "lis",
+        "lisez",
+        "écris",
+        "écrivez",
+        "cherche",
+        "cherches",
+        "cherchez",
+        "observe",
+        "observes",
+        "observez",
+        "regarde",
+        "regardes",
+        "regardez",
+        "dis",
+        "dites",
+        "parle",
+        "parles",
+        "parlez",
+        "écoute",
+        "écoutes",
+        "écoutez",
+        "montre-moi",
+        "explique-moi",
+        "aide-moi",
+        "dis-moi",
+        "cherche-moi",
         "show",
         "tell",
         "explain",
+        "help",
         "create",
         "make",
         "find",
@@ -187,13 +369,49 @@ def _is_natural_language(text: str) -> bool:
         "check",
         "get",
         "give",
-        "what",
-        "how",
-        "why",
-        "when",
-        "where",
-        "which",
-        "who",
+        "list",
+        "display",
+        "print",
+        "give",
+        "do",
+        "run",
+        "execute",
+        "please",
+        "can",
+        "could",
+        "would",
+    }
+
+    conversational_indicators = {
+        "tu",
+        "je",
+        "nous",
+        "vous",
+        "il",
+        "elle",
+        "ils",
+        "elles",
+        "me",
+        "te",
+        "lui",
+        "leur",
+        "nous",
+        "vous",
+        "leur",
+        "mon",
+        "ton",
+        "son",
+        "notre",
+        "votre",
+        "leur",
+        "s'il",
+        "si",
+        "mais",
+        "ou",
+        "et",
+        "donc",
+        "alors",
+        "parce",
         "i",
         "you",
         "we",
@@ -201,26 +419,147 @@ def _is_natural_language(text: str) -> bool:
         "he",
         "she",
         "it",
+        "my",
+        "your",
+        "our",
+        "their",
+        "the",
+        "a",
+        "an",
+        "this",
+        "that",
+        "these",
+        "those",
+        "s'il te plaît",
+        "please",
+        "merci",
+        "thanks",
+        "thank",
+        "des",
+        "du",
+        "de",
+        "la",
+        "le",
+        "les",
+        "un",
+        "une",
+        "deux",
+        "some",
+        "any",
+        "many",
+        "few",
+        "all",
+        "every",
+        "each",
     }
 
-    first_word = text_lower.split()[0] if text_lower.split() else ""
+    tech_terms = {
+        "git",
+        "branch",
+        "commit",
+        "push",
+        "pull",
+        "merge",
+        "clone",
+        "python",
+        "linux",
+        "bash",
+        "shell",
+        "command",
+        "script",
+        "file",
+        "directory",
+        "process",
+        "memory",
+        "cpu",
+        "disk",
+    }
 
-    # Check if it starts with natural language indicators
-    if first_word in french_starts or first_word in english_starts:
+    if XSH and hasattr(XSH, "env") and XSH.env and XSH.env.get("DEBUG_NLP", False):
+        print(
+            f"DEBUG NL: text='{text}', first_word='{repr(first_word)}', in imperative_verbs={first_word in imperative_verbs}",
+            file=sys.stderr,
+        )
+
+    # --- NEW: Prioritize Shell Command Detection ---
+    is_command_like = False
+
+    # If the first word is a common shell command
+    if first_word in common_shell_commands:
+        is_command_like = True
+    # If any word looks like a flag
+    elif any(re.fullmatch(flags_regex, word) for word in words[1:]):
+        is_command_like = True
+    # If it contains common shell operators
+    elif any(op in text for op in shell_operators):
+        is_command_like = True
+    # If it starts with an explicit path
+    elif first_word.startswith("./") or first_word.startswith("/"):
+        is_command_like = True
+
+    if is_command_like:
+        return False
+    # --- END NEW ---
+
+    # Continue with natural language detection heuristics
+    if first_word in question_starters or any(q in text_lower for q in ["? ", " ?"]):
         return True
 
-    # Check for imperative forms or questions
-    if text_lower.startswith(
-        ("comment", "pourquoi", "quand", "où", "qui", "que", "quel")
+    if (
+        first_word in imperative_verbs and len(words) > 1
+    ):  # Need context for imperatives
+        return True
+
+    if first_word in conversational_indicators:
+        return True
+
+    # Check for polite forms and requests
+    if any(
+        phrase in text_lower
+        for phrase in [
+            "peux-tu",
+            "pourrais-tu",
+            "sais-tu",
+            "dis-moi",
+            "montre-moi",
+            "explique-moi",
+            "aide-moi",
+            "cherche-moi",
+            "donne-moi",
+            "can you",
+            "could you",
+            "would you",
+            "please",
+            "help me",
+            "show me",
+            "tell me",
+            "give me",
+            "find me",
+        ]
     ):
         return True
 
-    # Check for common git/dev commands in natural language context
-    dev_commands = {"git", "branch", "commit", "push", "pull", "merge", "clone"}
-    words = set(text_lower.split())
+    # Check for sentence-like structure
+    if len(words) > 1 and any(char in text for char in [".", "!", "?", ",", ";"]):
+        return True
+
+    # Check for development context with multiple tech terms
+    tech_word_count = len(set(words).intersection(tech_terms))
+    if tech_word_count >= 2 and len(words) > 3:
+        # Additional check: if it looks like a command pipeline, it's shell
+        if any(char in text for char in ["|", ">", "<", "&", ";"]):
+            return False
+        return True
+
+    # Length and structure check
+    if len(words) >= 5 and len(set(words)) >= 4:
+        return True
+
+    # Check for quotes or special characters
     if (
-        len(words.intersection(dev_commands)) >= 2
-    ):  # Multiple dev commands suggest natural language
+        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"])
+        and len(words) > 1
+    ):
         return True
 
     return False
