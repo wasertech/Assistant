@@ -1202,7 +1202,7 @@ def execute_xonsh(args: dict) -> dict:
                 except Exception as e:
                     return {"content": f"Python execution error: {e}", "is_error": True}
 
-            if _is_shell:
+            if _runner == "shell" and not _is_complex_bash(code):
                 import subprocess as _sp
 
                 from assistant.config import get_config
