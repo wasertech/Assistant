@@ -1476,7 +1476,7 @@ def execute_memory_search(args: dict) -> dict:
         entries = results.get("results", [])
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
-        res_str = "\n".join(f"- {e['memory']}" for e in entries)
+        res_str = "\n".join(f"- {e['content']}" for e in entries)
         return {"content": res_str, "is_error": False}
     except Exception as e:
         return {"content": f"Memory search error: {e}", "is_error": True}

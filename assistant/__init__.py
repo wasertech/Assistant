@@ -74,8 +74,10 @@ DEFAULT_CONFIG = {
                 "read_file",
                 "write_file",
                 "edit_file",
+                "memory_search",
+                "memory_add",
             ],
-            "handoffs": ["system", "web"],
+            "handoffs": ["system", "web", "memory"],
         },
         "system": {
             "name": "System",
@@ -91,6 +93,14 @@ DEFAULT_CONFIG = {
             "description": "Web research agent. Use for complex web searches requiring synthesis and analysis from multiple sources. Produces comprehensive reports with citations.",
             "instructions": "You are a web research agent. Your role is to:\n1. Formulate effective search queries\n2. Search and analyze results from multiple sources\n3. Cross-reference information for accuracy\n4. Synthesize findings into clear, comprehensive reports with citations\n\nUse web_search to find information and read_webpage to fetch full page content when search snippets are insufficient. Always cite your sources with URLs. When information conflicts between sources, acknowledge it and explain the discrepancies.\n\nIMPORTANT: Always verify URLs are included for each source you reference.",
             "tools": ["web_search", "read_webpage"],
+            "handoffs": [],
+        },
+        "memory": {
+            "name": "Memory",
+            "model": "qwen",
+            "description": "Memory management agent. Use to store and retrieve persistent information from the memory database.",
+            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Help the user recall past conversations, facts, or preferences\n\nAlways be helpful in finding or storing information that the user might want to recall later.",
+            "tools": ["memory_search", "memory_add"],
             "handoffs": [],
         },
         "completer": {
