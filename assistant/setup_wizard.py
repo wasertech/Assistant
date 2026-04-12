@@ -153,10 +153,22 @@ def manage_providers(cfg) -> None:
         providers = cfg.raw.get("provider", {})
         choices = ["Back", "Add New Provider"]
 
-        for p_id in providers:
+        for p_id in sorted(providers.keys()):
             p = providers[p_id]
             ep = p.get("endpoint", "N/A")
-            choices.append(f"Edit: {p_id} ({ep})")
+
+            # Show credential hint
+            cred = p.get("credential", "")
+            if cred.startswith("keyring:"):
+                cred_display = "[dim](keyring)[/dim]"
+            elif cred == "" and cfg._check_env_cred(p_id):
+                cred_display = "[dim](env)[/dim]"
+            elif len(cred) > 10:
+                cred_display = f"[dim]({cred[:10]}...)[/dim]"
+            else:
+                cred_display = ""
+
+            choices.append(f"Edit: {p_id} ({ep}) {cred_display}")
 
         choice = questionary.select("Provider Settings", choices=choices).ask()
 
@@ -165,7 +177,8 @@ def manage_providers(cfg) -> None:
         elif choice == "Back" or choice is None:
             break
         elif choice and choice.startswith("Edit: "):
-            p_id = choice.replace("Edit: ", "").split(" (")[0]
+            # Extract p_id from the choice string (the part after 'Edit: ')
+            p_id = choice.replace("Edit: ", "").split(" ")[0]
             edit_provider(cfg, p_id)
 
 

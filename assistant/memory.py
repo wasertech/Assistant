@@ -21,7 +21,7 @@ class SimpleJSONMemory:
             data = json.loads(content) if content else []
             # Keep things simple for immediate startup: return the most recent memories
             memories = data[-limit:] if data else []
-            return {"results": [{"memory": m} for m in memories]}
+            return {"results": [{"content": m} for m in memories]}
         except Exception as e:
             print(f"Memory parse error: {e}")
             return {"results": []}

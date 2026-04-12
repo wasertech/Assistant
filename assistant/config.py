@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 # For reading TOML in Python 3.11+
 import tomllib
@@ -97,6 +97,35 @@ class Config:
     # Helpers
     def get_agent_config(self, agent_id: str) -> dict:
         return self.raw.get("agent", {}).get(agent_id, {})
+
+    def set_value(self, path_list: list[str], value: Any):
+        """Update a value in the config using a list of keys."""
+        if not path_list:
+            return
+
+        target = self.raw
+        for key in path_list[:-1]:
+            if key not in target or not isinstance(target[key], dict):
+                target[key] = {}
+            target = target[key]
+
+        last_key = path_list[-1]
+        if isinstance(value, str):
+            if value.lower() == "true":
+                value = True
+            elif value.lower() == "false":
+                value = False
+            elif value.isdigit():
+                value = int(value)
+            elif value.replace(".", "", 1).isdigit():
+                try:
+                    value = float(value)
+                except ValueError:
+                    pass
+
+        target[last_key] = value
+        self.save()
+        get_config(force_reload=True)
 
     def get_model_config(self, model_id: str) -> dict:
         model_cfg = self.raw.get("model", {}).get(model_id, {})

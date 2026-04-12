@@ -384,8 +384,9 @@ Subcommands:
 
 
 def config_fn(args, stdin=None):
-    """Run the configuration wizard."""
+    """Run the configuration wizard or update config directly."""
     from assistant.setup_wizard import run_setup_wizard
+    from assistant.config import get_config
 
     shell = XSH.shell.shell
     if args is None:
@@ -394,27 +395,207 @@ def config_fn(args, stdin=None):
     if args and args[0] in ("-h", "--help", "help"):
         output = """# Help for the `config` command
 ```text
-Usage: `config [PATH]`
-Run the interactive configuration wizard to manage:
-  - Providers (add/edit/remove)
-  - Models (add/edit/remove)
-  - Agents (create/edit/disable)
-  - Web search settings
-  - Execution settings
+Usage: config [PATH] [SUBCOMMAND] [ARGS...]
+
+Run the configuration wizard or update config directly.
 
 Arguments:
   PATH    Optional path to config file (default: ~/.assistant/config.toml)
+
+Subcommands:
+  provider <id> <key> <value>   Update provider setting (e.g., 'ollama' 'endpoint' 'http://...')
+  agent <id> <key> <value>     Update agent setting (e.g., 'default' 'model' 'qwen')
+  completion <key> <value>     Update completion setting (e.g., 'enabled' 'true')
+  execution <key> <value>       Update execution setting (e.g., 'max_turns' '10')
+
+Examples:
+  config provider ollama credential 'ollama'
+  config agent default model 'qwen'
+  config completion enabled false
 ```
 """
         _log_md(shell, output)
         return 0
 
     config_path = None
-    if args and not args[0].startswith("-"):
-        config_path = args[0]
+    args_to_process = args[:]
+    subcommands = (
+        "provider",
+        "agent",
+        "completion",
+        "execution",
+        "web_search",
+        "context",
+    )
 
-    run_setup_wizard(config_path)
-    return 0
+    # If the first arg is a path (not a subcommand), treat it as config path
+    if (
+        args_to_process
+        and args_to_process[0] not in subcommands
+        and not args_to_process[0].startswith("-")
+        and ("/" in args_to_process[0] or "." in args_to_process[0])
+    ):
+        config_path = args_to_process.pop(0)
+
+    # If no subcommands, run the wizard
+    if not args_to_process:
+        run_setup_wizard(config_path)
+        return 0
+
+    subcmd = args_to_process[0]
+
+    # Unknown subcommand
+    if subcmd not in subcommands:
+        _log_md(
+            shell,
+            f"Unknown subcommand: {subcmd}\n\nAvailable: {', '.join(subcommands)}",
+        )
+        return 1
+
+    # Direct update logic
+    try:
+        cfg = get_config(force_reload=True, path=config_path)
+        remaining = args_to_process[1:]
+
+        if subcmd == "provider":
+            if len(remaining) == 0:
+                providers = cfg.raw.get("provider", {})
+                if not providers:
+                    _log_md(shell, "No providers configured.")
+                else:
+                    lines = ["# Configured providers\n"]
+                    for p_id, p_cfg in providers.items():
+                        ep = p_cfg.get("endpoint", "N/A")
+                        lines.append(f"- **{p_id}**: `{ep}`")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                p_id = remaining[0]
+                key = remaining[1]
+                val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
+                cfg.set_value(["provider", p_id, key], val)
+                _log_md(shell, f"Updated provider '{p_id}': {key} = '{val}'")
+            elif len(remaining) == 1:
+                p_id = remaining[0]
+                p_cfg = cfg.raw.get("provider", {}).get(p_id, {})
+                if p_cfg:
+                    ep = p_cfg.get("endpoint", "N/A")
+                    cred = p_cfg.get("credential", "")
+                    _log_md(
+                        shell,
+                        f"# Provider '{p_id}'\n\n- endpoint: `{ep}`\n- credential: `{cred if cred else '[empty]'}`",
+                    )
+                else:
+                    _log_md(shell, f"Provider '{p_id}' not found.")
+            cfg.save()
+            return 0
+
+        elif subcmd == "agent":
+            if len(remaining) == 0:
+                agents = cfg.raw.get("agent", {})
+                if not agents:
+                    _log_md(shell, "No agents configured.")
+                else:
+                    lines = ["# Configured agents\n"]
+                    for a_id, a_cfg in agents.items():
+                        model = a_cfg.get("model", "N/A")
+                        lines.append(f"- **{a_id}**: model=`{model}`")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                a_id = remaining[0]
+                key = remaining[1]
+                val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
+                cfg.set_value(["agent", a_id, key], val)
+                _log_md(shell, f"Updated agent '{a_id}': {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config agent <id> <key> <value>")
+                return 1
+
+        elif subcmd == "completion":
+            if len(remaining) == 0:
+                comp = cfg.raw.get("completion", {})
+                if not comp:
+                    _log_md(shell, "No completion settings.")
+                else:
+                    lines = ["# Completion settings\n"]
+                    for k, v in comp.items():
+                        lines.append(f"- **{k}**: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                key = remaining[0]
+                val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
+                cfg.set_value(["completion", key], val)
+                _log_md(shell, f"Updated completion: {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config completion <key> <value>")
+                return 1
+
+        elif subcmd == "execution":
+            if len(remaining) == 0:
+                exec_cfg = cfg.raw.get("execution", {})
+                if not exec_cfg:
+                    _log_md(shell, "No execution settings.")
+                else:
+                    lines = ["# Execution settings\n"]
+                    for k, v in exec_cfg.items():
+                        lines.append(f"- **{k}**: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                key = remaining[0]
+                val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
+                cfg.set_value(["execution", key], val)
+                _log_md(shell, f"Updated execution: {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config execution <key> <value>")
+                return 1
+
+        elif subcmd == "web_search":
+            if len(remaining) == 0:
+                ws = cfg.raw.get("web_search", {})
+                if not ws:
+                    _log_md(shell, "No web_search settings.")
+                else:
+                    lines = ["# Web search settings\n"]
+                    for k, v in ws.items():
+                        lines.append(f"- **{k}**: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                key = remaining[0]
+                val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
+                cfg.set_value(["web_search", key], val)
+                _log_md(shell, f"Updated web_search: {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config web_search <key> <value>")
+                return 1
+
+        elif subcmd == "context":
+            if len(remaining) == 0:
+                ctx = cfg.raw.get("context", {})
+                if not ctx:
+                    _log_md(shell, "No context settings.")
+                else:
+                    lines = ["# Context settings\n"]
+                    for k, v in ctx.items():
+                        lines.append(f"- **{k}**: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+            elif len(remaining) >= 2:
+                key = remaining[0]
+                val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
+                cfg.set_value(["context", key], val)
+                _log_md(shell, f"Updated context: {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config context <key> <value>")
+                return 1
+        else:
+            _log_md(shell, f"Unknown subcommand or insufficient arguments: {subcmd}")
+            return 1
+
+        cfg.save()
+        get_config(force_reload=True)
+        return 0
+
+    except Exception as e:
+        _log_md(shell, f"Error updating config: {e}")
+        return 1
 
 
 def help_fn(args, stdin=None):
