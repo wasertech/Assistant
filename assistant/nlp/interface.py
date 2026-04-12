@@ -153,7 +153,7 @@ class AssistantInterface:
             return self.assistant(prompt_into, on_event=on_event)
         except Exception as e:
             raise e
-            #get_random_sorry_sentence()
+            # get_random_sorry_sentence()
 
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):
@@ -167,11 +167,8 @@ class AssistantInterface:
         """
         return get_random_thinking_sentence()
 
-
     def get_random_sorry_sentence(self):
         """
         Returns a random sentence to indicate that the assistant is unable to think about a response.
         """
         return get_random_sorry_sentence()
-
-

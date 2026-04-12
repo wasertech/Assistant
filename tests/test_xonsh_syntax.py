@@ -6,7 +6,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from assistant.tools import _is_simple_shell_command, _get_first_command
+from assistant.tools import _is_simple_shell_command
 
 
 class TestXonshSubprocessCapture:
@@ -221,29 +221,3 @@ class TestXonshRegularShellCommands:
     def test_touch_command(self):
         """touch command should be simple."""
         assert _is_simple_shell_command("touch file.txt") is True
-
-
-class TestXonshGetFirstCommand:
-    """Tests for _get_first_command with xonsh syntax."""
-
-    def test_simple_echo(self):
-        """Simple echo should extract 'echo'."""
-        assert (
-            _get_first_command("echo how to remove images in podman")
-            == "echo how to remove images in podman"
-        )
-
-    def test_multiline_xonsh(self):
-        """Multiline xonsh should extract first command."""
-        code = """xontrib load sh
-             fish_completer"""
-        assert _get_first_command(code) == "xontrib load sh"
-
-    def test_alias_assignment(self):
-        """Alias assignment is not simple shell, returns full line."""
-        # aliases['e'] = 'echo' is not a simple shell command,
-        # so _get_first_command returns the full line
-        result = _get_first_command("aliases['e'] = 'echo'")
-        # It's not simple shell so this goes through a different path
-        # The exact output depends on implementation, but it should not be empty
-        assert result != ""

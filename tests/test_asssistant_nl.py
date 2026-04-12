@@ -6,7 +6,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from assistant.tools import _is_simple_shell_command, _get_first_command
+from assistant.tools import _is_simple_shell_command
 
 
 class TestXonshSubprocessCapture:

@@ -648,11 +648,9 @@ def main_assistant(args):
                 exit_code = history.last_cmd_rtn
 
                 if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(
-                        Markdown(f"""```text
+                    shell.shell.log_response(Markdown(f"""```text
 {tee_out.strip()}
-```""")
-                    )
+```"""))
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")
@@ -717,11 +715,9 @@ def main_assistant(args):
                     exit_code = history.last_cmd_rtn
 
                     if exit_code == 0 and tee_out.strip():
-                        shell.shell.log_response(
-                            Markdown(f"""```text
+                        shell.shell.log_response(Markdown(f"""```text
 {tee_out.strip()}
-```""")
-                        )
+```"""))
                 else:
                     exit_code = 1
 
@@ -767,11 +763,9 @@ def main_assistant(args):
                 exit_code = history.last_cmd_rtn
 
                 if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(
-                        Markdown(f"""```text
+                    shell.shell.log_response(Markdown(f"""```text
 {tee_out.strip()}
-```""")
-                    )
+```"""))
                 else:
                     # Subproc command failed check stdout/err to find why.
                     t = tee_out.split(": ")

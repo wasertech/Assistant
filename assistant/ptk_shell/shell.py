@@ -31,6 +31,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.shortcuts import clear
+
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.keys import Keys
 
@@ -47,6 +48,7 @@ from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
 from assistant.ptk_shell.completer import AssistantCompleter
+
 # from assistant.ptk_shell.bindings import load_assistant_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
@@ -59,14 +61,6 @@ from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
 from assistant.tools import _run_interactive
-
-
-def _get_known_tuis() -> set:
-    """Get the set of known TUI commands from config."""
-    from assistant.config import get_config
-
-    cfg = get_config()
-    return set(cfg.tuis)
 
 
 class AssistantShell(PromptToolkitShell):
@@ -171,331 +165,17 @@ class AssistantShell(PromptToolkitShell):
             self._route_to_nlp(line, None)
             return
 
-        events.on_precommand.fire(cmd=src)
+        # Intercept all commands and route through our execute_xonsh function
+        # which handles PTY execution and automatic TUI detection
+        from assistant.tools import execute_xonsh
 
-        env = XSH.env
-        hist = XSH.history  # pylint: disable=no-member
-        ts1 = None
-        enc = env.get("XONSH_ENCODING")
-        err = env.get("XONSH_ENCODING_ERRORS")
-        # tee = Tee(encoding=enc, errors=err)  # Tee removed
-        ts0 = time.time()
-        # Initialize variables that may be skipped by pre-detection
-        exc_info = (None, None, None)
-        tee_out = ""
-        is_pre_detected = False
-        try:
-            # OS-level fd capture to grab subprocess output
-            import tempfile, termios
-
-            # Save terminal state BEFORE execution — TUI programs (nvim, vi)
-            # modify terminal attributes (raw mode etc.). We compare after.
-            try:
-                orig_term_attrs = termios.tcgetattr(sys.stdin.fileno())
-            except (termios.error, OSError, ValueError):
-                orig_term_attrs = None
-
-            needs_interactive = False
-            is_pre_detected = False
-            # PRE-DETECTION: If it's a well-known TUI, skip the capture phase entirely
-            cmd_base = raw_line.strip().split()[0].lower() if raw_line.strip() else ""
-            if cmd_base in _get_known_tuis():
-                needs_interactive = True
-                is_pre_detected = True
-
-            # PRE-DETECTION: If it's xonsh-specific syntax (not a simple shell command),
-            # skip capture phase to avoid xonsh execer issues with output redirection
-            xonsh_syntax_detected = False
-            if not needs_interactive:
-                from assistant.tools import _is_simple_shell_command
-
-                if not _is_simple_shell_command(raw_line.strip()):
-                    needs_interactive = True
-                    xonsh_syntax_detected = True
-                    # Don't set is_pre_detected here - we'll run via xonsh execer, not terminal
-
-            if not needs_interactive:
-                with (
-                    tempfile.TemporaryFile(mode="w+") as tmp_out,
-                    tempfile.TemporaryFile(mode="w+") as tmp_err,
-                ):
-                    # Save original fds
-                    saved_stdout_fd = os.dup(1)
-                    saved_stderr_fd = os.dup(2)
-                    saved_stdout = sys.stdout
-                    saved_stderr = sys.stderr
-
-                    try:
-                        # Redirect OS-level fds
-                        os.dup2(tmp_out.fileno(), 1)
-                        os.dup2(tmp_err.fileno(), 2)
-
-                        # Also redirect Python-level sys.stdout/stderr
-                        sys.stdout = os.fdopen(os.dup(1), "w")
-                        sys.stderr = os.fdopen(os.dup(2), "w")
-
-                        # Isolate terminal: prevent xonsh from putting the process in the foreground
-                        # by masking os.tcsetpgrp, and ensure writes to /dev/tty trigger SIGTTOU (TOSTOP).
-                        _orig_tcsetpgrp = os.tcsetpgrp
-
-                        def _mock_tcsetpgrp(fd, pgrp):
-                            pass
-
-                        os.tcsetpgrp = _mock_tcsetpgrp
-
-                        try:
-                            orig_lflag = orig_term_attrs[3] if orig_term_attrs else 0
-                            if orig_term_attrs:
-                                attrs = termios.tcgetattr(sys.stdin.fileno())
-                                attrs[3] = attrs[3] | termios.TOSTOP
-                                termios.tcsetattr(
-                                    sys.stdin.fileno(), termios.TCSANOW, attrs
-                                )
-                        except Exception:
-                            pass
-
-                        try:
-                            exc_info = codecache.run_compiled_code(
-                                code, self.ctx, None, "single"
-                            )
-                        except NameError as e:
-                            # TODO : fix e
-                            raise e
-                        finally:
-                            os.tcsetpgrp = _orig_tcsetpgrp
-                            try:
-                                if orig_term_attrs:
-                                    attrs = termios.tcgetattr(sys.stdin.fileno())
-                                    attrs[3] = orig_lflag
-                                    termios.tcsetattr(
-                                        sys.stdin.fileno(), termios.TCSANOW, attrs
-                                    )
-                            except Exception:
-                                pass
-
-                        sys.stdout.flush()
-                        sys.stderr.flush()
-                    finally:
-                        # Restore Python-level tracking first
-                        sys.stdout.close()
-                        sys.stderr.close()
-                        sys.stdout = saved_stdout
-                        sys.stderr = saved_stderr
-
-                        # Restore OS-level fds
-                        os.dup2(saved_stdout_fd, 1)
-                        os.dup2(saved_stderr_fd, 2)
-                        os.close(saved_stdout_fd)
-                        os.close(saved_stderr_fd)
-
-                    # Read captured output
-                    tmp_out.seek(0)
-                    tmp_err.seek(0)
-                    _out = tmp_out.read()
-                    _err = tmp_err.read()
-                    tee_out = _out + _err
-                    if self.is_debug:
-                        print(
-                            f"[DEBUG default] Captured output: {repr(tee_out)[:100]}",
-                            file=sys.stderr,
-                        )
-
-            # DEBUG: Print whether we're taking the non-interactive path
-            if self.is_debug:
-                print(
-                    f"[DEBUG] tee_out initial: {repr(tee_out[:80])}",
-                    file=sys.stderr,
-                )
-
-            # --- Interactive command detection (3 checks) ---
-            if not needs_interactive:
-                # 1) Xonsh suspended a child with SIGTTOU/SIGTTIN (e.g. gping, htop)
-                _sigttou_m = re.search(
-                    r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", tee_out
-                )
-                if _sigttou_m:
-                    _suspended_pid = int(_sigttou_m.group(1))
-                    import signal as _sig
-
-                    try:
-                        os.kill(_suspended_pid, _sig.SIGTERM)
-                        time.sleep(0.02)
-                        os.kill(_suspended_pid, _sig.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
-                    needs_interactive = True
-
-                # 2) Terminal attributes changed (e.g. nvim/vi set raw mode)
-                if not needs_interactive and orig_term_attrs is not None:
-                    try:
-                        new_term_attrs = termios.tcgetattr(sys.stdin.fileno())
-                        if new_term_attrs != orig_term_attrs:
-                            # Restore terminal to its original state
-                            termios.tcsetattr(
-                                sys.stdin.fileno(), termios.TCSAFLUSH, orig_term_attrs
-                            )
-                            needs_interactive = True
-                    except (termios.error, OSError, ValueError):
-                        pass
-
-                # 3) Output contains TTY warnings (vim/nvim/less)
-                if not needs_interactive:
-                    t_lower = tee_out.lower()
-                    # Catch English/French "not a terminal" variants
-                    if re.search(
-                        r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
-                        t_lower,
-                    ):
-                        needs_interactive = True
-                    # Catch cases where nvim/vim just mentions terminal in an error context
-                    elif (
-                        t_lower.strip().startswith("vim")
-                        or t_lower.strip().startswith("nvim")
-                    ) and "terminal" in t_lower:
-                        needs_interactive = True
-                    # BELT AND SUSPENDERS: If it's a known TUI and it exited suspiciously fast/cleanly, trigger it anyway.
-                    else:
-                        cmd_base = raw_line.strip().split()[0].lower()
-                        if cmd_base in ("vi", "vim", "nvim", "htop", "gping"):
-                            needs_interactive = True
-
-            if needs_interactive:
-                if self.is_debug:
-                    print(
-                        f"[DEBUG] needs_interactive={needs_interactive}, xonsh_syntax_detected={xonsh_syntax_detected}",
-                        file=sys.stderr,
-                    )
-                # If xonsh-specific syntax detected, run via xonsh execer (not terminal)
-                if xonsh_syntax_detected:
-                    # Run through xonsh's execer for proper xonsh syntax handling
-                    execer = XSH.shell.execer
-                    # Ignore SIGTTOU to prevent xonsh subprocess from suspending
-                    old_sigttou = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-                    old_sigttin = signal.signal(signal.SIGTTIN, signal.SIG_IGN)
-                    # Capture at BOTH Python level AND OS level to catch all output
-                    # (xonsh may write to sys.stderr OR directly to fd 2)
-                    import io
-
-                    old_stdout = sys.stdout
-                    old_stderr = sys.stderr
-                    captured_out = io.StringIO()
-                    captured_err = io.StringIO()
-
-                    # Also save and redirect OS-level file descriptors
-                    saved_stderr_fd = os.dup(2)
-                    devnull = os.open(os.devnull, os.O_WRONLY)
-                    xonsh_exec_success = True
-
-                    try:
-                        # Redirect both Python-level and OS-level stderr
-                        sys.stdout = captured_out
-                        sys.stderr = captured_err
-                        os.dup2(devnull, 2)  # Redirect fd 2 to /dev/null
-
-                        execer.exec(
-                            raw_line.strip(), glbs=self.ctx, locs=None, mode="single"
-                        )
-                    except BaseException:
-                        xonsh_exec_success = False  # Execution failed
-                    finally:
-                        # Restore everything
-                        sys.stdout = old_stdout
-                        sys.stderr = old_stderr
-                        os.dup2(saved_stderr_fd, 2)  # Restore real stderr
-                        os.close(saved_stderr_fd)
-                        os.close(devnull)
-
-                        # Get captured output
-                        out_val = captured_out.getvalue()
-                        err_val = captured_err.getvalue()
-                        # Only mark as failure if execution actually failed
-                        if not xonsh_exec_success:
-                            hist.last_cmd_rtn = 1  # Mark as failure so we route to NLP
-
-                    # Restore signal handlers
-                    signal.signal(signal.SIGTTOU, old_sigttou)
-                    signal.signal(signal.SIGTTIN, old_sigttin)
-                    tee_out = ""
-                else:
-                    # TUI command - run via terminal
-
-                    # If pre-detected, skip aggressive terminal reset (prevent screen clearing)
-                    hist.last_cmd_rtn = _run_interactive(
-                        raw_line.strip(), reset=(not is_pre_detected)
-                    )
-                    # Ensure we don't route to NLP if it was 0, but provide dummy output for history
-                    # Don't show "[interactive]" for non-TUI commands
-                    if is_pre_detected:
-                        tee_out = "[interactive]"
-                    else:
-                        tee_out = ""
-            ts1 = time.time()
-            if exc_info != (None, None, None):
-                self.kernel_interface.spinner.stop()
-                raise exc_info[1]
-            if hist is not None and hist.last_cmd_rtn is None:
-                hist.last_cmd_rtn = 0  # returncode for success
-        except xt.XonshError as e:
-            if str(e.args[0]).strip() != "":
-                self.kernel_interface.spinner.stop()
-                self.log_error(str(e.args[0]).strip())
-            if hist is not None and hist.last_cmd_rtn is None:
-                hist.last_cmd_rtn = 1  # return code for failure
-        except NameError as e:
-            self.kernel_interface.spinner.stop()
-            raise e
-        except (SystemExit, KeyboardInterrupt) as err:
-            self.kernel_interface.spinner.stop()
-            interrupted = True
-            raise err
-        except BaseException:
-            self.kernel_interface.spinner.stop()
-            traceback.print_exc()
-            if hist is not None and hist.last_cmd_rtn is None:
-                hist.last_cmd_rtn = 1  # return code for failure
-        finally:
-            save_to_history = True
-
-            if hist.last_cmd_rtn == 0:
-                # Success - print output but DON'T route to NLP
-                if tee_out.strip() != "" and not is_pre_detected:
-                    # Filter out terminal noise before printing
-                    if not self._is_terminal_noise(tee_out):
-                        # Print to stdout (not captured)
-                        print(tee_out.strip())
-                        sys.stdout.flush()
-            else:
-                # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
-                # These ran via terminal and the user already saw the output/error.
-                if is_pre_detected or interrupted:
-                    pass  # User saw error on terminal OR interrupted, no need to re-process
-                else:
-                    self._route_to_nlp(raw_line, hist)
-            # NEW: Clear tee_out after processing to prevent any accidental printing
-            tee_out = ""
-            if save_to_history:
-                self._append_history(
-                    inp=src,
-                    ts=[ts0, ts1],
-                    spc=self.src_starts_with_space,
-                    tee_out=tee_out,
-                    cwd=self.precwd,
-                )
-            # self.accumulated_inputs += src
-            if (
-                tee_out
-                and env.get("XONSH_APPEND_NEWLINE")
-                and not tee_out.endswith(os.linesep)
-            ):
-                print(os.linesep, end="")
-            # tee.close()  # tee removed
-            self._fix_cwd()
-
-        if XSH.exit:  # pylint: disable=no-member
-            self.set_last_seen()
-            if self.kernel_interface.is_asr and self.is_listening:
-                self.stop_listening()
-            return True
+        result = execute_xonsh({"code": src})
+        self.log_response(result["content"])
+        if result["is_error"]:
+            self._last_return_code = 1
+        else:
+            self._last_return_code = 0
+        return
 
     def is_line_which_builtin(self, line) -> bool:
         llss = line.lower().strip().split()
