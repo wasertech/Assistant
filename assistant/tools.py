@@ -67,6 +67,11 @@ def _is_python_runner(code: str) -> str:
     # Python keywords / syntax at the start of the line
     first_token = stripped.split()[0] if stripped.split() else ""
 
+    # Xonsh builtin commands
+    xonsh_builtins = {"xonfig", "history"}
+    if first_token in xonsh_builtins:
+        return "execer"
+
     # Natural Language Heuristics:
     if stripped.endswith("?"):
         return "execer"
@@ -1102,6 +1107,22 @@ def execute_xonsh(args: dict) -> dict:
             # which bypasses our dup2 redirect and leaks output to the terminal.
             _runner = _is_python_runner(code)
 
+            command_name = code.strip().split()[0] if code.strip() else ""
+            interactive_xonsh_builtins = {"xonfig"}
+            if _runner == "execer" and command_name in interactive_xonsh_builtins:
+                # Check if stdin is a TTY for interactive commands
+                if not os.isatty(sys.stdin.fileno()):
+                    return {
+                        "content": f"Command '{code}' requires an interactive terminal. Please run it directly in a terminal session.",
+                        "is_error": True,
+                    }
+                try:
+                    code_obj = builtins.__xonsh__.execer.compile(code)
+                    builtins.__xonsh__.execer.exec(code_obj, builtins.__xonsh__.ctx)
+                    return {"content": "", "is_error": False}
+                except Exception as e:
+                    return {"content": f"Error: {e}", "is_error": True}
+
             if _runner == "python" and not _is_complex_bash(code):
                 import subprocess as _sp
 
@@ -1165,6 +1186,7 @@ def execute_xonsh(args: dict) -> dict:
                     "nload",
                     "iotop",
                     "powertop",
+                    "xonfig",
                 }
                 if command_name in known_tuis:
                     # Known TUI - run interactively directly

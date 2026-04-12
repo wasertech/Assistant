@@ -6,7 +6,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from assistant.tools import _is_simple_shell_command
+from assistant.tools import _is_simple_shell_command, _is_python_runner
 
 
 class TestXonshSubprocessCapture:
@@ -221,3 +221,8 @@ class TestXonshRegularShellCommands:
     def test_touch_command(self):
         """touch command should be simple."""
         assert _is_simple_shell_command("touch file.txt") is True
+
+    def test_xonfig_command(self):
+        """xonfig command should be simple."""
+        assert _is_python_runner("xonfig") == "execer"
+        assert _is_python_runner("xonfig wizard") == "execer"
