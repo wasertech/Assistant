@@ -11,6 +11,7 @@ bindings = KeyBindings()
 bindings.add("tab")(focus_next)
 bindings.add("s-tab")(focus_previous)
 
+
 @bindings.add("c-enter")
 @bindings.add("s-enter")
 def _(event):

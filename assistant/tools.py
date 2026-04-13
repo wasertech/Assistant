@@ -6,56 +6,14 @@ import threading
 import subprocess
 import time
 import re
-
+import pty
+import select
+import fcntl
+import struct
+import shutil
 
 _sigttou_received = threading.Event()
 _agent_execution_context = False
-
-
-def _get_known_tuis() -> set:
-    """Get the set of known TUI commands from config."""
-    from assistant.config import get_config
-
-    cfg = get_config()
-    return set(cfg.tuis)
-
-
-def _get_first_command(code: str) -> str:
-    """Extract the first executable command from code, handling pipes and chaining."""
-    if not code or not code.strip():
-        return ""
-
-    first_cmd = code.strip().split("\n")[0] if code.strip() else ""
-
-    # Split on shell operators to get just the first command
-    for sep in (";", "&&", "||", "|"):
-        if sep in first_cmd:
-            first_cmd = first_cmd.split(sep)[0]
-            break
-
-    # Also handle redirects
-    for redirect in (">>", ">", "2>>", "2>"):
-        if redirect in first_cmd:
-            first_cmd = first_cmd.split(redirect)[0]
-            break
-
-    return first_cmd.strip()
-
-
-def _is_tui_invocation(segment: str, known_tuis: set) -> bool:
-    """Check if a specific command segment is a TUI invocation, handling batch modes."""
-    parts = segment.strip().split()
-    if not parts:
-        return False
-    cmd_base = parts[0].lower()
-    if cmd_base in known_tuis:
-        # Handle batch mode for specific commands
-        if cmd_base == "top":
-            for p in parts[1:]:
-                if p == "-b" or p.startswith("-b"):
-                    return False
-        return True
-    return False
 
 
 def _is_python_runner(code: str) -> str:
@@ -110,12 +68,20 @@ def _is_python_runner(code: str) -> str:
     # Python keywords / syntax at the start of the line
     first_token = stripped.split()[0] if stripped.split() else ""
 
+    # Xonsh builtin commands
+    xonsh_builtins = {"xonfig", "history"}
+    if first_token in xonsh_builtins:
+        return "execer"
+
     # Natural Language Heuristics:
     if stripped.endswith("?"):
         return "execer"
     if re.match(r"^[,;]\s", stripped):
         return "execer"
     if stripped.startswith("..."):
+        return "execer"
+    _nl_short_responses = {"oui", "non", "yes", "no", "salut", "bonjour", "hello", "hi"}
+    if first_token.lower() in _nl_short_responses:
         return "execer"
     _nl_starters = {
         "salut",
@@ -200,6 +166,25 @@ def _is_python_runner(code: str) -> str:
     )
     if subprocess_pattern.search(stripped):
         return "execer"
+
+    # Robust NL detection: if not executable and doesn't match shell patterns, treat as NL
+    has_shell_ops = any(op in stripped for op in ["|", "||", "&&", ">", ">>", "<<"])
+    has_var_prefix = re.match(
+        r"^[A-Za-z_][A-Za-z0-9_]*=", stripped.split()[0] if stripped else ""
+    )
+    is_cd_cmd = stripped.startswith("cd ")
+
+    if has_shell_ops or has_var_prefix or is_cd_cmd:
+        # Has shell operators or VAR=value prefix or cd command - it's likely shell
+        pass
+    elif " " in stripped or any(c in stripped for c in "-|&;`$(){}<>\n"):
+        # Multi-word: if first token is not an executable and not a known pattern, it's likely NL
+        if not shutil.which(first_token):
+            return "execer"
+    else:
+        # Single word without special chars: if not executable, treat as NL
+        if not shutil.which(first_token):
+            return "execer"
 
     return "shell"
 
@@ -382,34 +367,6 @@ def _handle_cd_in_command(code: str) -> tuple[bool, str]:
             return True, f'echo "cd: {target_dir}: {e}"'
 
     return False, code
-
-
-def _has_tui_command(code: str) -> bool:
-    """Check if code contains a known TUI command (at start or after pipe/chain).
-
-    Returns True if:
-    - First command is a known TUI (htop, vim, less, etc.)
-    - Any segment after a pipe is a known TUI (e.g., "cat file | less")
-    - Any segment after && or || is a known TUI (e.g., "ls && vim file")
-
-    Returns False for non-TUI pipes/chains (e.g., "cat file | head", "echo test | grep foo")
-    """
-    if not code or not code.strip():
-        return False
-
-    first_cmd = _get_first_command(code).lower()
-    known_tuis = _get_known_tuis()
-
-    if _is_tui_invocation(first_cmd, known_tuis):
-        return True
-
-    for sep in ["|", "&&", "||"]:
-        if sep in code:
-            for segment in code.split(sep):
-                if _is_tui_invocation(segment, known_tuis):
-                    return True
-
-    return False
 
 
 # Bash control structures that indicate complex/multi-line bash
@@ -805,10 +762,152 @@ def _run_interactive(code: str, reset: bool = True) -> int:
     return returncode
 
 
+def _run_smart_shell(code: str, command_name: str = None) -> tuple[str, int, bool]:
+    """Run code in a PTY environment, detecting ANSI sequences for TUI awareness.
+
+    Returns (output, returncode, is_tui)
+    """
+    master_fd, slave_fd = pty.openpty()
+    is_tui = False
+
+    # Set up environment for PTY
+    env = os.environ.copy()
+    env["TERM"] = env.get("TERM", "xterm-256color")
+
+    # Set terminal size to match parent terminal
+    try:
+        import fcntl
+        import termios
+
+        # Get current terminal size
+        parent_fd = sys.stdin.fileno()
+        current_size = fcntl.ioctl(parent_fd, termios.TIOCGWINSZ, b"\x00" * 8)
+        rows, cols, xpixel, ypixel = struct.unpack("HHHH", current_size)
+
+        # Set PTY slave to same size
+        slave_size = struct.pack("HHHH", rows, cols, xpixel, ypixel)
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, slave_size)
+    except (ImportError, OSError, AttributeError):
+        # If we can't set terminal size, continue anyway
+        pass
+
+    # Fork child process
+    pid = os.fork()
+    if pid == 0:  # Child
+        # Close master, set slave as controlling terminal
+        os.close(master_fd)
+        os.setsid()  # Create new session
+        try:
+            os.tcsetpgrp(slave_fd, os.getpid())  # Set as foreground process group
+        except OSError:
+            pass  # Ignore if not possible (e.g., in tests)
+
+        # Set slave as stdin/stdout/stderr
+        os.dup2(slave_fd, 0)
+        os.dup2(slave_fd, 1)
+        os.dup2(slave_fd, 2)
+
+        # Close extra slave fd
+        if slave_fd > 2:
+            os.close(slave_fd)
+
+        # Execute the command
+        os.execle("/bin/bash", "/bin/bash", "-c", code, env)
+        os._exit(1)  # Should not reach here
+
+    # Parent process
+    os.close(slave_fd)
+
+    # Make master non-blocking
+    fcntl.fcntl(
+        master_fd, fcntl.F_SETFL, fcntl.fcntl(master_fd, fcntl.F_GETFL) | os.O_NONBLOCK
+    )
+
+    # Read loop
+    buffer = b""
+    while True:
+        try:
+            ready, _, _ = select.select([master_fd], [], [], 0.1)
+            if ready:
+                data = os.read(master_fd, 1024)
+                if not data:
+                    break
+                buffer += data
+            else:
+                # Check if child is still alive
+                try:
+                    os.waitpid(pid, os.WNOHANG)
+                except OSError:
+                    break
+        except OSError:
+            break
+
+    # Wait for child to finish
+    _, status = os.waitpid(pid, 0)
+    returncode = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1
+
+    # Decode output
+    try:
+        decoded = buffer.decode("utf-8", errors="replace")
+    except UnicodeDecodeError:
+        decoded = buffer.decode("latin-1", errors="replace")
+
+    # Detect ANSI sequences for TUI
+    ansi_pattern = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+    cursor_pattern = re.compile(r"\x1b\[[0-9;]*[Hf]")
+    clear_pattern = re.compile(r"\x1b\[[02]J")
+
+    ansi_count = len(ansi_pattern.findall(decoded))
+    cursor_moves = len(cursor_pattern.findall(decoded))
+    clears = len(clear_pattern.findall(decoded))
+
+    # Known TUI commands that should always run interactively
+    known_tuis = {
+        "vim",
+        "nvim",
+        "vi",
+        "nano",
+        "emacs",
+        "htop",
+        "top",
+        "nvtop",
+        "less",
+        "more",
+        "man",
+        "info",
+        "screen",
+        "tmux",
+        "mutt",
+        "mail",
+        "bpytop",
+        "btop",
+        "iftop",
+        "nload",
+        "iotop",
+        "powertop",
+    }
+
+    # Check if command is a known TUI
+    if command_name:
+        cmd_base = command_name.split("/")[-1]  # Get basename
+        if cmd_base in known_tuis:
+            is_tui = True
+    else:
+        # Fallback to ANSI detection for unknown commands
+        # - Screen clears indicate full-screen apps
+        # - Many cursor movements suggest interactive positioning
+        # - Very high ANSI count with cursor moves suggests complex interface
+        is_tui = (
+            clears > 0 or cursor_moves > 10 or (ansi_count > 50 and cursor_moves > 5)
+        )
+
+    os.close(master_fd)
+    return decoded, returncode, is_tui
+
+
 def _execute_complex_bash(
     code: str,
     orig_term_attrs,
-    known_tuis: set,
     run_interactive_fn,
 ) -> dict:
     """Execute complex bash code that xonsh cannot parse (multi-line with if/fi, etc.).
@@ -819,134 +918,16 @@ def _execute_complex_bash(
     import termios as _termios
     import tempfile
 
-    # Check if any known TUI command is being EXECUTED (not just mentioned in a script)
-    # Only treat as TUI if it's the first command or a standalone command with proper delimiters
-    # This prevents false positives like "top -bn1" in a script being detected as TUI
-    import re
+    # Use PTY for complex bash
+    try:
+        # Extract command name for TUI detection
+        command_name = code.strip().split()[0] if code.strip() else ""
+        output, returncode, is_tui = _run_smart_shell(code, command_name)
 
-    code_lower = code.lower()
-    has_tui = False
-
-    # Get first non-empty, non-comment line
-    first_cmd = ""
-    for line in code.strip().split("\n"):
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            first_cmd = stripped.split(";")[0].split("&")[0].split("|")[0].strip()
-            break
-
-    if first_cmd:
-        for tui in known_tuis:
-            if first_cmd.startswith(tui + " ") or first_cmd == tui:
-                has_tui = True
-                break
-
-    if has_tui:
-        try:
-            rc = run_interactive_fn(code, reset=False)
-            prefix = "[interactive] " if _agent_execution_context else ""
-            return {
-                "content": f"{prefix}Command exited with code {rc}.",
-                "is_error": rc != 0,
-            }
-        except Exception as e:
-            return {"content": f"Interactive fallback failed: {e}", "is_error": True}
-
-    # Non-TUI complex bash - run with subprocess and capture output
-    with (
-        tempfile.TemporaryFile(mode="w+") as tmp_out,
-        tempfile.TemporaryFile(mode="w+") as tmp_err,
-    ):
-        from assistant.config import get_config
-
-        _cfg = get_config()
-        _timeout = _cfg.command_timeout
-        proc = None
-        timed_out = False
-        try:
-            # Run the bash code via subprocess, redirecting stdout/stderr to temp files
-            proc = subprocess.run(
-                code,
-                shell=True,
-                stdout=tmp_out,
-                stderr=tmp_err,
-                text=True,
-                timeout=_timeout,
-            )
-            returncode = proc.returncode
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            # Kill any remaining process
-            if proc:
-                proc.kill()
-        except Exception as e:
-            return {"content": f"Subprocess execution failed: {e}", "is_error": True}
-
-        if timed_out:
-            # Retry in interactive mode
+        if is_tui:
+            # Run interactively
             try:
-                rc = run_interactive_fn(code)
-                return {
-                    "content": f"[interactive] Command exited with code {rc}.",
-                    "is_error": rc != 0,
-                }
-            except Exception as e:
-                return {
-                    "content": f"Interactive fallback failed: {e}",
-                    "is_error": True,
-                }
-
-        tmp_out.seek(0)
-        tmp_err.seek(0)
-        out = tmp_out.read().strip()
-        err = tmp_err.read().strip()
-
-        # Check for TUI-related indicators in output (same logic as main execute_xonsh)
-        combined = out + "\n" + err
-        needs_interactive = False
-
-        # 1) SIGTTOU/SIGTTIN suspension
-        sigttou_match = _re.search(
-            r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", combined
-        )
-        if sigttou_match:
-            suspended_pid = int(sigttou_match.group(1))
-            try:
-                os.kill(suspended_pid, signal.SIGTERM)
-                time.sleep(0.02)
-                os.kill(suspended_pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-            needs_interactive = True
-
-        # 2) Terminal attributes changed
-        if not needs_interactive and orig_term_attrs is not None:
-            try:
-                new_attrs = _termios.tcgetattr(sys.stdin.fileno())
-                if new_attrs != orig_term_attrs:
-                    _termios.tcsetattr(
-                        sys.stdin.fileno(), _termios.TCSAFLUSH, orig_term_attrs
-                    )
-                    needs_interactive = True
-            except (_termios.error, OSError, ValueError):
-                pass
-
-        # 3) Output contains TTY warnings
-        if not needs_interactive:
-            t_lower = combined.lower()
-            if _re.search(
-                r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
-                t_lower,
-            ):
-                needs_interactive = True
-            elif (
-                t_lower.strip().startswith("vim") or t_lower.strip().startswith("nvim")
-            ) and "terminal" in t_lower:
-                needs_interactive = True
-
-        if needs_interactive:
-            try:
-                rc = run_interactive_fn(code)
+                rc = run_interactive_fn(code, reset=False)
                 prefix = "[interactive] " if _agent_execution_context else ""
                 return {
                     "content": f"{prefix}Command exited with code {rc}.",
@@ -958,21 +939,24 @@ def _execute_complex_bash(
                     "is_error": True,
                 }
 
-        res = out
-        if err:
-            res += f"\nError: {err}"
+        # Clean ANSI for output
+        out = _re.sub(r"\x1b\]0;[^\x07]*\x07", "", output)
+        out = _re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
+        out = out.strip()
 
         from assistant.config import get_config
 
         cfg = get_config()
         max_len = cfg.max_command_output_length
-        if len(res) > max_len:
-            res = (
-                res[:max_len]
+        if len(out) > max_len:
+            out = (
+                out[:max_len]
                 + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
             )
 
-        return {"content": res, "is_error": returncode != 0}
+        return {"content": out, "is_error": returncode != 0}
+    except Exception as e:
+        return {"content": f"PTY execution failed: {e}", "is_error": True}
 
 
 def _execute_python_code(code: str, ctx: dict) -> None:
@@ -1118,29 +1102,10 @@ def execute_xonsh(args: dict) -> dict:
             except (_termios.error, OSError, ValueError):
                 orig_term_attrs = None
 
-            # PRE-DETECTION 1: Check if it's a known TUI command (at start or after pipe/chain)
-            is_tui = _has_tui_command(code)
-
-            if is_tui:
-                try:
-                    rc = _run_interactive(code, reset=False)
-                    prefix = "[interactive] " if _agent_execution_context else ""
-                    return {
-                        "content": f"{prefix}Command exited with code {rc}.",
-                        "is_error": rc != 0,
-                    }
-                except Exception as e:
-                    return {
-                        "content": f"Interactive fallback failed: {e}",
-                        "is_error": True,
-                    }
-
             # PRE-DETECTION 2: If it's complex bash (multi-line with if/fi, for/done, etc.),
             # execute via subprocess instead of xonsh execer which cannot parse these structures
             if _is_complex_bash(code):
-                return _execute_complex_bash(
-                    code, orig_term_attrs, _get_known_tuis(), _run_interactive
-                )
+                return _execute_complex_bash(code, orig_term_attrs, _run_interactive)
 
             # Handle cd commands early - before checking if it's simple shell command
             # This ensures cd + multi-line commands work correctly
@@ -1156,7 +1121,7 @@ def execute_xonsh(args: dict) -> dict:
                 # to ensure output is captured (execer path doesn't capture subprocess output)
                 if "\n" in code:
                     return _execute_complex_bash(
-                        code, orig_term_attrs, _get_known_tuis(), _run_interactive
+                        code, orig_term_attrs, _run_interactive
                     )
 
             # Detect if this is a simple external shell command vs Python/xonsh code.
@@ -1164,6 +1129,22 @@ def execute_xonsh(args: dict) -> dict:
             # Xonsh's execer in uncaptured mode connects subprocesses to saved terminal fds,
             # which bypasses our dup2 redirect and leaks output to the terminal.
             _runner = _is_python_runner(code)
+
+            command_name = code.strip().split()[0] if code.strip() else ""
+            interactive_xonsh_builtins = {"xonfig"}
+            if _runner == "execer" and command_name in interactive_xonsh_builtins:
+                # Check if stdin is a TTY for interactive commands
+                if not os.isatty(sys.stdin.fileno()):
+                    return {
+                        "content": f"Command '{code}' requires an interactive terminal. Please run it directly in a terminal session.",
+                        "is_error": True,
+                    }
+                try:
+                    code_obj = builtins.__xonsh__.execer.compile(code)
+                    builtins.__xonsh__.execer.exec(code_obj, builtins.__xonsh__.ctx)
+                    return {"content": "", "is_error": False}
+                except Exception as e:
+                    return {"content": f"Error: {e}", "is_error": True}
 
             if _runner == "python" and not _is_complex_bash(code):
                 import subprocess as _sp
@@ -1203,66 +1184,35 @@ def execute_xonsh(args: dict) -> dict:
                     return {"content": f"Python execution error: {e}", "is_error": True}
 
             if _runner == "shell" and not _is_complex_bash(code):
-                import subprocess as _sp
-
-                from assistant.config import get_config
-
-                _cfg = get_config()
-                _timeout = _cfg.command_timeout
-
-                try:
-                    result = _sp.run(
-                        code,
-                        shell=True,
-                        capture_output=True,
-                        text=True,
-                        env=os.environ,
-                        timeout=_timeout,
-                    )
-                    out = result.stdout.strip()
-                    err = result.stderr.strip()
-
-                    # Clean up ANSI codes
-                    out = _re.sub(r"\x1b\]0;[^\x07]*\x07", "", out)
-                    out = _re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
-                    out = out.strip()
-
-                    res = out
-                    if err:
-                        res += f"\nError: {err}"
-
-                    from assistant.config import get_config
-
-                    cfg = get_config()
-                    max_len = cfg.max_command_output_length
-                    if len(res) > max_len:
-                        res = (
-                            res[:max_len]
-                            + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
-                        )
-
-                    # Check for "not a terminal" error - retry interactive
-                    if err and (
-                        "not a terminal" in err.lower()
-                        or "pas un terminal" in err.lower()
-                    ):
-                        try:
-                            rc = _run_interactive(code, reset=True)
-                            prefix = (
-                                "[interactive] " if _agent_execution_context else ""
-                            )
-                            return {
-                                "content": f"{prefix}Command exited with code {rc}.",
-                                "is_error": rc != 0,
-                            }
-                        except Exception:
-                            pass
-
-                    return {"content": res, "is_error": result.returncode != 0}
-                except _sp.TimeoutExpired:
-                    # Timeout means command is waiting for input (interactive) or hung.
-                    # Retry in interactive mode - this handles vim, htop, less, etc.
-                    # without needing them in the config list.
+                # Check if this is a known TUI command - if so, run interactively without PTY testing
+                command_name = code.strip().split()[0] if code.strip() else ""
+                known_tuis = {
+                    "vim",
+                    "nvim",
+                    "vi",
+                    "nano",
+                    "emacs",
+                    "htop",
+                    "top",
+                    "nvtop",
+                    "less",
+                    "more",
+                    "man",
+                    "info",
+                    "screen",
+                    "tmux",
+                    "mutt",
+                    "mail",
+                    "bpytop",
+                    "btop",
+                    "iftop",
+                    "nload",
+                    "iotop",
+                    "powertop",
+                    "xonfig",
+                }
+                if command_name in known_tuis:
+                    # Known TUI - run interactively directly
                     try:
                         rc = _run_interactive(code, reset=True)
                         prefix = "[interactive] " if _agent_execution_context else ""
@@ -1272,150 +1222,74 @@ def execute_xonsh(args: dict) -> dict:
                         }
                     except Exception as e:
                         return {
-                            "content": f"Interactive fallback after timeout failed: {e}",
+                            "content": f"Interactive execution failed: {e}",
                             "is_error": True,
                         }
+
+                # Not a known TUI - try PTY execution first
+                try:
+                    output, returncode, is_tui = _run_smart_shell(code, command_name)
+
+                    if is_tui:
+                        # Detected as TUI during PTY run - run interactively
+                        try:
+                            rc = _run_interactive(code, reset=True)
+                            prefix = (
+                                "[interactive] " if _agent_execution_context else ""
+                            )
+                            return {
+                                "content": f"{prefix}Command exited with code {rc}.",
+                                "is_error": rc != 0,
+                            }
+                        except Exception as e:
+                            return {
+                                "content": f"Interactive fallback failed: {e}",
+                                "is_error": True,
+                            }
+
+                    # Clean up ANSI codes for non-TUI output
+                    out = _re.sub(r"\x1b\]0;[^\x07]*\x07", "", output)
+                    out = _re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
+                    out = out.strip()
+
+                    from assistant.config import get_config
+
+                    cfg = get_config()
+                    max_len = cfg.max_command_output_length
+                    if len(out) > max_len:
+                        out = (
+                            out[:max_len]
+                            + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
+                        )
+
+                    return {"content": out, "is_error": returncode != 0}
+                except Exception as e:
+                    return {"content": f"PTY execution failed: {e}", "is_error": True}
+
+                    return {"content": out, "is_error": returncode != 0}
+                except Exception as e:
+                    return {"content": f"PTY execution failed: {e}", "is_error": True}
 
             # --- Python / xonsh-specific code path (execer) ---
-            out = ""
-            err = ""
+            from assistant.config import get_config
+
+            _cfg = get_config()
+            _timeout = _cfg.command_timeout
 
             try:
-                with (
-                    tempfile.TemporaryFile(mode="w+") as tmp_out,
-                    tempfile.TemporaryFile(mode="w+") as tmp_err,
-                ):
-                    saved_out_fd = os.dup(1)
-                    saved_err_fd = os.dup(2)
-                    saved_out = sys.stdout
-                    saved_err = sys.stderr
-
-                    try:
-                        os.dup2(tmp_out.fileno(), 1)
-                        os.dup2(tmp_err.fileno(), 2)
-                        sys.stdout = os.fdopen(os.dup(1), "w")
-                        sys.stderr = os.fdopen(os.dup(2), "w")
-
-                        # Isolate terminal: prevent xonsh from putting the process in the foreground
-                        # by masking os.tcsetpgrp. TUI commands are caught by pre-detection,
-                        # SIGTTIN (background process reading terminal), and post-exec attr checks.
-                        _orig_tcsetpgrp = os.tcsetpgrp
-
-                        def _mock_tcsetpgrp(fd, pgrp):
-                            pass
-
-                        os.tcsetpgrp = _mock_tcsetpgrp
-
-                        try:
-                            _execute_python_code(code, ctx)
-                        finally:
-                            os.tcsetpgrp = _orig_tcsetpgrp
-                            try:
-                                if orig_term_attrs is not None:
-                                    _termios.tcsetattr(
-                                        sys.stdin.fileno(),
-                                        _termios.TCSANOW,
-                                        orig_term_attrs,
-                                    )
-                            except Exception:
-                                pass
-
-                        sys.stdout.flush()
-                        sys.stderr.flush()
-                    finally:
-                        sys.stdout.close()
-                        sys.stderr.close()
-                        sys.stdout = saved_out
-                        sys.stderr = saved_err
-                        os.dup2(saved_out_fd, 1)
-                        os.dup2(saved_err_fd, 2)
-                        os.close(saved_out_fd)
-                        os.close(saved_err_fd)
-
-                    tmp_out.seek(0)
-                    tmp_err.seek(0)
-                    out = tmp_out.read().strip()
-                    err = tmp_err.read().strip()
-
-                # Post-execution analysis
-                combined = out + "\n" + err
-                needs_interactive = False
-
-                # 1) SIGTTOU/SIGTTIN suspension (gping, htop)
-                sigttou_match = _re.search(
-                    r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", combined
+                # Execute the code using an external xonsh interpreter
+                shell_result = subprocess.run(
+                    ["xonsh", "-c", code],
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
                 )
-                if sigttou_match:
-                    suspended_pid = int(sigttou_match.group(1))
-                    try:
-                        os.kill(suspended_pid, signal.SIGTERM)
-                        import time as _time
-
-                        _time.sleep(0.02)
-                        os.kill(suspended_pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
-                    needs_interactive = True
-
-                # 2) Terminal attributes changed (nvim, vi)
-                if not needs_interactive and orig_term_attrs is not None:
-                    try:
-                        new_attrs = _termios.tcgetattr(sys.stdin.fileno())
-                        if new_attrs != orig_term_attrs:
-                            _termios.tcsetattr(
-                                sys.stdin.fileno(), _termios.TCSAFLUSH, orig_term_attrs
-                            )
-                            needs_interactive = True
-                    except (_termios.error, OSError, ValueError):
-                        pass
-
-                # 3) Output contains TTY warnings (vim, less, nvim)
-                if not needs_interactive:
-                    t_lower = combined.lower()
-                    if _re.search(
-                        r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
-                        t_lower,
-                    ):
-                        needs_interactive = True
-                    elif (
-                        t_lower.strip().startswith("vim")
-                        or t_lower.strip().startswith("nvim")
-                    ) and "terminal" in t_lower:
-                        needs_interactive = True
-
-                # 4) Command is waiting for interactive input (stdin) - help(), python interactive, etc.
-                if not needs_interactive and combined:
-                    if _re.search(
-                        r"(^|\n)help>\s*$|^Enter the name\b|prompt:\s*$|^\S+>\s*$",
-                        combined,
-                        _re.MULTILINE,
-                    ):
-                        needs_interactive = True
-
-                if needs_interactive:
-                    try:
-                        rc = _run_interactive(code)
-                        prefix = "[interactive] " if _agent_execution_context else ""
-                        return {
-                            "content": f"{prefix}Command exited with code {rc}.",
-                            "is_error": rc != 0,
-                        }
-                    except Exception as e:
-                        return {
-                            "content": f"Interactive fallback failed: {e}",
-                            "is_error": True,
-                        }
+                out = shell_result.stdout.strip()
+                err = shell_result.stderr.strip()
 
                 res = out
                 if err:
                     res += f"\nError: {err}"
-
-                # Clean up xonsh terminal title sequences and other ANSI codes
-                import re as _re2
-
-                res = _re2.sub(r"\x1b\]0;[^\x07]*\x07", "", res)
-                res = _re2.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", res)
-                res = res.strip()
 
                 from assistant.config import get_config
 
@@ -1427,16 +1301,11 @@ def execute_xonsh(args: dict) -> dict:
                         + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
                     )
 
-                return {"content": res, "is_error": False}
-
+                return {"content": res, "is_error": shell_result.returncode != 0}
+            except subprocess.TimeoutExpired:
+                return {"content": "Xonsh command timed out", "is_error": True}
             except Exception as e:
-                err_msg = str(e)
-                if "git" in code.lower() and "commit" in code.lower():
-                    return {
-                        "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
-                        "is_error": True,
-                    }
-                return {"content": f"Execution error: {err_msg}", "is_error": True}
+                return {"content": f"Xonsh execution error: {e}", "is_error": True}
 
         finally:
             # Restore pager environment variables
@@ -1465,6 +1334,31 @@ def execute_xonsh(args: dict) -> dict:
 
     except Exception as e:
         return {"content": f"Execution error: {e}", "is_error": True}
+
+    finally:
+        # Restore pager environment variables
+        for _k, _orig in _pager_env_backup.items():
+            if _orig is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _orig
+        # Restore xonsh env
+        try:
+            if (
+                _xonsh_env_backup
+                and hasattr(builtins, "__xonsh__")
+                and hasattr(builtins.__xonsh__, "env")
+            ):
+                _xenv = builtins.__xonsh__.env
+                for _k, _orig in _xonsh_env_backup.items():
+                    if _orig is None:
+                        _xenv.pop(_k, None)
+                    else:
+                        _xenv[_k] = _orig
+        except Exception:
+            pass
+
+        _agent_execution_context = False
 
 
 def execute_memory_search(args: dict) -> dict:

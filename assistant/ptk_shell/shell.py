@@ -31,6 +31,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.shortcuts import clear
+
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.keys import Keys
 
@@ -47,6 +48,7 @@ from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
 from assistant.ptk_shell.completer import AssistantCompleter
+
 # from assistant.ptk_shell.bindings import load_assistant_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
@@ -61,12 +63,514 @@ from assistant.builtin_cmds import BUILTIN_COMMANDS
 from assistant.tools import _run_interactive
 
 
-def _get_known_tuis() -> set:
-    """Get the set of known TUI commands from config."""
-    from assistant.config import get_config
+def _is_natural_language(text: str) -> bool:
+    """Detect if input is natural language rather than shell commands.
 
-    cfg = get_config()
-    return set(cfg.tuis)
+    Uses multiple heuristics to distinguish conversational input from shell commands.
+    """
+    if not text or not text.strip():
+        return False
+
+    text_lower = text.lower().strip()
+    words = text_lower.split()
+    if not words:
+        return False
+
+    first_word = words[0]
+
+    # Define all sets at the beginning of the function
+    common_shell_commands = {
+        "ls",
+        "grep",
+        "python",
+        "make",
+        "cmake",
+        "gcc",
+        "g++",
+        "git",
+        "cd",
+        "sudo",
+        "pip",
+        "ssh",
+        "find",
+        "echo",
+        "which",
+        "pwd",
+        "export",
+        "alias",
+        "unalias",
+        "cat",
+        "less",
+        "more",
+        "head",
+        "tail",
+        "cp",
+        "mv",
+        "rm",
+        "mkdir",
+        "rmdir",
+        "touch",
+        "chmod",
+        "chown",
+        "ps",
+        "kill",
+        "top",
+        "df",
+        "du",
+        "man",
+        "help",
+        "source",
+        "tar",
+        "unzip",
+        "zip",
+        "apt",
+        "yum",
+        "dnf",
+        "pacman",
+        "brew",
+        "nala",
+        "nala-upgrade",
+        "nala-install",
+        "apt-get",
+        "apt-cache",
+        "npm",
+        "yarn",
+        "docker",
+        "docker-compose",
+        "kubectl",
+        "helm",
+        "terraform",
+        "ansible",
+        "go",
+        "rustc",
+        "gcc",
+        "g++",
+        "java",
+        "javac",
+        "node",
+        "php",
+        "ruby",
+        "perl",
+        "awk",
+        "sed",
+        "xargs",
+        "env",
+        "history",
+        "clear",
+        "exit",
+        "xonsh",
+        "assistant",
+        "test",
+        "if",
+        "for",
+        "while",
+        "function",
+        "def",
+        "class",
+        "return",
+        "import",
+        "from",
+        "with",
+        "as",
+        "try",
+        "except",
+        "finally",
+        "raise",
+        "break",
+        "continue",
+        "pass",
+        "elif",
+        "else",
+        "in",
+        "is",
+        "not",
+        "and",
+        "or",
+        "del",
+        "global",
+        "nonlocal",
+        "lambda",
+        "yield",
+        "assert",
+        "async",
+        "await",
+        "print",
+        "set",
+        "get",
+        "add",
+        "remove",
+        "update",
+        "create",
+        "delete",
+        "start",
+        "stop",
+        "restart",
+        "status",
+        "version",
+        "config",
+        "install",
+        "uninstall",
+        "enable",
+        "disable",
+        "login",
+        "logout",
+        "push",
+        "pull",
+        "clone",
+        "commit",
+        "branch",
+        "merge",
+        "checkout",
+        "reset",
+        "revert",
+        "diff",
+        "log",
+        "remote",
+        "fetch",
+        "rebase",
+        "stash",
+        "submodule",
+        "init",
+        "config",
+        "add",
+        "mv",
+        "rm",
+        "status",
+        "diff",
+        "log",
+        "tag",
+        "gc",
+        "fsck",
+        "daemon",
+        "upload-pack",
+        "receive-pack",
+        "archive",
+        "blame",
+        "bisect",
+        "bundle",
+        "citool",
+        "clean",
+        "describe",
+        "format-patch",
+        "fsck",
+        "gc",
+        "instaweb",
+        "mergetool",
+        "notes",
+        "prune",
+        "reflog",
+        "relink",
+        "request-pull",
+        "rev-parse",
+        "shortlog",
+        "show-branch",
+        "verify-commit",
+        "web--browse",
+        "worktree",
+        "send-email",
+        "svn",
+        "p4",
+        "cvs",
+        "hg",
+        "bzr",
+    }
+    shell_operators = {"|", ">", "<", ">>", "2>", "&", "&&", "||", ";", "`", "$(", "${"}
+    flags_regex = r"^-{1,2}[a-zA-Z0-9_\-]+"  # Matches -f, --flag, -flag, etc.
+
+    question_starters = {
+        "comment",
+        "pourquoi",
+        "quand",
+        "où",
+        "qui",
+        "que",
+        "quel",
+        "quelle",
+        "quels",
+        "quelles",
+        "what",
+        "how",
+        "why",
+        "when",
+        "where",
+        "which",
+        "who",
+        "whose",
+        "how",
+        "can",
+        "could",
+        "would",
+        "should",
+        "do",
+        "does",
+        "did",
+        "est-ce",
+        "y-a-t-il",
+        "peux-tu",
+        "pourrais-tu",
+        "sais-tu",
+    }
+
+    imperative_verbs = {
+        "donne",
+        "donnes",
+        "donnez",
+        "montre",
+        "montres",
+        "montrez",
+        "explique",
+        "expliques",
+        "expliquez",
+        "aide",
+        "aides",
+        "aidez",
+        "crée",
+        "crées",
+        "créez",
+        "fais",
+        "faites",
+        "lis",
+        "lisez",
+        "écris",
+        "écrivez",
+        "cherche",
+        "cherches",
+        "cherchez",
+        "observe",
+        "observes",
+        "observez",
+        "regarde",
+        "regardes",
+        "regardez",
+        "dis",
+        "dites",
+        "parle",
+        "parles",
+        "parlez",
+        "écoute",
+        "écoutes",
+        "écoutez",
+        "montre-moi",
+        "explique-moi",
+        "aide-moi",
+        "dis-moi",
+        "cherche-moi",
+        "show",
+        "tell",
+        "explain",
+        "help",
+        "create",
+        "make",
+        "find",
+        "search",
+        "look",
+        "see",
+        "check",
+        "get",
+        "give",
+        "list",
+        "display",
+        "print",
+        "give",
+        "do",
+        "run",
+        "execute",
+        "please",
+        "can",
+        "could",
+        "would",
+    }
+
+    conversational_indicators = {
+        "tu",
+        "je",
+        "nous",
+        "vous",
+        "il",
+        "elle",
+        "ils",
+        "elles",
+        "me",
+        "te",
+        "lui",
+        "leur",
+        "nous",
+        "vous",
+        "leur",
+        "mon",
+        "ton",
+        "son",
+        "notre",
+        "votre",
+        "leur",
+        "s'il",
+        "si",
+        "mais",
+        "ou",
+        "et",
+        "donc",
+        "alors",
+        "parce",
+        "i",
+        "you",
+        "we",
+        "they",
+        "he",
+        "she",
+        "it",
+        "my",
+        "your",
+        "our",
+        "their",
+        "the",
+        "a",
+        "an",
+        "this",
+        "that",
+        "these",
+        "those",
+        "s'il te plaît",
+        "please",
+        "merci",
+        "thanks",
+        "thank",
+        "des",
+        "du",
+        "de",
+        "la",
+        "le",
+        "les",
+        "un",
+        "une",
+        "deux",
+        "some",
+        "any",
+        "many",
+        "few",
+        "all",
+        "every",
+        "each",
+    }
+
+    tech_terms = {
+        "git",
+        "branch",
+        "commit",
+        "push",
+        "pull",
+        "merge",
+        "clone",
+        "python",
+        "linux",
+        "bash",
+        "shell",
+        "command",
+        "script",
+        "file",
+        "directory",
+        "process",
+        "memory",
+        "cpu",
+        "disk",
+    }
+
+    # Debug print - always enabled for now
+    # print(f"DEBUG NL: text='{text}', first_word='{repr(first_word)}', in imperative_verbs={first_word in imperative_verbs}", file=sys.stderr)
+
+    # --- NEW: Prioritize Shell Command Detection ---
+    is_command_like = False
+
+    # If the first word is a common shell command
+    if first_word in common_shell_commands:
+        is_command_like = True
+        # print(f"DEBUG NL: Condition 'first_word in common_shell_commands' is True for '{text}'", file=sys.stderr)
+    # If any word looks like a flag
+    elif any(re.fullmatch(flags_regex, word) for word in words[1:]):
+        is_command_like = True
+        # print(f"DEBUG NL: Condition 'any(flags_regex)' is True for '{text}'", file=sys.stderr)
+    # If it contains common shell operators
+    elif any(op in text for op in shell_operators):
+        is_command_like = True
+        # print(f"DEBUG NL: Condition 'any(shell_operators)' is True for '{text}'", file=sys.stderr)
+    # If it starts with an explicit path
+    elif first_word.startswith("./") or first_word.startswith("/"):
+        is_command_like = True
+        # print(f"DEBUG NL: Condition 'first_word.startswith(./ or /)' is True for '{text}'", file=sys.stderr)
+
+    # print(f"DEBUG NL: Final is_command_like={is_command_like} for '{text}'", file=sys.stderr)
+    if is_command_like:
+        # print(f"DEBUG NL: Returning False (is_command_like=True) for '{text}'", file=sys.stderr)
+        return False
+    # --- END NEW ---
+
+    # 1. Check for question words (very strong indicator)
+    if first_word in question_starters or any(q in text_lower for q in ["? ", " ?"]):
+        # print(f"DEBUG NL: Returning True (question_starters) for '{text}'", file=sys.stderr)
+        return True
+
+    # 2. Check for imperative verbs (French/English)
+    if first_word in imperative_verbs:
+        # print(f"DEBUG NL: Returning True (imperative_verbs) for '{text}'", file=sys.stderr)
+        return True
+
+    # 3. Check for conversational patterns
+    if first_word in conversational_indicators:
+        # print(f"DEBUG NL: Returning True (conversational_indicators) for '{text}'", file=sys.stderr)
+        return True
+
+    # 4. Check for polite forms and requests
+    if any(
+        phrase in text_lower
+        for phrase in [
+            "peux-tu",
+            "pourrais-tu",
+            "sais-tu",
+            "dis-moi",
+            "montre-moi",
+            "explique-moi",
+            "aide-moi",
+            "cherche-moi",
+            "donne-moi",
+            "can you",
+            "could you",
+            "would you",
+            "please",
+            "help me",
+            "show me",
+            "tell me",
+            "give me",
+            "find me",
+        ]
+    ):
+        # print(f"DEBUG NL: Returning True (polite forms) for '{text}'", file=sys.stderr)
+        return True
+
+    # 5. Check for sentence-like structure (contains multiple words, punctuation)
+    if len(words) > 1 and any(char in text for char in [".", "!", "?", ",", ";"]):
+        # print(f"DEBUG NL: Returning True (sentence structure) for '{text}'", file=sys.stderr)
+        return True
+
+    # 6. Check for development context with multiple tech terms
+    tech_word_count = len(set(words).intersection(tech_terms))
+    if tech_word_count >= 2 and len(words) > 3:
+        # print(f"DEBUG NL: Returning True (tech terms) for '{text}'", file=sys.stderr)
+        return True
+
+    # 7. Length and structure check - long inputs with varied words are likely natural language
+    if len(words) >= 4 and len(set(words)) >= 3:
+        # print(f"DEBUG NL: Returning True (length/structure) for '{text}'", file=sys.stderr)
+        return True
+
+    # 8. Check for mixed case or special characters (less likely in simple commands)
+    if (
+        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"])
+        and len(words) > 1
+    ):
+        # print(f"DEBUG NL: Returning True (mixed case/special chars) for '{text}'", file=sys.stderr)
+        return True
+
+    # print(f"DEBUG NL: Returning False (default) for '{text}'", file=sys.stderr)
+    return False
 
 
 class AssistantShell(PromptToolkitShell):
@@ -171,331 +675,32 @@ class AssistantShell(PromptToolkitShell):
             self._route_to_nlp(line, None)
             return
 
-        events.on_precommand.fire(cmd=src)
-
-        env = XSH.env
-        hist = XSH.history  # pylint: disable=no-member
-        ts1 = None
-        enc = env.get("XONSH_ENCODING")
-        err = env.get("XONSH_ENCODING_ERRORS")
-        # tee = Tee(encoding=enc, errors=err)  # Tee removed
-        ts0 = time.time()
-        # Initialize variables that may be skipped by pre-detection
-        exc_info = (None, None, None)
-        tee_out = ""
-        is_pre_detected = False
-        try:
-            # OS-level fd capture to grab subprocess output
-            import tempfile, termios
-
-            # Save terminal state BEFORE execution — TUI programs (nvim, vi)
-            # modify terminal attributes (raw mode etc.). We compare after.
-            try:
-                orig_term_attrs = termios.tcgetattr(sys.stdin.fileno())
-            except (termios.error, OSError, ValueError):
-                orig_term_attrs = None
-
-            needs_interactive = False
-            is_pre_detected = False
-            # PRE-DETECTION: If it's a well-known TUI, skip the capture phase entirely
-            cmd_base = raw_line.strip().split()[0].lower() if raw_line.strip() else ""
-            if cmd_base in _get_known_tuis():
-                needs_interactive = True
-                is_pre_detected = True
-
-            # PRE-DETECTION: If it's xonsh-specific syntax (not a simple shell command),
-            # skip capture phase to avoid xonsh execer issues with output redirection
-            xonsh_syntax_detected = False
-            if not needs_interactive:
-                from assistant.tools import _is_simple_shell_command
-
-                if not _is_simple_shell_command(raw_line.strip()):
-                    needs_interactive = True
-                    xonsh_syntax_detected = True
-                    # Don't set is_pre_detected here - we'll run via xonsh execer, not terminal
-
-            if not needs_interactive:
-                with (
-                    tempfile.TemporaryFile(mode="w+") as tmp_out,
-                    tempfile.TemporaryFile(mode="w+") as tmp_err,
-                ):
-                    # Save original fds
-                    saved_stdout_fd = os.dup(1)
-                    saved_stderr_fd = os.dup(2)
-                    saved_stdout = sys.stdout
-                    saved_stderr = sys.stderr
-
-                    try:
-                        # Redirect OS-level fds
-                        os.dup2(tmp_out.fileno(), 1)
-                        os.dup2(tmp_err.fileno(), 2)
-
-                        # Also redirect Python-level sys.stdout/stderr
-                        sys.stdout = os.fdopen(os.dup(1), "w")
-                        sys.stderr = os.fdopen(os.dup(2), "w")
-
-                        # Isolate terminal: prevent xonsh from putting the process in the foreground
-                        # by masking os.tcsetpgrp, and ensure writes to /dev/tty trigger SIGTTOU (TOSTOP).
-                        _orig_tcsetpgrp = os.tcsetpgrp
-
-                        def _mock_tcsetpgrp(fd, pgrp):
-                            pass
-
-                        os.tcsetpgrp = _mock_tcsetpgrp
-
-                        try:
-                            orig_lflag = orig_term_attrs[3] if orig_term_attrs else 0
-                            if orig_term_attrs:
-                                attrs = termios.tcgetattr(sys.stdin.fileno())
-                                attrs[3] = attrs[3] | termios.TOSTOP
-                                termios.tcsetattr(
-                                    sys.stdin.fileno(), termios.TCSANOW, attrs
-                                )
-                        except Exception:
-                            pass
-
-                        try:
-                            exc_info = codecache.run_compiled_code(
-                                code, self.ctx, None, "single"
-                            )
-                        except NameError as e:
-                            # TODO : fix e
-                            raise e
-                        finally:
-                            os.tcsetpgrp = _orig_tcsetpgrp
-                            try:
-                                if orig_term_attrs:
-                                    attrs = termios.tcgetattr(sys.stdin.fileno())
-                                    attrs[3] = orig_lflag
-                                    termios.tcsetattr(
-                                        sys.stdin.fileno(), termios.TCSANOW, attrs
-                                    )
-                            except Exception:
-                                pass
-
-                        sys.stdout.flush()
-                        sys.stderr.flush()
-                    finally:
-                        # Restore Python-level tracking first
-                        sys.stdout.close()
-                        sys.stderr.close()
-                        sys.stdout = saved_stdout
-                        sys.stderr = saved_stderr
-
-                        # Restore OS-level fds
-                        os.dup2(saved_stdout_fd, 1)
-                        os.dup2(saved_stderr_fd, 2)
-                        os.close(saved_stdout_fd)
-                        os.close(saved_stderr_fd)
-
-                    # Read captured output
-                    tmp_out.seek(0)
-                    tmp_err.seek(0)
-                    _out = tmp_out.read()
-                    _err = tmp_err.read()
-                    tee_out = _out + _err
-                    if self.is_debug:
-                        print(
-                            f"[DEBUG default] Captured output: {repr(tee_out)[:100]}",
-                            file=sys.stderr,
-                        )
-
-            # DEBUG: Print whether we're taking the non-interactive path
+        # Check if this looks like natural language before attempting shell execution
+        if _is_natural_language(raw_line):
             if self.is_debug:
                 print(
-                    f"[DEBUG] tee_out initial: {repr(tee_out[:80])}",
+                    f"[DEBUG] Detected natural language, routing '{raw_line}' to NLP",
                     file=sys.stderr,
                 )
+            self._route_to_nlp(raw_line, None)
+            return
 
-            # --- Interactive command detection (3 checks) ---
-            if not needs_interactive:
-                # 1) Xonsh suspended a child with SIGTTOU/SIGTTIN (e.g. gping, htop)
-                _sigttou_m = re.search(
-                    r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", tee_out
-                )
-                if _sigttou_m:
-                    _suspended_pid = int(_sigttou_m.group(1))
-                    import signal as _sig
+        # Intercept all commands and route through our execute_xonsh function
+        # which handles PTY execution and automatic TUI detection
+        from assistant.tools import execute_xonsh
 
-                    try:
-                        os.kill(_suspended_pid, _sig.SIGTERM)
-                        time.sleep(0.02)
-                        os.kill(_suspended_pid, _sig.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
-                    needs_interactive = True
-
-                # 2) Terminal attributes changed (e.g. nvim/vi set raw mode)
-                if not needs_interactive and orig_term_attrs is not None:
-                    try:
-                        new_term_attrs = termios.tcgetattr(sys.stdin.fileno())
-                        if new_term_attrs != orig_term_attrs:
-                            # Restore terminal to its original state
-                            termios.tcsetattr(
-                                sys.stdin.fileno(), termios.TCSAFLUSH, orig_term_attrs
-                            )
-                            needs_interactive = True
-                    except (termios.error, OSError, ValueError):
-                        pass
-
-                # 3) Output contains TTY warnings (vim/nvim/less)
-                if not needs_interactive:
-                    t_lower = tee_out.lower()
-                    # Catch English/French "not a terminal" variants
-                    if re.search(
-                        r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
-                        t_lower,
-                    ):
-                        needs_interactive = True
-                    # Catch cases where nvim/vim just mentions terminal in an error context
-                    elif (
-                        t_lower.strip().startswith("vim")
-                        or t_lower.strip().startswith("nvim")
-                    ) and "terminal" in t_lower:
-                        needs_interactive = True
-                    # BELT AND SUSPENDERS: If it's a known TUI and it exited suspiciously fast/cleanly, trigger it anyway.
-                    else:
-                        cmd_base = raw_line.strip().split()[0].lower()
-                        if cmd_base in ("vi", "vim", "nvim", "htop", "gping"):
-                            needs_interactive = True
-
-            if needs_interactive:
-                if self.is_debug:
-                    print(
-                        f"[DEBUG] needs_interactive={needs_interactive}, xonsh_syntax_detected={xonsh_syntax_detected}",
-                        file=sys.stderr,
-                    )
-                # If xonsh-specific syntax detected, run via xonsh execer (not terminal)
-                if xonsh_syntax_detected:
-                    # Run through xonsh's execer for proper xonsh syntax handling
-                    execer = XSH.shell.execer
-                    # Ignore SIGTTOU to prevent xonsh subprocess from suspending
-                    old_sigttou = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-                    old_sigttin = signal.signal(signal.SIGTTIN, signal.SIG_IGN)
-                    # Capture at BOTH Python level AND OS level to catch all output
-                    # (xonsh may write to sys.stderr OR directly to fd 2)
-                    import io
-
-                    old_stdout = sys.stdout
-                    old_stderr = sys.stderr
-                    captured_out = io.StringIO()
-                    captured_err = io.StringIO()
-
-                    # Also save and redirect OS-level file descriptors
-                    saved_stderr_fd = os.dup(2)
-                    devnull = os.open(os.devnull, os.O_WRONLY)
-                    xonsh_exec_success = True
-
-                    try:
-                        # Redirect both Python-level and OS-level stderr
-                        sys.stdout = captured_out
-                        sys.stderr = captured_err
-                        os.dup2(devnull, 2)  # Redirect fd 2 to /dev/null
-
-                        execer.exec(
-                            raw_line.strip(), glbs=self.ctx, locs=None, mode="single"
-                        )
-                    except BaseException:
-                        xonsh_exec_success = False  # Execution failed
-                    finally:
-                        # Restore everything
-                        sys.stdout = old_stdout
-                        sys.stderr = old_stderr
-                        os.dup2(saved_stderr_fd, 2)  # Restore real stderr
-                        os.close(saved_stderr_fd)
-                        os.close(devnull)
-
-                        # Get captured output
-                        out_val = captured_out.getvalue()
-                        err_val = captured_err.getvalue()
-                        # Only mark as failure if execution actually failed
-                        if not xonsh_exec_success:
-                            hist.last_cmd_rtn = 1  # Mark as failure so we route to NLP
-
-                    # Restore signal handlers
-                    signal.signal(signal.SIGTTOU, old_sigttou)
-                    signal.signal(signal.SIGTTIN, old_sigttin)
-                    tee_out = ""
-                else:
-                    # TUI command - run via terminal
-
-                    # If pre-detected, skip aggressive terminal reset (prevent screen clearing)
-                    hist.last_cmd_rtn = _run_interactive(
-                        raw_line.strip(), reset=(not is_pre_detected)
-                    )
-                    # Ensure we don't route to NLP if it was 0, but provide dummy output for history
-                    # Don't show "[interactive]" for non-TUI commands
-                    if is_pre_detected:
-                        tee_out = "[interactive]"
-                    else:
-                        tee_out = ""
-            ts1 = time.time()
-            if exc_info != (None, None, None):
-                self.kernel_interface.spinner.stop()
-                raise exc_info[1]
-            if hist is not None and hist.last_cmd_rtn is None:
-                hist.last_cmd_rtn = 0  # returncode for success
-        except xt.XonshError as e:
-            if str(e.args[0]).strip() != "":
-                self.kernel_interface.spinner.stop()
-                self.log_error(str(e.args[0]).strip())
-            if hist is not None and hist.last_cmd_rtn is None:
-                hist.last_cmd_rtn = 1  # return code for failure
-        except NameError as e:
-            self.kernel_interface.spinner.stop()
-            raise e
-        except (SystemExit, KeyboardInterrupt) as err:
-            self.kernel_interface.spinner.stop()
-            interrupted = True
-            raise err
-        except BaseException:
-            self.kernel_interface.spinner.stop()
-            traceback.print_exc()
-            if hist is not None and hist.last_cmd_rtn is None:
-                hist.last_cmd_rtn = 1  # return code for failure
-        finally:
-            save_to_history = True
-
-            if hist.last_cmd_rtn == 0:
-                # Success - print output but DON'T route to NLP
-                if tee_out.strip() != "" and not is_pre_detected:
-                    # Filter out terminal noise before printing
-                    if not self._is_terminal_noise(tee_out):
-                        # Print to stdout (not captured)
-                        print(tee_out.strip())
-                        sys.stdout.flush()
-            else:
-                # Don't route to NLP for pre-detected commands (TUI or xonsh-specific).
-                # These ran via terminal and the user already saw the output/error.
-                if is_pre_detected or interrupted:
-                    pass  # User saw error on terminal OR interrupted, no need to re-process
-                else:
-                    self._route_to_nlp(raw_line, hist)
-            # NEW: Clear tee_out after processing to prevent any accidental printing
-            tee_out = ""
-            if save_to_history:
-                self._append_history(
-                    inp=src,
-                    ts=[ts0, ts1],
-                    spc=self.src_starts_with_space,
-                    tee_out=tee_out,
-                    cwd=self.precwd,
-                )
-            # self.accumulated_inputs += src
-            if (
-                tee_out
-                and env.get("XONSH_APPEND_NEWLINE")
-                and not tee_out.endswith(os.linesep)
-            ):
-                print(os.linesep, end="")
-            # tee.close()  # tee removed
-            self._fix_cwd()
-
-        if XSH.exit:  # pylint: disable=no-member
-            self.set_last_seen()
-            if self.kernel_interface.is_asr and self.is_listening:
-                self.stop_listening()
-            return True
+        result = execute_xonsh({"code": src})
+        # If command not found, route to NLP agent instead of showing error
+        if result["is_error"] and "command not found" in result["content"].lower():
+            self._route_to_nlp(line, None)
+            return
+        # self.log_response(result["content"])
+        print(result["content"])
+        if result["is_error"]:
+            self._last_return_code = 1
+        else:
+            self._last_return_code = 0
+        return
 
     def is_line_which_builtin(self, line) -> bool:
         llss = line.lower().strip().split()
@@ -752,7 +957,11 @@ class AssistantShell(PromptToolkitShell):
         return False
 
     def singleline(
-        self, auto_suggest=None, enable_history_search=True, multiline=False, **kwargs
+        self,
+        auto_suggest=None,
+        enable_history_search=True,
+        multiline=False,
+        **kwargs,
     ):
         """Reads a single line of input from the shell. The store_in_history
         kwarg flags whether the input should be stored in PTK's in-memory
@@ -919,7 +1128,7 @@ class AssistantShell(PromptToolkitShell):
 
             if any(
                 [
-                    line.strip().endswith("\\"),
+                    line.strip().endswith("\\\\"),
                     line.strip().endswith("\\n"),
                 ]
             ):
@@ -1018,7 +1227,7 @@ class AssistantShell(PromptToolkitShell):
                 ):
                     raise e
                 else:
-                    _e = f"""{type(e).__name__}: {str(e)}"""
+                    _e = f"{type(e).__name__}: {str(e)}"
                     self.handle_other_exceptions(_e, raw_line)
 
     def set_last_seen(self):
@@ -1254,7 +1463,7 @@ class AssistantShell(PromptToolkitShell):
     def handle_other_exceptions(self, error, raw_line):
         self.kernel_interface.spinner.stop()
         self.log_error(
-            f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{error}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
+            f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{{error}}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
         )
 
     def listen(self, stop_event):
