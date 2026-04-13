@@ -563,12 +563,12 @@ def _is_natural_language(text: str) -> bool:
 
     # 8. Check for mixed case or special characters (less likely in simple commands)
     if (
-        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"]) 
+        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"])
         and len(words) > 1
     ):
         # print(f"DEBUG NL: Returning True (mixed case/special chars) for '{text}'", file=sys.stderr)
         return True
-    
+
     # print(f"DEBUG NL: Returning False (default) for '{text}'", file=sys.stderr)
     return False
 
@@ -690,6 +690,10 @@ class AssistantShell(PromptToolkitShell):
         from assistant.tools import execute_xonsh
 
         result = execute_xonsh({"code": src})
+        # If command not found, route to NLP agent instead of showing error
+        if result["is_error"] and "command not found" in result["content"].lower():
+            self._route_to_nlp(line, None)
+            return
         # self.log_response(result["content"])
         print(result["content"])
         if result["is_error"]:
@@ -967,7 +971,7 @@ class AssistantShell(PromptToolkitShell):
         env = XSH.env
 
         if env.get(
-            "XONSH_PROMPT_NEXT_CMD", "" 
+            "XONSH_PROMPT_NEXT_CMD", ""
         ):  # using if instead of walrus for compatibility
             next_command = env.get("XONSH_PROMPT_NEXT_CMD")
             env["XONSH_PROMPT_NEXT_CMD"] = ""
@@ -1267,7 +1271,7 @@ class AssistantShell(PromptToolkitShell):
         if len(label) > max_label:
             label = label[: max_label - 1] + "…"
         rule_len = max(width - len(label) - 2, 4)
-        line = f"{label} {"─" * rule_len}"
+        line = f"{label} {'─' * rule_len}"
         from rich.text import Text
 
         self.console.print(Text(line, style=f"bold {color}"))

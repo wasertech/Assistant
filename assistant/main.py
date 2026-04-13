@@ -634,8 +634,21 @@ def main_assistant(args):
 
             result = execute_xonsh({"code": user_input})
             if result["is_error"]:
-                print(result["content"], file=sys.stderr)
-                exit_code = 1
+                error_msg = result["content"]
+                # Check if it's a "command not found" error - if so, pass to agent
+                if "command not found" in error_msg.lower():
+                    answer = shell.shell.kernel_interface.assistant(
+                        user_input.strip()
+                    ).strip()
+                    if answer:
+                        shell.shell.log_response(Markdown(answer.strip()))
+                        exit_code = 0
+                    else:
+                        print(error_msg, file=sys.stderr)
+                        exit_code = 1
+                else:
+                    print(error_msg, file=sys.stderr)
+                    exit_code = 1
             else:
                 if result["content"]:
                     print(result["content"])

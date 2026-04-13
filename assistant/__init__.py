@@ -70,10 +70,6 @@ DEFAULT_CONFIG = {
             "tools": [
                 "xonsh",
                 "web_search",
-                "read_webpage",
-                "read_file",
-                "write_file",
-                "edit_file",
                 "memory_search",
                 "memory_add",
             ],
@@ -84,7 +80,7 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
-            "tools": ["xonsh", "read_file", "write_file", "edit_file"],
+            "tools": ["xonsh"],
             "handoffs": [],
         },
         "web": {
@@ -92,7 +88,7 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "Web research agent. Use for complex web searches requiring synthesis and analysis from multiple sources. Produces comprehensive reports with citations.",
             "instructions": "You are a web research agent. Your role is to:\n1. Formulate effective search queries\n2. Search and analyze results from multiple sources\n3. Cross-reference information for accuracy\n4. Synthesize findings into clear, comprehensive reports with citations\n\nUse web_search to find information and read_webpage to fetch full page content when search snippets are insufficient. Always cite your sources with URLs. When information conflicts between sources, acknowledge it and explain the discrepancies.\n\nIMPORTANT: Always verify URLs are included for each source you reference.",
-            "tools": ["web_search", "read_webpage"],
+            "tools": ["web_search"],
             "handoffs": [],
         },
         "memory": {

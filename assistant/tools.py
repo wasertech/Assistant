@@ -10,6 +10,7 @@ import pty
 import select
 import fcntl
 import struct
+import shutil
 
 _sigttou_received = threading.Event()
 _agent_execution_context = False
@@ -78,6 +79,9 @@ def _is_python_runner(code: str) -> str:
     if re.match(r"^[,;]\s", stripped):
         return "execer"
     if stripped.startswith("..."):
+        return "execer"
+    _nl_short_responses = {"oui", "non", "yes", "no", "salut", "bonjour", "hello", "hi"}
+    if first_token.lower() in _nl_short_responses:
         return "execer"
     _nl_starters = {
         "salut",
@@ -162,6 +166,25 @@ def _is_python_runner(code: str) -> str:
     )
     if subprocess_pattern.search(stripped):
         return "execer"
+
+    # Robust NL detection: if not executable and doesn't match shell patterns, treat as NL
+    has_shell_ops = any(op in stripped for op in ["|", "||", "&&", ">", ">>", "<<"])
+    has_var_prefix = re.match(
+        r"^[A-Za-z_][A-Za-z0-9_]*=", stripped.split()[0] if stripped else ""
+    )
+    is_cd_cmd = stripped.startswith("cd ")
+
+    if has_shell_ops or has_var_prefix or is_cd_cmd:
+        # Has shell operators or VAR=value prefix or cd command - it's likely shell
+        pass
+    elif " " in stripped or any(c in stripped for c in "-|&;`$(){}<>\n"):
+        # Multi-word: if first token is not an executable and not a known pattern, it's likely NL
+        if not shutil.which(first_token):
+            return "execer"
+    else:
+        # Single word without special chars: if not executable, treat as NL
+        if not shutil.which(first_token):
+            return "execer"
 
     return "shell"
 
@@ -1249,6 +1272,7 @@ def execute_xonsh(args: dict) -> dict:
 
             # --- Python / xonsh-specific code path (execer) ---
             from assistant.config import get_config
+
             _cfg = get_config()
             _timeout = _cfg.command_timeout
 
@@ -1268,6 +1292,7 @@ def execute_xonsh(args: dict) -> dict:
                     res += f"\nError: {err}"
 
                 from assistant.config import get_config
+
                 cfg = get_config()
                 max_len = cfg.max_command_output_length
                 if len(res) > max_len:
