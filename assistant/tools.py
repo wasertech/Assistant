@@ -11,6 +11,12 @@ import select
 import fcntl
 import struct
 import shutil
+import termios
+import html
+import urllib
+import termios
+
+from assistant.config import get_config
 
 _sigttou_received = threading.Event()
 _agent_execution_context = False
@@ -30,7 +36,7 @@ def _is_python_runner(code: str) -> str:
     if "\n" in stripped:
         return "execer"
     # Xonsh-specific syntax - needs execer
-    if any(s in stripped for s in ["$(", "!(", "@(", "${", "$["]):
+    if any(s in stripped for s in ["$(", "!(", "@(", "${"]):
         return "execer"
     # Xonsh environment variable at start (standalone like $HOME)
     if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*$", stripped):
@@ -131,6 +137,7 @@ def _is_python_runner(code: str) -> str:
         "case",
         "async",
         "await",
+        "alias",
     }
     if first_token in _python_keywords:
         return "python"
@@ -156,13 +163,12 @@ def _is_python_runner(code: str) -> str:
     if stripped.startswith("print(") or stripped.startswith("print ("):
         return "python"
     # Python subprocess calls
-    import re as _re_python
 
-    subprocess_pattern = _re_python.compile(
+    subprocess_pattern = re.compile(
         r"^\s*(subprocess\.(run|call|Popen|check_output|check_call|DEVNULL)|"
         r"import\s+subprocess\s*;?\s*subprocess\.|"
         r"from\s+subprocess\s+import.*\s*;?\s*subprocess\.)",
-        _re_python.IGNORECASE,
+        re.IGNORECASE,
     )
     if subprocess_pattern.search(stripped):
         return "execer"
@@ -204,7 +210,7 @@ def _is_python_code(code: str) -> bool:
         return False
     if "\n" in stripped:
         return True
-    if any(s in stripped for s in ["$(", "!(", "@(", "${", "$["]):
+    if any(s in stripped for s in ["$(", "!(", "@(", "${"]):
         return True
     if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*$", stripped):
         return True
@@ -312,11 +318,10 @@ def _handle_cd_in_command(code: str) -> tuple[bool, str]:
     - handled=True means cd was executed and remaining_code is what should run
     - handled=False means no cd was found to handle
     """
-    import re as _re
 
     # Match cd at start of first line, capture everything after the first line as remaining
     # Handle both "cd dir\nnext command" AND "cd dir && next command"
-    cd_pattern = _re.compile(r"^\s*cd\s+(\S+)(.*)$", _re.IGNORECASE | _re.MULTILINE)
+    cd_pattern = re.compile(r"^\s*cd\s+(\S+)(.*)$", re.IGNORECASE | re.MULTILINE)
     match = cd_pattern.match(code)
     if match:
         target_dir = match.group(1)
@@ -914,9 +919,6 @@ def _execute_complex_bash(
 
     Uses subprocess to run the code with similar TUI detection as the main execute_xonsh.
     """
-    import re as _re
-    import termios as _termios
-    import tempfile
 
     # Use PTY for complex bash
     try:
@@ -940,13 +942,13 @@ def _execute_complex_bash(
                 }
 
         # Clean ANSI for output
-        out = _re.sub(r"\x1b\]0;[^\x07]*\x07", "", output)
-        out = _re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
+        out = re.sub(r"\x1b\]0;[^\x07]*\x07", "", output)
+        out = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
         out = out.strip()
 
-        from assistant.config import get_config
+        from assistant.config import get_config as _gc
 
-        cfg = get_config()
+        cfg = _gc()
         max_len = cfg.max_command_output_length
         if len(out) > max_len:
             out = (
@@ -1047,8 +1049,6 @@ def execute_xonsh(args: dict) -> dict:
     3. Output contains 'not to a terminal' warning (vim, less)
     On detection, kills the stuck process and re-runs interactively.
     """
-    import re as _re
-    import termios as _termios
 
     code = args.get("code", "")
     global _agent_execution_context
@@ -1098,8 +1098,8 @@ def execute_xonsh(args: dict) -> dict:
         try:
             # Save terminal state before execution
             try:
-                orig_term_attrs = _termios.tcgetattr(sys.stdin.fileno())
-            except (_termios.error, OSError, ValueError):
+                orig_term_attrs = termios.tcgetattr(sys.stdin.fileno())
+            except (termios.error, OSError, ValueError):
                 orig_term_attrs = None
 
             # PRE-DETECTION 2: If it's complex bash (multi-line with if/fi, for/done, etc.),
@@ -1248,13 +1248,13 @@ def execute_xonsh(args: dict) -> dict:
                             }
 
                     # Clean up ANSI codes for non-TUI output
-                    out = _re.sub(r"\x1b\]0;[^\x07]*\x07", "", output)
-                    out = _re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
+                    out = re.sub(r"\x1b\]0;[^\x07]*\x07", "", output)
+                    out = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", out)
                     out = out.strip()
 
-                    from assistant.config import get_config
+                    from assistant.config import get_config as _gc
 
-                    cfg = get_config()
+                    cfg = _gc()
                     max_len = cfg.max_command_output_length
                     if len(out) > max_len:
                         out = (
@@ -1442,9 +1442,6 @@ def execute_web_search(args: dict) -> dict:
 
 def execute_read_webpage(args: dict) -> dict:
     """Fetch a web page and extract its readable text content."""
-    import urllib.request
-    import re as _re
-    from html.parser import HTMLParser
 
     url = args.get("url", "")
     max_length = min(max(args.get("max_length", 8000), 500), 50000)
@@ -1475,35 +1472,34 @@ def execute_read_webpage(args: dict) -> dict:
 
         # Simple HTML to text extraction
         # Remove script/style blocks
-        html = _re.sub(
-            r"<script[^>]*>.*?</script>", "", html, flags=_re.DOTALL | _re.IGNORECASE
+        html = re.sub(
+            r"<script[^>]*>.*?</script>", "", html, flags=re.DOTALL | re.IGNORECASE
         )
-        html = _re.sub(
-            r"<style[^>]*>.*?</style>", "", html, flags=_re.DOTALL | _re.IGNORECASE
+        html = re.sub(
+            r"<style[^>]*>.*?</style>", "", html, flags=re.DOTALL | re.IGNORECASE
         )
-        html = _re.sub(r"<!--.*?-->", "", html, flags=_re.DOTALL)
+        html = re.sub(r"<!--.*?-->", "", html, flags=re.DOTALL)
 
         # Extract title
-        title_match = _re.search(
-            r"<title[^>]*>(.*?)</title>", html, _re.DOTALL | _re.IGNORECASE
+        title_match = re.search(
+            r"<title[^>]*>(.*?)</title>", html, re.DOTALL | re.IGNORECASE
         )
         title = title_match.group(1).strip() if title_match else ""
 
         # Convert some HTML elements to text markers
-        html = _re.sub(
-            r"<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", html, flags=_re.IGNORECASE
+        html = re.sub(
+            r"<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", html, flags=re.IGNORECASE
         )
-        html = _re.sub(r"<li[^>]*>", "• ", html, flags=_re.IGNORECASE)
-        html = _re.sub(r"<h[1-6][^>]*>", "\n## ", html, flags=_re.IGNORECASE)
-        html = _re.sub(r"</h[1-6]>", "\n", html, flags=_re.IGNORECASE)
+        html = re.sub(r"<li[^>]*>", "• ", html, flags=re.IGNORECASE)
+        html = re.sub(r"<h[1-6][^>]*>", "\n## ", html, flags=re.IGNORECASE)
+        html = re.sub(r"</h[1-6]>", "\n", html, flags=re.IGNORECASE)
 
         # Strip remaining HTML tags
-        text = _re.sub(r"<[^>]+>", "", html)
+        text = re.sub(r"<[^>]+>", "", html)
 
         # Decode HTML entities
-        import html as _html_mod
 
-        text = _html_mod.unescape(text)
+        text = html.unescape(text)
 
         # Clean up whitespace
         lines = [line.strip() for line in text.split("\n")]
@@ -1511,7 +1507,7 @@ def execute_read_webpage(args: dict) -> dict:
         text = "\n".join(lines)
 
         # Collapse multiple blank lines
-        text = _re.sub(r"\n{3,}", "\n\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
         text = text.strip()
 
         if not text:
