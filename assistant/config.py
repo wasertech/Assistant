@@ -6,6 +6,7 @@ from typing import Any, Optional
 import tomllib
 
 from assistant import DEFAULT_CONFIG_PATH, DEFAULT_CONFIG
+
 # For writing TOML, we'll install and use tomli_w
 # (imported in save() method when needed)
 
@@ -180,10 +181,6 @@ class Config:
             "max_command_output_length",
             DEFAULT_CONFIG["execution"]["max_command_output_length"],
         )
-
-    @property
-    def tuis(self) -> list:
-        return self.raw.get("tuis", DEFAULT_CONFIG["tuis"])
 
     @property
     def compaction_threshold(self) -> float:

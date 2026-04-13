@@ -629,48 +629,30 @@ def main_assistant(args):
                 # Builtin was executed, output already rendered
                 return 0
 
-            with (
-                StringIO() as stdout_buf,
-                StringIO() as stderr_buf,
-                redirect_stdout(stdout_buf),
-                redirect_stderr(stderr_buf),
-            ):
-                run_code_with_cache(
-                    user_input,
-                    display_filename="<xonsh-input>",
-                    execer=shell.execer,
-                    glb=shell.ctx,
-                    mode="single",
-                )
-                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
-            tee_out = stdout + stderr
-            if history is not None and history.last_cmd_rtn is not None:
-                exit_code = history.last_cmd_rtn
+            # Use execute_xonsh for proper handling of xonsh commands
+            from assistant.tools import execute_xonsh
 
-                if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(
-                        Markdown(f"""```text
-{tee_out.strip()}
-```""")
-                    )
+            result = execute_xonsh({"code": user_input})
+            if result["is_error"]:
+                error_msg = result["content"]
+                # Check if it's a "command not found" error - if so, pass to agent
+                if "command not found" in error_msg.lower():
+                    answer = shell.shell.kernel_interface.assistant(
+                        user_input.strip()
+                    ).strip()
+                    if answer:
+                        shell.shell.log_response(Markdown(answer.strip()))
+                        exit_code = 0
+                    else:
+                        print(error_msg, file=sys.stderr)
+                        exit_code = 1
                 else:
-                    # Subproc command failed check stdout/err to find why.
-                    t = tee_out.split(": ")
-                    if all(
-                        item in t
-                        for item in ["xonsh", "subprocess mode", "command not found"]
-                    ):
-                        # Xonsh: subprocess mode: did not found command
-                        # if shell.shell.kernel_interface.is_nlp_server_up():
-                        # Assistant: LM is up
-                        tee_out = shell.shell.kernel_interface.assistant(
-                            user_input.strip()
-                        )
-                        if tee_out:
-                            shell.shell.log_response(Markdown(tee_out.strip()))
-                            exit_code = 0
-                        else:
-                            exit_code = 1
+                    print(error_msg, file=sys.stderr)
+                    exit_code = 1
+            else:
+                if result["content"]:
+                    print(result["content"])
+                exit_code = 0
         elif args.mode == XonshMode.script_from_file:
             # run a script contained in a file
             path = os.path.abspath(os.path.expanduser(args.file))
@@ -697,33 +679,17 @@ def main_assistant(args):
                 if shell.shell._try_builtin(user_input):
                     return 0
 
-                # print(f"You said: {user_input}") # input is interpreted by xonsh alredy here
-                with (
-                    StringIO() as stdout_buf,
-                    StringIO() as stderr_buf,
-                    redirect_stdout(stdout_buf),
-                    redirect_stderr(stderr_buf),
-                ):
-                    run_code_with_cache(
-                        user_input,
-                        display_filename="<xonsh-input>",
-                        execer=shell.execer,
-                        glb=shell.ctx,
-                        mode="single",
-                    )
-                    stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
-                tee_out = stdout + stderr
-                if history is not None and history.last_cmd_rtn is not None:
-                    exit_code = history.last_cmd_rtn
+                # Use execute_xonsh for proper handling
+                from assistant.tools import execute_xonsh
 
-                    if exit_code == 0 and tee_out.strip():
-                        shell.shell.log_response(
-                            Markdown(f"""```text
-{tee_out.strip()}
-```""")
-                        )
-                else:
+                result = execute_xonsh({"code": user_input})
+                if result["is_error"]:
+                    print(result["content"], file=sys.stderr)
                     exit_code = 1
+                else:
+                    if result["content"].strip():
+                        print(result["content"])
+                    exit_code = 0
 
                 if exit_code != 0:
                     # Subproc command failed check stdout/err to find why.
