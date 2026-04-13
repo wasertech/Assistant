@@ -118,7 +118,7 @@ DEFAULT_CONFIG = {
         "max_turns": 50,
         "temperature": 0.1,
         "max_command_output_length": 10000,
-        "command_timeout": 1,
+        "command_timeout": 180,
     },
     "memory": {"enabled": False, "max_entries": 100},
     "private_data_gathering": {"enabled": False},

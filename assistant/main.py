@@ -637,7 +637,7 @@ def main_assistant(args):
                 print(result["content"], file=sys.stderr)
                 exit_code = 1
             else:
-                if result["content"].strip():
+                if result["content"]:
                     print(result["content"])
                 exit_code = 0
         elif args.mode == XonshMode.script_from_file:

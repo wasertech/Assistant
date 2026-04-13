@@ -1248,148 +1248,26 @@ def execute_xonsh(args: dict) -> dict:
                     return {"content": f"PTY execution failed: {e}", "is_error": True}
 
             # --- Python / xonsh-specific code path (execer) ---
-            out = ""
-            err = ""
+            from assistant.config import get_config
+            _cfg = get_config()
+            _timeout = _cfg.command_timeout
 
             try:
-                with (
-                    tempfile.TemporaryFile(mode="w+") as tmp_out,
-                    tempfile.TemporaryFile(mode="w+") as tmp_err,
-                ):
-                    saved_out_fd = os.dup(1)
-                    saved_err_fd = os.dup(2)
-                    saved_out = sys.stdout
-                    saved_err = sys.stderr
-
-                    try:
-                        os.dup2(tmp_out.fileno(), 1)
-                        os.dup2(tmp_err.fileno(), 2)
-                        sys.stdout = os.fdopen(os.dup(1), "w")
-                        sys.stderr = os.fdopen(os.dup(2), "w")
-
-                        # Isolate terminal: prevent xonsh from putting the process in the foreground
-                        # by masking os.tcsetpgrp. TUI commands are caught by pre-detection,
-                        # SIGTTIN (background process reading terminal), and post-exec attr checks.
-                        _orig_tcsetpgrp = os.tcsetpgrp
-
-                        def _mock_tcsetpgrp(fd, pgrp):
-                            pass
-
-                        os.tcsetpgrp = _mock_tcsetpgrp
-
-                        try:
-                            _execute_python_code(code, ctx)
-                        finally:
-                            os.tcsetpgrp = _orig_tcsetpgrp
-                            try:
-                                if orig_term_attrs is not None:
-                                    _termios.tcsetattr(
-                                        sys.stdin.fileno(),
-                                        _termios.TCSANOW,
-                                        orig_term_attrs,
-                                    )
-                            except Exception:
-                                pass
-
-                        sys.stdout.flush()
-                        sys.stderr.flush()
-                    finally:
-                        sys.stdout.close()
-                        sys.stderr.close()
-                        sys.stdout = saved_out
-                        sys.stderr = saved_err
-                        os.dup2(saved_out_fd, 1)
-                        os.dup2(saved_err_fd, 2)
-                        os.close(saved_out_fd)
-                        os.close(saved_err_fd)
-
-                    tmp_out.seek(0)
-                    tmp_err.seek(0)
-                    out = tmp_out.read().strip()
-                    err = tmp_err.read().strip()
-
-                # Post-execution analysis
-                combined = out + "\n" + err
-                needs_interactive = False
-
-                # 1) SIGTTOU/SIGTTIN suspension (gping, htop)
-                sigttou_match = _re.search(
-                    r"pid (\d+) was suspended with signal.*SIG(?:TTOU|TTIN)", combined
+                # Execute the code using an external xonsh interpreter
+                shell_result = subprocess.run(
+                    ["xonsh", "-c", code],
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
                 )
-                if sigttou_match:
-                    suspended_pid = int(sigttou_match.group(1))
-                    try:
-                        os.kill(suspended_pid, signal.SIGTERM)
-                        import time as _time
-
-                        _time.sleep(0.02)
-                        os.kill(suspended_pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
-                    needs_interactive = True
-
-                # 2) Terminal attributes changed (nvim, vi)
-                if not needs_interactive and orig_term_attrs is not None:
-                    try:
-                        new_attrs = _termios.tcgetattr(sys.stdin.fileno())
-                        if new_attrs != orig_term_attrs:
-                            _termios.tcsetattr(
-                                sys.stdin.fileno(), _termios.TCSAFLUSH, orig_term_attrs
-                            )
-                            needs_interactive = True
-                    except (_termios.error, OSError, ValueError):
-                        pass
-
-                # 3) Output contains TTY warnings (vim, less, nvim)
-                if not needs_interactive:
-                    t_lower = combined.lower()
-                    if _re.search(
-                        r"(not to a terminal|pas sur un terminal|inappropriate ioctl|not a terminal|pas un terminal)",
-                        t_lower,
-                    ):
-                        needs_interactive = True
-                    elif (
-                        t_lower.strip().startswith("vim")
-                        or t_lower.strip().startswith("nvim")
-                    ) and "terminal" in t_lower:
-                        needs_interactive = True
-
-                # 4) Command is waiting for interactive input (stdin) - help(), python interactive, etc.
-                if not needs_interactive and combined:
-                    if _re.search(
-                        r"(^|\n)help>\s*$|^Enter the name\b|prompt:\s*$|^\S+>\s*$",
-                        combined,
-                        _re.MULTILINE,
-                    ):
-                        needs_interactive = True
-
-                if needs_interactive:
-                    try:
-                        rc = _run_interactive(code)
-                        prefix = "[interactive] " if _agent_execution_context else ""
-                        return {
-                            "content": f"{prefix}Command exited with code {rc}.",
-                            "is_error": rc != 0,
-                        }
-                    except Exception as e:
-                        return {
-                            "content": f"Interactive fallback failed: {e}",
-                            "is_error": True,
-                        }
+                out = shell_result.stdout.strip()
+                err = shell_result.stderr.strip()
 
                 res = out
                 if err:
                     res += f"\nError: {err}"
 
-                # Clean up xonsh terminal title sequences and other ANSI codes
-                import re as _re2
-
-                res = _re2.sub(r"\x1b\]0;[^\x07]*\x07", "", res)
-                res = _re2.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", res)
-                res = res.strip()
-
                 from assistant.config import get_config
-
                 cfg = get_config()
                 max_len = cfg.max_command_output_length
                 if len(res) > max_len:
@@ -1398,16 +1276,11 @@ def execute_xonsh(args: dict) -> dict:
                         + "\n...[OUTPUT TRUNCATED] Output too large. Please explore it by window using tools like 'head', 'tail', 'grep' and such."
                     )
 
-                return {"content": res, "is_error": False}
-
+                return {"content": res, "is_error": shell_result.returncode != 0}
+            except subprocess.TimeoutExpired:
+                return {"content": "Xonsh command timed out", "is_error": True}
             except Exception as e:
-                err_msg = str(e)
-                if "git" in code.lower() and "commit" in code.lower():
-                    return {
-                        "content": f'git commit failed: {err_msg}\n\nTip: Use \'git commit -m "message"\' with double quotes, or use -m multiple times for multiline: git commit -m "title" -m "description"',
-                        "is_error": True,
-                    }
-                return {"content": f"Execution error: {err_msg}", "is_error": True}
+                return {"content": f"Xonsh execution error: {e}", "is_error": True}
 
         finally:
             # Restore pager environment variables
@@ -1436,6 +1309,31 @@ def execute_xonsh(args: dict) -> dict:
 
     except Exception as e:
         return {"content": f"Execution error: {e}", "is_error": True}
+
+    finally:
+        # Restore pager environment variables
+        for _k, _orig in _pager_env_backup.items():
+            if _orig is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _orig
+        # Restore xonsh env
+        try:
+            if (
+                _xonsh_env_backup
+                and hasattr(builtins, "__xonsh__")
+                and hasattr(builtins.__xonsh__, "env")
+            ):
+                _xenv = builtins.__xonsh__.env
+                for _k, _orig in _xonsh_env_backup.items():
+                    if _orig is None:
+                        _xenv.pop(_k, None)
+                    else:
+                        _xenv[_k] = _orig
+        except Exception:
+            pass
+
+        _agent_execution_context = False
 
 
 def execute_memory_search(args: dict) -> dict:
