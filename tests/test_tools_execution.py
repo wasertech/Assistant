@@ -468,3 +468,111 @@ class TestRunSmartShell:
         output, returncode, is_tui = _run_smart_shell("nonexistent_cmd_xyz")
         assert returncode != 0
         assert is_tui is False
+
+
+class TestExecFunctionMisuse:
+    """Tests for detecting misuse of Python's exec() function.
+
+    Users sometimes try to use exec() to run shell commands, which doesn't work.
+    The system should detect these patterns and handle them appropriately.
+    """
+
+    def test_exec_with_shell_command_should_be_rejected(self):
+        """exec('shell command') should be detected as Python, not shell."""
+        assert _is_simple_shell_command("exec('echo hello')") is False
+        assert _is_simple_shell_command('exec("ls")') is False
+        assert _is_simple_shell_command("exec('ls -la')") is False
+
+    def test_exec_with_alias_should_be_rejected(self):
+        """exec('alias_name arg') should be detected as Python."""
+        assert _is_simple_shell_command("exec('echo test')") is False
+        assert _is_simple_shell_command("exec('ls /tmp')") is False
+
+    def test_function_call_with_string_arg(self):
+        """Function calls with string args should be detected as Python."""
+        assert _is_simple_shell_command("print('hello')") is False
+        assert _is_simple_shell_command('print("hello")') is False
+        assert _is_simple_shell_command("some_func('arg')") is False
+
+
+class TestAliasAssignment:
+    """Tests for xonsh alias assignment detection."""
+
+    def test_alias_assignment_detected(self):
+        """aliases['name'] = ... should be detected as xonsh-specific."""
+        assert _is_simple_shell_command("aliases['echo'] = lambda x: print(x)") is False
+        assert _is_simple_shell_command("aliases['ls'] = 'ls -la'") is False
+
+    def test_lambda_alias(self):
+        """Lambda alias definitions should be detected as Python/xonsh."""
+        code = "aliases['hello'] = lambda *args: print('Hello', args)"
+        assert _is_simple_shell_command(code) is False
+
+
+class TestSubprocessInPython:
+    """Tests for subprocess.run within Python code detection."""
+
+    def test_subprocess_run_detected(self):
+        """subprocess.run() should be detected as Python."""
+        assert _is_simple_shell_command("subprocess.run(['ls'])") is False
+        assert _is_simple_shell_command("subprocess.run('ls', shell=True)") is False
+
+    def test_subprocess_run_with_capture(self):
+        """subprocess.run with capture_output should be detected as Python."""
+        code = "subprocess.run('command', capture_output=True, shell=True)"
+        assert _is_simple_shell_command(code) is False
+
+
+class TestIntWithShellCommand:
+    """Tests for detecting int() with shell command strings.
+
+    Users sometimes mistakenly try to convert shell command strings to int,
+    which doesn't work. The system should detect these patterns.
+    """
+
+    def test_int_with_shell_string_detected(self):
+        """int('shell command') should be detected as Python, not shell."""
+        assert _is_simple_shell_command("int('date +%s')") is False
+        assert _is_simple_shell_command("int('123')") is False
+
+    def test_shell_cmd_variable_with_int(self):
+        """Variable assignment with shell command should be detected as Python."""
+        assert _is_simple_shell_command("shell_cmd = 'date +%s'") is False
+        assert _is_simple_shell_command("timestamp = int(shell_cmd)") is False
+
+
+class TestPythonKeywords:
+    """Tests for Python keyword detection."""
+
+    def test_from_keyword_detected(self):
+        """from keyword should be detected as Python."""
+        assert _is_simple_shell_command("from subprocess import run") is False
+
+    def test_import_keyword_detected(self):
+        """import keyword should be detected as Python."""
+        assert _is_simple_shell_command("import os") is False
+
+    def test_def_keyword_detected(self):
+        """def keyword should be detected as Python."""
+        assert _is_simple_shell_command("def foo():") is False
+
+    def test_class_keyword_detected(self):
+        """class keyword should be detected as Python."""
+        assert _is_simple_shell_command("class Foo:") is False
+
+
+class TestEdgeCases:
+    """Edge case tests for command detection."""
+
+    def test_empty_string(self):
+        """Empty string should return execer."""
+        assert _is_simple_shell_command("") is False
+
+    def test_whitespace_only(self):
+        """Whitespace only should return execer."""
+        assert _is_simple_shell_command("   ") is False
+
+    def test_single_word_not_executable(self):
+        """Single word that is not an executable should be execer."""
+        assert _is_simple_shell_command("hello") is False
+        assert _is_simple_shell_command("xyznotacommand") is False

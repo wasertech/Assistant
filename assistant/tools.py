@@ -152,16 +152,29 @@ def _is_python_runner(code: str) -> str:
             elif " " in rhs and not rhs.startswith(" "):
                 pass
             else:
+                # Check if RHS looks like a shell command being assigned to a variable
+                # e.g., shell_cmd = "date +%s" should be execer (xonsh can interpolate)
+                if re.match(r'^"[^"]*\+[^"]*"$|^"[^"]*\|[^"]*"$', rhs.strip()):
+                    return "execer"
                 return "python"
     # Python function calls: f(x), math.sin(x)
     if stripped.endswith(")"):
         if "(" in stripped:
             caller = stripped.split("(", 1)[0].strip()
             if all(c.isalnum() or c in "_." for c in caller) and caller:
+                # Special case: exec("command") should be xonsh, not python
+                if caller == "exec":
+                    return "execer"
                 return "python"
     # print(...) is Python
     if stripped.startswith("print(") or stripped.startswith("print ("):
         return "python"
+
+    # EXEC FUNCTION: exec("shell command") should be xonsh, not python3
+    # exec() in Python doesn't execute shell commands, but xonsh can help
+    if re.match(r"^\s*exec\s*\(", stripped):
+        return "execer"
+
     # Python subprocess calls
 
     subprocess_pattern = re.compile(
@@ -1275,6 +1288,82 @@ def execute_xonsh(args: dict) -> dict:
 
             _cfg = get_config()
             _timeout = _cfg.command_timeout
+
+            # SPECIAL CASE: Detect Python code that tries to execute shell commands
+            # but would fail because exec() or int() don't work as expected with shell strings
+
+            # Pattern 1: exec("shell command") -> extract and run as shell
+            exec_match = re.match(r"^\s*exec\s*\(\s*['\"](.+?)['\"]\s*\)\s*$", code)
+            if exec_match:
+                shell_cmd = exec_match.group(1)
+                result = subprocess.run(
+                    ["bash", "-c", shell_cmd],
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
+                )
+                out = result.stdout.strip()
+                err = result.stderr.strip()
+                res = out
+                if err:
+                    res += f"\nError: {err}"
+                return {"content": res, "is_error": result.returncode != 0}
+
+            # Pattern 2: int("shell command") -> run command and convert to int
+            int_exec_match = re.match(r"^\s*int\s*\(\s*['\"](.+?)['\"]\s*\)\s*$", code)
+            if int_exec_match:
+                shell_cmd = int_exec_match.group(1)
+                result = subprocess.run(
+                    shell_cmd,
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
+                )
+                try:
+                    int_val = int(result.stdout.strip())
+                    return {"content": str(int_val), "is_error": False}
+                except ValueError:
+                    return {
+                        "content": f"Error: cannot convert '{result.stdout.strip()}' to int",
+                        "is_error": True,
+                    }
+
+            # SPECIAL CASE: Multi-line code with int() or exec() that won't work in Python
+            # Try running as Python first - if it fails with ValueError/SyntaxError,
+            # it's likely because user is trying to execute shell commands incorrectly
+            if "\n" in code and ("int(" in code or "exec(" in code):
+                result = subprocess.run(
+                    ["python3", "-c", code],
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
+                )
+                out = result.stdout.strip()
+                err = result.stderr.strip()
+                res = out
+                if err:
+                    res += f"\nError: {err}"
+                return {"content": res, "is_error": result.returncode != 0}
+
+            # SPECIAL CASE: Alias assignment followed by alias call
+            # xonsh aliases are session-scoped, so we need to run them together
+            if "aliases[" in code and code.strip().split("\n")[-1].strip().split()[
+                0
+            ] not in ("import", "def", "class", "if", "for", "while"):
+                # Combine all lines into one xonsh command
+                combined_result = subprocess.run(
+                    ["xonsh", "-c", code],
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
+                )
+                out = combined_result.stdout.strip()
+                err = combined_result.stderr.strip()
+                res = out
+                if err:
+                    res += f"\nError: {err}"
+                return {"content": res, "is_error": combined_result.returncode != 0}
 
             try:
                 # Execute the code using an external xonsh interpreter
