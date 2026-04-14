@@ -108,6 +108,12 @@ def _is_python_runner(code: str) -> str:
     # Python arithmetic expressions at start
     if re.match(r"^[\d\.\-\+\*\/\%\s]+$", stripped):
         return "execer"
+    # Xonsh-specific keywords that should NOT be treated as Python
+    # "alias" is a xonsh builtin for creating command aliases
+    _xonsh_keywords = {"alias", "xonfig", "history", "xontrib"}
+    if first_token in _xonsh_keywords:
+        return "execer"
+
     _python_keywords = {
         "import",
         "from",
@@ -137,7 +143,6 @@ def _is_python_runner(code: str) -> str:
         "case",
         "async",
         "await",
-        "alias",
     }
     if first_token in _python_keywords:
         return "python"
@@ -1143,6 +1148,12 @@ def execute_xonsh(args: dict) -> dict:
             # which bypasses our dup2 redirect and leaks output to the terminal.
             _runner = _is_python_runner(code)
 
+            # Get timeout config early (needed for multiple execution paths)
+            from assistant.config import get_config
+
+            _cfg = get_config()
+            _timeout = _cfg.command_timeout
+
             command_name = code.strip().split()[0] if code.strip() else ""
             interactive_xonsh_builtins = {"xonfig"}
             if _runner == "execer" and command_name in interactive_xonsh_builtins:
@@ -1159,13 +1170,76 @@ def execute_xonsh(args: dict) -> dict:
                 except Exception as e:
                     return {"content": f"Error: {e}", "is_error": True}
 
+            # For all other "execer" code (multi-line with $(date), aliases, etc.),
+            # use xonsh -c subprocess instead of the execer which has issues with
+            # For all other 'execer' code (multi-line with $(date), aliases, etc.),
+            # use xonsh -c subprocess instead of the execer which has issues with
+            # frame globals for multi-line code
+            if _runner == "execer":
+                # Pre-process: Convert xonsh 'alias foo = cmd' syntax to aliases dict
+                # This is needed because 'xonsh -c' doesn't handle the alias keyword properly
+                # but aliases['foo'] = 'cmd' works correctly
+                # Do this first so it's handled along with other xonsh syntax
+                code_to_execute = code
+                if "alias " in code and "aliases[" not in code:
+                    # Find all alias definitions and convert them all
+                    # Use finditer to get all matches in reverse order
+                    alias_pattern = re.compile(
+                        r"^alias ([a-zA-Z_][a-zA-Z0-9_]*)\b", re.MULTILINE
+                    )
+                    matches = list(alias_pattern.finditer(code_to_execute))
+                    for match in reversed(matches):
+                        alias_name = match.group(1)
+                        # Find the full line for this alias
+                        line_start = match.start()
+                        line_end = code_to_execute.find("\n", line_start)
+                        if line_end == -1:
+                            line_end = len(code_to_execute)
+                        full_line = code_to_execute[line_start:line_end]
+
+                        # Extract the command part (after '=')
+                        if "=" in full_line:
+                            alias_cmd = full_line.split("=", 1)[1].strip()
+                            # Remove surrounding quotes if present
+                            if (
+                                alias_cmd.startswith("\u0027")
+                                and alias_cmd.endswith("\u0027")
+                            ) or (
+                                alias_cmd.startswith('"') and alias_cmd.endswith('"')
+                            ):
+                                alias_cmd = alias_cmd[1:-1]
+                            # Replace this line
+                            replacement = (
+                                f"aliases[{repr(alias_name)}] = {repr(alias_cmd)}"
+                            )
+                            code_to_execute = (
+                                code_to_execute[:line_start]
+                                + replacement
+                                + code_to_execute[line_end:]
+                            )
+
+                # Check for xonsh-specific syntax that needs xonsh -c
+                # (now using code_to_execute which has alias conversion applied)
+                if (
+                    any(s in code_to_execute for s in ["$(", "!(", "@(", "${"])
+                    or "aliases[" in code_to_execute
+                ):
+                    # Use xonsh -c subprocess for command substitution
+                    shell_result = subprocess.run(
+                        ["xonsh", "-c", code_to_execute],
+                        capture_output=True,
+                        text=True,
+                        timeout=_timeout,
+                    )
+                    out = shell_result.stdout.strip()
+                    err = shell_result.stderr.strip()
+                    res = out
+                    if err:
+                        res += f"\nError: {err}"
+                    return {"content": res, "is_error": shell_result.returncode != 0}
+
             if _runner == "python" and not _is_complex_bash(code):
                 import subprocess as _sp
-
-                from assistant.config import get_config
-
-                _cfg = get_config()
-                _timeout = _cfg.command_timeout
 
                 try:
                     result = _sp.run(
@@ -1284,10 +1358,7 @@ def execute_xonsh(args: dict) -> dict:
                     return {"content": f"PTY execution failed: {e}", "is_error": True}
 
             # --- Python / xonsh-specific code path (execer) ---
-            from assistant.config import get_config
-
-            _cfg = get_config()
-            _timeout = _cfg.command_timeout
+            # (timeout already obtained earlier at line 1154)
 
             # SPECIAL CASE: Detect Python code that tries to execute shell commands
             # but would fail because exec() or int() don't work as expected with shell strings
@@ -1364,6 +1435,40 @@ def execute_xonsh(args: dict) -> dict:
                 if err:
                     res += f"\nError: {err}"
                 return {"content": res, "is_error": combined_result.returncode != 0}
+
+            # SPECIAL CASE: Convert xonsh 'alias foo = cmd' syntax to aliases dict
+            # This is needed because 'xonsh -c' doesn't handle the alias keyword properly
+            # but aliases['foo'] = 'cmd' works correctly
+            alias_syntax_match = re.search(
+                r"^alias\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$", code, re.MULTILINE
+            )
+            if alias_syntax_match:
+                alias_name = alias_syntax_match.group(1)
+                alias_cmd = alias_syntax_match.group(2).strip()
+                # Remove surrounding quotes if present
+                if (alias_cmd.startswith("'") and alias_cmd.endswith("'")) or (
+                    alias_cmd.startswith('"') and alias_cmd.endswith('"')
+                ):
+                    alias_cmd = alias_cmd[1:-1]
+                # Convert to aliases dict syntax - replace the alias line
+                converted_code = re.sub(
+                    r"^alias\s+" + re.escape(alias_name) + r"\s*=.*$",
+                    f"aliases['{alias_name}'] = {repr(alias_cmd)}",
+                    code,
+                    flags=re.MULTILINE,
+                )
+                shell_result = subprocess.run(
+                    ["xonsh", "-c", converted_code],
+                    capture_output=True,
+                    text=True,
+                    timeout=_timeout,
+                )
+                out = shell_result.stdout.strip()
+                err = shell_result.stderr.strip()
+                res = out
+                if err:
+                    res += f"\nError: {err}"
+                return {"content": res, "is_error": shell_result.returncode != 0}
 
             try:
                 # Execute the code using an external xonsh interpreter
