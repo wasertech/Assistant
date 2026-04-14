@@ -36,7 +36,8 @@ def _is_python_runner(code: str) -> str:
     if "\n" in stripped:
         return "execer"
     # Xonsh-specific syntax - needs execer
-    if any(s in stripped for s in ["$(", "!(", "@(", "${"]):
+    xonsh_special_chars = ["$(", "!(", "@(", "${"]
+    if any(s in stripped for s in xonsh_special_chars) or "`" in stripped:
         return "execer"
     # Xonsh environment variable at start (standalone like $HOME)
     if re.match(r"^\$[a-zA-Z_][a-zA-Z0-9_]*$", stripped):
@@ -1220,8 +1221,9 @@ def execute_xonsh(args: dict) -> dict:
 
                 # Check for xonsh-specific syntax that needs xonsh -c
                 # (now using code_to_execute which has alias conversion applied)
+                xonsh_syntax_chars = ["$(", "!(", "@(", "${", "`"]
                 if (
-                    any(s in code_to_execute for s in ["$(", "!(", "@(", "${"])
+                    any(s in code_to_execute for s in xonsh_syntax_chars)
                     or "aliases[" in code_to_execute
                 ):
                     # Use xonsh -c subprocess for command substitution
