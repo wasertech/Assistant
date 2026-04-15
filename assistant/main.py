@@ -562,9 +562,15 @@ def main_assistant(args):
     env = XSH.env
     shell = XSH.shell
     history = XSH.history
-    # aliases = _set_aliases(XSH.aliases) # initialiazes assistant's aliases
 
     exit_code = 0
+
+    if shell and not env["XONSH_INTERACTIVE"]:
+        shell.ctx.update({"exit": sys.exit})
+
+    # store a sys.exc_info() tuple to record any exception that might occur in the user code that we are about to execute
+    # if this does not change, no exceptions were thrown. Otherwise, print a traceback that does not expose xonsh internals
+    exc_info = None, None, None
 
     try:
         if args.mode == XonshMode.interactive:
