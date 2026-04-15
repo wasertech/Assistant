@@ -2,17 +2,38 @@
 # warnings.filterwarnings("ignore", category=DeprecationWarning, module="prompt_toolkit.eventloop.utils", lineno=118)
 
 # from symtable import Symbol
-import os, sys, re
 import time
-import xonsh.tools as xt
 import subprocess
 import threading
 import asyncio
+import os
+import sys
+from types import MethodType
 
+from prompt_toolkit.application.current import get_app
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory, Suggestion
+from prompt_toolkit.clipboard import InMemoryClipboard
+from prompt_toolkit.document import Document
+from prompt_toolkit.enums import EditingMode
+from prompt_toolkit.history import ThreadedHistory
+from prompt_toolkit.key_binding.bindings.emacs import (
+    load_emacs_shift_selection_bindings,
+)
+from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
+from prompt_toolkit.shortcuts.prompt import PromptSession
+
+from xonsh.built_ins import XSH
+from xonsh.events import events
+from xonsh.lib.lazyimps import pyghooks, pygments, winutils
+from xonsh.platform import HAS_PYGMENTS, ON_POSIX, ON_WINDOWS
+from xonsh.shell import transform_command
+# from xonsh.shells.base_shell import BaseShell
+from xonsh.shells.ptk_shell import disable_copy_on_deletion
+from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
+from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
+from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
+from xonsh.tools import print_exception
 # import builtins
-import glob
-import shlex
-import time
 from typing import List, Optional
 
 from rich.live import Live
@@ -30,7 +51,12 @@ from contextlib import redirect_stderr, redirect_stdout
 
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
-from prompt_toolkit.shortcuts import clear
+# from prompt_toolkit.shortcuts import clear
+from prompt_toolkit.key_binding.bindings.emacs import (
+    load_emacs_shift_selection_bindings,
+)
+from prompt_toolkit.history import ThreadedHistory
+
 
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.keys import Keys
@@ -41,34 +67,35 @@ from xonsh.platform import HAS_PYGMENTS
 from types import MethodType
 from xonsh.shell import transform_command
 from xonsh.shells.base_shell import Tee
-from xonsh.codecache import (
-    code_cache_check,
-    code_cache_name,
-    get_cache_filename,
-    run_compiled_code,
-    should_use_cache,
-    update_cache,
-)
+from xonsh.codecache import run_compiled_code
 from xonsh.tools import (
-    # DefaultNotGiven,
     XonshError,
-    # check_for_partial_string,
-    # format_std_prepost,
-    # get_line_continuation,
     print_exception,
 )
 
 # from xonsh.jobs import jobs  # removed in newer xonsh
 from xonsh.shells.ptk_shell import PromptToolkitShell, EditingMode
+from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
+from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
+from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 
 # from xonsh.base_shell import Tee  # removed in newer xonsh
 from xonsh.built_ins import XSH
+
+try:
+    from prompt_toolkit.clipboard import DummyClipboard
+    from prompt_toolkit.clipboard.pyperclip import PyperclipClipboard
+
+    HAVE_SYS_CLIPBOARD = True
+except ImportError:
+    HAVE_SYS_CLIPBOARD = False
+
+
 from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
 from assistant.ptk_shell.completer import AssistantCompleter
-
-# from assistant.ptk_shell.bindings import load_assistant_bindings
+from assistant.ptk_shell.bindings import load_assistant_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
@@ -102,7 +129,54 @@ class AssistantShell(PromptToolkitShell):
         return self._error_console
 
     def __init__(self, **kwargs):
+        if not XSH.env.get("XONSH_DEBUG", False):
+            __import__("warnings").filterwarnings(
+                "ignore",
+                "There is no current event loop",
+                DeprecationWarning,
+                module="prompt_toolkit.application.application",
+            )
+
+        ptk_args = kwargs.pop("ptk_args", {})
         super().__init__(**kwargs)
+        if ON_WINDOWS:
+            winutils.enable_virtual_terminal_processing()
+        self._first_prompt = True
+        self.history = ThreadedHistory(PromptToolkitHistory())
+        self.push = self._push
+
+        ptk_args.setdefault("history", self.history)
+        if not XSH.env.get("XONSH_COPY_ON_DELETE", False):
+            disable_copy_on_deletion()
+        if HAVE_SYS_CLIPBOARD and (XSH.env.get("XONSH_USE_SYSTEM_CLIPBOARD", True)):
+            default_clipboard = PyperclipClipboard()
+        else:
+            default_clipboard = InMemoryClipboard()
+        ptk_args.setdefault("clipboard", default_clipboard)
+        self.prompter: PromptSession = PromptSession(**ptk_args)
+
+        self.prompt_formatter = PTKPromptFormatter(self)
+        self.pt_completer = merge_completers([PromptToolkitCompleter(self.completer, self.ctx, self), AssistantCompleter()])
+
+        ptk_bindings = self.prompter.app.key_bindings
+        self.key_bindings = load_assistant_bindings(ptk_bindings)
+        self._overrides_deprecation_warning_shown = False
+
+        # Store original `_history_matches` in case we need to restore it
+        self._history_matches_orig = self.prompter.default_buffer._history_matches
+        # This assumes that PromptToolkitShell is a singleton
+        events.on_ptk_create.fire(
+            prompter=self.prompter,
+            history=self.history,
+            completer=self.pt_completer,
+            bindings=self.key_bindings,
+        )
+        # Goes at the end, since _MergedKeyBindings objects do not have
+        # an add() function, which is necessary for on_ptk_create events
+        self._key_bindings_merge = merge_key_bindings(
+            [self.key_bindings, load_emacs_shift_selection_bindings()]
+        )
+        
         callbacks = []
         self.is_listening = False
         self.is_speaking = False
@@ -112,8 +186,7 @@ class AssistantShell(PromptToolkitShell):
                 True if os.environ.get("DEBUG", "False").lower() == "true" else False,
             )
         )
-        # self.no_intro = no_intro
-        # callbacks.append(InputOutputAsyncCallbackHandler())  # nlp removed
+
         self.kernel_interface = AssistantInterface(
             verbose=self.is_debug, callbacks=callbacks
         )
@@ -123,14 +196,19 @@ class AssistantShell(PromptToolkitShell):
                 target=self.listen, args=(self.asr_stop_event,)
             )
         # if self.kernel_interface.is_tts:
-        # self.tts_stop_event = threading.Event()
-        # self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
-        self.last_seen = None
-        self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
-        # self.execer = AssistantExecer()
-        # self.subproc_spec_cls = AssistantSubprocSpec
-        # jobs.pipeline_class = AssistantCommandPipeline  # jobs module removed
-        self._register_builtins()
+        #    self.tts_stop_event = threading.Event()
+        #   self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
+
+
+        def handler_before_render(app):
+            if not app.current_buffer.text and (
+                suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
+            ):
+                app.current_buffer.suggestion = Suggestion(suggestion)
+                XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
+
+        self.prompter.app.before_render.add_handler(handler_before_render)
+
 
     def _register_builtins(self):
         """Register built-in commands as xonsh aliases for LLM visibility."""
