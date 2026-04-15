@@ -665,17 +665,20 @@ def main_assistant(args):
                 exit_code = 1
             elif os.path.exists(path) and os.path.isfile(path):
                 sys.argv = [args.file] + args.args
-                env["ARGS"] = sys.argv[:]  # $ARGS is not sys.argv
+                env.update(xmain.make_args_env())  # $ARGS is not sys.argv
                 env["XONSH_SOURCE"] = path
                 shell.ctx.update({"__file__": args.file, "__name__": "__main__"})
-                run_script_with_cache(
-                    args.file,
-                    display_filename="<xonsh-input>",
-                    execer=shell.execer,
-                    glb=shell.ctx,
-                    loc=None,
-                    mode="exec",
-                )
+                # Add script directory to sys.path[0], matching CPython behavior.
+                # See https://docs.python.org/3/library/sys_path_init.html
+                script_dir = os.path.dirname(path)
+                old_sys_path = sys.path.copy()
+                sys.path.insert(0, script_dir)
+                try:
+                    exc_info = run_script_with_cache(
+                        args.file, shell.execer, glb=shell.ctx, loc=None, mode="exec"
+                    )
+                finally:
+                    sys.path[:] = old_sys_path
             else:
                 # print("xonsh: {0}: No such file or directory.".format(args.file))
                 # exit_code = 1
