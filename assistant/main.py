@@ -628,7 +628,7 @@ def main_assistant(args):
                     except:
                         pass
                     intro = (
-                        None  # shell_obj.kernel_interface.get_random_sorry_sentence()
+                        None
                     )
                 except Exception as e:
                     shell_obj.kernel_interface.spinner.stop()
@@ -642,46 +642,21 @@ def main_assistant(args):
                 events.on_timingprobe.fire(name="post_intro")
             try:
                 shell_obj.cmdloop(intro=intro)
-            except Exception as e:
-                raise e
             finally:
-                # if intro_thread and intro_thread.is_alive():
-                #     intro_ready.set()
-                #     intro_thread.join(timeout=1)
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
             # run a single command and exit
-            user_input = args.command.strip()
+            exc_info = run_code_with_cache(
+                args.command.lstrip(),
+                "<string>",
+                shell.execer,
+                glb=shell.ctx,
+                mode="single",
+            )
 
-            # Try builtin first (echo, pwd, listen, etc.)
-            if shell.shell._try_builtin(user_input):
-                # Builtin was executed, output already rendered
-                return 0
+            if history is not None and history.last_cmd_rtn is not None:
+                exit_code = history.last_cmd_rtn
 
-            # Use execute_xonsh for proper handling of xonsh commands
-            from assistant.tools import execute_xonsh
-
-            result = execute_xonsh({"code": user_input})
-            if result["is_error"]:
-                error_msg = result["content"]
-                # Check if it's a "command not found" error - if so, pass to agent
-                if "command not found" in error_msg.lower():
-                    answer = shell.shell.kernel_interface.assistant(
-                        user_input.strip()
-                    ).strip()
-                    if answer:
-                        shell.shell.log_response(Markdown(answer.strip()))
-                        exit_code = 0
-                    else:
-                        print(error_msg, file=sys.stderr)
-                        exit_code = 1
-                else:
-                    print(error_msg, file=sys.stderr)
-                    exit_code = 1
-            else:
-                if result["content"]:
-                    print(result["content"])
-                exit_code = 0
         elif args.mode == XonshMode.script_from_file:
             # run a script contained in a file
             path = os.path.abspath(os.path.expanduser(args.file))
@@ -703,95 +678,55 @@ def main_assistant(args):
                 # exit_code = 1
                 # interpret as command instead
                 user_input = " ".join([args.file] + args.args).strip()
+                exc_info = run_code_with_cache(
+                    user_input,
+                    "<string>",
+                    shell.execer,
+                    glb=shell.ctx,
+                    mode="single",
+                )
 
-                # Try builtin first
-                if shell.shell._try_builtin(user_input):
-                    return 0
-
-                # Use execute_xonsh for proper handling
-                from assistant.tools import execute_xonsh
-
-                result = execute_xonsh({"code": user_input})
-                if result["is_error"]:
-                    print(result["content"], file=sys.stderr)
-                    exit_code = 1
-                else:
-                    if result["content"].strip():
-                        print(result["content"])
-                    exit_code = 0
-
-                if exit_code != 0:
-                    # Subproc command failed check stdout/err to find why.
-                    # t = tee_out.split(": ")
-                    # if all(
-                    #     item in t
-                    #     for item in ["xonsh", "subprocess mode", "command not found"]
-                    # ):
-                    # Xonsh: subprocess mode: did not found command
-                    # if shell.shell.kernel_interface.is_nlp_server_up():
-                    # print("Assitant: using LM to answer...")
-                    # Assistant: LM is up
-                    answer = shell.shell.kernel_interface.assistant(
-                        user_input.strip()
-                    ).strip()
-                    if answer:
-                        shell.shell.log_response(Markdown(answer))
-                        exit_code = 0
-                    else:
-                        exit_code = 1
+                if history is not None and history.last_cmd_rtn is not None:
+                    exit_code = history.last_cmd_rtn
 
         elif args.mode == XonshMode.script_from_stdin:
             # run a script given on stdin
             code = sys.stdin.read()
-            with (
-                StringIO() as stdout_buf,
-                StringIO() as stderr_buf,
-                redirect_stdout(stdout_buf),
-                redirect_stderr(stderr_buf),
-            ):
-                run_code_with_cache(
-                    code,
-                    display_filename="<xonsh-input>",
-                    execer=shell.execer,
-                    glb=shell.ctx,
-                    mode="single",
-                )
-                stdout, stderr = stdout_buf.getvalue(), stderr_buf.getvalue()
-            tee_out = stdout + stderr
-            if history is not None and history.last_cmd_rtn is not None:
-                exit_code = history.last_cmd_rtn
-
-                if history.last_cmd_rtn == 0 and tee_out.strip():
-                    shell.shell.log_response(
-                        Markdown(f"""```text
-{tee_out.strip()}
-```""")
-                    )
-                else:
-                    # Subproc command failed check stdout/err to find why.
-                    t = tee_out.split(": ")
-                    if all(
-                        item in t
-                        for item in ["xonsh", "subprocess mode", "command not found"]
-                    ):
-                        # Xonsh: subprocess mode: did not found command
-                        # if shell.shell.kernel_interface.is_nlp_server_up():
-                        # Assistant: LM is up
-                        answer = shell.shell.kernel_interface.assistant(
-                            code.strip()
-                        ).strip()
-                        if answer:
-                            shell.shell.log_response(Markdown(answer.strip()))
-                            exit_code = 0
-                        else:
-                            exit_code = 1
-    except Exception as e:
-        print(e)
+            exc_info = run_code_with_cache(
+                code, "<stdin>", shell.execer, glb=shell.ctx, loc=None, mode="exec"
+            )
+    except SyntaxError:
         exit_code = 1
-
+        debug_level = env.get("XONSH_DEBUG", 0)
+        if debug_level == 0:
+            # print error without tracktrace
+            display_error_message(sys.exc_info())
+        else:
+            # pass error to finally clause
+            exc_info = sys.exc_info()
+    except SystemExit:
+        exc_info = sys.exc_info()
     finally:
-        events.on_exit.fire()
+        if exc_info != (None, None, None):
+            err_type, err, _ = exc_info
+            if err_type is SystemExit:
+                code = getattr(exc_info[1], "code", 0)
+                if code is None:
+                    exit_code = 0
+                else:
+                    exit_code = code
+                    try:
+                        exit_code = int(code)
+                    except ValueError:
+                        pass
+                XSH.exit = exit_code
+            else:
+                exit_code = 1
+                xmain.print_exception(None, exc_info)
 
-    xmain.postmain(args)
-
+        if isinstance(XSH.exit, int):
+            exit_code = XSH.exit
+        events.on_exit.fire(exit_code=exit_code)
+        xmain.postmain(args)
     return exit_code
+
