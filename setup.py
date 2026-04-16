@@ -22,8 +22,6 @@ required_packages = [
     "rich",
     "halo",
     "requests",
-    # 'textual',
-    # 'requests',
     "tomli-w",
     "tiktoken",
     "keyring",
