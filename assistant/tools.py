@@ -1,4 +1,5 @@
 import os
+import time
 import subprocess
 import re
 import urllib
@@ -206,7 +207,7 @@ WRITE_FILE_TOOL = {
 }
 
 def execute_xonsh(args: dict) -> dict:
-    """Execute xonsh code from agent - use real xonsh shell, not subprocess."""
+    """Execute xonsh code - same pipeline as shell default()"""
     code = args.get("code", "")
     if not code:
         return {"content": "", "is_error": False}
@@ -216,50 +217,47 @@ def execute_xonsh(args: dict) -> dict:
         from xonsh.main import setup
         setup()
     
-    # Use real xonsh shell context, not xonsh -c subprocess
     from xonsh.built_ins import XSH
-    shell = getattr(XSH, "shell", None)
-    if not shell or not hasattr(shell, "shell"):
-        # Fallback to subprocess if no shell
-        return execute_xonsh_subprocess(args)
+    from xonsh.codecache import run_compiled_code
+    from xonsh.environ import Env
     
-    ctx = XSH.ctx
+    # Setup like default() does
+    enc = XSH.env.get("XONSH_ENCODING", "utf-8")
+    err = XSH.env.get("XONSH_ENCODING_ERRORS", "surrogateescape")
+    
+    from xonsh.shells.base_shell import Tee
+    tee = Tee(encoding=enc, errors=err)
+    ts0 = time.time()
+    exc_info = (None, None, None)
     
     try:
-        # Execute directly in xonsh context via execer
-        code_obj = XSH.execer.compile(code, mode="single")
-        XSH.execer.exec(code_obj, ctx, ctx)
-        return {"content": "", "is_error": False}
+        # Compile and run - same as default()
+        code_obj = XSH.execer.compile(code, mode="single", glbs=XSH.ctx, locs=None)
+        exc_info = run_compiled_code(code_obj, XSH.ctx, None, "single")
+        if exc_info != (None, None, None):
+            raise exc_info[1]
     except Exception as e:
-        return {"content": str(e), "is_error": True}
-
-
-def execute_xonsh_subprocess(args: dict) -> dict:
-    """Fallback: execute via xonsh -c subprocess."""
-    code = args.get("code", "")
-    if not code:
-        return {"content": "", "is_error": False}
+        exc_info = (type(e), e, e.__traceback__)
+    finally:
+        ts1 = time.time()
+        tee_out = tee.getvalue()
+        tee.close()
+    
+    # If exception, return error
+    if exc_info != (None, None, None):
+        from xonsh.tools import print_exception
+        print_exception(exc_info=exc_info)
+        return {"content": str(exc_info[1]), "is_error": True}
+    
+    # Return captured output from Tee
+    output = tee_out.strip() if tee_out else ""
     
     from assistant.config import get_config
     cfg = get_config()
-    
-    result = subprocess.run(
-        ["xonsh", "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=cfg.command_timeout,
-    )
-    
-    output = result.stdout
-    if result.stderr:
-        if "xonsh: subprocess mode" not in result.stderr:
-            output += f"\n{result.stderr}"
-    
     if len(output) > cfg.max_command_output_length:
         output = output[:cfg.max_command_output_length] + "\n...[TRUNCATED]"
     
-    return {"content": output.strip(), "is_error": result.returncode != 0}
-
+    return {"content": output, "is_error": False}
 
 def execute_memory_search(args: dict) -> dict:
     query = args.get("query", "")
