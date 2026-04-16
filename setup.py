@@ -35,7 +35,6 @@ packaged_modules = [
     "assistant.say",
     "assistant.listen",
     "assistant.entry_points",
-    "assistant.procs",
     "assistant.nlp",
     "assistant.nlp.providers",
 ]
