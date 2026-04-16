@@ -449,47 +449,47 @@ class AssistantShell(PromptToolkitShell):
                 self.log_tool_command(
                     event.get("tool", "unknown"), event["command"], event.get("args")
                 )
-            elif etype == "tool_output_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
-                chunk = event.get("chunk", "")
-                if chunk:
-                    live_ctx["chunks"].append(chunk)
-                    output_so_far = "".join(live_ctx["chunks"]).strip()
-                    if live_ctx["live"] is None:
-                        # self.kernel_interface.spinner.stop()
-                        live_ctx["live"] = Live(
-                            Panel(
-                                Text(output_so_far, style="dim"),
-                                title=Text("📤 Output", style="bold green"),
-                                border_style="green",
-                                padding=(0, 1),
-                            ),
-                            console=self.console,
-                            refresh_per_second=8,
-                        )
-                        live_ctx["live"].start()
-                    else:
-                        live_ctx["live"].update(
-                            Panel(
-                                Text(output_so_far, style="dim"),
-                                title=Text("📤 Output", style="bold green"),
-                                border_style="green",
-                                padding=(0, 1),
-                            )
-                        )
-            elif etype == "tool_output":
-                # Stop live display if active
-                self.kernel_interface.spinner.stop()
-                if live_ctx["live"] is not None:
-                    live_ctx["live"].stop()
-                    live_ctx["live"] = None
-                    live_ctx["chunks"] = []
-                else:
-                    # No streaming happened, show static panel
-                    self.kernel_interface.spinner.stop()
-                    self.log_tool_output(event["output"], event.get("is_error", False))
-                # self.kernel_interface.spinner.start()
+            # elif etype == "tool_output_stream":
+            #     if getattr(self.kernel_interface.spinner, "_spinner_id", None):
+            #         self.kernel_interface.spinner.stop()
+            #     chunk = event.get("chunk", "")
+            #     if chunk:
+            #         live_ctx["chunks"].append(chunk)
+            #         output_so_far = "".join(live_ctx["chunks"]).strip()
+            #         if live_ctx["live"] is None:
+            #             # self.kernel_interface.spinner.stop()
+            #             live_ctx["live"] = Live(
+            #                 Panel(
+            #                     Text(output_so_far, style="dim"),
+            #                     title=Text("📤 Output", style="bold green"),
+            #                     border_style="green",
+            #                     padding=(0, 1),
+            #                 ),
+            #                 console=self.console,
+            #                 refresh_per_second=8,
+            #             )
+            #             live_ctx["live"].start()
+            #         else:
+            #             live_ctx["live"].update(
+            #                 Panel(
+            #                     Text(output_so_far, style="dim"),
+            #                     title=Text("📤 Output", style="bold green"),
+            #                     border_style="green",
+            #                     padding=(0, 1),
+            #                 )
+            #             )
+            # elif etype == "tool_output":
+            #     # Stop live display if active
+            #     self.kernel_interface.spinner.stop()
+            #     if live_ctx["live"] is not None:
+            #         live_ctx["live"].stop()
+            #         live_ctx["live"] = None
+            #         live_ctx["chunks"] = []
+            #     else:
+            #         # No streaming happened, show static panel
+            #         self.kernel_interface.spinner.stop()
+            #         self.log_tool_output(event["output"], event.get("is_error", False))
+            #     # self.kernel_interface.spinner.start()
 
         self.kernel_interface.spinner.text = "Recalling memories..."
         self.kernel_interface.spinner.start()

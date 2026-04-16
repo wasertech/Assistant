@@ -219,7 +219,6 @@ def execute_xonsh(args: dict) -> dict:
     
     from xonsh.built_ins import XSH
     from xonsh.codecache import run_compiled_code
-    from xonsh.environ import Env
     
     # Setup like default() does
     enc = XSH.env.get("XONSH_ENCODING", "utf-8")
@@ -245,12 +244,12 @@ def execute_xonsh(args: dict) -> dict:
     
     # If exception, return error
     if exc_info != (None, None, None):
-        from xonsh.tools import print_exception
-        print_exception(exc_info=exc_info)
-        return {"content": str(exc_info[1]), "is_error": True}
+        # from xonsh.tools import print_exception
+        # print_exception(exc_info=exc_info)
+        return {"content": "\n".join([str(exc_info[1]), str(exc_info[1]), str(exc_info[2])]), "is_error": True}
     
     # Return captured output from Tee
-    output = tee_out.strip() if tee_out else ""
+    output = tee_out.strip() if tee_out else str(code_obj) if code_obj else ""
     
     from assistant.config import get_config
     cfg = get_config()
