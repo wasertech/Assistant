@@ -97,7 +97,7 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
-from assistant.tools import _run_interactive
+
 
 class AssistantShell(PromptToolkitShell):
     _console = None
