@@ -27,14 +27,11 @@ from xonsh.events import events
 from xonsh.lib.lazyimps import pyghooks, pygments, winutils
 from xonsh.platform import HAS_PYGMENTS, ON_POSIX, ON_WINDOWS
 from xonsh.shell import transform_command
-# from xonsh.shells.base_shell import BaseShell
 from xonsh.shells.ptk_shell import disable_copy_on_deletion
 from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
 from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 from xonsh.tools import print_exception
-# import builtins
-from typing import List, Optional
 
 from rich.live import Live
 from rich.panel import Panel
@@ -43,15 +40,9 @@ from rich.text import Text
 # from rich.console import Console, Group
 from rich.live import Live
 from rich.markdown import Markdown
-import signal
-import traceback
-
-from io import StringIO
-from contextlib import redirect_stderr, redirect_stdout
 
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
-# from prompt_toolkit.shortcuts import clear
 from prompt_toolkit.key_binding.bindings.emacs import (
     load_emacs_shift_selection_bindings,
 )
@@ -176,6 +167,8 @@ class AssistantShell(PromptToolkitShell):
         self._key_bindings_merge = merge_key_bindings(
             [self.key_bindings, load_emacs_shift_selection_bindings()]
         )
+        self._register_builtins()
+        self._register_command_not_found_handler()
         
         callbacks = []
         self.is_listening = False
@@ -210,6 +203,29 @@ class AssistantShell(PromptToolkitShell):
         self.prompter.app.before_render.add_handler(handler_before_render)
 
 
+    def _register_command_not_found_handler(self):
+        """Register handler to route unknown commands to the LLM."""
+        from xonsh.events import events
+        
+        
+        @events.on_command_not_found
+        def _on_command_not_found(cmd, **kwargs):
+            """Called when xonsh can't find a command. Routes to LLM if available."""
+            if not cmd or not cmd[0]:
+                return None  # Let error be raised
+            
+            # Only try LLM if kernel interface is available
+            if not hasattr(self, 'kernel_interface') or self.kernel_interface is None:
+                return None
+            
+            try:
+                self._route_to_nlp(" ".join(cmd), XSH.history)
+                return ["true"]
+            except Exception as e:
+                self.log_error(e)
+            
+            return None  # Let original error be raised
+
     def _register_builtins(self):
         """Register built-in commands as xonsh aliases for LLM visibility."""
         for name, cmd_info in BUILTIN_COMMANDS.items():
@@ -225,6 +241,7 @@ class AssistantShell(PromptToolkitShell):
                 self.src_starts_with_space = False
             else:
                 self.src_starts_with_space = raw_line[0].isspace()
+
         src, code = self.push(line)
         if code is None:
             return
@@ -685,6 +702,14 @@ class AssistantShell(PromptToolkitShell):
                 src, mode="single", glbs=self.ctx, locs=None, compile_empty_tree=False
             )
             self.reset_buffer()
+        except SyntaxError as e:
+            # Don't print SyntaxError - route to LLM instead
+            self.reset_buffer()
+            if hasattr(self, 'kernel_interface') and self.kernel_interface is not None:
+                self._route_to_nlp(line.strip())
+                return src, None
+            print_exception()
+            return src, None
         except Exception:  # pylint: disable=broad-except
             self.reset_buffer()
             print_exception()

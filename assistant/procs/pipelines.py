@@ -17,5 +17,5 @@ class AssistantCommandPipeline(CommandPipeline):
         try:
             raise CalledProcessError(rtn, spec.args, output=self.output)
         finally:
-            # this is need to get a working terminal in interactive mode
+            # this is needed to get a working terminal in interactive mode
             self._return_terminal()
