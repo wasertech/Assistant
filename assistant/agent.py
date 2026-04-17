@@ -16,6 +16,7 @@ from assistant.tools import TOOL_REGISTRY
 from assistant.utils import count_messages_tokens, count_message_tokens
 from assistant import ASSISTANT_PATH
 from assistant.nlp.providers import get_provider
+from assistant.nlp.xonsh import XONSH_INTRO
 from assistant.main import get_random_thinking_sentence
 
 
@@ -435,7 +436,7 @@ class Orchestrator:
                 )
 
             # Construct system prompt (instructions + env + memory)
-            sys_prompt = agent.instructions + "\n\n" + env_summary
+            sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary
             if memory_str:
                 sys_prompt += memory_str
 
@@ -867,12 +868,12 @@ class Orchestrator:
                         "is_error": res["is_error"],
                     }
                 )
-
+                
                 tool_msg = {
                     "role": "tool",
                     "tool_call_id": t.id,
                     "name": fn_name,
-                    "content": res["content"],
+                    "content": res["content"] or "",
                 }
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)

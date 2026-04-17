@@ -3,6 +3,11 @@ import time
 import subprocess
 import re
 import urllib
+import signal
+import sys
+
+from assistant.nlp.xonsh import XONSH_HINT
+
 
 XONSH_TOOL = {
     "type": "function",
@@ -206,166 +211,57 @@ WRITE_FILE_TOOL = {
     },
 }
 
-import os
-import signal
-import sys
-import time
-import subprocess
-import re
-import urllib
-
-
-def _kill_process_tree(proc):
-    """Terminate a process and its children."""
-    try:
-        import psutil
-
-        parent = psutil.Process(proc.pid)
-        for child in parent.children(recursive=True):
-            try:
-                child.kill()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                pass
-        parent.kill()
-    except ImportError:
-        proc.terminate()
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        if proc.is_alive():
-            proc.terminate()
-    try:
-        proc.join(timeout=2)
-    except Exception:
-        pass
-    if proc.is_alive():
-        proc.kill()
-        try:
-            proc.join(timeout=2)
-        except Exception:
-            pass
-
 
 def execute_xonsh(args: dict) -> dict:
-    """Execute xonsh code in a separate process to allow interruption."""
-    import json
+    """Execute xonsh code in the current process."""
+    import io as _io
+    from contextlib import redirect_stdout, redirect_stderr
 
     code = args.get("code", "")
     if not code:
         return {"content": "", "is_error": False}
 
-    pipe_fd = None
-    result_file = None
-    p = None
-
     try:
-        import tempfile
+        from xonsh.built_ins import XSH
+        from xonsh.codecache import run_compiled_code
 
-        tmp_dir = tempfile.mkdtemp()
-        result_file = os.path.join(tmp_dir, "xonsh_result.json")
-        pipe_fd = result_file
+        stdout_capture = _io.StringIO()
+        stderr_capture = _io.StringIO()
 
-        worker_script = """
-import sys
-import json
-import signal as sig
-import os
+        ctx = dict(XSH.ctx)
 
-def handle_sigint(signum, frame):
-    os._exit(130)
+        try:
+            code_obj = XSH.execer.compile(code, mode="single", glbs=ctx, locs=ctx)
+            with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
+                run_compiled_code(code_obj, ctx, ctx, "single")
 
-sig.signal(sig.SIGINT, handle_sigint)
+            output = stdout_capture.getvalue()
+            errors = stderr_capture.getvalue()
 
-pipe_fd = sys.argv[1]
-code = sys.argv[2]
+            combined = ""
+            if errors:
+                combined = errors
+            if output:
+                combined = (
+                    output.strip() if not combined else combined + "\n" + output.strip()
+                )
 
-import builtins
+            if not combined:
+                combined = ""
 
-if not (hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")):
-    from xonsh.main import setup as xonsh_setup
-    xonsh_setup()
+            return {"content": combined, "is_error": False}
 
-from xonsh.built_ins import XSH
-from xonsh.codecache import run_compiled_code
-from xonsh.shells.base_shell import Tee
+        except Exception as e:
+            import traceback
 
-enc = XSH.env.get("XONSH_ENCODING", "utf-8")
-err = XSH.env.get("XONSH_ENCODING_ERRORS", "surrogateescape")
-tee = Tee(encoding=enc, errors=err)
+            tb = traceback.format_exc()
+            errors = stderr_capture.getvalue()
+            if errors:
+                return {"content": f"{str(e)}\n{errors}\n{tb}", "is_error": True}
+            return {"content": f"{str(e)}\n{tb}", "is_error": True}
 
-try:
-    code_obj = XSH.execer.compile(code, mode="single", glbs=XSH.ctx, locs=None)
-    exc_info = run_compiled_code(code_obj, XSH.ctx, None, "single")
-    if exc_info != (None, None, None):
-        raise exc_info[1]
-    output = tee.getvalue().strip() if tee.getvalue() else ""
-    result = {"content": output, "is_error": False}
-except Exception as e:
-    import traceback
-    tb = traceback.format_exc()
-    result = {"content": f"{str(e)}\\n{tb}", "is_error": True}
-
-with open(pipe_fd, "w") as f:
-    json.dump(result, f)
-"""
-
-        p = subprocess.Popen(
-            [sys.executable, "-c", worker_script, pipe_fd, code],
-            creationflags=0 if sys.platform != "win32" else 0,
-        )
-
-        if hasattr(os, "setpgid"):
-            try:
-                os.setpgid(p.pid, p.pid)
-            except OSError:
-                pass
-
-        timeout = 60
-        start_time = time.time()
-        while not os.path.exists(result_file):
-            if p.poll() is not None:
-                return {
-                    "content": "Worker process terminated unexpectedly.",
-                    "is_error": True,
-                }
-            elapsed = time.time() - start_time
-            if elapsed > timeout:
-                return {
-                    "content": f"Execution timed out after {timeout}s",
-                    "is_error": True,
-                }
-            time.sleep(0.1)
-
-        with open(result_file, "r") as f:
-            result = json.load(f)
-
-        p.wait(timeout=5)
-        if p.poll() is None:
-            _kill_process_tree(p)
-
-        return result
-
-    except KeyboardInterrupt:
-        if p is not None and p.poll() is None:
-            try:
-                if hasattr(os, "setpgid"):
-                    os.killpg(p.pid, signal.SIGINT)
-                else:
-                    os.kill(p.pid, signal.SIGINT)
-                time.sleep(0.3)
-            except (OSError, ProcessLookupError):
-                pass
-            if p.poll() is None:
-                _kill_process_tree(p)
-        return {"content": "Interrupted.", "is_error": False}
-
-    finally:
-        if result_file and os.path.exists(result_file):
-            try:
-                os.unlink(result_file)
-                tmp_dir = os.path.dirname(result_file)
-                if os.path.isdir(tmp_dir):
-                    os.rmdir(tmp_dir)
-            except OSError:
-                pass
+    except Exception as e:
+        return {"content": f"Xonsh execution error: {e}", "is_error": True}
 
 
 def execute_memory_search(args: dict) -> dict:
