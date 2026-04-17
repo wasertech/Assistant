@@ -794,7 +794,7 @@ def manage_completion(cfg) -> None:
                 m = models[model_choice]
                 max_tok = questionary.text(
                     "Max tokens per completion:",
-                    default=str(m.get("max_token", 50)),
+                    default=str(m.get("max_token", 1)),
                 ).ask()
                 try:
                     models[model_choice]["max_token"] = int(max_tok)
@@ -959,15 +959,15 @@ def run_initial_setup() -> bool:
         default=True,
     ).ask()
 
-    max_token = 50
+    max_token = 1
     if completion_enabled:
         max_token_input = questionary.text(
-            "Max tokens per completion:", default="50"
+            "Max tokens per completion:", default="1"
         ).ask()
         try:
             max_token = int(max_token_input)
         except (ValueError, TypeError):
-            max_token = 50
+            max_token = 1
 
     web_search_enabled = questionary.confirm(
         "Enable web search (SearXNG)?", default=True

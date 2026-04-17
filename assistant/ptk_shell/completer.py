@@ -18,7 +18,7 @@ class AssistantCompleter(Completer):
         self._agent = None
         self._agent_lazy = True
         self._completion_enabled: bool = True
-        self._max_token: int = 50
+        self._max_token: int = 1
         super().__init__()
 
     def _init_agent(self):
@@ -33,7 +33,7 @@ class AssistantCompleter(Completer):
                 agent_cfg = cfg.get_agent_config("completer")
                 model_id = agent_cfg.get("model", "qwen")
                 model_cfg = cfg.get_model_config(model_id)
-                self._max_token = model_cfg.get("max_token", 50)
+                self._max_token = model_cfg.get("max_token", 1)
 
                 self._agent = Agent("completer", cfg)
             except Exception:
