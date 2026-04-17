@@ -720,7 +720,7 @@ class AssistantShell(PromptToolkitShell):
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
-            print(intro)
+            self.say(intro)
         auto_suggest = AutoSuggestFromHistory()
         while XSH.exit is None:
             try:
