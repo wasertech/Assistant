@@ -759,7 +759,7 @@ class Orchestrator:
                             temp_content = ""
 
             # 3. Tool calls
-            if delta.tool_calls:
+            if hasattr(delta, "tool_calls") and delta.tool_calls:
                 for tc_delta in delta.tool_calls:
                     idx = int(getattr(tc_delta, "index", 0) or 0)
                     while len(tool_calls) <= idx:

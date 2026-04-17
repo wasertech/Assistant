@@ -1,5 +1,6 @@
-from xonsh.shell import XSH
-XONSH_CAPTURE_ALWAYS = bool(XSH.env.get('XONSH_CAPTURE_ALWAYS', False))
+# from xonsh.shell import XSH
+import os
+XONSH_CAPTURE_ALWAYS = bool(os.environ.get('XONSH_CAPTURE_ALWAYS', False))
 XONSH_HINT = (
     "No captured output."
     f"""

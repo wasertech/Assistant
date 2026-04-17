@@ -11,9 +11,10 @@ class GoogleProvider(OpenAIProvider):
         think: bool,
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
+        n: int = 1,
     ) -> dict:
         kwargs = super().build_chat_kwargs(
-            model, messages, temperature, think, max_tokens, tools
+            model, messages, temperature, think, max_tokens, tools, n
         )
         if think:
             # Google's Gemini 2.0 Thinking models typically do not support temperature parameters

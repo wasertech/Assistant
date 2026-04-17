@@ -16,11 +16,13 @@ class OpenAIProvider(BaseProvider):
         think: bool,
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
+        n: int = 1,
     ) -> dict:
         kwargs = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
+            "n": n,
         }
         if max_tokens:
             kwargs["max_tokens"] = max_tokens

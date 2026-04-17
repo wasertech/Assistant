@@ -1,5 +1,5 @@
 import json
-from typing import Generator, Optional
+from typing import Any, Dict, Generator, List, Optional
 
 import requests
 
@@ -11,15 +11,6 @@ class StreamChunk:
         self._data = data
         choices = data.get("choices", [{}])
         self.choices = [Choice(choice) for choice in choices]
-
-
-class Choice:
-    """Mimics openai.types.choices.chat_choice.ChatChoice."""
-
-    def __init__(self, data: dict):
-        self._data = data
-        self.delta = ChoiceDelta(data.get("delta", {}))
-        self.finish_reason = data.get("finish_reason")
 
 
 class ChoiceDelta:
@@ -45,6 +36,68 @@ class ChoiceDelta:
             else:
                 result.append(tc)
         return result
+
+
+class Message:
+    """Mimics openai.types.chat.ChatCompletionMessage."""
+
+    def __init__(self, data: dict):
+        self._data = data
+        self.role = data.get("role", "assistant")
+        self.content = data.get("content")
+        self.tool_calls = None
+        tc_list = data.get("tool_calls")
+        if tc_list:
+            self.tool_calls = [MockToolCall(tc, i) for i, tc in enumerate(tc_list)]
+
+
+class Choice:
+    """Mimics openai.types.choices.chat_choice.ChatChoice."""
+
+    def __init__(self, data: dict):
+        self._data = data
+        delta_data = data.get("delta", {})
+        if delta_data:
+            # Streaming response - use ChoiceDelta
+            self.delta = ChoiceDelta(delta_data)
+            self.finish_reason = data.get("finish_reason")
+            self.message = None
+        else:
+            # Non-streaming response - use Message
+            msg_data = data.get("message", {})
+            self.delta = None
+            self.message = Message(msg_data) if msg_data else Message({"content": ""})
+            self.finish_reason = data.get("finish_reason")
+
+    @property
+    def index(self):
+        return self._data.get("index", 0)
+
+
+class ChatCompletion:
+    """Mimics openai.types.chat.ChatCompletion for non-streaming responses."""
+
+    def __init__(self, data: dict):
+        self._data = data
+        choices_data = data.get("choices", [])
+        self.choices = [Choice(c) for c in choices_data]
+        self.model = data.get("model", "")
+        self.id = data.get("id", "")
+        self.created = data.get("created")
+        usage_data = data.get("usage")
+        if usage_data:
+            self.usage = Usage(usage_data)
+        else:
+            self.usage = None
+
+
+class Usage:
+    """Mimics openai.types.completion_usage.CompletionUsage."""
+
+    def __init__(self, data: dict):
+        self.prompt_tokens = data.get("prompt_tokens")
+        self.completion_tokens = data.get("completion_tokens")
+        self.total_tokens = data.get("total_tokens")
 
 
 class MockFunction:
@@ -75,8 +128,12 @@ class ChatCompletions:
     def completions(self) -> "ChatCompletions":
         return self
 
-    def create(self, **kwargs) -> Generator[StreamChunk, None, None]:
-        return self._client._make_request(kwargs)
+    def create(self, **kwargs) -> Any:
+        stream = kwargs.get("stream", False)
+        if stream:
+            return self._client._make_request(kwargs)
+        else:
+            return self._client._make_non_streaming_request(kwargs)
 
 
 class HTTPChatClient:
@@ -131,3 +188,21 @@ class HTTPChatClient:
                             yield StreamChunk(chunk_data)
                         except json.JSONDecodeError:
                             pass
+
+    def _make_non_streaming_request(self, kwargs: dict) -> ChatCompletion:
+        base = self.base_url.rstrip("/")
+        if not base.endswith("/chat/completions"):
+            base = f"{base}/chat/completions"
+        url = base
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.api_key}",
+        }
+        data = json.dumps(kwargs)
+
+        with self._session.post(
+            url, data=data, headers=headers, timeout=self.timeout, stream=False
+        ) as resp:
+            resp.raise_for_status()
+            response_data = resp.json()
+            return ChatCompletion(response_data)

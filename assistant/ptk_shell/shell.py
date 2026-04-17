@@ -149,8 +149,8 @@ class AssistantShell(PromptToolkitShell):
         self.prompt_formatter = PTKPromptFormatter(self)
         self.pt_completer = merge_completers(
             [
-                PromptToolkitCompleter(self.completer, self.ctx, self),
                 AssistantCompleter(),
+                PromptToolkitCompleter(self.completer, self.ctx, self),
             ]
         )
 
@@ -714,7 +714,9 @@ class AssistantShell(PromptToolkitShell):
         except Exception as e:  # pylint: disable=broad-except
             self.reset_buffer()
             if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
-                self._route_to_nlp(f">>> {line.strip()}\n{str(type(e))}: {str(e)}\n{str(e.__traceback__)}\n")
+                self._route_to_nlp(
+                    f">>> {line.strip()}\n{str(type(e))}: {str(e)}\n{str(e.__traceback__)}\n"
+                )
                 return src, None
             print_exception()
             return src, None

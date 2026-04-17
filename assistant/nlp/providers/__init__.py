@@ -16,6 +16,7 @@ class BaseProvider(ABC):
         think: bool,
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
+        n: int = 1,
     ) -> dict:
         pass
 
