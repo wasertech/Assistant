@@ -206,57 +206,167 @@ WRITE_FILE_TOOL = {
     },
 }
 
+import os
+import signal
+import sys
+import time
+import subprocess
+import re
+import urllib
+
+
+def _kill_process_tree(proc):
+    """Terminate a process and its children."""
+    try:
+        import psutil
+
+        parent = psutil.Process(proc.pid)
+        for child in parent.children(recursive=True):
+            try:
+                child.kill()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        parent.kill()
+    except ImportError:
+        proc.terminate()
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        if proc.is_alive():
+            proc.terminate()
+    try:
+        proc.join(timeout=2)
+    except Exception:
+        pass
+    if proc.is_alive():
+        proc.kill()
+        try:
+            proc.join(timeout=2)
+        except Exception:
+            pass
+
+
 def execute_xonsh(args: dict) -> dict:
-    """Execute xonsh code - same pipeline as shell default()"""
+    """Execute xonsh code in a separate process to allow interruption."""
+    import json
+
     code = args.get("code", "")
     if not code:
         return {"content": "", "is_error": False}
-    
-    import builtins
-    if not (hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")):
-        from xonsh.main import setup
-        setup()
-    
-    from xonsh.built_ins import XSH
-    from xonsh.codecache import run_compiled_code
-    
-    # Setup like default() does
-    enc = XSH.env.get("XONSH_ENCODING", "utf-8")
-    err = XSH.env.get("XONSH_ENCODING_ERRORS", "surrogateescape")
-    
-    from xonsh.shells.base_shell import Tee
-    tee = Tee(encoding=enc, errors=err)
-    ts0 = time.time()
-    exc_info = (None, None, None)
-    
+
+    pipe_fd = None
+    result_file = None
+    p = None
+
     try:
-        # Compile and run - same as default()
-        code_obj = XSH.execer.compile(code, mode="single", glbs=XSH.ctx, locs=None)
-        exc_info = run_compiled_code(code_obj, XSH.ctx, None, "single")
-        if exc_info != (None, None, None):
-            raise exc_info[1]
-    except Exception as e:
-        exc_info = (type(e), e, e.__traceback__)
-    finally:
-        ts1 = time.time()
-        tee_out = tee.getvalue()
-        tee.close()
-    
-    # If exception, return error
+        import tempfile
+
+        tmp_dir = tempfile.mkdtemp()
+        result_file = os.path.join(tmp_dir, "xonsh_result.json")
+        pipe_fd = result_file
+
+        worker_script = """
+import sys
+import json
+import signal as sig
+import os
+
+def handle_sigint(signum, frame):
+    os._exit(130)
+
+sig.signal(sig.SIGINT, handle_sigint)
+
+pipe_fd = sys.argv[1]
+code = sys.argv[2]
+
+import builtins
+
+if not (hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")):
+    from xonsh.main import setup as xonsh_setup
+    xonsh_setup()
+
+from xonsh.built_ins import XSH
+from xonsh.codecache import run_compiled_code
+from xonsh.shells.base_shell import Tee
+
+enc = XSH.env.get("XONSH_ENCODING", "utf-8")
+err = XSH.env.get("XONSH_ENCODING_ERRORS", "surrogateescape")
+tee = Tee(encoding=enc, errors=err)
+
+try:
+    code_obj = XSH.execer.compile(code, mode="single", glbs=XSH.ctx, locs=None)
+    exc_info = run_compiled_code(code_obj, XSH.ctx, None, "single")
     if exc_info != (None, None, None):
-        # from xonsh.tools import print_exception
-        # print_exception(exc_info=exc_info)
-        return {"content": "\n".join([str(exc_info[1]), str(exc_info[1]), str(exc_info[2])]), "is_error": True}
-    
-    # Return captured output from Tee
-    output = tee_out.strip() if tee_out else str(code_obj) if code_obj else ""
-    
-    from assistant.config import get_config
-    cfg = get_config()
-    if len(output) > cfg.max_command_output_length:
-        output = output[:cfg.max_command_output_length] + "\n...[TRUNCATED]"
-    
-    return {"content": output, "is_error": False}
+        raise exc_info[1]
+    output = tee.getvalue().strip() if tee.getvalue() else ""
+    result = {"content": output, "is_error": False}
+except Exception as e:
+    import traceback
+    tb = traceback.format_exc()
+    result = {"content": f"{str(e)}\\n{tb}", "is_error": True}
+
+with open(pipe_fd, "w") as f:
+    json.dump(result, f)
+"""
+
+        p = subprocess.Popen(
+            [sys.executable, "-c", worker_script, pipe_fd, code],
+            creationflags=0 if sys.platform != "win32" else 0,
+        )
+
+        if hasattr(os, "setpgid"):
+            try:
+                os.setpgid(p.pid, p.pid)
+            except OSError:
+                pass
+
+        timeout = 60
+        start_time = time.time()
+        while not os.path.exists(result_file):
+            if p.poll() is not None:
+                return {
+                    "content": "Worker process terminated unexpectedly.",
+                    "is_error": True,
+                }
+            elapsed = time.time() - start_time
+            if elapsed > timeout:
+                return {
+                    "content": f"Execution timed out after {timeout}s",
+                    "is_error": True,
+                }
+            time.sleep(0.1)
+
+        with open(result_file, "r") as f:
+            result = json.load(f)
+
+        p.wait(timeout=5)
+        if p.poll() is None:
+            _kill_process_tree(p)
+
+        return result
+
+    except KeyboardInterrupt:
+        if p is not None and p.poll() is None:
+            try:
+                if hasattr(os, "setpgid"):
+                    os.killpg(p.pid, signal.SIGINT)
+                else:
+                    os.kill(p.pid, signal.SIGINT)
+                time.sleep(0.3)
+            except (OSError, ProcessLookupError):
+                pass
+            if p.poll() is None:
+                _kill_process_tree(p)
+        return {"content": "Interrupted.", "is_error": False}
+
+    finally:
+        if result_file and os.path.exists(result_file):
+            try:
+                os.unlink(result_file)
+                tmp_dir = os.path.dirname(result_file)
+                if os.path.isdir(tmp_dir):
+                    os.rmdir(tmp_dir)
+            except OSError:
+                pass
+
 
 def execute_memory_search(args: dict) -> dict:
     query = args.get("query", "")

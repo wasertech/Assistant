@@ -72,8 +72,6 @@ def get_random_thinking_sentence():
 # from assistant import builtin_cmds
 # from assistant.history import XonshJsonHistory
 
-# from datetime import date
-
 events.transmogrify("on_post_init", "LoadEvent")
 events.doc(
     "on_post_init",
@@ -131,12 +129,6 @@ on_post_rc() -> None
 Fired just after rc files are loaded, if they are.
 """,
 )
-
-events.on_timingprobe.fire(name="pre_setup")
-setup()
-events.on_timingprobe.fire(name="post_setup")
-execer = builtins.__xonsh__.execer
-console = Console()
 
 
 def get_setproctitle():
@@ -484,7 +476,7 @@ def premain(argv=None):
         args.mode = XonshMode.script_from_file
         shell_kwargs["shell_type"] = "none"
         xonsh_mode = "script_from_file"
-    elif not sys.stdin.isatty(): # and not args.force_interactive:
+    elif not sys.stdin.isatty():  # and not args.force_interactive:
         args.mode = XonshMode.script_from_stdin
         shell_kwargs["shell_type"] = "none"
         xonsh_mode = "script_from_stdin"
@@ -575,7 +567,7 @@ def main_assistant(args):
     try:
         if args.mode == XonshMode.interactive:
             # enter the shell
-            
+
             # Setted again here because it is possible to call main_xonsh() without calling premain(), namely in the tests.
             env["XONSH_INTERACTIVE"] = True
 
@@ -633,9 +625,7 @@ def main_assistant(args):
                         shell_obj.kernel_interface.agent_client.abort()
                     except:
                         pass
-                    intro = (
-                        None
-                    )
+                    intro = None
                 except Exception as e:
                     shell_obj.kernel_interface.spinner.stop()
                     shell_obj.log_error(e)
@@ -707,6 +697,13 @@ def main_assistant(args):
             exc_info = run_code_with_cache(
                 code, "<stdin>", shell.execer, glb=shell.ctx, loc=None, mode="exec"
             )
+    except KeyboardInterrupt:
+        if XSH.env.get("XONSH_HISTORY_SIGINT_FLUSH", True):
+            try:
+                XSH.history.flush()
+            except Exception:
+                pass
+        exit_code = 130
     except SyntaxError:
         exit_code = 1
         debug_level = env.get("XONSH_DEBUG", 0)
@@ -741,4 +738,3 @@ def main_assistant(args):
         events.on_exit.fire(exit_code=exit_code)
         xmain.postmain(args)
     return exit_code
-

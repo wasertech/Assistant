@@ -147,7 +147,12 @@ class AssistantShell(PromptToolkitShell):
         self.prompter: PromptSession = PromptSession(**ptk_args)
 
         self.prompt_formatter = PTKPromptFormatter(self)
-        self.pt_completer = merge_completers([PromptToolkitCompleter(self.completer, self.ctx, self), AssistantCompleter()])
+        self.pt_completer = merge_completers(
+            [
+                PromptToolkitCompleter(self.completer, self.ctx, self),
+                AssistantCompleter(),
+            ]
+        )
 
         ptk_bindings = self.prompter.app.key_bindings
         self.key_bindings = load_assistant_bindings(ptk_bindings)
@@ -169,7 +174,7 @@ class AssistantShell(PromptToolkitShell):
         )
         self._register_builtins()
         self._register_command_not_found_handler()
-        
+
         callbacks = []
         self.is_listening = False
         self.is_speaking = False
@@ -192,7 +197,6 @@ class AssistantShell(PromptToolkitShell):
         #    self.tts_stop_event = threading.Event()
         #   self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
 
-
         def handler_before_render(app):
             if not app.current_buffer.text and (
                 suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
@@ -202,28 +206,26 @@ class AssistantShell(PromptToolkitShell):
 
         self.prompter.app.before_render.add_handler(handler_before_render)
 
-
     def _register_command_not_found_handler(self):
         """Register handler to route unknown commands to the LLM."""
         from xonsh.events import events
-        
-        
+
         @events.on_command_not_found
         def _on_command_not_found(cmd, **kwargs):
             """Called when xonsh can't find a command. Routes to LLM if available."""
             if not cmd or not cmd[0]:
                 return None  # Let error be raised
-            
+
             # Only try LLM if kernel interface is available
-            if not hasattr(self, 'kernel_interface') or self.kernel_interface is None:
+            if not hasattr(self, "kernel_interface") or self.kernel_interface is None:
                 return None
-            
+
             try:
                 self._route_to_nlp(" ".join(cmd), XSH.history)
                 return ["true"]
             except Exception as e:
                 self.log_error(e)
-            
+
             return None  # Let original error be raised
 
     def _register_builtins(self):
@@ -523,8 +525,7 @@ class AssistantShell(PromptToolkitShell):
                 self.kernel_interface.agent_client.abort()
             except:
                 pass
-            # If interrupted during explaining an error, just stop.
-            pass
+            raise
         except Exception as e:
             self.log_error(e)
         finally:
@@ -705,7 +706,7 @@ class AssistantShell(PromptToolkitShell):
         except SyntaxError as e:
             # Don't print SyntaxError - route to LLM instead
             self.reset_buffer()
-            if hasattr(self, 'kernel_interface') and self.kernel_interface is not None:
+            if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
                 self._route_to_nlp(line.strip())
                 return src, None
             print_exception()
@@ -750,7 +751,7 @@ class AssistantShell(PromptToolkitShell):
                     print('Use "exit" to leave the shell.', file=sys.stderr)
                 else:
                     break
-    
+
     def set_last_seen(self):
         last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
         try:

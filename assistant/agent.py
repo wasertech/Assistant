@@ -366,6 +366,17 @@ class Orchestrator:
         # Clear abort event at start of new request
         self._abort_event.clear()
 
+        # Install signal handler only right before streaming
+        import signal as _sig
+
+        def _sigint_handler(signum, frame):
+            for _ag in self.agents.values():
+                if hasattr(_ag, "close_client"):
+                    _ag.close_client()
+            raise KeyboardInterrupt("Ctrl+C")
+
+        _sig.signal(_sig.SIGINT, _sigint_handler)
+
         self._emit({"type": "status", "text": "Searching memory..."})
 
         # Memory Search (if enabled)
@@ -402,6 +413,14 @@ class Orchestrator:
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
         while total_turns < max_turns:
+            # Check for abort at start of each turn
+            if self._abort_event.is_set():
+                self._abort_event.clear()
+                context_messages.append(
+                    {"role": "assistant", "content": "Aborted by user."}
+                )
+                break
+
             _turn_t0 = time.perf_counter()
             agent = self.agents.get(active_agent_id)
             if not agent:
@@ -519,7 +538,9 @@ class Orchestrator:
                 if _is_debug:
                     sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
                 # Check if this is an abort
-                if "Aborted" in str(e) or isinstance(e, KeyboardInterrupt):
+                if isinstance(e, KeyboardInterrupt):
+                    raise
+                if "Aborted" in str(e):
                     if _is_debug:
                         sys.stderr.write(
                             "[DEBUG] Abort exception caught, returning empty response\n"
@@ -830,7 +851,14 @@ class Orchestrator:
                         "args": args,
                     }
                 )
+
                 res = TOOL_REGISTRY[fn_name]["fn"](args)
+
+                # Check for abort after tool execution
+                if self._abort_event.is_set():
+                    self._abort_event.clear()
+                    return None
+
                 self._emit(
                     {
                         "type": "tool_output",
