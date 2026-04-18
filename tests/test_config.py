@@ -1,0 +1,335 @@
+"""Tests for assistant.config module."""
+
+import os
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from assistant.config import Config, get_config
+
+
+class TestConfig:
+    """Tests for the Config class."""
+
+    def test_init_with_nonexistent_path(self, empty_config_file):
+        """Test Config initialization with nonexistent config file."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.path is not None
+        assert cfg.raw == {}
+
+    def test_exists_returns_true_for_existing_file(self, temp_config_file):
+        """Test exists() returns True when config file exists."""
+        cfg = Config(path=temp_config_file)
+        assert cfg.exists() is True
+
+    def test_exists_returns_false_for_nonexisting_file(self):
+        """Test exists() returns False when config file does not exist."""
+        cfg = Config(path="/nonexistent/path/config.toml")
+        assert cfg.exists() is False
+
+    def test_load_reads_config_file(self, temp_config_file):
+        """Test that load() reads the TOML config file correctly."""
+        cfg = Config(path=temp_config_file)
+        assert "provider" in cfg.raw
+        assert "ollama" in cfg.raw["provider"]
+        assert cfg.raw["provider"]["ollama"]["endpoint"] == "http://localhost:11434/v1"
+
+    def test_load_empty_file(self, empty_config_file):
+        """Test that load() handles an empty config file."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.raw == {}
+
+    def test_load_invalid_toml_falls_back_to_empty(self, temp_config_file):
+        """Test that load() falls back to empty dict on TOML parse error."""
+        with open(temp_config_file, "w") as f:
+            f.write("invalid [[[[[ toml content")
+        cfg = Config(path=temp_config_file)
+        assert cfg.raw == {}
+
+    def test_get_credential_from_plain_text(self, temp_config_file):
+        """Test get_credential() returns plain text credential."""
+        with open(temp_config_file, "w") as f:
+            f.write("[provider]\n")
+            f.write("  [provider.test_provider]\n")
+            f.write('    credential = "my-secret-key"\n')
+        cfg = Config(path=temp_config_file)
+        assert cfg.get_credential("test_provider") == "my-secret-key"
+
+    def test_get_credential_from_env_var(self, temp_config_file):
+        """Test get_credential() prioritizes env var over plain text."""
+        with open(temp_config_file, "w") as f:
+            f.write("[provider]\n")
+            f.write("  [provider.test_provider]\n")
+            f.write('    credential = "plain-text-key"\n')
+
+        with patch.dict(os.environ, {"ASSISTANT_TEST_PROVIDER_API_KEY": "env-key"}):
+            cfg = Config(path=temp_config_file)
+            assert cfg.get_credential("test_provider") == "env-key"
+
+    def test_get_credential_from_standard_env(self, temp_config_file):
+        """Test get_credential() falls back to standard env vars."""
+        with open(temp_config_file, "w") as f:
+            f.write("[provider]\n")
+            f.write("  [provider.openai]\n")
+            f.write('    credential = ""\n')
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "standard-openai-key"}):
+            cfg = Config(path=temp_config_file)
+            assert cfg.get_credential("openai") == "standard-openai-key"
+
+    def test_get_credential_from_openrouter_env(self, temp_config_file):
+        """Test get_credential() uses OPENROUTER_API_KEY for openrouter."""
+        with open(temp_config_file, "w") as f:
+            f.write("[provider]\n")
+            f.write("  [provider.openrouter]\n")
+            f.write('    credential = ""\n')
+
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "openrouter-key"}):
+            cfg = Config(path=temp_config_file)
+            assert cfg.get_credential("openrouter") == "openrouter-key"
+
+    def test_get_agent_config_returns_dict(self, temp_config_file):
+        """Test get_agent_config() returns the agent config dict."""
+        with open(temp_config_file, "w") as f:
+            f.write("[agent]\n")
+            f.write("  [agent.orchestrator]\n")
+            f.write('    name = "Orchestrator"\n')
+            f.write('    model = "qwen"\n')
+        cfg = Config(path=temp_config_file)
+        agent_cfg = cfg.get_agent_config("orchestrator")
+        assert isinstance(agent_cfg, dict)
+        assert agent_cfg["name"] == "Orchestrator"
+
+    def test_get_agent_config_returns_empty_for_unknown(self, temp_config_file):
+        """Test get_agent_config() returns empty dict for unknown agent."""
+        cfg = Config(path=temp_config_file)
+        assert cfg.get_agent_config("nonexistent") == {}
+
+    def test_set_value_creates_nested_structure(self, temp_config_file):
+        """Test set_value() creates nested dict structure when needed."""
+        with open(temp_config_file, "w") as f:
+            f.write("# empty config\n")
+
+        cfg = Config(path=temp_config_file)
+        cfg.set_value(["new_section", "nested", "key"], "value")
+        assert cfg.raw["new_section"]["nested"]["key"] == "value"
+
+    def test_set_value_converts_string_true_to_bool(self, temp_config_file):
+        """Test set_value() converts 'true' string to boolean True."""
+        with open(temp_config_file, "w") as f:
+            f.write("# empty config\n")
+
+        cfg = Config(path=temp_config_file)
+        cfg.set_value(["section", "flag"], "true")
+        assert cfg.raw["section"]["flag"] is True
+
+    def test_set_value_converts_string_false_to_bool(self, temp_config_file):
+        """Test set_value() converts 'false' string to boolean False."""
+        with open(temp_config_file, "w") as f:
+            f.write("# empty config\n")
+
+        cfg = Config(path=temp_config_file)
+        cfg.set_value(["section", "flag"], "false")
+        assert cfg.raw["section"]["flag"] is False
+
+    def test_set_value_converts_digit_string_to_int(self, temp_config_file):
+        """Test set_value() converts digit strings to int."""
+        with open(temp_config_file, "w") as f:
+            f.write("# empty config\n")
+
+        cfg = Config(path=temp_config_file)
+        cfg.set_value(["section", "count"], "42")
+        assert cfg.raw["section"]["count"] == 42
+
+    def test_set_value_converts_float_string_to_float(self, temp_config_file):
+        """Test set_value() converts float strings to float."""
+        with open(temp_config_file, "w") as f:
+            f.write("# empty config\n")
+
+        cfg = Config(path=temp_config_file)
+        cfg.set_value(["section", "ratio"], "3.14")
+        assert cfg.raw["section"]["ratio"] == 3.14
+
+    def test_get_model_config_returns_dict(self, temp_config_file):
+        """Test get_model_config() returns model config dict."""
+        with open(temp_config_file, "w") as f:
+            f.write("[model]\n")
+            f.write("  [model.qwen]\n")
+            f.write('    id = "qwen3.5:latest"\n')
+            f.write("    think = true\n")
+            f.write("    max_token = 4096\n")
+
+        cfg = Config(path=temp_config_file)
+        model_cfg = cfg.get_model_config("qwen")
+        assert isinstance(model_cfg, dict)
+        assert model_cfg["id"] == "qwen3.5:latest"
+
+    def test_get_model_config_defaults_max_token(self, temp_config_file):
+        """Test get_model_config() defaults max_token when not set."""
+        with open(temp_config_file, "w") as f:
+            f.write("[model]\n")
+            f.write("  [model.qwen]\n")
+            f.write('    id = "qwen3.5:latest"\n')
+
+        cfg = Config(path=temp_config_file)
+        model_cfg = cfg.get_model_config("qwen")
+        assert model_cfg["max_token"] == 1
+
+    def test_get_provider_config_returns_credential_resolved(self, temp_config_file):
+        """Test get_provider_config() resolves credentials."""
+        with open(temp_config_file, "w") as f:
+            f.write("[provider]\n")
+            f.write("  [provider.ollama]\n")
+            f.write('    endpoint = "http://localhost:11434/v1"\n')
+            f.write('    credential = "test-cred"\n')
+
+        cfg = Config(path=temp_config_file)
+        provider_cfg = cfg.get_provider_config("ollama")
+        assert provider_cfg["endpoint"] == "http://localhost:11434/v1"
+        assert provider_cfg["credential"] == "test-cred"
+
+    def test_max_turns_property(self, temp_config_file):
+        """Test max_turns property returns correct value."""
+        with open(temp_config_file, "w") as f:
+            f.write("[execution]\n")
+            f.write("  max_turns = 100\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.max_turns == 100
+
+    def test_max_turns_returns_default(self, empty_config_file):
+        """Test max_turns property returns default when not set."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.max_turns == 50
+
+    def test_temperature_property(self, temp_config_file):
+        """Test temperature property returns correct value."""
+        with open(temp_config_file, "w") as f:
+            f.write("[execution]\n")
+            f.write("  temperature = 0.7\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.temperature == 0.7
+
+    def test_command_timeout_property(self, temp_config_file):
+        """Test command_timeout property returns correct value."""
+        with open(temp_config_file, "w") as f:
+            f.write("[execution]\n")
+            f.write("  command_timeout = 300\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.command_timeout == 300
+
+    def test_memory_enabled_property(self, temp_config_file):
+        """Test memory_enabled property returns correct value."""
+        with open(temp_config_file, "w") as f:
+            f.write("[memory]\n")
+            f.write("  enabled = true\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.memory_enabled is True
+
+    def test_memory_disabled_property(self, empty_config_file):
+        """Test memory_enabled property returns default (False)."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.memory_enabled is False
+
+    def test_private_data_gathering_enabled_property(self, temp_config_file):
+        """Test private_data_gathering_enabled property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[private_data_gathering]\n")
+            f.write("  enabled = true\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.private_data_gathering_enabled is True
+
+    def test_max_command_output_length_property(self, temp_config_file):
+        """Test max_command_output_length property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[execution]\n")
+            f.write("  max_command_output_length = 20000\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.max_command_output_length == 20000
+
+    def test_compaction_threshold_property(self, temp_config_file):
+        """Test compaction_threshold property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  compaction_threshold = 0.9\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.compaction_threshold == 0.9
+
+    def test_sliding_window_first_property(self, temp_config_file):
+        """Test sliding_window_first property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  sliding_window_first = 5\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.sliding_window_first == 5
+
+    def test_sliding_window_last_property(self, temp_config_file):
+        """Test sliding_window_last property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  sliding_window_last = 10\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.sliding_window_last == 10
+
+    def test_use_summarization_property(self, temp_config_file):
+        """Test use_summarization property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  use_summarization = false\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.use_summarization is False
+
+    def test_searxng_url_property(self, temp_config_file):
+        """Test searxng_url property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[web_search]\n")
+            f.write('  searxng_url = "http://custom:8888"\n')
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.searxng_url == "http://custom:8888"
+
+    def test_completion_enabled_property(self, temp_config_file):
+        """Test completion_enabled property."""
+        with open(temp_config_file, "w") as f:
+            f.write("[completion]\n")
+            f.write("  enabled = true\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.completion_enabled is True
+
+    def test_completion_disabled_property(self, temp_config_file):
+        """Test completion_enabled property returns False when disabled."""
+        with open(temp_config_file, "w") as f:
+            f.write("[completion]\n")
+            f.write("  enabled = false\n")
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.completion_enabled is False
+
+
+class TestGetConfig:
+    """Tests for the get_config() function."""
+
+    def test_get_config_returns_instance(self, temp_config_file):
+        """Test get_config() returns a Config instance."""
+        with patch.dict(os.environ, {}, clear=False):
+            from assistant.config import _config_instance as ci
+
+            cfg = get_config(path=temp_config_file)
+            assert isinstance(cfg, Config)
+
+    def test_get_config_with_force_reload(self, temp_config_file):
+        """Test get_config() with force_reload=True."""
+        cfg1 = get_config(path=temp_config_file, force_reload=True)
+        cfg2 = get_config(path=temp_config_file, force_reload=True)
+        assert isinstance(cfg1, Config)
+        assert isinstance(cfg2, Config)
