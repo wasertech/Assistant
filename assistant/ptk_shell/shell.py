@@ -574,6 +574,9 @@ class AssistantShell(PromptToolkitShell):
         except Exception as e:
             self.kernel_interface.spinner.stop()
             self.log_error(e)
+            sorry = self.kernel_interface.get_random_sorry_sentence()
+            if sorry:
+                self.log_response(Markdown(sorry))
         finally:
             self.kernel_interface.spinner.stop()
             # Clean up any lingering live context

@@ -13,6 +13,7 @@ import enum
 import argparse
 import builtins
 import signal
+
 # from prompt_toolkit.shortcuts import clear
 # from xonsh.main import setup
 from xonsh.timings import setup_timings
@@ -21,6 +22,7 @@ from xonsh.shell import Shell
 from xonsh.lib.pretty import pretty
 from xonsh.execer import Execer
 
+
 def ignore_sigtstp():
     signal.signal(signal.SIGTSTP, signal.SIG_IGN)
 
@@ -28,16 +30,17 @@ def ignore_sigtstp():
 import xonsh.procs.pipelines as xpp
 from xonsh.tools import print_color, to_bool_or_int
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
-from xonsh.xontribs import auto_load_xontribs_from_entrypoints #, xontribs_load
+from xonsh.xontribs import auto_load_xontribs_from_entrypoints  # , xontribs_load
 from xonsh.lib.lazyimps import pygments, pyghooks
 from xonsh.imphooks import install_import_hooks
 from xonsh.events import events
 from xonsh.environ import xonshrc_context
-from xonsh.built_ins import XSH #, XonshSession
+from xonsh.built_ins import XSH  # , XonshSession
 from xonsh import main as xmain
 
 # from rich.console import Console
 from rich.markdown import Markdown
+
 # from assistant.version import print_version
 from assistant.codecache import run_script_with_cache, run_code_with_cache
 from assistant.ptk_shell.shell import AssistantShell
@@ -441,6 +444,11 @@ def premain(argv=None):
     if args.help:
         parser.print_help()
         parser.exit()
+    if args.version:
+        from assistant.version import print_version
+
+        print_version()
+        sys.exit(0)
     shell_kwargs = {
         # "shell_type": args.shell_type,
         "completer": False,
