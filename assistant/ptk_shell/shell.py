@@ -1,7 +1,8 @@
 # import warnings
-# warnings.filterwarnings("ignore", category=DeprecationWarning, module="prompt_toolkit.eventloop.utils", lineno=118)
+# warnings.filterwarnings("ignore", category="DeprecationWarning", module="prompt_toolkit.eventloop.utils", lineno=118)
 
 # from symtable import Symbol
+import io
 import time
 import subprocess
 import threading
@@ -255,9 +256,12 @@ class AssistantShell(PromptToolkitShell):
         ts1 = None
         enc = env.get("XONSH_ENCODING")
         err = env.get("XONSH_ENCODING_ERRORS")
+        co = env.get("XONSH_CAPTURE_ALWAYS")
+        env["XONSH_CAPTURE_ALWAYS"] = True if not co else co
         tee = Tee(encoding=enc, errors=err)
         ts0 = time.time()
         exc_info = (None, None, None)
+        error_msg = None
         try:
             exc_info = run_compiled_code(code, self.ctx, None, "single")
             if exc_info != (None, None, None):
@@ -266,13 +270,17 @@ class AssistantShell(PromptToolkitShell):
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 0  # returncode for success
         except XonshError as e:
-            print(e.args[0], file=sys.stderr)
+            error_msg = e.args[0] if e.args else str(e)
+            print(error_msg, file=sys.stderr)
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
-            print_exception(exc_info=exc_info)
+            error_stream = io.StringIO()
+            print_exception(file=error_stream, exc_info=exc_info)
+            error_msg = error_stream.getvalue().strip()
+            print(error_msg, file=sys.stderr)
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
         finally:
@@ -285,6 +293,7 @@ class AssistantShell(PromptToolkitShell):
                 tee_out=tee_out,
                 cwd=self.precwd,
             )
+            cmd_rtn = info.get("rtn") if info else None
             if not isinstance(exc_info[1], SystemExit):
                 events.on_postcommand.fire(
                     cmd=info["inp"],
@@ -300,6 +309,37 @@ class AssistantShell(PromptToolkitShell):
                 print(os.linesep, end="")
             tee.close()
             self._fix_cwd()
+
+        env["XONSH_CAPTURE_ALWAYS"] = co
+
+        cmd_failed = False
+        if cmd_rtn is not None and cmd_rtn != 0:
+            cmd_failed = True
+
+        if self.is_debug:
+            print(
+                f"[DEBUG default] cmd_failed={cmd_failed}, error_msg={repr(error_msg)[:80]}, cmd_rtn={cmd_rtn}",
+                file=sys.stderr,
+            )
+
+        if (
+            (cmd_failed or error_msg)
+            and hasattr(self, "kernel_interface")
+            and self.kernel_interface is not None
+        ):
+            original_cmd = (raw_line or line).strip().rstrip("\n")
+            nlp_error = (
+                error_msg
+                if error_msg
+                else f"Command returned non-zero exit code {cmd_rtn}"
+            )
+            try:
+                self._route_to_nlp(original_cmd, hist, error=nlp_error)
+                return True
+            except Exception as e:
+                print(f"[DEBUG default] _route_to_nlp failed: {e}", file=sys.stderr)
+                pass
+
         if XSH.exit is not None:  # pylint: disable=no-member
             return True
 
@@ -312,11 +352,11 @@ class AssistantShell(PromptToolkitShell):
             else False
         )
 
-    def _route_to_nlp(self, raw_line, hist=None):
+    def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         if self.is_debug:
             print(
-                f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}",
+                f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}, error={repr(error)[:50]}",
                 file=sys.stderr,
             )
         if not raw_line or not raw_line.strip():
@@ -505,9 +545,14 @@ class AssistantShell(PromptToolkitShell):
             _on_event(event)
 
         try:
+            # Build query with optional error context for better NLP interpretation
+            query = raw_line.strip()
+            if error:
+                query = f"{'\n@ '.join(query.split('\n')).strip('\n')}\n\nXonsh: Error: {error}"
+
             # Execution loop
             response = self.kernel_interface.assistant(
-                raw_line.strip(), on_event=_on_event_wrapper
+                query, on_event=_on_event_wrapper
             )
 
             # Finalize the block with the rule if it was started
@@ -527,6 +572,7 @@ class AssistantShell(PromptToolkitShell):
                 pass
             raise
         except Exception as e:
+            self.kernel_interface.spinner.stop()
             self.log_error(e)
         finally:
             self.kernel_interface.spinner.stop()
