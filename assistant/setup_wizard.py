@@ -827,6 +827,7 @@ def run_initial_setup() -> bool:
     provider_choice = questionary.select(
         "Choose your primary LLM Provider:",
         choices=[
+            "lmstudio (Local)",
             "ollama (Local)",
             "llama.cpp (Local)",
             "vllm (Local)",
@@ -886,13 +887,14 @@ def run_initial_setup() -> bool:
         "API Key:",
         default=default_key,
     ).ask()
-    if not api_key:
-        return False
-
-    store_in_keyring = questionary.confirm(
-        "Store API key in system keyring?",
-        default=True,
-    ).ask()
+    # if not api_key:
+    #     return False
+    store_in_keyring = None
+    if api_key:
+        store_in_keyring = questionary.confirm(
+            "Store API key in system keyring?",
+            default=True,
+        ).ask()
 
     if store_in_keyring and api_key and api_key not in ("ollama", "EMPTY", ""):
         try:

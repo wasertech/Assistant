@@ -491,6 +491,19 @@ def premain(argv=None):
         "XONSH_MODE": xonsh_mode,
     }
 
+    from assistant.config import get_config
+
+    config_path = getattr(args, "config", None)
+    cfg = (
+        get_config(force_reload=True, path=config_path) if config_path else get_config()
+    )
+
+    if args.mode == XonshMode.interactive and not cfg.exists():
+        wizard = get_setup_wizard()
+        if not wizard(config_path):
+            print("Setup cancelled or failed. Exiting.")
+            sys.exit(1)
+
     # Load -DVAR=VAL arguments.
     # if args.defines is not None:
     #     for x in args.defines:
