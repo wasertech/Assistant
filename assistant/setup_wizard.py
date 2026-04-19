@@ -790,8 +790,24 @@ def manage_completion(cfg) -> None:
                 ).ask()
 
             if model_choice and model_choice in models:
-                cfg.raw["agent"]["completer"]["model"] = model_choice
                 m = models[model_choice]
+                provider = m.get("provider", "")
+                if provider == "ollama":
+                    console.print(
+                        "\n[yellow]⚠ Warning: Ollama is not recommended for the completion model.[/yellow]"
+                    )
+                    console.print(
+                        "[dim]Ollama does not support request abortion, which can cause latency issues[/dim]\n"
+                    )
+                if provider == "lmstudio":
+                    console.print(
+                        "\n[yellow]⚠ Warning: LM Studio has limited multi-token completion support.[/yellow]"
+                    )
+                    console.print(
+                        "[dim]LM Studio does not support multi-token completions (e.g. 3 examples of 1 token)[/dim]\n"
+                    )
+
+                cfg.raw["agent"]["completer"]["model"] = model_choice
                 max_tok = questionary.text(
                     "Max tokens per completion:",
                     default=str(m.get("max_token", 1)),
@@ -960,6 +976,22 @@ def run_initial_setup() -> bool:
         "Enable AI-powered CLI text completion? (suggests next words as you type)",
         default=True,
     ).ask()
+
+    if completion_enabled and provider_type == "ollama":
+        console.print(
+            "\n[yellow]⚠ Warning: Ollama is not recommended for the completion model.[/yellow]"
+        )
+        console.print(
+            "[dim]Ollama does not support request abortion, which can cause latency issues[/dim]\n"
+        )
+
+    if completion_enabled and provider_type == "lmstudio":
+        console.print(
+            "\n[yellow]⚠ Warning: LM Studio has limited multi-token completion support.[/yellow]"
+        )
+        console.print(
+            "[dim]LM Studio does not support multi-token completions (e.g. 3 examples of 1 token)[/dim]\n"
+        )
 
     max_token = 1
     if completion_enabled:

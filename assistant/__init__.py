@@ -109,7 +109,11 @@ DEFAULT_CONFIG = {
         },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
-    "completion": {"enabled": True},
+    "completion": {
+        "enabled": True,
+        "wait_timeout": 1,
+        "request_timeout": (10.0, 300.0),
+    },
     "execution": {
         "max_turns": 50,
         "temperature": 0.1,

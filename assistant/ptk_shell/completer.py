@@ -19,6 +19,8 @@ class AssistantCompleter(Completer):
         self._agent_lazy = True
         self._completion_enabled: bool = True
         self._max_token: int = 1
+        self._wait_timeout: float = 1.0
+        self._request_timeout: tuple = (10.0, 300.0)
         super().__init__()
 
     def _init_agent(self):
@@ -40,6 +42,8 @@ class AssistantCompleter(Completer):
 
                 cfg = get_config()
                 self._completion_enabled = cfg.completion_enabled
+                self._wait_timeout = cfg.completion_wait_timeout
+                self._request_timeout = cfg.completion_request_timeout
 
                 agent_cfg = cfg.get_agent_config("completer")
                 model_id = agent_cfg.get("model", "qwen")
@@ -130,7 +134,7 @@ class AssistantCompleter(Completer):
 
         if key in self._pending and self._pending.get(key):
             event = self._pending[key]
-            event.wait(timeout=1)
+            event.wait(timeout=self._wait_timeout)
             self._results.get(key, [])
 
         event = threading.Event()
@@ -150,7 +154,7 @@ class AssistantCompleter(Completer):
 
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
-        event.wait(timeout=1)
+        event.wait(timeout=self._wait_timeout)
         return self._results.get(key, [])
 
     def _fetch_completions(self, text: str) -> List[str]:
@@ -189,9 +193,7 @@ class AssistantCompleter(Completer):
                     "Authorization": f"Bearer {self.agent.api_key}",
                 },
                 data=_json.dumps(completion_data),
-                timeout=self.agent.timeout
-                if hasattr(self.agent, "timeout")
-                else (10.0, 300.0),
+                timeout=self._request_timeout,
             )
 
             if resp.status_code == 200:
@@ -200,7 +202,7 @@ class AssistantCompleter(Completer):
                     full_text = (choice.get("text") or "").strip()
                     # Split by newlines and take each line as a potential completion
                     lines = [
-                        l #l.strip().strip("-").strip('"').strip("'").strip()
+                        l  # l.strip().strip("-").strip('"').strip("'").strip()
                         for l in full_text.split("\n")
                         if l.strip()
                     ]
