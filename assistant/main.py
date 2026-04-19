@@ -28,7 +28,7 @@ def ignore_sigtstp():
 
 
 import xonsh.procs.pipelines as xpp
-from xonsh.tools import print_color, to_bool_or_int
+from xonsh.tools import print_color, to_bool_or_int, display_error_message
 from xonsh.platform import HAS_PYGMENTS, ON_WINDOWS
 from xonsh.xontribs import auto_load_xontribs_from_entrypoints  # , xontribs_load
 from xonsh.lib.lazyimps import pygments, pyghooks
@@ -36,12 +36,12 @@ from xonsh.imphooks import install_import_hooks
 from xonsh.events import events
 from xonsh.environ import xonshrc_context
 from xonsh.built_ins import XSH  # , XonshSession
+from xonsh.xonfig import print_welcome_screen
 from xonsh import main as xmain
 
 # from rich.console import Console
 from rich.markdown import Markdown
 
-# from assistant.version import print_version
 from assistant.codecache import run_script_with_cache, run_code_with_cache
 from assistant.ptk_shell.shell import AssistantShell
 
@@ -351,6 +351,7 @@ def _load_rc_files(shell_kwargs: dict, args, env, execer, ctx):
 
 
 def _autoload_xontribs(env):
+    # TODO: Skips assistant xontrib.
     events.on_timingprobe.fire(name="pre_xontribs_autoload")
     disabled = env.get("XONTRIBS_AUTOLOAD_DISABLED", False)
     if disabled is True:
@@ -583,14 +584,14 @@ def main_assistant(args):
             env["XONSH_INTERACTIVE"] = True
 
             ignore_sigtstp()
-            # if (
-            #     env["XONSH_INTERACTIVE"]
-            #     and not env["XONSH_SUPPRESS_WELCOME"]
-            #     and sys.stdin.isatty()  # In case the interactive mode is forced but no tty (input from pipe).
-            #     and not any(os.path.isfile(i) for i in env["XONSHRC"])
-            #     and not any(os.path.isdir(i) for i in env["XONSHRC_DIR"])
-            # ):
-            #     print_welcome_screen()
+            if (
+                env["XONSH_INTERACTIVE"]
+                and not env["XONSH_SUPPRESS_WELCOME"]
+                and sys.stdin.isatty()  # In case the interactive mode is forced but no tty (input from pipe).
+                and not any(os.path.isfile(i) for i in env["XONSHRC"])
+                and not any(os.path.isdir(i) for i in env["XONSHRC_DIR"])
+            ):
+                print_welcome_screen()
             events.on_pre_cmdloop.fire()
             shell_obj = shell.shell
 

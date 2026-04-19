@@ -35,6 +35,7 @@ packaged_modules = [
     "assistant.entry_points",
     "assistant.nlp",
     "assistant.nlp.providers",
+    "xontrib",
 ]
 
 setuptools.setup(
@@ -49,14 +50,17 @@ setuptools.setup(
     python_requires=">=3.8,<4",
     install_requires=required_packages,
     packages=packaged_modules,
-    # package_dir={"xontrib": "xontrib"},
-    # package_data={"xontrib": ["*.xsh"]},
+    package_dir={"xontrib": "xontrib"},
+    package_data={"xontrib": ["*.py", "*.xsh"]},
     platforms="any",
     entry_points={
         "console_scripts": [
             "assistant = assistant.entry_points.run_assistant:run",
             # 'manager = assistant.manager.__main__:run'
-        ]
+        ],
+        "xontribs": [
+            "assistant = xontrib.assistant",
+        ],
     },
     url="https://gitlab.com/waser-technologies/technologies/assistant",
     project_urls={

@@ -99,7 +99,7 @@ class AssistantInterface:
     ):
         self.nlp_host = nlp_host
         self.nlp_port = nlp_port
-        self.spinner = ModernHalo(spinner="dots13", color="cyan")
+        self.spinner = ModernHalo(spinner="dots", color="cyan")
         self.set_assistant(verbose=verbose, callbacks=callbacks)
         self.is_asr = self.set_asr()
         self.is_tts = self.set_tts()

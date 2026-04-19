@@ -34,8 +34,10 @@ from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 from xonsh.tools import print_exception
 
+from rich.console import Console
 from rich.live import Live
 from rich.panel import Panel
+from rich.spinner import Spinner as RichSpinner
 from rich.text import Text
 
 # from rich.console import Console, Group
@@ -223,7 +225,7 @@ class AssistantShell(PromptToolkitShell):
 
             try:
                 self._route_to_nlp(" ".join(cmd), XSH.history)
-                return ["true"]
+                return [sys.executable, "-c", ""]
             except Exception as e:
                 self.log_error(e)
 
@@ -366,6 +368,22 @@ class AssistantShell(PromptToolkitShell):
         live_ctx = {"live": None, "chunks": []}
         think_ctx = {"live": None, "chunks": []}
         resp_ctx = {"live": None, "chunks": []}
+        spinner_ctx = {"live": None, "spinner": None}
+
+        def _stop_spinner():
+            if spinner_ctx["live"] is not None:
+                spinner_ctx["live"].stop()
+                spinner_ctx["live"] = None
+                spinner_ctx["spinner"] = None
+
+        def _start_spinner(text="Recalling memories..."):
+            _stop_spinner()
+            console = Console()
+            spinner = RichSpinner("dots", text, speed=0.8)
+            spinner_ctx["live"] = Live(
+                spinner, refresh_per_second=8, transient=True, console=console
+            )
+            spinner_ctx["live"].start()
 
         def _on_event(event):
             etype = event.get("type", "")
@@ -375,12 +393,14 @@ class AssistantShell(PromptToolkitShell):
                     file=sys.stderr,
                 )
 
-            # Guard to avoid repeated spinner stops/starts
+            # Handle status events with Rich Spinner + Live
             if etype == "status":
-                if getattr(self.kernel_interface.spinner, "text", "") != event["text"]:
-                    self.kernel_interface.spinner.text = event["text"]
-                if not getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.start()
+                _stop_spinner()
+                spinner = RichSpinner("dots", event["text"], speed=0.8)
+                spinner_ctx["live"] = Live(
+                    spinner, refresh_per_second=8, transient=True, console=Console()
+                )
+                spinner_ctx["live"].start()
             elif etype == "thinking":
                 # self.kernel_interface.spinner.stop()
                 if think_ctx["live"] is not None:
@@ -393,8 +413,7 @@ class AssistantShell(PromptToolkitShell):
                 self.log_thinking(event["text"])
                 # self.kernel_interface.spinner.start()
             elif etype == "thinking_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
 
                 chunk = event.get("text", "")
                 if chunk:
@@ -423,8 +442,7 @@ class AssistantShell(PromptToolkitShell):
                             )
                         )
             elif etype == "response_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
 
                 # Cleanup thinking context
                 if think_ctx["live"] is not None:
@@ -460,8 +478,7 @@ class AssistantShell(PromptToolkitShell):
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
 
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
 
                 # Cleanup lingering thinking context
                 if think_ctx["live"] is not None:
@@ -479,8 +496,7 @@ class AssistantShell(PromptToolkitShell):
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
 
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
@@ -492,8 +508,7 @@ class AssistantShell(PromptToolkitShell):
                     event.get("tool", "unknown"), event["command"], event.get("args")
                 )
             elif etype == "tool_output_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
                 chunk = event.get("chunk", "")
                 if chunk:
                     live_ctx["chunks"].append(chunk)
@@ -521,20 +536,17 @@ class AssistantShell(PromptToolkitShell):
                             )
                         )
             elif etype == "tool_output":
+                _stop_spinner()
                 # Stop live display if active
-                self.kernel_interface.spinner.stop()
                 if live_ctx["live"] is not None:
                     live_ctx["live"].stop()
                     live_ctx["live"] = None
                     live_ctx["chunks"] = []
                 else:
                     # No streaming happened, show static panel
-                    self.kernel_interface.spinner.stop()
                     self.log_tool_output(event["output"], event.get("is_error", False))
-                # self.kernel_interface.spinner.start()
 
-        self.kernel_interface.spinner.text = "Recalling memories..."
-        self.kernel_interface.spinner.start()
+        _start_spinner("Recalling memories...")
 
         # Track if the response was already handled by streaming events
         resp_ctx["handled"] = False
@@ -561,6 +573,7 @@ class AssistantShell(PromptToolkitShell):
             elif response and response.strip() and not resp_ctx["handled"]:
                 self.log_response(Markdown(response.strip()))
         except (KeyboardInterrupt, SystemExit):
+            _stop_spinner()
             if resp_ctx["live"]:
                 resp_ctx["live"].stop()
             if think_ctx["live"]:
@@ -572,13 +585,13 @@ class AssistantShell(PromptToolkitShell):
                 pass
             raise
         except Exception as e:
-            self.kernel_interface.spinner.stop()
+            _stop_spinner()
             self.log_error(e)
             sorry = self.kernel_interface.get_random_sorry_sentence()
             if sorry:
                 self.log_response(Markdown(sorry))
         finally:
-            self.kernel_interface.spinner.stop()
+            _stop_spinner()
             # Clean up any lingering live context
             if live_ctx["live"] is not None:
                 live_ctx["live"].stop()
