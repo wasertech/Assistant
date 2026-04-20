@@ -16,6 +16,7 @@ from assistant.tools import TOOL_REGISTRY
 from assistant.utils import count_messages_tokens, count_message_tokens
 from assistant import ASSISTANT_PATH
 from assistant.nlp.providers import get_provider
+from assistant.nlp.xonsh import XONSH_INTRO
 from assistant.main import get_random_thinking_sentence
 
 
@@ -366,6 +367,17 @@ class Orchestrator:
         # Clear abort event at start of new request
         self._abort_event.clear()
 
+        # Install signal handler only right before streaming
+        import signal as _sig
+
+        def _sigint_handler(signum, frame):
+            for _ag in self.agents.values():
+                if hasattr(_ag, "close_client"):
+                    _ag.close_client()
+            raise KeyboardInterrupt("Ctrl+C")
+
+        _sig.signal(_sig.SIGINT, _sigint_handler)
+
         self._emit({"type": "status", "text": "Searching memory..."})
 
         # Memory Search (if enabled)
@@ -402,6 +414,14 @@ class Orchestrator:
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
         while total_turns < max_turns:
+            # Check for abort at start of each turn
+            if self._abort_event.is_set():
+                self._abort_event.clear()
+                context_messages.append(
+                    {"role": "assistant", "content": "Aborted by user."}
+                )
+                break
+
             _turn_t0 = time.perf_counter()
             agent = self.agents.get(active_agent_id)
             if not agent:
@@ -416,7 +436,7 @@ class Orchestrator:
                 )
 
             # Construct system prompt (instructions + env + memory)
-            sys_prompt = agent.instructions + "\n\n" + env_summary
+            sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary
             if memory_str:
                 sys_prompt += memory_str
 
@@ -519,7 +539,9 @@ class Orchestrator:
                 if _is_debug:
                     sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
                 # Check if this is an abort
-                if "Aborted" in str(e) or isinstance(e, KeyboardInterrupt):
+                if isinstance(e, KeyboardInterrupt):
+                    raise
+                if "Aborted" in str(e):
                     if _is_debug:
                         sys.stderr.write(
                             "[DEBUG] Abort exception caught, returning empty response\n"
@@ -737,7 +759,7 @@ class Orchestrator:
                             temp_content = ""
 
             # 3. Tool calls
-            if delta.tool_calls:
+            if hasattr(delta, "tool_calls") and delta.tool_calls:
                 for tc_delta in delta.tool_calls:
                     idx = int(getattr(tc_delta, "index", 0) or 0)
                     while len(tool_calls) <= idx:
@@ -830,7 +852,14 @@ class Orchestrator:
                         "args": args,
                     }
                 )
+
                 res = TOOL_REGISTRY[fn_name]["fn"](args)
+
+                # Check for abort after tool execution
+                if self._abort_event.is_set():
+                    self._abort_event.clear()
+                    return None
+
                 self._emit(
                     {
                         "type": "tool_output",
@@ -839,12 +868,12 @@ class Orchestrator:
                         "is_error": res["is_error"],
                     }
                 )
-
+                
                 tool_msg = {
                     "role": "tool",
                     "tool_call_id": t.id,
                     "name": fn_name,
-                    "content": res["content"],
+                    "content": res["content"] or "",
                 }
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)

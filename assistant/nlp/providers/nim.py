@@ -11,9 +11,10 @@ class NIMProvider(OpenAIProvider):
         think: bool,
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
+        n: int = 1,
     ) -> dict:
         kwargs = super().build_chat_kwargs(
-            model, messages, temperature, think, max_tokens, tools
+            model, messages, temperature, think, max_tokens, tools, n
         )
         if think:
             # Nvidia NIM requires chat_template_kwargs -> thinking

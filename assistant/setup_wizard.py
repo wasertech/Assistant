@@ -790,11 +790,27 @@ def manage_completion(cfg) -> None:
                 ).ask()
 
             if model_choice and model_choice in models:
-                cfg.raw["agent"]["completer"]["model"] = model_choice
                 m = models[model_choice]
+                provider = m.get("provider", "")
+                if provider == "ollama":
+                    console.print(
+                        "\n[yellow]⚠ Warning: Ollama is not recommended for the completion model.[/yellow]"
+                    )
+                    console.print(
+                        "[dim]Ollama does not support request abortion, which can cause latency issues[/dim]\n"
+                    )
+                if provider == "lmstudio":
+                    console.print(
+                        "\n[yellow]⚠ Warning: LM Studio has limited multi-token completion support.[/yellow]"
+                    )
+                    console.print(
+                        "[dim]LM Studio does not support multi-token completions (e.g. 3 examples of 1 token)[/dim]\n"
+                    )
+
+                cfg.raw["agent"]["completer"]["model"] = model_choice
                 max_tok = questionary.text(
                     "Max tokens per completion:",
-                    default=str(m.get("max_token", 50)),
+                    default=str(m.get("max_token", 1)),
                 ).ask()
                 try:
                     models[model_choice]["max_token"] = int(max_tok)
@@ -827,6 +843,7 @@ def run_initial_setup() -> bool:
     provider_choice = questionary.select(
         "Choose your primary LLM Provider:",
         choices=[
+            "lmstudio (Local)",
             "ollama (Local)",
             "llama.cpp (Local)",
             "vllm (Local)",
@@ -886,13 +903,14 @@ def run_initial_setup() -> bool:
         "API Key:",
         default=default_key,
     ).ask()
-    if not api_key:
-        return False
-
-    store_in_keyring = questionary.confirm(
-        "Store API key in system keyring?",
-        default=True,
-    ).ask()
+    # if not api_key:
+    #     return False
+    store_in_keyring = None
+    if api_key:
+        store_in_keyring = questionary.confirm(
+            "Store API key in system keyring?",
+            default=True,
+        ).ask()
 
     if store_in_keyring and api_key and api_key not in ("ollama", "EMPTY", ""):
         try:
@@ -959,15 +977,31 @@ def run_initial_setup() -> bool:
         default=True,
     ).ask()
 
-    max_token = 50
+    if completion_enabled and provider_type == "ollama":
+        console.print(
+            "\n[yellow]⚠ Warning: Ollama is not recommended for the completion model.[/yellow]"
+        )
+        console.print(
+            "[dim]Ollama does not support request abortion, which can cause latency issues[/dim]\n"
+        )
+
+    if completion_enabled and provider_type == "lmstudio":
+        console.print(
+            "\n[yellow]⚠ Warning: LM Studio has limited multi-token completion support.[/yellow]"
+        )
+        console.print(
+            "[dim]LM Studio does not support multi-token completions (e.g. 3 examples of 1 token)[/dim]\n"
+        )
+
+    max_token = 1
     if completion_enabled:
         max_token_input = questionary.text(
-            "Max tokens per completion:", default="50"
+            "Max tokens per completion:", default="1"
         ).ask()
         try:
             max_token = int(max_token_input)
         except (ValueError, TypeError):
-            max_token = 50
+            max_token = 1
 
     web_search_enabled = questionary.confirm(
         "Enable web search (SearXNG)?", default=True

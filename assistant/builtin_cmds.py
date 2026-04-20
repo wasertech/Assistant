@@ -766,16 +766,6 @@ BUILTIN_COMMANDS = {
         "description": "Text-to-speech output (requires TTS module)",
         "usage": "Usage: say [stop|STRING...]",
     },
-    "exit": {
-        "fn": None,
-        "description": "Exit the shell",
-        "usage": "Usage: exit",
-    },
-    "clear": {
-        "fn": None,
-        "description": "Clear the screen",
-        "usage": "Usage: clear",
-    },
     "echo": {
         "fn": echo_fn,
         "description": "Echo the STRING(s) to standard output",

@@ -1,36 +1,56 @@
 # import warnings
-# warnings.filterwarnings("ignore", category=DeprecationWarning, module="prompt_toolkit.eventloop.utils", lineno=118)
+# warnings.filterwarnings("ignore", category="DeprecationWarning", module="prompt_toolkit.eventloop.utils", lineno=118)
 
 # from symtable import Symbol
-import os, sys, re
+import io
 import time
-import xonsh.tools as xt
 import subprocess
 import threading
 import asyncio
+import os
+import sys
+from types import MethodType
 
-# import builtins
-import glob
-import shlex
-import time
-from typing import List, Optional
+from prompt_toolkit.application.current import get_app
+from prompt_toolkit.auto_suggest import AutoSuggestFromHistory, Suggestion
+from prompt_toolkit.clipboard import InMemoryClipboard
+from prompt_toolkit.document import Document
+from prompt_toolkit.enums import EditingMode
+from prompt_toolkit.history import ThreadedHistory
+from prompt_toolkit.key_binding.bindings.emacs import (
+    load_emacs_shift_selection_bindings,
+)
+from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
+from prompt_toolkit.shortcuts.prompt import PromptSession
 
+from xonsh.built_ins import XSH
+from xonsh.events import events
+from xonsh.lib.lazyimps import pyghooks, pygments, winutils
+from xonsh.platform import HAS_PYGMENTS, ON_POSIX, ON_WINDOWS
+from xonsh.shell import transform_command
+from xonsh.shells.ptk_shell import disable_copy_on_deletion
+from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
+from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
+from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
+from xonsh.tools import print_exception
+
+from rich.console import Console
 from rich.live import Live
 from rich.panel import Panel
+from rich.spinner import Spinner as RichSpinner
 from rich.text import Text
 
 # from rich.console import Console, Group
 from rich.live import Live
 from rich.markdown import Markdown
-import signal
-import traceback
-
-from io import StringIO
-from contextlib import redirect_stderr, redirect_stdout
 
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
-from prompt_toolkit.shortcuts import clear
+from prompt_toolkit.key_binding.bindings.emacs import (
+    load_emacs_shift_selection_bindings,
+)
+from prompt_toolkit.history import ThreadedHistory
+
 
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.keys import Keys
@@ -38,18 +58,38 @@ from prompt_toolkit.shortcuts import clear
 # from prompt_toolkit.filters import Condition
 from xonsh.events import events
 from xonsh.platform import HAS_PYGMENTS
+from types import MethodType
+from xonsh.shell import transform_command
+from xonsh.shells.base_shell import Tee
+from xonsh.codecache import run_compiled_code
+from xonsh.tools import (
+    XonshError,
+    print_exception,
+)
 
 # from xonsh.jobs import jobs  # removed in newer xonsh
 from xonsh.shells.ptk_shell import PromptToolkitShell, EditingMode
+from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
+from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
+from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 
 # from xonsh.base_shell import Tee  # removed in newer xonsh
 from xonsh.built_ins import XSH
+
+try:
+    from prompt_toolkit.clipboard import DummyClipboard
+    from prompt_toolkit.clipboard.pyperclip import PyperclipClipboard
+
+    HAVE_SYS_CLIPBOARD = True
+except ImportError:
+    HAVE_SYS_CLIPBOARD = False
+
+
 from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
 from assistant.ptk_shell.completer import AssistantCompleter
-
-# from assistant.ptk_shell.bindings import load_assistant_bindings
+from assistant.ptk_shell.bindings import load_assistant_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
@@ -60,517 +100,6 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
-from assistant.tools import _run_interactive
-
-
-def _is_natural_language(text: str) -> bool:
-    """Detect if input is natural language rather than shell commands.
-
-    Uses multiple heuristics to distinguish conversational input from shell commands.
-    """
-    if not text or not text.strip():
-        return False
-
-    text_lower = text.lower().strip()
-    words = text_lower.split()
-    if not words:
-        return False
-
-    first_word = words[0]
-
-    # Define all sets at the beginning of the function
-    common_shell_commands = {
-        "ls",
-        "grep",
-        "python",
-        "make",
-        "cmake",
-        "gcc",
-        "g++",
-        "git",
-        "cd",
-        "sudo",
-        "pip",
-        "ssh",
-        "find",
-        "echo",
-        "which",
-        "pwd",
-        "export",
-        "alias",
-        "unalias",
-        "cat",
-        "less",
-        "more",
-        "head",
-        "tail",
-        "cp",
-        "mv",
-        "rm",
-        "mkdir",
-        "rmdir",
-        "touch",
-        "chmod",
-        "chown",
-        "ps",
-        "kill",
-        "top",
-        "df",
-        "du",
-        "man",
-        "help",
-        "source",
-        "tar",
-        "unzip",
-        "zip",
-        "apt",
-        "yum",
-        "dnf",
-        "pacman",
-        "brew",
-        "nala",
-        "nala-upgrade",
-        "nala-install",
-        "apt-get",
-        "apt-cache",
-        "npm",
-        "yarn",
-        "docker",
-        "docker-compose",
-        "kubectl",
-        "helm",
-        "terraform",
-        "ansible",
-        "go",
-        "rustc",
-        "gcc",
-        "g++",
-        "java",
-        "javac",
-        "node",
-        "php",
-        "ruby",
-        "perl",
-        "awk",
-        "sed",
-        "xargs",
-        "env",
-        "history",
-        "clear",
-        "exit",
-        "xonsh",
-        "assistant",
-        "test",
-        "if",
-        "for",
-        "while",
-        "function",
-        "def",
-        "class",
-        "return",
-        "import",
-        "from",
-        "with",
-        "as",
-        "try",
-        "except",
-        "finally",
-        "raise",
-        "break",
-        "continue",
-        "pass",
-        "elif",
-        "else",
-        "in",
-        "is",
-        "not",
-        "and",
-        "or",
-        "del",
-        "global",
-        "nonlocal",
-        "lambda",
-        "yield",
-        "assert",
-        "async",
-        "await",
-        "print",
-        "set",
-        "get",
-        "add",
-        "remove",
-        "update",
-        "create",
-        "delete",
-        "start",
-        "stop",
-        "restart",
-        "status",
-        "version",
-        "config",
-        "install",
-        "uninstall",
-        "enable",
-        "disable",
-        "login",
-        "logout",
-        "push",
-        "pull",
-        "clone",
-        "commit",
-        "branch",
-        "merge",
-        "checkout",
-        "reset",
-        "revert",
-        "diff",
-        "log",
-        "remote",
-        "fetch",
-        "rebase",
-        "stash",
-        "submodule",
-        "init",
-        "config",
-        "add",
-        "mv",
-        "rm",
-        "status",
-        "diff",
-        "log",
-        "tag",
-        "gc",
-        "fsck",
-        "daemon",
-        "upload-pack",
-        "receive-pack",
-        "archive",
-        "blame",
-        "bisect",
-        "bundle",
-        "citool",
-        "clean",
-        "describe",
-        "format-patch",
-        "fsck",
-        "gc",
-        "instaweb",
-        "mergetool",
-        "notes",
-        "prune",
-        "reflog",
-        "relink",
-        "request-pull",
-        "rev-parse",
-        "shortlog",
-        "show-branch",
-        "verify-commit",
-        "web--browse",
-        "worktree",
-        "send-email",
-        "svn",
-        "p4",
-        "cvs",
-        "hg",
-        "bzr",
-    }
-    shell_operators = {"|", ">", "<", ">>", "2>", "&", "&&", "||", ";", "`", "$(", "${"}
-    flags_regex = r"^-{1,2}[a-zA-Z0-9_\-]+"  # Matches -f, --flag, -flag, etc.
-
-    question_starters = {
-        "comment",
-        "pourquoi",
-        "quand",
-        "où",
-        "qui",
-        "que",
-        "quel",
-        "quelle",
-        "quels",
-        "quelles",
-        "what",
-        "how",
-        "why",
-        "when",
-        "where",
-        "which",
-        "who",
-        "whose",
-        "how",
-        "can",
-        "could",
-        "would",
-        "should",
-        "do",
-        "does",
-        "did",
-        "est-ce",
-        "y-a-t-il",
-        "peux-tu",
-        "pourrais-tu",
-        "sais-tu",
-    }
-
-    imperative_verbs = {
-        "donne",
-        "donnes",
-        "donnez",
-        "montre",
-        "montres",
-        "montrez",
-        "explique",
-        "expliques",
-        "expliquez",
-        "aide",
-        "aides",
-        "aidez",
-        "crée",
-        "crées",
-        "créez",
-        "fais",
-        "faites",
-        "lis",
-        "lisez",
-        "écris",
-        "écrivez",
-        "cherche",
-        "cherches",
-        "cherchez",
-        "observe",
-        "observes",
-        "observez",
-        "regarde",
-        "regardes",
-        "regardez",
-        "dis",
-        "dites",
-        "parle",
-        "parles",
-        "parlez",
-        "écoute",
-        "écoutes",
-        "écoutez",
-        "montre-moi",
-        "explique-moi",
-        "aide-moi",
-        "dis-moi",
-        "cherche-moi",
-        "show",
-        "tell",
-        "explain",
-        "help",
-        "create",
-        "make",
-        "find",
-        "search",
-        "look",
-        "see",
-        "check",
-        "get",
-        "give",
-        "list",
-        "display",
-        "print",
-        "give",
-        "do",
-        "run",
-        "execute",
-        "please",
-        "can",
-        "could",
-        "would",
-    }
-
-    conversational_indicators = {
-        "tu",
-        "je",
-        "nous",
-        "vous",
-        "il",
-        "elle",
-        "ils",
-        "elles",
-        "me",
-        "te",
-        "lui",
-        "leur",
-        "nous",
-        "vous",
-        "leur",
-        "mon",
-        "ton",
-        "son",
-        "notre",
-        "votre",
-        "leur",
-        "s'il",
-        "si",
-        "mais",
-        "ou",
-        "et",
-        "donc",
-        "alors",
-        "parce",
-        "i",
-        "you",
-        "we",
-        "they",
-        "he",
-        "she",
-        "it",
-        "my",
-        "your",
-        "our",
-        "their",
-        "the",
-        "a",
-        "an",
-        "this",
-        "that",
-        "these",
-        "those",
-        "s'il te plaît",
-        "please",
-        "merci",
-        "thanks",
-        "thank",
-        "des",
-        "du",
-        "de",
-        "la",
-        "le",
-        "les",
-        "un",
-        "une",
-        "deux",
-        "some",
-        "any",
-        "many",
-        "few",
-        "all",
-        "every",
-        "each",
-    }
-
-    tech_terms = {
-        "git",
-        "branch",
-        "commit",
-        "push",
-        "pull",
-        "merge",
-        "clone",
-        "python",
-        "linux",
-        "bash",
-        "shell",
-        "command",
-        "script",
-        "file",
-        "directory",
-        "process",
-        "memory",
-        "cpu",
-        "disk",
-    }
-
-    # Debug print - always enabled for now
-    # print(f"DEBUG NL: text='{text}', first_word='{repr(first_word)}', in imperative_verbs={first_word in imperative_verbs}", file=sys.stderr)
-
-    # --- NEW: Prioritize Shell Command Detection ---
-    is_command_like = False
-
-    # If the first word is a common shell command
-    if first_word in common_shell_commands:
-        is_command_like = True
-        # print(f"DEBUG NL: Condition 'first_word in common_shell_commands' is True for '{text}'", file=sys.stderr)
-    # If any word looks like a flag
-    elif any(re.fullmatch(flags_regex, word) for word in words[1:]):
-        is_command_like = True
-        # print(f"DEBUG NL: Condition 'any(flags_regex)' is True for '{text}'", file=sys.stderr)
-    # If it contains common shell operators
-    elif any(op in text for op in shell_operators):
-        is_command_like = True
-        # print(f"DEBUG NL: Condition 'any(shell_operators)' is True for '{text}'", file=sys.stderr)
-    # If it starts with an explicit path
-    elif first_word.startswith("./") or first_word.startswith("/"):
-        is_command_like = True
-        # print(f"DEBUG NL: Condition 'first_word.startswith(./ or /)' is True for '{text}'", file=sys.stderr)
-
-    # print(f"DEBUG NL: Final is_command_like={is_command_like} for '{text}'", file=sys.stderr)
-    if is_command_like:
-        # print(f"DEBUG NL: Returning False (is_command_like=True) for '{text}'", file=sys.stderr)
-        return False
-    # --- END NEW ---
-
-    # 1. Check for question words (very strong indicator)
-    if first_word in question_starters or any(q in text_lower for q in ["? ", " ?"]):
-        # print(f"DEBUG NL: Returning True (question_starters) for '{text}'", file=sys.stderr)
-        return True
-
-    # 2. Check for imperative verbs (French/English)
-    if first_word in imperative_verbs:
-        # print(f"DEBUG NL: Returning True (imperative_verbs) for '{text}'", file=sys.stderr)
-        return True
-
-    # 3. Check for conversational patterns
-    if first_word in conversational_indicators:
-        # print(f"DEBUG NL: Returning True (conversational_indicators) for '{text}'", file=sys.stderr)
-        return True
-
-    # 4. Check for polite forms and requests
-    if any(
-        phrase in text_lower
-        for phrase in [
-            "peux-tu",
-            "pourrais-tu",
-            "sais-tu",
-            "dis-moi",
-            "montre-moi",
-            "explique-moi",
-            "aide-moi",
-            "cherche-moi",
-            "donne-moi",
-            "can you",
-            "could you",
-            "would you",
-            "please",
-            "help me",
-            "show me",
-            "tell me",
-            "give me",
-            "find me",
-        ]
-    ):
-        # print(f"DEBUG NL: Returning True (polite forms) for '{text}'", file=sys.stderr)
-        return True
-
-    # 5. Check for sentence-like structure (contains multiple words, punctuation)
-    if len(words) > 1 and any(char in text for char in [".", "!", "?", ",", ";"]):
-        # print(f"DEBUG NL: Returning True (sentence structure) for '{text}'", file=sys.stderr)
-        return True
-
-    # 6. Check for development context with multiple tech terms
-    tech_word_count = len(set(words).intersection(tech_terms))
-    if tech_word_count >= 2 and len(words) > 3:
-        # print(f"DEBUG NL: Returning True (tech terms) for '{text}'", file=sys.stderr)
-        return True
-
-    # 7. Length and structure check - long inputs with varied words are likely natural language
-    if len(words) >= 4 and len(set(words)) >= 3:
-        # print(f"DEBUG NL: Returning True (length/structure) for '{text}'", file=sys.stderr)
-        return True
-
-    # 8. Check for mixed case or special characters (less likely in simple commands)
-    if (
-        any(char in text for char in ["'", '"', "(", ")", "[", "]", "{", "}"])
-        and len(words) > 1
-    ):
-        # print(f"DEBUG NL: Returning True (mixed case/special chars) for '{text}'", file=sys.stderr)
-        return True
-
-    # print(f"DEBUG NL: Returning False (default) for '{text}'", file=sys.stderr)
-    return False
 
 
 class AssistantShell(PromptToolkitShell):
@@ -593,8 +122,62 @@ class AssistantShell(PromptToolkitShell):
             self._error_console = Console(stderr=True, style="bold red")
         return self._error_console
 
-    def __init__(self, no_intro=False, **kwargs):
+    def __init__(self, **kwargs):
+        if not XSH.env.get("XONSH_DEBUG", False):
+            __import__("warnings").filterwarnings(
+                "ignore",
+                "There is no current event loop",
+                DeprecationWarning,
+                module="prompt_toolkit.application.application",
+            )
+
+        ptk_args = kwargs.pop("ptk_args", {})
         super().__init__(**kwargs)
+        if ON_WINDOWS:
+            winutils.enable_virtual_terminal_processing()
+        self._first_prompt = True
+        self.history = ThreadedHistory(PromptToolkitHistory())
+        self.push = self._push
+
+        ptk_args.setdefault("history", self.history)
+        if not XSH.env.get("XONSH_COPY_ON_DELETE", False):
+            disable_copy_on_deletion()
+        if HAVE_SYS_CLIPBOARD and (XSH.env.get("XONSH_USE_SYSTEM_CLIPBOARD", True)):
+            default_clipboard = PyperclipClipboard()
+        else:
+            default_clipboard = InMemoryClipboard()
+        ptk_args.setdefault("clipboard", default_clipboard)
+        self.prompter: PromptSession = PromptSession(**ptk_args)
+
+        self.prompt_formatter = PTKPromptFormatter(self)
+        self.pt_completer = merge_completers(
+            [
+                AssistantCompleter(),
+                PromptToolkitCompleter(self.completer, self.ctx, self),
+            ]
+        )
+
+        ptk_bindings = self.prompter.app.key_bindings
+        self.key_bindings = load_assistant_bindings(ptk_bindings)
+        self._overrides_deprecation_warning_shown = False
+
+        # Store original `_history_matches` in case we need to restore it
+        self._history_matches_orig = self.prompter.default_buffer._history_matches
+        # This assumes that PromptToolkitShell is a singleton
+        events.on_ptk_create.fire(
+            prompter=self.prompter,
+            history=self.history,
+            completer=self.pt_completer,
+            bindings=self.key_bindings,
+        )
+        # Goes at the end, since _MergedKeyBindings objects do not have
+        # an add() function, which is necessary for on_ptk_create events
+        self._key_bindings_merge = merge_key_bindings(
+            [self.key_bindings, load_emacs_shift_selection_bindings()]
+        )
+        self._register_builtins()
+        self._register_command_not_found_handler()
+
         callbacks = []
         self.is_listening = False
         self.is_speaking = False
@@ -604,8 +187,7 @@ class AssistantShell(PromptToolkitShell):
                 True if os.environ.get("DEBUG", "False").lower() == "true" else False,
             )
         )
-        self.no_intro = no_intro
-        # callbacks.append(InputOutputAsyncCallbackHandler())  # nlp removed
+
         self.kernel_interface = AssistantInterface(
             verbose=self.is_debug, callbacks=callbacks
         )
@@ -615,14 +197,39 @@ class AssistantShell(PromptToolkitShell):
                 target=self.listen, args=(self.asr_stop_event,)
             )
         # if self.kernel_interface.is_tts:
-        # self.tts_stop_event = threading.Event()
-        # self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
-        self.last_seen = None
-        self.pt_completer = merge_completers([self.pt_completer, AssistantCompleter()])
-        # self.execer = AssistantExecer()
-        # self.subproc_spec_cls = AssistantSubprocSpec
-        # jobs.pipeline_class = AssistantCommandPipeline  # jobs module removed
-        self._register_builtins()
+        #    self.tts_stop_event = threading.Event()
+        #   self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
+
+        def handler_before_render(app):
+            if not app.current_buffer.text and (
+                suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
+            ):
+                app.current_buffer.suggestion = Suggestion(suggestion)
+                XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
+
+        self.prompter.app.before_render.add_handler(handler_before_render)
+
+    def _register_command_not_found_handler(self):
+        """Register handler to route unknown commands to the LLM."""
+        from xonsh.events import events
+
+        @events.on_command_not_found
+        def _on_command_not_found(cmd, **kwargs):
+            """Called when xonsh can't find a command. Routes to LLM if available."""
+            if not cmd or not cmd[0]:
+                return None  # Let error be raised
+
+            # Only try LLM if kernel interface is available
+            if not hasattr(self, "kernel_interface") or self.kernel_interface is None:
+                return None
+
+            try:
+                self._route_to_nlp(" ".join(cmd), XSH.history)
+                return [sys.executable, "-c", ""]
+            except Exception as e:
+                self.log_error(e)
+
+            return None  # Let original error be raised
 
     def _register_builtins(self):
         """Register built-in commands as xonsh aliases for LLM visibility."""
@@ -632,75 +239,111 @@ class AssistantShell(PromptToolkitShell):
                 XSH.aliases[name] = fn
 
     def default(self, line, raw_line=None):
-        """Handle a single line of input."""
-        if raw_line is None:
-            raw_line = line
+        """Implements code execution."""
+        line = line if line.endswith("\n") else line + "\n"
+        if not self.need_more_lines:  # this is the first line
+            if not raw_line:
+                self.src_starts_with_space = False
+            else:
+                self.src_starts_with_space = raw_line[0].isspace()
 
-        interrupted = False
-        try:
-            if self.is_debug:
-                # Use sys.stderr.write to avoid any potential print-induced latency
-                sys.stderr.write(f"[DEBUG] Input: {repr(raw_line)[:50]}\n")
-                sys.stderr.flush()
-            line = line if line.endswith("\n") else line + "\n"
-            if not self.need_more_lines:  # this is the first line
-                if not raw_line:
-                    self.src_starts_with_space = False
-                else:
-                    self.src_starts_with_space = raw_line[0].isspace()
-            try:
-                with (
-                    StringIO() as stdout_buf,
-                    StringIO() as stderr_buf,
-                    redirect_stdout(stdout_buf),
-                    redirect_stderr(stderr_buf),
-                ):
-                    src, code = self.push(line)
-                    if "SyntaxError" in stderr_buf.getvalue():
-                        raise SyntaxError(stderr_buf.getvalue())
-            except Exception as e:
-                src, code = line, None
-                raise e
-        except Exception as e:
-            src, code = line, None
-            raise e
+        src, code = self.push(line)
         if code is None:
-            # Xonsh couldn't parse this - route to NLP instead of silently returning
-            # This handles cases like $PATH, unknown commands, etc.
-            if self.is_debug:
-                print(
-                    f"[DEBUG] code is None, routing '{line}' to NLP",
-                    file=sys.stderr,
+            return
+
+        events.on_precommand.fire(cmd=src)
+
+        env = XSH.env
+        hist = XSH.history  # pylint: disable=no-member
+        ts1 = None
+        enc = env.get("XONSH_ENCODING")
+        err = env.get("XONSH_ENCODING_ERRORS")
+        co = env.get("XONSH_CAPTURE_ALWAYS")
+        env["XONSH_CAPTURE_ALWAYS"] = True if not co else co
+        tee = Tee(encoding=enc, errors=err)
+        ts0 = time.time()
+        exc_info = (None, None, None)
+        error_msg = None
+        try:
+            exc_info = run_compiled_code(code, self.ctx, None, "single")
+            if exc_info != (None, None, None):
+                raise exc_info[1]
+            ts1 = time.time()
+            if hist is not None and hist.last_cmd_rtn is None:
+                hist.last_cmd_rtn = 0  # returncode for success
+        except XonshError as e:
+            error_msg = e.args[0] if e.args else str(e)
+            print(error_msg, file=sys.stderr)
+            if hist is not None and hist.last_cmd_rtn is None:
+                hist.last_cmd_rtn = 1  # return code for failure
+        except (SystemExit, KeyboardInterrupt) as err:
+            raise err
+        except BaseException:
+            error_stream = io.StringIO()
+            print_exception(file=error_stream, exc_info=exc_info)
+            error_msg = error_stream.getvalue().strip()
+            print(error_msg, file=sys.stderr)
+            if hist is not None and hist.last_cmd_rtn is None:
+                hist.last_cmd_rtn = 1  # return code for failure
+        finally:
+            ts1 = ts1 or time.time()
+            tee_out = tee.getvalue()
+            info = self._append_history(
+                inp=src,
+                ts=[ts0, ts1],
+                spc=self.src_starts_with_space,
+                tee_out=tee_out,
+                cwd=self.precwd,
+            )
+            cmd_rtn = info.get("rtn") if info else None
+            if not isinstance(exc_info[1], SystemExit):
+                events.on_postcommand.fire(
+                    cmd=info["inp"],
+                    rtn=info["rtn"],
+                    out=info.get("out", None),
+                    ts=info["ts"],
                 )
-            self._route_to_nlp(line, None)
-            return
+            if (
+                tee_out
+                and env.get("XONSH_APPEND_NEWLINE")
+                and not tee_out.endswith(os.linesep)
+            ):
+                print(os.linesep, end="")
+            tee.close()
+            self._fix_cwd()
 
-        # Check if this looks like natural language before attempting shell execution
-        if _is_natural_language(raw_line):
-            if self.is_debug:
-                print(
-                    f"[DEBUG] Detected natural language, routing '{raw_line}' to NLP",
-                    file=sys.stderr,
-                )
-            self._route_to_nlp(raw_line, None)
-            return
+        env["XONSH_CAPTURE_ALWAYS"] = co
 
-        # Intercept all commands and route through our execute_xonsh function
-        # which handles PTY execution and automatic TUI detection
-        from assistant.tools import execute_xonsh
+        cmd_failed = False
+        if cmd_rtn is not None and cmd_rtn != 0:
+            cmd_failed = True
 
-        result = execute_xonsh({"code": src})
-        # If command not found, route to NLP agent instead of showing error
-        if result["is_error"] and "command not found" in result["content"].lower():
-            self._route_to_nlp(line, None)
-            return
-        # self.log_response(result["content"])
-        print(result["content"])
-        if result["is_error"]:
-            self._last_return_code = 1
-        else:
-            self._last_return_code = 0
-        return
+        if self.is_debug:
+            print(
+                f"[DEBUG default] cmd_failed={cmd_failed}, error_msg={repr(error_msg)[:80]}, cmd_rtn={cmd_rtn}",
+                file=sys.stderr,
+            )
+
+        if (
+            (cmd_failed or error_msg)
+            and hasattr(self, "kernel_interface")
+            and self.kernel_interface is not None
+        ):
+            original_cmd = (raw_line or line).strip().rstrip("\n")
+            nlp_error = (
+                error_msg
+                if error_msg
+                else f"Command returned non-zero exit code {cmd_rtn}"
+            )
+            try:
+                self._route_to_nlp(original_cmd, hist, error=nlp_error)
+                return True
+            except Exception as e:
+                print(f"[DEBUG default] _route_to_nlp failed: {e}", file=sys.stderr)
+                pass
+
+        if XSH.exit is not None:  # pylint: disable=no-member
+            return True
 
     def is_line_which_builtin(self, line) -> bool:
         llss = line.lower().strip().split()
@@ -711,11 +354,11 @@ class AssistantShell(PromptToolkitShell):
             else False
         )
 
-    def _route_to_nlp(self, raw_line, hist=None):
+    def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         if self.is_debug:
             print(
-                f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}",
+                f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}, error={repr(error)[:50]}",
                 file=sys.stderr,
             )
         if not raw_line or not raw_line.strip():
@@ -725,6 +368,22 @@ class AssistantShell(PromptToolkitShell):
         live_ctx = {"live": None, "chunks": []}
         think_ctx = {"live": None, "chunks": []}
         resp_ctx = {"live": None, "chunks": []}
+        spinner_ctx = {"live": None, "spinner": None}
+
+        def _stop_spinner():
+            if spinner_ctx["live"] is not None:
+                spinner_ctx["live"].stop()
+                spinner_ctx["live"] = None
+                spinner_ctx["spinner"] = None
+
+        def _start_spinner(text="Recalling memories..."):
+            _stop_spinner()
+            console = Console()
+            spinner = RichSpinner("dots", text, speed=0.8)
+            spinner_ctx["live"] = Live(
+                spinner, refresh_per_second=8, transient=True, console=console
+            )
+            spinner_ctx["live"].start()
 
         def _on_event(event):
             etype = event.get("type", "")
@@ -734,12 +393,14 @@ class AssistantShell(PromptToolkitShell):
                     file=sys.stderr,
                 )
 
-            # Guard to avoid repeated spinner stops/starts
+            # Handle status events with Rich Spinner + Live
             if etype == "status":
-                if getattr(self.kernel_interface.spinner, "text", "") != event["text"]:
-                    self.kernel_interface.spinner.text = event["text"]
-                if not getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.start()
+                _stop_spinner()
+                spinner = RichSpinner("dots", event["text"], speed=0.8)
+                spinner_ctx["live"] = Live(
+                    spinner, refresh_per_second=8, transient=True, console=Console()
+                )
+                spinner_ctx["live"].start()
             elif etype == "thinking":
                 # self.kernel_interface.spinner.stop()
                 if think_ctx["live"] is not None:
@@ -752,8 +413,7 @@ class AssistantShell(PromptToolkitShell):
                 self.log_thinking(event["text"])
                 # self.kernel_interface.spinner.start()
             elif etype == "thinking_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
 
                 chunk = event.get("text", "")
                 if chunk:
@@ -782,8 +442,7 @@ class AssistantShell(PromptToolkitShell):
                             )
                         )
             elif etype == "response_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
 
                 # Cleanup thinking context
                 if think_ctx["live"] is not None:
@@ -819,8 +478,7 @@ class AssistantShell(PromptToolkitShell):
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
 
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
 
                 # Cleanup lingering thinking context
                 if think_ctx["live"] is not None:
@@ -838,8 +496,7 @@ class AssistantShell(PromptToolkitShell):
                     resp_ctx["live"].stop()
                     resp_ctx["live"] = None
 
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
                 if think_ctx["live"] is not None:
                     think_ctx["live"].stop()
                     think_ctx["live"] = None
@@ -851,8 +508,7 @@ class AssistantShell(PromptToolkitShell):
                     event.get("tool", "unknown"), event["command"], event.get("args")
                 )
             elif etype == "tool_output_stream":
-                if getattr(self.kernel_interface.spinner, "_spinner_id", None):
-                    self.kernel_interface.spinner.stop()
+                _stop_spinner()
                 chunk = event.get("chunk", "")
                 if chunk:
                     live_ctx["chunks"].append(chunk)
@@ -880,20 +536,17 @@ class AssistantShell(PromptToolkitShell):
                             )
                         )
             elif etype == "tool_output":
+                _stop_spinner()
                 # Stop live display if active
-                self.kernel_interface.spinner.stop()
                 if live_ctx["live"] is not None:
                     live_ctx["live"].stop()
                     live_ctx["live"] = None
                     live_ctx["chunks"] = []
                 else:
                     # No streaming happened, show static panel
-                    self.kernel_interface.spinner.stop()
                     self.log_tool_output(event["output"], event.get("is_error", False))
-                # self.kernel_interface.spinner.start()
 
-        self.kernel_interface.spinner.text = "Recalling memories..."
-        self.kernel_interface.spinner.start()
+        _start_spinner("Recalling memories...")
 
         # Track if the response was already handled by streaming events
         resp_ctx["handled"] = False
@@ -904,9 +557,14 @@ class AssistantShell(PromptToolkitShell):
             _on_event(event)
 
         try:
+            # Build query with optional error context for better NLP interpretation
+            query = raw_line.strip()
+            if error:
+                query = f"{'\n@ '.join(query.split('\n')).strip('\n')}\n\nXonsh: Error: {error}"
+
             # Execution loop
             response = self.kernel_interface.assistant(
-                raw_line.strip(), on_event=_on_event_wrapper
+                query, on_event=_on_event_wrapper
             )
 
             # Finalize the block with the rule if it was started
@@ -915,6 +573,7 @@ class AssistantShell(PromptToolkitShell):
             elif response and response.strip() and not resp_ctx["handled"]:
                 self.log_response(Markdown(response.strip()))
         except (KeyboardInterrupt, SystemExit):
+            _stop_spinner()
             if resp_ctx["live"]:
                 resp_ctx["live"].stop()
             if think_ctx["live"]:
@@ -924,12 +583,15 @@ class AssistantShell(PromptToolkitShell):
                 self.kernel_interface.agent_client.abort()
             except:
                 pass
-            # If interrupted during explaining an error, just stop.
-            pass
+            raise
         except Exception as e:
+            _stop_spinner()
             self.log_error(e)
+            sorry = self.kernel_interface.get_random_sorry_sentence()
+            if sorry:
+                self.log_response(Markdown(sorry))
         finally:
-            self.kernel_interface.spinner.stop()
+            _stop_spinner()
             # Clean up any lingering live context
             if live_ctx["live"] is not None:
                 live_ctx["live"].stop()
@@ -957,11 +619,7 @@ class AssistantShell(PromptToolkitShell):
         return False
 
     def singleline(
-        self,
-        auto_suggest=None,
-        enable_history_search=True,
-        multiline=False,
-        **kwargs,
+        self, auto_suggest=None, enable_history_search=True, multiline=True, **kwargs
     ):
         """Reads a single line of input from the shell. The store_in_history
         kwarg flags whether the input should be stored in PTK's in-memory
@@ -970,13 +628,16 @@ class AssistantShell(PromptToolkitShell):
         events.on_pre_prompt_format.fire()
         env = XSH.env
 
-        if env.get(
-            "XONSH_PROMPT_NEXT_CMD", ""
-        ):  # using if instead of walrus for compatibility
-            next_command = env.get("XONSH_PROMPT_NEXT_CMD")
+        next_command: str | Document = ""
+        if next_cmd_raw := env.get("XONSH_PROMPT_NEXT_CMD", ""):
             env["XONSH_PROMPT_NEXT_CMD"] = ""
-        else:
-            next_command = ""
+            cursor_marker = "<cursor>"
+            if cursor_marker in next_cmd_raw:
+                cursor_pos = next_cmd_raw.index(cursor_marker)
+                text = next_cmd_raw.replace(cursor_marker, "")
+                next_command = Document(text, cursor_pos)
+            else:
+                next_command = next_cmd_raw
 
         mouse_support = env.get("MOUSE_SUPPORT")
         auto_suggest = auto_suggest if env.get("XONSH_PROMPT_AUTO_SUGGEST") else None
@@ -990,10 +651,8 @@ class AssistantShell(PromptToolkitShell):
         if complete_while_typing:
             # PTK requires history search to be none when completing while typing
             enable_history_search = False
-        events.on_timingprobe.fire(name="on_pre_prompt_style")
         if HAS_PYGMENTS:
             self.styler.style_name = env.get("XONSH_COLOR_STYLE")
-        events.on_timingprobe.fire(name="on_post_prompt_style")
         completer = None if completions_display == "none" else self.pt_completer
 
         events.on_timingprobe.fire(name="on_pre_prompt_tokenize")
@@ -1018,11 +677,6 @@ class AssistantShell(PromptToolkitShell):
             editing_mode = EditingMode.EMACS
 
         if env.get("XONSH_HISTORY_MATCH_ANYWHERE"):
-            from types import MethodType
-
-            def _cust_history_matches(buffer):
-                return buffer._history_matches_orig(buffer)  # dummy
-
             self.prompter.default_buffer._history_matches = MethodType(
                 _cust_history_matches, self.prompter.default_buffer
             )
@@ -1045,190 +699,125 @@ class AssistantShell(PromptToolkitShell):
             "rprompt": get_rprompt_tokens,
             "bottom_toolbar": get_bottom_toolbar_tokens,
             "completer": completer,
-            "multiline": False,  # multiline,
+            "multiline": multiline,
             "editing_mode": editing_mode,
             "prompt_continuation": self.continuation_tokens,
             "enable_history_search": enable_history_search,
             "reserve_space_for_menu": menu_rows,
-            # "key_bindings": self._key_bindings_merge,
+            "key_bindings": self._key_bindings_merge,
             "complete_style": complete_style,
             "complete_while_typing": complete_while_typing,
             "include_default_pygments_style": False,
             "refresh_interval": refresh_interval,
             "complete_in_thread": complete_in_thread,
-            "input_processors": None,
         }
         if env["ENABLE_ASYNC_PROMPT"]:
             # once the prompt is done, update it in background as each future is completed
-            # prompt_args["pre_run"] = self.prompt_formatter.start_update
-            pass
+            prompt_args["pre_run"] = self.prompt_formatter.start_update
         else:
             for attr, val in self.get_lazy_ptk_kwargs():
-                if attr != "key_bindings":
-                    prompt_args[attr] = val
-
-        # Use default PTK keybindings
-
-        # If multiline is enabled, PTK3 handles Enter to submit
-        # and Shift+Enter for newline (Esc+Enter also submits)
-        # This is handled automatically when multiline=True
+                prompt_args[attr] = val
 
         cursor_shape = env.get("XONSH_PROMPT_CURSOR_SHAPE")
         if cursor_shape:
             prompt_args["cursor"] = cursor_shape
 
         events.on_pre_prompt.fire()
-        line = self.prompter.prompt(**prompt_args)
+        # Enable xterm modifyOtherKeys mode so the terminal sends
+        # distinct escape sequences for Shift+Enter, Ctrl+Enter, etc.
+        # Mode 2 = all keys except those with well-known behavior.
+        output = self.prompter.app.output
+        output.write_raw("\x1b[>4;1m")
+        output.flush()
+        try:
+            while True:
+                try:
+                    line = self.prompter.prompt(**prompt_args)
+                    break
+                except Exception as e:
+                    # Retry on EINTR (errno 4) — tcsetattr in prompt_toolkit's
+                    # raw_mode() is not automatically retried by Python (PEP 475
+                    # doesn't cover termios).  This happens when a signal (e.g.
+                    # SIGCHLD from a process launcher like `uv run`) arrives
+                    # during terminal setup.
+                    if getattr(e, "args", (None,))[0] == 4:
+                        continue
+                    raise
+        finally:
+            # Disable modifyOtherKeys to avoid affecting child processes.
+            output.write_raw("\x1b[>4;0m")
+            output.flush()
         events.on_post_prompt.fire()
         return line
+
+    def _push(self, line):
+        """Pushes a line onto the buffer and compiles the code in a way that
+        enables multiline input.
+        """
+        code = None
+        self.buffer.append(line)
+        if self.need_more_lines:
+            return None, code
+        src = "".join(self.buffer)
+        src = transform_command(src)
+        try:
+            code = self.execer.compile(
+                src, mode="single", glbs=self.ctx, locs=None, compile_empty_tree=False
+            )
+            self.reset_buffer()
+        except SyntaxError as e:
+            # Don't print SyntaxError - route to LLM instead
+            self.reset_buffer()
+            if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
+                self._route_to_nlp(line.strip())
+                return src, None
+            print_exception()
+            return src, None
+        except Exception as e:  # pylint: disable=broad-except
+            self.reset_buffer()
+            if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
+                self._route_to_nlp(
+                    f">>> {line.strip()}\n{str(type(e))}: {str(e)}\n{str(e.__traceback__)}\n"
+                )
+                return src, None
+            print_exception()
+            return src, None
+        return src, code
 
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:
             self.say(intro)
-
-        # Set environment to handle Ctrl+C and Ctrl+D correctly
-        env = XSH.env
-        # env["IGNOREEOF"] = False  # Allow Ctrl+D to exit immediately
-        env["XONSH_AUTOPAIR"] = False  # Disable auto-pairing of quotes/brackets
-
-        _paragraph = ""
-
-        while not XSH.exit:
-            self.kernel_interface.spinner.stop()
-            raw_line = None
+        auto_suggest = AutoSuggestFromHistory()
+        while XSH.exit is None:
             try:
-                # Use multiline=False for now (Enter sends immediately)
-                # Multiline with Shift+Enter doesn't work reliably in all terminals
-                line = self.singleline(
-                    auto_suggest=AutoSuggestFromHistory(), multiline=False
-                )
-            except EOFError:
-                # Ctrl+D was pressed - exit the shell
-                XSH.exit = True
-                _paragraph = ""
-                break
-            except KeyboardInterrupt:
-                # Ctrl+C was pressed - cancel current line, don't exit
-                _paragraph = ""
-                continue
-
-            if self.is_debug:
-                self.error_console.print(f"[debug] Received line: {repr(line)}")
-
-            if line is None or line == "\x04":
-                if self.is_debug:
-                    self.error_console.print("[debug] Exiting on EOF condition")
-                break
-
-            if line.strip() == "":
-                if _paragraph:
-                    _paragraph += "\n"
-                continue  # Empty enter, just show a new prompt
-
-            if any(
-                [
-                    line.strip().endswith("\\\\"),
-                    line.strip().endswith("\\n"),
-                ]
-            ):
-                _paragraph += line + "\n"
-                continue
-
-            if _paragraph:
-                line = _paragraph + line
-                _paragraph = ""
-
-            try:
-                if line.lower() in exit_please:
-                    XSH.exit = True
-                elif line.lower() in clear_please:
-                    clear()
-                    self.kernel_interface.agent_client.clear_context()
-                elif self.is_line_which_builtin(line):
-                    self.log_response("Using builtin function.")
-                elif self._try_builtin(line):
-                    pass  # Builtin command was executed
+                line = self.singleline(auto_suggest=auto_suggest)
+                if not line:
+                    self.emptyline()
                 else:
-                    # Looks like a shell/code command — go through xonsh
                     raw_line = line
                     line = self.precmd(line)
-                    try:
-                        self.default(line, raw_line)
-                    except (Exception, SyntaxError, NameError) as e:
-                        # Natural language — route directly to NLP, skip xonsh parser
-                        if self.is_debug:
-                            print(
-                                f"[DEBUG] Exception in default: {type(e).__name__}: {e}",
-                                file=sys.stderr,
-                            )
-                        self._route_to_nlp(line)
-            except SystemExit:
-                # Exit command was called
-                XSH.exit = True
-                break
-            except KeyboardInterrupt:
-                continue
+                    self.default(line, raw_line)
+            except (KeyboardInterrupt, SystemExit) as e:
+                self.reset_buffer()
+                if isinstance(e, KeyboardInterrupt):
+                    if XSH.env.get("XONSH_HISTORY_SIGINT_FLUSH", True):
+                        """
+                        Development tools like PyCharm send SIGINT before SIGKILL.
+                        This is the last chance to save history in this case.
+                        """
+                        if XSH.env.get("XONSH_DEBUG", False):
+                            print("Flushing history after SIGINT.", file=sys.stderr)
+                        XSH.history.flush()
+                if isinstance(e, SystemExit):
+                    get_app().reset()  # Reset TTY mouse and keys handlers.
+                    self.restore_tty_sanity()  # Reset TTY SIGINT handlers.
+                    raise
             except EOFError:
                 if XSH.env.get("IGNOREEOF"):
                     print('Use "exit" to leave the shell.', file=sys.stderr)
                 else:
                     break
-            except (xt.XonshError, xt.XonshCalledProcessError) as xe:
-                if XSH.env.get(
-                    "DEBUG",
-                    (
-                        True
-                        if os.environ.get("DEBUG", "False").lower() == "true"
-                        else False
-                    ),
-                ):
-                    raise xe
-                else:
-                    self.handle_xonsh_error(xe, raw_line)
-            except NameError as ne:
-                # Route to NLP — likely natural language input
-                if raw_line:  # and self.kernel_interface.is_nlp_server_up():
-                    self._route_to_nlp(raw_line)
-                elif XSH.env.get(
-                    "DEBUG",
-                    (
-                        True
-                        if os.environ.get("DEBUG", "False").lower() == "true"
-                        else False
-                    ),
-                ):
-                    raise ne
-                else:
-                    self.handle_name_error(ne, raw_line)
-            except SyntaxError as se:
-                # Route to NLP — likely natural language input
-                if raw_line:  # and self.kernel_interface.is_nlp_server_up():
-                    self._route_to_nlp(raw_line)
-                elif XSH.env.get(
-                    "DEBUG",
-                    (
-                        True
-                        if os.environ.get("DEBUG", "False").lower() == "true"
-                        else False
-                    ),
-                ):
-                    raise se
-                else:
-                    self.handle_syntax_error(se, raw_line)
-            except Exception as e:
-                if XSH.env.get(
-                    "DEBUG",
-                    (
-                        True
-                        if os.environ.get("DEBUG", "False").lower() == "true"
-                        else False
-                    ),
-                ):
-                    raise e
-                else:
-                    _e = f"{type(e).__name__}: {str(e)}"
-                    self.handle_other_exceptions(_e, raw_line)
 
     def set_last_seen(self):
         last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
