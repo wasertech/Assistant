@@ -142,6 +142,63 @@ class AssistantInterface:
             raise e
         return answer or ""
 
+    def route_to_nlp(self, query, on_event=None, display=False):
+        """Route query to NLP and return result as Message object.
+
+        Args:
+            query: The input string to route to NLP
+            on_event: Optional callback for streaming events
+            display: If True, print result to stdout (for ?[] mode)
+
+        Returns:
+            Message object with spoken, reasoning_tokens, tool_calls, output
+        """
+        from assistant.nlp.message import Message
+
+        answer = None
+        reasoning = []
+        tool_calls = []
+        output = None
+
+        try:
+            # Get the full response from agent client
+            result = self.agent_client.chat(
+                query, os.environ.get("USER", "anonymous"), on_event=on_event
+            )
+            answer = result or ""
+
+            # Try to extract additional data from context if available
+            if hasattr(self.agent_client, "context") and self.agent_client.context:
+                ctx = self.agent_client.context
+                if isinstance(ctx, list) and ctx:
+                    # Get reasoning from last assistant message if available
+                    for msg in reversed(ctx):
+                        if isinstance(msg, dict):
+                            if msg.get("role") == "assistant":
+                                reasoning = msg.get("reasoning_tokens", [])
+                                tool_calls = msg.get("tool_calls", [])
+                                break
+
+            msg = Message(
+                spoken=answer,
+                reasoning_tokens=reasoning,
+                tool_calls=tool_calls,
+                output=output,
+                context=self.agent_client.context
+                if hasattr(self.agent_client, "context")
+                else [],
+            )
+
+            if display and msg.spoken:
+                print(msg.spoken)
+
+            return msg
+        except Exception as e:
+            msg = Message(spoken=f"Error: {e}")
+            if display:
+                print(msg.spoken)
+            return msg
+
     def get_intro(self, prompt_into="Assistant?", on_event=None):
         """
         Returns the introduction prompt for the assistant.

@@ -1,5 +1,45 @@
 """Shared fixtures for assistant tests."""
 
+# Import operators early to trigger class-level Execer.parse patching
+# before any .xsh files are compiled by pytest-xonsh.
+import assistant.ptk_shell.operators  # noqa: E402
+
+
+def _inject_assistant_symbols():
+    """Inject mocked _assistant_call and Message into xonsh module namespace for .xsh tests.
+
+    pytest-xonsh imports .xsh files via Python's importlib.import_module(), which triggers
+    xonsh's XonshImportHook. The hook creates a module with an empty __dict__ and executes
+    the compiled code in that namespace. We patch create_module() to inject mocked symbols
+    into the module's __dict__ before execution happens, preventing actual LLM calls during
+    test collection/execution.
+    """
+    try:
+        from unittest.mock import MagicMock
+
+        from assistant.ptk_shell.operators import Message
+
+        import xonsh.imphooks as xi
+
+        mock_assistant_call = MagicMock(return_value=Message(content="Mocked response"))
+
+        original_create_module = xi.XonshImportHook.create_module
+
+        def patched_create_module(self, spec):
+            mod = original_create_module(self, spec)
+            filename = getattr(mod, "__file__", None)
+            if filename and filename.endswith(".xsh"):
+                mod.__dict__["_assistant_call"] = mock_assistant_call
+                mod.__dict__["Message"] = Message
+            return mod
+
+        xi.XonshImportHook.create_module = patched_create_module
+    except Exception:
+        pass
+
+
+_inject_assistant_symbols()
+
 import os
 import tempfile
 from pathlib import Path

@@ -313,6 +313,11 @@ try:
                         _debug(f"_on_postcommand_assistant failed: {e}")
 
             events.on_post_cmdloop.fire()
+
+            # Apply operator patches after shell is ready
+            _inject_nlp_symbols(xsh)
+            _patch_execer_for_nlp_operators(xsh)
+
             _debug("xontrib_load completed successfully")
         except Exception as e:
             # Catch-all to prevent crashing the xonsh shell during loading
@@ -399,6 +404,73 @@ try:
             pass
 
     _debug("xontrib_unload defined")
+
+    def _inject_nlp_symbols(xsh):
+        """Inject _assistant_call and Message into xonsh builtins for script access."""
+        try:
+            from assistant.ptk_shell.operators import (
+                _assistant_call,
+                Message,
+            )
+
+            # Register in builtins so it's available during exec() of scripts
+            if hasattr(xsh, "builtins"):
+                xsh.builtins._assistant_call = _assistant_call
+                xsh.builtins.Message = Message
+            else:
+                import builtins as _builtins
+
+                _builtins._assistant_call = _assistant_call
+                _builtins.Message = Message
+
+        except Exception as e:
+            _debug(f"Failed to inject NLP symbols: {e}")
+
+    def _patch_execer_for_nlp_operators(xsh):
+        """Patch the execer and register event handlers for ?() and ?[] syntax.
+
+        Uses two strategies:
+        1. Register on_transform_command handler (standard xonsh mechanism, covers interactive)
+        2. Patch execer.parse() to transform input before lexer (covers script mode)
+        """
+        try:
+            from xonsh.events import events
+
+            @events.on_transform_command
+            def _transform_assistant_syntax_nlp(cmd, **kwargs):
+                if cmd and "?" in cmd:
+                    from assistant.ptk_shell.operators import transform_assistant_syntax
+
+                    transformed = transform_assistant_syntax(cmd)
+                    return transformed
+                return cmd
+
+            execer = getattr(xsh, "execer", None)
+            if execer is None:
+                return
+
+            original_parse = execer.parse
+
+            def parse_with_nlp_transform(input, *args, **kwargs):
+                if isinstance(input, str) and "?" in input:
+                    from assistant.ptk_shell.operators import transform_assistant_syntax
+
+                    transformed = transform_assistant_syntax(input)
+                    if transformed != input:
+                        _debug(f"NLP transform parse: {input!r} -> {transformed!r}")
+                        return original_parse(transformed, *args, **kwargs)
+                return original_parse(input, *args, **kwargs)
+
+            execer.parse = parse_with_nlp_transform
+
+        except Exception as e:
+            _debug(f"Failed to patch execer for NLP operators: {e}")
+
+    # Apply patches after shell is ready
+    if _is_ready():
+        _inject_nlp_symbols(XSH)
+        _patch_execer_for_nlp_operators(XSH)
+
     _debug("Module import COMPLETED successfully")
 
 

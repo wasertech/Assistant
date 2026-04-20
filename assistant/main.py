@@ -44,6 +44,7 @@ from rich.markdown import Markdown
 
 from assistant.codecache import run_script_with_cache, run_code_with_cache
 from assistant.ptk_shell.shell import AssistantShell
+import assistant.ptk_shell.operators  # noqa: E402 - Must be imported early to patch Execer.parse before instances are created
 
 # from assistant.config import get_config
 
@@ -653,7 +654,14 @@ def main_assistant(args):
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
-            # run a single command and exit
+            # Inject assistant operators into shell context before execution
+            try:
+                from assistant.ptk_shell.operators import _assistant_call, Message
+
+                shell.ctx["_assistant_call"] = _assistant_call
+                shell.ctx["Message"] = Message
+            except Exception:
+                pass
             exc_info = run_code_with_cache(
                 args.command.lstrip(),
                 "<string>",

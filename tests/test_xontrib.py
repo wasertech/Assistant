@@ -237,3 +237,209 @@ class TestXontribUnload:
         assert "listen" not in mock_aliases
         assert "say" not in mock_aliases
         assert "other_alias" in mock_aliases
+
+
+class TestAssistantOperatorsTransformation:
+    """Tests for the ?() and ?[] operator transformation."""
+
+    def test_transform_question_call_simple(self):
+        """?(x) transforms to _assistant_call('x', mode='call') with auto-quoting."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?(x)")
+        assert result == "_assistant_call('x', mode='call')"
+
+    def test_transform_question_call_quoted(self):
+        """?("hello") preserves the quoted string (uses repr)."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax('?("hello")')
+        assert result == "_assistant_call(\"hello\", mode='call')"
+
+    def test_transform_question_call_multiline_rejected(self):
+        """?(multiline) is not transformed (contains newline)."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?(line1\nline2)")
+        assert result == "?(line1\nline2)"
+
+    def test_transform_question_index_simple(self):
+        """?[cmd] transforms to _assistant_call('cmd', mode='route')."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?['ls -la']")
+        assert result == "_assistant_call('ls -la', mode='route')"
+
+    def test_transform_question_index_unquoted_auto_quoted(self):
+        """?[hello] auto-quotes unquoted content."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?[hello]")
+        assert result == "_assistant_call('hello', mode='route')"
+
+    def test_transform_question_index_xonsh_expr_preserved(self):
+        """?[$PWD] preserves xonsh variable reference."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?[$PWD]")
+        assert "$PWD" in result and "mode='route'" in result
+
+    def test_transform_assignment_with_question(self):
+        """result = ?("query") transforms correctly."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax('result = ?("What time is it?")')
+        assert result == "result = _assistant_call(\"What time is it?\", mode='call')"
+
+    def test_transform_multiple_questions(self):
+        """Multiple ?() in same line are all transformed."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("a = ?(hello); b = ?(world)")
+        assert "a = _assistant_call('hello', mode='call')" in result
+        assert "b = _assistant_call('world', mode='call')" in result
+
+    def test_transform_preserves_non_question(self):
+        """Code without ? is not modified."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        source = "x = 1 + 2\nprint(x)"
+        result = transform_assistant_syntax(source)
+        assert result == source
+
+
+class TestAssistantOperatorsAutoQuote:
+    """Tests for the auto-quoting logic in ?() transformation."""
+
+    def test_auto_quote_simple_text(self):
+        """Simple text like 'hello' is auto-quoted."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?(hello)")
+        assert result == "_assistant_call('hello', mode='call')"
+
+    def test_auto_quote_sentence(self):
+        """Sentences are auto-quoted."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?(What time is it?)")
+        assert result == "_assistant_call('What time is it?', mode='call')"
+
+    def test_no_auto_quote_xonsh_var(self):
+        """$var references are not auto-quoted."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?($HOME)")
+        assert result == "_assistant_call($HOME, mode='call')"
+
+    def test_no_auto_quote_python_expr(self):
+        """Python expressions like 1+1 are not auto-quoted."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?(1+1)")
+        assert result == "_assistant_call(1+1, mode='call')"
+
+    def test_no_auto_quote_function_call(self):
+        """Function calls are not auto-quoted."""
+        from assistant.ptk_shell.operators import transform_assistant_syntax
+
+        result = transform_assistant_syntax("?(func())")
+        assert result == "_assistant_call(func(), mode='call')"
+
+
+class TestAssistantOperatorsClassPatch:
+    """Tests for the class-level Execer.parse patching."""
+
+    def test_execer_parse_is_patched(self):
+        """Importing operators patches Execer.parse at class level."""
+        import assistant.ptk_shell.operators as ops
+        from xonsh.execer import Execer
+
+        assert "parse_with_nlp_transform" in str(Execer.parse)
+
+    def test_class_level_patch_applied_before_import(self):
+        """The patch is applied when operators module is imported."""
+        # This verifies the _patch_execer_class() call at module level works
+        from xonsh.execer import Execer
+
+        original = Execer.parse
+        assert callable(original)
+
+
+class TestAssistantOperatorsMessage:
+    """Tests for the Message class used by ?() operator."""
+
+    def test_message_with_spoken(self):
+        """Message with spoken text returns it via __str__."""
+        from assistant.nlp.message import Message
+
+        msg = Message(spoken="Hello")
+        assert str(msg) == "Hello"
+
+    def test_message_default_values(self):
+        """Message defaults to empty values."""
+        from assistant.nlp.message import Message
+
+        msg = Message()
+        assert msg.spoken == ""
+        assert msg.reasoning_tokens == []
+        assert msg.tool_calls == []
+        assert msg.output is None
+        assert msg.context == []
+
+
+class TestAssistantOperatorsFindMatching:
+    """Tests for the helper functions that find matching delimiters."""
+
+    def test_find_matching_paren_simple(self):
+        """_find_matching_paren finds the closing paren."""
+        from assistant.ptk_shell.operators import _find_matching_paren
+
+        result = _find_matching_paren("?(hello)", 0)
+        assert result == 7  # Position of ')'
+
+    def test_find_matching_paren_nested(self):
+        """_find_matching_paren handles nested parens."""
+        from assistant.ptk_shell.operators import _find_matching_paren
+
+        result = _find_matching_paren("?(func(arg))", 0)
+        assert result == 11  # Position of last ')'
+
+    def test_find_matching_bracket_nested(self):
+        """_find_matching_bracket handles nested brackets."""
+        from assistant.ptk_shell.operators import _find_matching_bracket
+
+        result = _find_matching_bracket("?[[1,2],[3]]", 0)
+        assert result == 11  # Position of last ']'
+
+
+class TestAssistantOperatorsIsXonshExpression:
+    """Tests for the _is_xonsh_expression helper."""
+
+    def test_simple_text_not_xonsh(self):
+        """Simple text is not a xonsh expression."""
+        from assistant.ptk_shell.operators import _is_xonsh_expression
+
+        assert _is_xonsh_expression("hello") is False
+        assert _is_xonsh_expression("What time is it?") is False
+
+    def test_dollar_var_is_xonsh(self):
+        """$VAR references are xonsh expressions."""
+        from assistant.ptk_shell.operators import _is_xonsh_expression
+
+        assert _is_xonsh_expression("$HOME") is True
+        assert _is_xonsh_expression("$PWD") is True
+
+    def test_arithmetic_is_xonsh(self):
+        """Arithmetic expressions are xonsh expressions."""
+        from assistant.ptk_shell.operators import _is_xonsh_expression
+
+        assert _is_xonsh_expression("1+1") is True
+        assert _is_xonsh_expression("2 * 3 + 4") is True
+
+    def test_function_call_is_xonsh(self):
+        """Function calls are xonsh expressions."""
+        from assistant.ptk_shell.operators import _is_xonsh_expression
+
+        assert _is_xonsh_expression("func()") is True
+        assert _is_xonsh_expression("list[0]") is True

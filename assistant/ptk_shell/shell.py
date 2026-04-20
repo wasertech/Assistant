@@ -362,7 +362,7 @@ class AssistantShell(PromptToolkitShell):
                 file=sys.stderr,
             )
         if not raw_line or not raw_line.strip():
-            return
+            return ""
         # if self.kernel_interface.is_nlp_server_up():
         # Accumulators for streaming output
         live_ctx = {"live": None, "chunks": []}
@@ -603,6 +603,8 @@ class AssistantShell(PromptToolkitShell):
         # History update
         if hist is not None:
             hist.last_cmd_rtn = 0
+
+        return response or ""
 
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
