@@ -200,12 +200,8 @@ def _transform_question_call(s: str, pos: int) -> Tuple[str, int]:
     if "\n" in content:
         return s, pos + 1
 
-    # Auto-quote content unless it looks like a xonsh expression, identifier, or is already quoted
-    if (
-        not content.startswith(('"', "'"))
-        and not _is_xonsh_expression(content)
-        and not content.isidentifier()
-    ):
+    # Auto-quote content unless it looks like a xonsh expression or is already quoted
+    if not content.startswith(('"', "'")) and not _is_xonsh_expression(content):
         replacement = f"_assistant_call({repr(content)}, mode='call')"
     else:
         replacement = f"_assistant_call({content}, mode='call')"
