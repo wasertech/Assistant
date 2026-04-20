@@ -1,4 +1,4 @@
-.PHONY: todo test tests
+.PHONY: TODO.md test tests
 
 PYTHON_FILES := $(shell find assistant -name '*.py')
 

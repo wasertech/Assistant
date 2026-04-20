@@ -225,6 +225,18 @@ class Config:
             "enabled", DEFAULT_CONFIG["completion"]["enabled"]
         )
 
+    @property
+    def completion_wait_timeout(self) -> float:
+        return self.raw.get("completion", {}).get(
+            "wait_timeout", DEFAULT_CONFIG["completion"]["wait_timeout"]
+        )
+
+    @property
+    def completion_request_timeout(self) -> tuple:
+        return self.raw.get("completion", {}).get(
+            "request_timeout", DEFAULT_CONFIG["completion"]["request_timeout"]
+        )
+
 
 _config_instance = None
 _config_path: Optional[str] = None

@@ -1,7 +1,7 @@
 # from xonsh.main import setup
 import os
 
-__version__ = "2.0.1b2"
+__version__ = "2.0.2a2"
 
 USERNAME = os.environ.get("USER", "root")
 HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/root")
@@ -22,9 +22,9 @@ SYSTEM_ROLE = """Your role is to act as a natural language interface between the
 The common Xonsh shell session is a shared Xonsh REPL when you and the user can type valid shell command and python code seamlessly in the same environment."""
 
 DEFAULT_MODELS_BY_PROVIDER = {
-    "ollama": ["qwen3.5:latest"],
+    "ollama": ["qwen3.6:latest"],
     "llama_cpp": ["qwen3.5:latest"],
-    "lmstudio": ["qwen3.5:latest"],
+    "lmstudio": ["qwen3.6-35b-a3bt"],
     "openrouter": ["openrouter/free"],
     "google": ["gemini-flash-lite-latest"],
     "nvidia": [
@@ -58,7 +58,7 @@ DEFAULT_CONFIG = {
             "context_length": 256000,
             "think": False,
             "temperature": 0.1,
-            "max_token": 50,
+            "max_token": 1,
         },
     },
     "agent": {
@@ -70,10 +70,10 @@ DEFAULT_CONFIG = {
             "tools": [
                 "xonsh",
                 "web_search",
-                "memory_search",
-                "memory_add",
+                # "memory_search",
+                # "memory_add",
             ],
-            "handoffs": ["system", "web", "memory"],
+            # "handoffs": ["system", "web", "memory"],
         },
         "system": {
             "name": "System",
@@ -109,7 +109,11 @@ DEFAULT_CONFIG = {
         },
     },
     "web_search": {"enabled": True, "searxng_url": "http://localhost:8888"},
-    "completion": {"enabled": True},
+    "completion": {
+        "enabled": True,
+        "wait_timeout": 1,
+        "request_timeout": (10.0, 300.0),
+    },
     "execution": {
         "max_turns": 50,
         "temperature": 0.1,
@@ -124,21 +128,4 @@ DEFAULT_CONFIG = {
         "sliding_window_last": 8,
         "use_summarization": True,
     },
-    "tuis": [
-        "sudo",
-        "vi",
-        "vim",
-        "nvim",
-        "htop",
-        "top",
-        "gping",
-        "less",
-        "more",
-        "man",
-        "nano",
-        "view",
-        "edit",
-        "xonsh",
-        "ipython",
-    ],
 }
