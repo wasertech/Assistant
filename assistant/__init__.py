@@ -42,7 +42,7 @@ DEFAULT_MODELS_BY_PROVIDER = {
 
 DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
-# TODO: improve prompts to imporove conversation flow for agents. (act as one, understand xonsh repl properly)
+# TODO: improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly)
 DEFAULT_CONFIG = {
     "provider": {
         "ollama": {

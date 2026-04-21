@@ -371,6 +371,22 @@ def _assistant_call(content: str, mode: str = "call") -> Message:
 
     ki = _get_kernel_interface()
 
+    # If content looks like a variable reference (simple identifier),
+    # try to look up its actual value from the shell context
+    if (
+        content
+        and not any(c in content for c in " \t\"'()[]{}")
+        and content[0].isalpha()
+    ):
+        if ki is not None:
+            shell = getattr(ki, "_shell", None)
+            if shell is not None:
+                ctx = getattr(shell, "ctx", {})
+                if content in ctx:
+                    val = ctx.get(content)
+                    if val is not None:
+                        content = str(val)
+
     # If no kernel interface available (script-only mode without AssistantShell), try to create one
     if ki is None:
         try:

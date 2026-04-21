@@ -191,6 +191,7 @@ class AssistantShell(PromptToolkitShell):
         self.kernel_interface = AssistantInterface(
             verbose=self.is_debug, callbacks=callbacks
         )
+        self.kernel_interface._shell = self  # Allow operators to access shell ctx
         if self.kernel_interface.is_asr:
             self.asr_stop_event = threading.Event()
             self.bg_listen_thread = threading.Thread(
