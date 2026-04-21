@@ -209,6 +209,7 @@ try:
             env["XONSH_SHOW_COMPLETIONS"] = True
             env["XONSH_AUTOPAIR"] = False
             env["COMPLETIONS_CONFIRM"] = False
+            env["XONSH_INTERACTIVE"] = True
             if "Assistant" not in env.get("TITLE", ""):
                 env["TITLE"] = "{user} & Assistant in Xonsh @ {hostname}: {cwd}"
             _debug("Environment variables set")
@@ -446,6 +447,12 @@ try:
 
             @events.on_transform_command
             def _transform_assistant_syntax_nlp(cmd, **kwargs):
+                # Skip xonsh builtins that shouldn't be transformed
+                cmd_stripped = cmd.strip()
+                if cmd_stripped in ("cd", "cd -", "cd +") or cmd_stripped.startswith(
+                    "cd "
+                ):
+                    return cmd
                 if cmd and "?" in cmd:
                     from assistant.ptk_shell.operators import transform_assistant_syntax
 
