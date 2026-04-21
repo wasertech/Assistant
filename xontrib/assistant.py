@@ -279,10 +279,18 @@ try:
                 try:
                     intro = shell_obj.kernel_interface.get_intro(on_event=_on_event)
                 except KeyboardInterrupt:
+                    if live is not None:
+                        live.stop()
                     try:
                         shell_obj.kernel_interface.agent_client.abort()
                     except Exception:
                         pass
+                    intro = None
+                except Exception as e:
+                    if live is not None:
+                        live.stop()
+                    shell_obj.log_error(e)
+                    intro = shell_obj.kernel_interface.get_random_sorry_sentence()
 
             # Register on_postcommand handler to route subprocess failures to LLM
             _routed_commands = set()

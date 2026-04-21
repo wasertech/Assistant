@@ -550,6 +550,7 @@ class AssistantShell(PromptToolkitShell):
 
         # Track if the response was already handled by streaming events
         resp_ctx["handled"] = False
+        response = ""
 
         def _on_event_wrapper(event):
             if event.get("type") == "response_done":
