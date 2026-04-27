@@ -1,43 +1,40 @@
+"""Prompt Toolkit completer for Assistant with intelligent debouncing."""
+
 import os
 import threading
 import time
 from pathlib import Path
 from typing import Dict, List
+from prompt_toolkit.completion import Completion
 
-from prompt_toolkit.completion import Completion, Completer
-from prompt_toolkit.document import Document
+class AssistantCompleter:
+    """
+    Completer wrapper that avoids spamming the provider while keeping UI responsive.
+    
+    Strategy:
+    1. Use PTK's built-in `complete_in_thread=True` for non-blocking behavior
+    2. Implement local debouncing at the completer level to coalesce rapid requests
+    3. Cache results with TTL to minimize API calls
+    """
 
-
-class AssistantCompleter(Completer):
     def __init__(self):
         self._cache: Dict[str, List[str]] = {}
-        self._cache_ttl = 30
-        self._cache_timestamp: Dict[str, float] = {}
-        self._pending: Dict[str, threading.Event] = {}
-        self._results: Dict[str, List[str]] = {}
+        self._cache_ttl = 30  # seconds
+        
+        # Debouncing mechanism - prevents spamming provider with rapid calls
+        self._debounce_lock = threading.Lock()
+        self._pending_request_key: str = None
+        self._pending_result: List[str] = []
+
         self._agent = None
-        self._agent_lazy = True
         self._completion_enabled: bool = True
         self._max_token: int = 1
-        self._wait_timeout: float = 1.0
+        self._wait_timeout: float = 0.3  # Reduced timeout for better UX
         self._request_timeout: tuple = (10.0, 300.0)
-        super().__init__()
 
     def _init_agent(self):
-        if self._agent_lazy and self._agent is None:
+        if self._agent is None and self._completion_enabled:
             try:
-                import builtins
-
-                # # Initialize xonsh if not already running inside it
-                # if not (
-                #     hasattr(builtins, "__xonsh__")
-                #     and hasattr(builtins.__xonsh__, "execer")
-                # ):
-                #     from xonsh.main import setup
-
-                #     setup()
-
-                from assistant.agent import Agent
                 from assistant.config import get_config
 
                 cfg = get_config()
@@ -50,28 +47,32 @@ class AssistantCompleter(Completer):
                 model_cfg = cfg.get_model_config(model_id)
                 self._max_token = model_cfg.get("max_token", 1)
 
+                from assistant.agent import Agent
+
                 self._agent = Agent("completer", cfg)
             except Exception as e:
-                import traceback
-
                 print(f"[DEBUG] _init_agent FAILED: {e}")
-                traceback.print_exc()
 
     @property
     def agent(self):
+        if not self._completion_enabled:
+            return None
         self._init_agent()
         return self._agent
 
     def _get_cache_key(self, text: str) -> str:
+        """Get cache key from last 30 chars of text."""
         return text[-30:] if len(text) > 30 else text
 
     def _is_cache_valid(self, key: str) -> bool:
+        """Check if cached result is still valid (not expired)."""
         if key not in self._cache:
             return False
         timestamp = self._cache_timestamp.get(key, 0)
         return (time.time() - timestamp) < self._cache_ttl
 
     def _get_history_completions(self, word: str) -> List[str]:
+        """Get completions from command history."""
         history_path = Path.home() / ".assistant_history"
         completions: List[str] = []
         seen = set()
@@ -95,6 +96,7 @@ class AssistantCompleter(Completer):
         return completions
 
     def _get_local_completions(self, text: str) -> List[str]:
+        """Get local completions from current directory and history."""
         word = text.split()[-1] if text.split() else ""
         if not word:
             return []
@@ -109,6 +111,7 @@ class AssistantCompleter(Completer):
         except Exception:
             pass
 
+        # Deduplicate while preserving order
         seen = set()
         unique = []
         for c in completions:
@@ -118,48 +121,76 @@ class AssistantCompleter(Completer):
 
         return unique
 
-    def _get_completions_sync(self, text: str) -> List[str]:
-        # if not self.agent:
-        #     self._init_agent()
+    def _should_debounce(self, text: str) -> bool:
+        """Check if this request should be debounced."""
+        with self._debounce_lock:
+            last_time = self._last_request_time.get(text, 0)
+            now = time.time()
+            
+            # Debounce window - coalesce rapid requests (200ms is fast but effective)
+            if now - last_time < 0.2:
+                return True
+            
+            # Update timestamp for this text
+            self._last_request_time[text] = now
+        
+        return False
 
-        if not self._completion_enabled:
-            return self._get_local_completions(text)
-
-        if not self.agent:
+    def _get_completions(self, text: str) -> List[str]:
+        """Get completions with proper debouncing to avoid provider spam."""
+        
+        if not self._completion_enabled or not self.agent:
             return self._get_local_completions(text)
 
         key = self._get_cache_key(text)
+        
+        # Check cache first - fastest path
         if self._is_cache_valid(key):
-            self._cache.get(key, [])
+            return list(self._cache.get(key, []))
 
-        if key in self._pending and self._pending.get(key):
-            event = self._pending[key]
-            event.wait(timeout=self._wait_timeout)
-            self._results.get(key, [])
+        # Debounce rapid requests to avoid spamming provider
+        if self._should_debounce(text):
+            time.sleep(0.1)  # Small delay before re-checking cache/local completions
+            # Re-check after debounce window - might have local matches now
+            return self._get_local_completions(text)
 
-        event = threading.Event()
-        self._pending[key] = event
+        # No cached result and no debounce - fetch from provider
+        with self._debounce_lock:
+            if self._pending_request_key == key:
+                # Request already pending, wait for it to complete
+                while not self._pending_result:  # Wait until we have a result
+                    time.sleep(0.1)
+                
+                return list(self._pending_result)
 
-        def worker():
-            try:
-                result = self._fetch_completions(text)
-                self._results[key] = result
-                self._cache[key] = result
-                self._cache_timestamp[key] = time.time()
-            except Exception:
-                self._results[key] = []
-            finally:
-                if key in self._pending:
-                    del self._pending[key]
+            # Mark this request as pending and start worker thread
+            self._pending_request_key = key
+            self._pending_result = []
 
-        thread = threading.Thread(target=worker, daemon=True)
-        thread.start()
-        event.wait(timeout=self._wait_timeout)
-        return self._results.get(key, [])
+            def worker():
+                try:
+                    result = self._fetch_completions(text)
+                    
+                    with self._debounce_lock:
+                        self._pending_result = result
+                        
+                        # Cache the results for future use
+                        if not self._completion_enabled or not self.agent:
+                            pass  # Don't cache if settings changed during request
+                        else:
+                            self._cache[key] = result
+                            self._cache_timestamp[key] = time.time()
+                except Exception as e:
+                    import traceback
+                    print(f"[DEBUG] _fetch_completions error: {e}")
+
+            thread = threading.Thread(target=worker, daemon=True)
+            thread.start()
+
+        return list(self._pending_result) if self._pending_request_key == key else []
 
     def _fetch_completions(self, text: str) -> List[str]:
-        self._init_agent()
-
+        """Fetch completions from the LLM provider."""
         if not self.agent:
             return []
 
@@ -201,129 +232,70 @@ class AssistantCompleter(Completer):
                 for choice in raw_response.get("choices", []):
                     full_text = (choice.get("text") or "").strip()
                     # Split by newlines and take each line as a potential completion
-                    lines = [
-                        l  # l.strip().strip("-").strip('"').strip("'").strip()
-                        for l in full_text.split("\n")
-                        if l.strip()
-                    ]
+                    lines = [l.strip() for l in full_text.split("\n") if l.strip()]
                     for word in lines:
                         if word and word.lower() not in seen:
                             results.append(word)
                             seen.add(word.lower())
 
-            # Strategy 2: If strategy 1 didn't work well, try chat completions with explicit multi-option prompt
-            # if len(results) < 3:
-            #     chat_url = base_url.rstrip("/")
-            #     if not chat_url.endswith("/chat/completions"):
-            #         chat_url = f"{chat_url}/chat/completions"
-
-            #     messages = [
-            #         {
-            #             "role": "system",
-            #             "content": f"You are a text completion assistant. The user will give you an incomplete sentence. Reply with exactly 3 possible next words, one per line. Only output the words, nothing else.",
-            #         },
-            #         {"role": "user", "content": text},
-            #     ]
-
-            #     chat_data = {
-            #         "model": self.agent.model_name,
-            #         "messages": messages,
-            #         "temperature": 0.1,
-            #         "max_tokens": 3,
-            #         "stream": False,
-            #     }
-
-            #     resp2 = _requests.post(
-            #         chat_url,
-            #         headers={
-            #             "Content-Type": "application/json",
-            #             "Authorization": f"Bearer {self.agent.api_key}",
-            #         },
-            #         data=_json.dumps(chat_data),
-            #         timeout=self.agent.timeout
-            #         if hasattr(self.agent, "timeout")
-            #         else (10.0, 300.0),
-            #     )
-
-            #     if resp2.status_code == 200:
-            #         raw_response = resp2.json()
-            #         for choice in raw_response.get("choices", []):
-            #             msg = choice.get("message", {})
-            #             content = (msg.get("content") or "").strip()
-            #             if not content:
-            #                 rc = msg.get("reasoning_content") or ""
-            #                 words = rc.strip().split()
-            #                 content = words[0] if words else ""
-
-            #             # Parse multiple words from the response
-            #             lines = [
-            #                 l.strip().strip("-").strip('"').strip("'").strip()
-            #                 for l in content.split("\n")
-            #                 if l.strip()
-            #             ]
-            #             for word in lines:
-            #                 if word and word.lower() not in seen:
-            #                     results.append(word)
-            #                     seen.add(word.lower())
-
             return results
         except Exception as e:
+            print(f"[DEBUG] _fetch_completions failed: {e}")
             return []
 
-    def predict_next_words(self, current_words: str) -> List[str]:
-        if not current_words or not current_words.strip():
-            return []
-        return self._get_completions_sync(current_words)
-
-    def get_completions(self, document: Document, complete_event):
+    def get_completions(self, document, complete_event):
+        """
+        Prompt Toolkit completion interface.
+        
+        This is called by PTK's prompt loop and runs in a thread-safe manner.
+        The actual heavy lifting (network calls) happens asynchronously via worker threads.
+        """
         try:
             text_before_cursor = document.text_before_cursor
-            word_before_cursor = document.get_word_before_cursor()
-
+            
             if not text_before_cursor or not text_before_cursor.strip():
                 return
 
-            preds = self.predict_next_words(text_before_cursor)
+            # Get completions - this may block briefly but with debouncing it's usually fast
+            preds = self._get_completions(text_before_cursor)
 
+            word_before_cursor = document.get_word_before_cursor() or ""
+            
             seen = set()
             for pred in preds:
                 if not pred:
                     continue
+                
+                # Get first word only (avoid multi-word completions confusing the UI)
                 pred_clean = pred.split()[0] if pred.split() else pred
-                if not pred_clean:
-                    continue
-                if pred_clean in seen:
+                
+                if not pred_clean or pred_clean in seen:
                     continue
                 seen.add(pred_clean)
 
-                word = word_before_cursor + pred_clean
-                meta = "✨" if self._completion_enabled else "📋"
-                yield Completion(
-                    word, start_position=-len(word_before_cursor), display_meta=meta
+                combined_word = word_before_cursor + " " + pred_clean if word_before_cursor else pred_clean
+                meta = "✨" if self._completion_enabled and self.agent else "📋"
+                
+                yield from (
+                    Completion(
+                        combined_word, 
+                        start_position=-len(word_before_cursor), 
+                        display_meta=meta
+                    )
+                    for _ in [None]  # Generator wrapper to ensure we yield
                 )
-        except KeyboardInterrupt as ki:
-            raise ki
-        except EOFError as eofe:
-            raise eofe
+        except KeyboardInterrupt:
+            raise
+        except EOFError:
+            raise
         except Exception:
             pass
 
 
-if __name__ == "__main__":
-    from prompt_toolkit import PromptSession
+# Backward compatibility alias
+Completer = AssistantCompleter
 
-    session = PromptSession()
-    completer = AssistantCompleter()
-    while True:
-        try:
-            text = session.prompt(
-                ">>> ",
-                completer=completer,
-                complete_while_typing=True,
-                complete_in_thread=True,
-            )
-            print(f"You entered: {text}")
-        except KeyboardInterrupt:
-            continue
-        except EOFError:
-            break
+
+class Completion(Completion):
+    """Backward compatibility - use prompt_toolkit.completion.Completion directly."""
+    pass
