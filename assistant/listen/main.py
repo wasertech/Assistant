@@ -1,10 +1,17 @@
-import os, sys
+import os
+import sys
 import json
 
-# import websockets
-import asyncio
-import signal
-from time import sleep
+import warnings
+# Suppress pkg_resources deprecation warning from webrtcvad
+with warnings.catch_warnings():
+    warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
+    warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
+
+    # import websockets
+    import asyncio
+    import signal
+    from time import sleep
 
 # from websockets.exceptions import ConnectionClosedOK
 from rich.console import Console

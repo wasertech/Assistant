@@ -185,7 +185,7 @@ Run the following command:
 pip install -r stt-listen
 ```
 """
-            _log_md(shell, output)
+            shell.log_error(output)
             return 0
 
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
@@ -200,20 +200,16 @@ To start the server, run the following command (outside of Assistant in a separa
 uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
 """
-            _log_md(shell, output)
+            shell.log_error(output)
             return 0
 
         try:
             if args[0] == "start":
-                try:
-                    shell.start_listening()
-                except (KeyboardInterrupt, EOFError):
-                    shell.stop_listening()
-                    return 0
+                shell.start_listening()
                 return 0
             elif args[0] == "stop":
                 shell.stop_listening()
-                _log_md(shell, "# Stopped listening")
+                _log_md(shell, "Stopped listening.")
                 return 0
             else:
                 n = int(args[0])
@@ -223,6 +219,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
             _log_md(shell, "Usage: `listen [OPTIONS]... [INT]...`")
             return 0
     else:
+        shell.kernel_interface.spinner.start("Preparing to listen...")
         if not shell.kernel_interface.is_asr:
             output = """# Module Not Found Error
 To speak with Assistant, you need to install the listen module.
@@ -248,22 +245,30 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
 """
             _log_md(shell, output)
             return 0
-        shell.kernel_interface.spinner.text = "Listening..."
-        shell.kernel_interface.spinner.start()
-        query = shell.kernel_interface.listen_interface.listen()
-        shell.kernel_interface.spinner.stop()
-        shell.kernel_interface.spinner.info("Stopped listening.")
-        if query:
-            from rich.markdown import Markdown
+        # Start spinner before listening
+        shell.kernel_interface.spinner.start("Listening...")
+        try:
+            query = shell.kernel_interface.listen_interface.listen()
+            # Stop spinner and show stopped message
+            shell.kernel_interface.spinner.stop()
+            shell.kernel_interface.spinner.info("Stopped listening.")
 
-            shell.log_query(Markdown(f"> {query}"))
-            answer = shell.kernel_interface.session_assistant(query)
-            if answer:
-                shell.say(answer)
+            if query:
+                shell.log_query(f"{query}")
+                try:
+                    answer = shell.kernel_interface.assistant(query)
+                    if answer:
+                        shell.say(answer)
+                    # else:
+                    #     shell.log_error("Assistant failed to reply.")
+                except Exception as e:
+                    shell.kernel_interface.spinner.stop()
+                    shell.log_error(e)
             else:
-                _log_md(shell, "Assistant failed to reply.")
-        else:
-            _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
+                _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
+        except Exception as e:
+            shell.kernel_interface.spinner.stop()
+            _log_md(shell, f"# Error\n{str(e)}")
     return 0
 
 

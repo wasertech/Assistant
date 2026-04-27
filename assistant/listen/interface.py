@@ -1,5 +1,10 @@
+import warnings
 import threading
-import requests
+
+with warnings.catch_warnings():
+    warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
+    warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
+    import requests
 
 disclamer = """To speak with Assistant, you need to install the listen module.
 Run the following command:
@@ -21,8 +26,7 @@ class ListenInterface:
     def __init__(self, asr_host=asr_host, asr_port=asr_port, **kwargs):
         self.asr_host = asr_host
         self.asr_port = asr_port
-        # self.asr_stop_event = threading.Event()
-        # self.bg_listen_thread = threading.Thread(target=self._listen, args=(self.asr_stop_event,))
+        self._current_mic = None
 
         for k, v in kwargs.items():
             setattr(self, k, v)
@@ -33,17 +37,32 @@ class ListenInterface:
             if r.status_code == 200:
                 return True
             else:
-                raise Exception("ASR Server is not up.")
-        except (requests.ConnectionError, Exception) as e:
+                return False
+        except (requests.ConnectionError, Exception):
             return False
 
     def listen(self):
-        source = mic.Microphone()
-        source.record()
-        query = source.transcribe_until_silence()
-        source.stop_record()
-        # source.stop_stream()
-        # source.destroy()
-        source.vad_audio.pa.terminate()
-        source.vad_audio.destroy()
-        return query
+        """Listen for one utterance and return transcript."""
+        try:
+            source = mic.Microphone()
+            self._current_mic = source
+            source.record()
+            query = source.transcribe_until_silence()
+            source.stop_record()
+            try:
+                if hasattr(source, "vad_audio") and source.vad_audio is not None:
+                    if hasattr(source.vad_audio, "pa"):
+                        source.vad_audio.pa.terminate()
+                    source.vad_audio.destroy()
+            except Exception:
+                pass
+            return query
+        except (KeyboardInterrupt, EOFError) as e:
+            raise e
+        finally:
+            self._current_mic = None
+
+    def stop(self):
+        """Stop the current listening operation."""
+        if self._current_mic is not None:
+            self._current_mic.stop_listening()

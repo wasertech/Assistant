@@ -368,6 +368,7 @@ class Orchestrator:
         self._abort_event.clear()
 
         # Install signal handler only right before streaming
+        # Only works in main thread; ignore in thread workers
         import signal as _sig
 
         def _sigint_handler(signum, frame):
@@ -376,7 +377,11 @@ class Orchestrator:
                     _ag.close_client()
             raise KeyboardInterrupt("Ctrl+C")
 
-        _sig.signal(_sig.SIGINT, _sigint_handler)
+        try:
+            _sig.signal(_sig.SIGINT, _sigint_handler)
+        except ValueError:
+            # signal only works in main thread of the main interpreter
+            pass
 
         self._emit({"type": "status", "text": "Searching memory..."})
 

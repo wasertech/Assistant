@@ -194,9 +194,11 @@ class AssistantShell(PromptToolkitShell):
         self.kernel_interface._shell = self  # Allow operators to access shell ctx
         if self.kernel_interface.is_asr:
             self.asr_stop_event = threading.Event()
-            self.bg_listen_thread = threading.Thread(
-                target=self.listen, args=(self.asr_stop_event,)
-            )
+            self.bg_listen_thread = None
+        else:
+            self.asr_stop_event = None
+            self.bg_listen_thread = None
+        self.is_listening = False
         # if self.kernel_interface.is_tts:
         #    self.tts_stop_event = threading.Event()
         #   self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
@@ -876,12 +878,14 @@ class AssistantShell(PromptToolkitShell):
 
         self.console.print(Text("─" * width, style=f"dim {color}"))
 
-    def log_query(self, query):
-        self._print_separator("Query", "blue")
+    def log_query(self, query, query_title=None):
+        if not query_title:
+            query_title = os.environ.get('USERNAME', 'user').capitalize()
+        self._print_separator(query_title, "green")
         from rich.text import Text
 
-        self.console.print(Text(query, style="italic blue"))
-        self._print_rule("blue")
+        self.console.print(Text(query, style="italic green"))
+        self._print_rule("green")
 
     def log_response(self, response):
         self._print_separator("Assistant", "cyan")
@@ -1059,70 +1063,59 @@ class AssistantShell(PromptToolkitShell):
             f"# Exception\nYou said '{raw_line}' but assistant raised the following error:\n```{{error}}```\n\nPlease excuse this inconvenience. You can try to running Assistant using DEBUG=True for more information about this error."
         )
 
-    def listen(self, stop_event):
-        while not stop_event.is_set():
+    def _listen_loop(self):
+        """Background thread loop for continuous listening."""
+        while not self.asr_stop_event.is_set():
             if self.kernel_interface.listen_interface.is_asr_server_up():
                 self.kernel_interface.spinner.info("Listening...")
                 query = self.kernel_interface.listen_interface.listen()
                 self.kernel_interface.spinner.info("Stopped listening.")
-                if stop_event.is_set():
+                if self.asr_stop_event.is_set():
                     break
                 if query:
                     self.log_query(query)
-                    answer = self.kernel_interface.assistant(query)
-                    if answer:
-                        self.say(answer)
-                    else:
-                        self.log_error("Assistant failed to reply.")
+                    try:
+                        answer = self.kernel_interface.assistant(query)
+                        if answer:
+                            self.say(answer)
+                    except Exception as e:
+                        self.log_error(e)
                 else:
                     self.log_error("Nothing heard.")
             else:
-                self.log_error("ASR Server is not up.")
-            if stop_event.is_set():
+                self.log_error("ASR Server is not up. Stopping.")
                 break
+        self.is_listening = False
+        self.kernel_interface.spinner.info("Stopped listening.")
 
     def start_listening(self):
         if not self.kernel_interface.is_asr:
             self.log_error("# Connection Error\nCould not reach the ASR Server.")
             return False
-        should_exit = False
-        try:
-            while not should_exit:
-                self.is_listening = True
-                self.kernel_interface.spinner.info("Listening...")
-                query = self.kernel_interface.listen_interface.listen()
-                self.is_listening = False
-                self.kernel_interface.spinner.info("Stopped listening.")
-                if query and len(query.split()) > 1:
-                    self.log_query(query)
-                    time.sleep(0.1)
-                    answer = self.kernel_interface.assistant(query)
-                    if answer:
-                        self.say(answer)
-                    else:
-                        self.log_error("Assistant failed to reply.")
-                else:
-                    self.log_error("Nothing heard.")
-        except (KeyboardInterrupt, EOFError) as end:
-            should_exit = True
-            self.log_error("Stopped listening.")
-            raise end
-        except Exception as e:
-            should_exit = True
-            self.log_error("Assistant failed to reply.")
-            if XSH.env.get("DEBUG", False):
-                raise e
-        self.is_listening = False
-        return self.is_listening
+        if self.is_listening:
+            self.log_error("Already listening.")
+            return False
+        # Clear stop event and start background thread
+        self.asr_stop_event.clear()
+        self.bg_listen_thread = threading.Thread(
+            target=self._listen_loop, daemon=True
+        )
+        self.is_listening = True
+        self.bg_listen_thread.start()
+        self.kernel_interface.spinner.info("Started listening in background.")
+        return True
 
     def stop_listening(self):
         self.asr_stop_event.set()
+        # Stop the listen interface (which stops the microphone)
         try:
-            self.bg_listen_thread.join(1)
-            self.asr_stop_event = threading.Event()
-            self.bg_listen_thread = threading.Thread(
-                target=self.listen, args=(self.asr_stop_event,)
-            )
+            self.kernel_interface.listen_interface.stop()
+        except Exception:
+            pass
+        # Wait for background thread to finish
+        try:
+            if self.bg_listen_thread and self.bg_listen_thread.is_alive():
+                self.bg_listen_thread.join(timeout=2)
         except Exception:
             pass
         self.is_listening = False
