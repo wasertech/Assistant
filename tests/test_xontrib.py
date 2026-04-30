@@ -118,7 +118,7 @@ class TestXontribLoad:
         inner = MagicMock(ctx={"__name__": "__main__"})
         wrapper = MagicMock(shell=inner)
         mock_env = {
-            "RAISE_SUBPROC_ERROR": True,
+            "XONSH_SUBPROC_CMD_RAISE_ERROR": True,
             "XONSH_APPEND_NEWLINE": True,
             "XONSH_AUTOPAIR": True,
             "COMPLETIONS_CONFIRM": True,
@@ -130,7 +130,7 @@ class TestXontribLoad:
             MockShell.return_value = MagicMock()
             mod._load_xontrib_(mock_xsh)
 
-        assert mock_env["RAISE_SUBPROC_ERROR"] is False
+        assert mock_env["XONSH_SUBPROC_CMD_RAISE_ERROR"] is False
         assert mock_env["XONSH_APPEND_NEWLINE"] is False
         assert mock_env["XONSH_SHOW_COMPLETIONS"] is True
         assert mock_env["XONSH_AUTOPAIR"] is False
@@ -197,7 +197,7 @@ class TestXontribUnload:
         inner = MagicMock(ctx={}, kernel_interface=MagicMock())
         wrapper = MagicMock(shell=inner)
         mock_env = {
-            "RAISE_SUBPROC_ERROR": False,
+            "XONSH_SUBPROC_CMD_RAISE_ERROR": False,
             "XONSH_APPEND_NEWLINE": False,
             "XONSH_AUTOPAIR": False,
             "COMPLETIONS_CONFIRM": False,
@@ -210,7 +210,7 @@ class TestXontribUnload:
             MockPTS.return_value = MagicMock()
             mod.xontrib_unload()
 
-        assert mock_env["RAISE_SUBPROC_ERROR"] is True
+        assert mock_env["XONSH_SUBPROC_CMD_RAISE_ERROR"] is True
         assert mock_env["XONSH_APPEND_NEWLINE"] is True
         assert mock_env["XONSH_AUTOPAIR"] is True
         assert mock_env["COMPLETIONS_CONFIRM"] is True

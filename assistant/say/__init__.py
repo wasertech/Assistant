@@ -75,10 +75,10 @@ class TTS:
                         tts(
                             _text,
                             language=(
-                                "EN-NEWEST" if I18N.lower() == "en" else I18N.upper()
+                                "EN" if I18N.lower() == "en" else I18N.upper()
                             ),
                             speaker=(
-                                "en-newest" if I18N.lower() == "en" else I18N.lower()
+                                "af_heart" if I18N.lower() == "en" else "ff_siwis"
                             ),
                             style_wav=f"{self.config['tts']['speaker_wav']}",
                             save_output=False,
@@ -110,8 +110,8 @@ class TTS:
                 try:
                     await tts(
                         _text,
-                        language="EN-NEWEST" if I18N.lower() == "en" else I18N.upper(),
-                        speaker="en-newest" if I18N.lower() == "en" else I18N.lower(),
+                        language="EN" if I18N.lower() == "en" else I18N.upper(),
+                        speaker="af_heart" if I18N.lower() == "en" else "ff_siwis",
                         style_wav=f"{self.config['tts']['speaker_wav']}",
                         save_output=False,
                     )

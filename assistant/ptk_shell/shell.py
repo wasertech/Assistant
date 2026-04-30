@@ -8,6 +8,7 @@ import subprocess
 import threading
 import asyncio
 import os
+from pydub import AudioSegment
 import sys
 from types import MethodType
 
@@ -56,6 +57,7 @@ from prompt_toolkit.history import ThreadedHistory
 # from prompt_toolkit.keys import Keys
 
 # from prompt_toolkit.filters import Condition
+import re
 from xonsh.events import events
 from xonsh.platform import HAS_PYGMENTS
 from types import MethodType
@@ -100,6 +102,42 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+
+def _strip_markdown(text: str) -> str:
+    """Strip markdown formatting from text for TTS playback."""
+    # Remove code blocks (``` ... ```)
+    text = re.sub(r'```[\s\S]*?```', '', text)
+    # Remove inline code (` ... `)
+    text = re.sub(r'`([^`]+)`', r'\1', text)
+    # Remove image links ![alt](url) → just alt text
+    text = re.sub(r'!\[([^\]]*)\]\([^)]+\)', r'\1', text)
+    # Remove links [text](url) → just text
+    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    # Remove HTML tags
+    text = re.sub(r'<[^>]+>', '', text)
+    # Remove header markers
+    text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
+    # Remove bold/italic markers
+    text = re.sub(r'\*\*\*(.+?)\*\*\*', r'\1', text)
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+    text = re.sub(r'\*(.+?)\*', r'\1', text)
+    text = re.sub(r'___(.+?)___', r'\1', text)
+    text = re.sub(r'__(.+?)__', r'\1', text)
+    text = re.sub(r'_(.+?)_', r'\1', text)
+    # Remove strikethrough
+    text = re.sub(r'~~(.+?)~~', r'\1', text)
+    # Remove blockquote markers
+    text = re.sub(r'^>\s+', '', text, flags=re.MULTILINE)
+    # Remove list markers
+    text = re.sub(r'^[-*+]\s+', '', text, flags=re.MULTILINE)
+    # Remove horizontal rules
+    text = re.sub(r'^[-*_]{3,}\s*$', '', text, flags=re.MULTILINE)
+    # Remove line breaks (replace multiple newlines with single space)
+    text = re.sub(r'\n{2,}', ' ', text)
+    # Clean up whitespace
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
 
 
 class AssistantShell(PromptToolkitShell):
@@ -342,7 +380,8 @@ class AssistantShell(PromptToolkitShell):
                 self._route_to_nlp(original_cmd, hist, error=nlp_error)
                 return True
             except Exception as e:
-                print(f"[DEBUG default] _route_to_nlp failed: {e}", file=sys.stderr)
+                if self.is_debug:
+                    print(f"[DEBUG default] _route_to_nlp failed: {e}", file=sys.stderr)
                 pass
 
         if XSH.exit is not None:  # pylint: disable=no-member
@@ -612,15 +651,22 @@ class AssistantShell(PromptToolkitShell):
 
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
-        parts = line.strip().split()
-        if not parts:
+        stripped = line.strip()
+        if not stripped:
             return False
-        cmd_name = parts[0].lower()
+        m = re.match(r'^(\S+)\s*(.*)', stripped, re.DOTALL)
+        if not m:
+            return False
+        cmd_name = m.group(1).lower()
         if cmd_name in BUILTIN_COMMANDS:
             cmd_info = BUILTIN_COMMANDS[cmd_name]
             fn = cmd_info.get("fn")
             if fn is not None:
-                fn(parts[1:] if len(parts) > 1 else [])
+                rest = m.group(2).strip()
+                if rest:
+                    fn(rest.split())
+                else:
+                    fn([])
                 return True
         return False
 
@@ -803,6 +849,10 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     raw_line = line
                     line = self.precmd(line)
+                    if self._try_builtin(raw_line):
+                        if XSH.history is not None and XSH.history.last_cmd_rtn is None:
+                            XSH.history.last_cmd_rtn = 0
+                        continue
                     self.default(line, raw_line)
             except (KeyboardInterrupt, SystemExit) as e:
                 self.reset_buffer()
@@ -984,6 +1034,20 @@ class AssistantShell(PromptToolkitShell):
             self.log_response("\n".join(response))
         else:
             try:
+                from say.TTS.engine import TTS as TTSEngine
+
+                engine_lang = (
+                    "EN"
+                    if I18N.lower() == "en"
+                    else I18N.upper()
+                )
+                engine_speaker = (
+                    "af_heart"
+                    if I18N.lower() == "en"
+                    else "ff_siwis"
+                )
+                tts_engine = TTSEngine(language=engine_lang, speaker=engine_speaker)
+                tts_engine.load()
                 self.kernel_interface.spinner.start()
                 self.is_speaking = True
                 for sentence in response:
@@ -992,28 +1056,22 @@ class AssistantShell(PromptToolkitShell):
                     ) in self.kernel_interface.say_interface.engine.split_sentences(
                         sentence
                     ):
+                        if not _sentence or not _sentence.strip():
+                            continue
+                        _sentence = _strip_markdown(_sentence)
+                        if not _sentence:
+                            continue
                         try:
-                            asyncio.run(
-                                self.kernel_interface.say_interface.engine.tts(
-                                    _sentence,
-                                    language=(
-                                        "EN-NEWEST"
-                                        if I18N.lower() == "en"
-                                        else I18N.upper()
-                                    ),
-                                    speaker=(
-                                        "en-newest"
-                                        if I18N.lower() == "en"
-                                        else I18N.lower()
-                                    ),
-                                    style_wav=f"{self.kernel_interface.say_interface.engine.config['tts']['speaker_wav']}",
-                                    save_output=False,
+                            audio = tts_engine.synthesize(_sentence)
+                            if audio is not None and len(audio) > 0:
+                                wav_bytes = tts_engine.audio_to_bytes(audio)
+                                self.kernel_interface.say_interface.engine.playback_engine.add_audio_segment(
+                                    AudioSegment.from_file(io.BytesIO(wav_bytes), format="wav")
                                 )
-                            )
                         except (ConnectionRefusedError, OSError):
                             pass
-                        except Exception as tts_e:
-                            raise tts_e
+                        except Exception:
+                            pass
                         self.kernel_interface.spinner.text = (
                             "Speaking... (Press [Ctrl] + [C] to stop)"
                         )
@@ -1028,13 +1086,12 @@ class AssistantShell(PromptToolkitShell):
                 self.kernel_interface.spinner.stop()
                 self.is_speaking = False
                 self.log_response("\n".join(response))
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception:
                 self.kernel_interface.spinner.stop()
-                if hasattr(
-                    self.kernel_interface.say_interface.engine, "playback_engine"
-                ):
-                    self.kernel_interface.say_interface.engine.playback_engine.stop()
                 self.is_speaking = False
+                self.log_response("\n".join(response))
 
     def log_error(self, error):
         self.kernel_interface.spinner.stop()

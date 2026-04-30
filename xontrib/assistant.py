@@ -204,7 +204,7 @@ try:
             _debug("Setting environment variables...")
             env = xsh.env
             env["XONSH_INTERACTIVE"] = True
-            env["RAISE_SUBPROC_ERROR"] = False
+            env["XONSH_SUBPROC_CMD_RAISE_ERROR"] = False
             env["XONSH_APPEND_NEWLINE"] = False
             env["XONSH_SHOW_COMPLETIONS"] = True
             env["XONSH_AUTOPAIR"] = False
@@ -394,7 +394,7 @@ try:
 
         # Restore environment variables to defaults
         env = XSH.env
-        env["RAISE_SUBPROC_ERROR"] = True
+        env["XONSH_SUBPROC_CMD_RAISE_ERROR"] = True
         env["XONSH_APPEND_NEWLINE"] = True
         env["XONSH_AUTOPAIR"] = True
         env["COMPLETIONS_CONFIRM"] = True

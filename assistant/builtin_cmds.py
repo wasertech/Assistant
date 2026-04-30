@@ -6,13 +6,6 @@ from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
 
-def _expand_env_vars(args):
-    """Expand environment variables in command arguments."""
-    if not args:
-        return args
-    return [os.path.expandvars(arg) for arg in args]
-
-
 def _log_md(shell, content):
     """Helper to lazily load and log Markdown content."""
     from rich.markdown import Markdown
@@ -89,7 +82,6 @@ def echo_fn(args, stdin=None):
     """Echo the STRING(s) to standard output."""
     if args is None:
         args = []
-    args = _expand_env_vars(args)
     if "-h" in args or "--help" in args:
         print(ECHO_HELP)
         return 0
@@ -294,13 +286,13 @@ stop: stop speaking
         elif args[0] == "stop":
             shell.stop_speaking()
             _log_md(shell, "stop")
-            return 0
+            return 0, None
         else:
             shell.say(" ".join(args))
-            return 0
+            return 0, None
     else:
         _log_md(shell, "Usage: `say [OPTIONS]... [STRING]...`")
-        return 1
+        return 1, None
 
 
 def memory_fn(args, stdin=None):
