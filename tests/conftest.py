@@ -1,5 +1,13 @@
 """Shared fixtures for assistant tests."""
 
+import sys
+import os
+
+# Add the Say module to the path so tests can import it
+_say_src = os.path.join(os.path.dirname(__file__), "..", "..", "Say", "src")
+if os.path.isdir(_say_src) and _say_src not in sys.path:
+    sys.path.insert(0, _say_src)
+
 # Import operators early to trigger class-level Execer.parse patching
 # before any .xsh files are compiled by pytest-xonsh.
 import assistant.ptk_shell.operators  # noqa: E402

@@ -97,7 +97,7 @@ class Agent:
 
 
 class Orchestrator:
-    def __init__(self, on_event: Callable[[dict], None] = None):
+    def __init__(self, on_event: Callable[[dict], None] = None, is_intro=False):
         if not (
             hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
         ):
@@ -106,6 +106,7 @@ class Orchestrator:
             setup()
 
         self.on_event = on_event
+        self._is_intro = is_intro
         self._last_hist_idx = 0
         self._source_cache = {}  # Cache for function source code {func_id: source}
         self._cfg = None
@@ -371,7 +372,11 @@ class Orchestrator:
         # Only works in main thread; ignore in thread workers
         import signal as _sig
 
+        _sigint_active = True
+
         def _sigint_handler(signum, frame):
+            if not _sigint_active:
+                return
             for _ag in self.agents.values():
                 if hasattr(_ag, "close_client"):
                     _ag.close_client()
@@ -534,12 +539,6 @@ class Orchestrator:
                     sys.stderr.write(
                         f"[DEBUG] _stream_response returned: visible={repr(visible[:100])}, tool_calls={bool(tool_calls)}, was_streamed={was_streamed}\n"
                     )
-                if was_streamed:
-                    self._emit({"type": "response_done"})
-                if _is_debug:
-                    sys.stderr.write(
-                        f"[DEBUG] API Response completed in {time.perf_counter() - _api_t0:.4f}s\n"
-                    )
             except Exception as e:
                 if _is_debug:
                     sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
@@ -607,6 +606,7 @@ class Orchestrator:
         # Cleanup history for NEXT turn:
         # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
         self._cleanup_history_for_storage(context_messages)
+        _sigint_active = False
         return context_messages
 
     def _cleanup_history_for_storage(self, messages):

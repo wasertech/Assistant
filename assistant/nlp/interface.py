@@ -5,6 +5,7 @@ import requests
 import random
 import threading
 
+from assistant import I18N
 from xonsh.built_ins import XSH
 
 from halo import Halo
@@ -104,10 +105,10 @@ class AssistantInterface:
         self.is_asr = self.set_asr()
         self.is_tts = self.set_tts()
 
-    def set_assistant(self, verbose=False, callbacks=[]):
+    def set_assistant(self, verbose=False, callbacks=[], is_intro=False):
         from assistant.as_client import AgentClient
 
-        self.agent_client = AgentClient()
+        self.agent_client = AgentClient(is_intro=is_intro)
 
     def set_asr(self):
         if not is_listen_interface:
@@ -119,9 +120,13 @@ class AssistantInterface:
     def set_tts(self):
         if not is_say_interface:
             self.say_interface = None
-            return is_say_interface
-        self.say_interface = SayInterface()
-        return is_say_interface
+            return False
+        try:
+            self.say_interface = SayInterface()
+            return True
+        except Exception:
+            self.say_interface = None
+            return False
 
     # def is_ollama_up(self):
     #     # We don't manually check ollama anymore because AgentClient falls back transparently.
@@ -201,16 +206,20 @@ class AssistantInterface:
 
     def get_intro(self, prompt_into="Assistant?", on_event=None):
         """
-        Returns the introduction prompt for the assistant.
-
-        Returns:
-        str: The introduction prompt for the assistant.
+        Returns the introduction prompt for the assistant using intro mode.
+        Intro mode skips memory search, reasoning, and tool calls for a fast warmup.
         """
         try:
-            return self.assistant(prompt_into, on_event=on_event)
+            from assistant.agent import Orchestrator
+
+            orch = Orchestrator(on_event=on_event, is_intro=True)
+            return orch.chat(
+                user_input=prompt_into,
+                user_id=os.environ.get("USER", "anonymous"),
+                context_messages=[],
+            )
         except Exception as e:
             raise e
-            # get_random_sorry_sentence()
 
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):

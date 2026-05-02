@@ -248,11 +248,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
             if query:
                 shell.log_query(f"{query}")
                 try:
-                    answer = shell.kernel_interface.assistant(query)
-                    if answer:
-                        shell.say(answer)
-                    # else:
-                    #     shell.log_error("Assistant failed to reply.")
+                    shell._route_to_nlp(query, XSH.history)
                 except Exception as e:
                     shell.kernel_interface.spinner.stop()
                     shell.log_error(e)

@@ -150,6 +150,7 @@ class HTTPChatClient:
         self.timeout = timeout
         self._session = requests.Session()
         self._session.headers.update({"Authorization": f"Bearer {api_key}"})
+        self._active_response = None
 
     @property
     def chat(self) -> ChatCompletions:
@@ -170,24 +171,28 @@ class HTTPChatClient:
         }
         data = json.dumps(kwargs)
 
-        with self._session.post(
-            url, data=data, headers=headers, timeout=self.timeout, stream=True
-        ) as resp:
-            resp.raise_for_status()
+        try:
+            with self._session.post(
+                url, data=data, headers=headers, timeout=self.timeout, stream=True
+            ) as resp:
+                self._active_response = resp
+                resp.raise_for_status()
 
-            line_buffer = ""
-            for line in resp.iter_lines():
-                if line:
-                    line = line.decode("utf-8") if isinstance(line, bytes) else line
-                    if line.startswith("data: "):
-                        line_buffer = line[6:].strip()
-                        if line_buffer == "[DONE]":
-                            return
-                        try:
-                            chunk_data = json.loads(line_buffer)
-                            yield StreamChunk(chunk_data)
-                        except json.JSONDecodeError:
-                            pass
+                line_buffer = ""
+                for line in resp.iter_lines():
+                    if line:
+                        line = line.decode("utf-8") if isinstance(line, bytes) else line
+                        if line.startswith("data: "):
+                            line_buffer = line[6:].strip()
+                            if line_buffer == "[DONE]":
+                                return
+                            try:
+                                chunk_data = json.loads(line_buffer)
+                                yield StreamChunk(chunk_data)
+                            except json.JSONDecodeError:
+                                pass
+        finally:
+            self._active_response = None
 
     def _make_non_streaming_request(self, kwargs: dict) -> ChatCompletion:
         base = self.base_url.rstrip("/")

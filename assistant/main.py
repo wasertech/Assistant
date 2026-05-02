@@ -39,9 +39,10 @@ from xonsh.built_ins import XSH  # , XonshSession
 from xonsh.xonfig import print_welcome_screen
 from xonsh import main as xmain
 
-# from rich.console import Console
+from rich.console import Console
+from rich.live import Live
+from rich.text import Text
 from rich.markdown import Markdown
-
 from assistant.codecache import run_script_with_cache, run_code_with_cache
 from assistant.ptk_shell.shell import AssistantShell
 import assistant.ptk_shell.operators  # noqa: E402 - Must be imported early to patch Execer.parse before instances are created
@@ -605,52 +606,88 @@ def main_assistant(args):
                     )
                     shell_obj.kernel_interface.spinner.start()
 
-                    from rich.live import Live
+                    # Track streaming state
+                    _intro_live = [None]  # mutable container for closure
+                    _intro_chunks = []
+                    _first_token = [True]
 
-                    intro_chunks = []
-                    with Live("", auto_refresh=True, transient=True) as live:
+                    def _on_event(event):
+                        etype = event.get("type", "")
+                        if etype == "status":
+                            _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
+                            if _stext != shell_obj.kernel_interface.spinner.text:
+                                shell_obj.kernel_interface.spinner.text = _stext
+                        elif etype == "response_stream" and _first_token[0]:
+                            # Switch from spinner to token streaming
+                            _first_token[0] = False
+                            if _intro_live[0] is not None:
+                                _intro_live[0].stop()
+                            shell_obj.kernel_interface.spinner.stop()
 
-                        def _on_event(event):
-                            etype = event.get("type", "")
-                            if etype == "status" and not intro_chunks:
-                                # live.update(f"[dim]{event['text']}[/dim]")
-                                _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
-                                if _stext != shell_obj.kernel_interface.spinner.text:
-                                    shell_obj.kernel_interface.spinner.text = _stext
-                            elif etype == "response_stream":
-                                if not intro_chunks:
-                                    shell_obj.kernel_interface.spinner.stop()
+                    def _on_event_full(event):
+                        etype = event.get("type", "")
+                        _on_event(event)
+                        if etype == "response_stream":
+                            chunk = event.get("text", "")
+                            if chunk:
+                                _intro_chunks.append(chunk)
+                                if _intro_live[0] is None:
+                                    _console = getattr(shell_obj, "console", None) or Console()
+                                    _intro_live[0] = Live(
+                                        Markdown("".join(_intro_chunks)),
+                                        console=_console,
+                                        refresh_per_second=4,
+                                        transient=True,
+                                    )
+                                    _intro_live[0].start()
+                                else:
+                                    _intro_live[0].update(
+                                        Markdown("".join(_intro_chunks))
+                                    )
 
-                                chunk = event.get("text", "")
-                                intro_chunks.append(chunk)
-                                live.update(Markdown("".join(intro_chunks)))
-                            elif etype == "response_done":
-                                pass  # Handled by return
-
-                        intro = shell_obj.kernel_interface.get_intro(on_event=_on_event)
-
-                    if intro_chunks:
-                        intro = "".join(intro_chunks)
+                    intro = shell_obj.kernel_interface.get_intro(on_event=_on_event_full)
 
                 except KeyboardInterrupt:
-                    # Abort any ongoing intro request
                     try:
                         shell_obj.kernel_interface.agent_client.abort()
                     except:
                         pass
                     intro = None
                 except Exception as e:
+                    if _intro_live[0] is not None:
+                        _intro_live[0].stop()
+                        _intro_live[0] = None
                     shell_obj.kernel_interface.spinner.stop()
+                    sys.stderr.write(f"[INTRO ERROR] {e}\n{type(e).__name__}\n")
+                    sys.stderr.flush()
                     shell_obj.log_error(e)
-                    intro = shell_obj.kernel_interface.get_random_sorry_sentence()
+                    sorry = shell_obj.kernel_interface.get_random_sorry_sentence()
+                    if sorry:
+                        try:
+                            shell_obj.say(sorry)
+                        except Exception:
+                            shell_obj.log_response(sorry)
+                    intro = None
                 finally:
                     shell_obj.kernel_interface.spinner.text = (
                         get_random_thinking_sentence()()
                     )
                     shell_obj.kernel_interface.spinner.stop()
                 events.on_timingprobe.fire(name="post_intro")
+
+            if intro:
+                # say() with live= stops the existing Live and creates a karaoke display.
+                # After TTS finishes, _intro_live[0] is None — caller renders final markdown.
+                try:
+                    shell_obj.say(intro, live=_intro_live[0])
+                except (KeyboardInterrupt, SystemExit):
+                    if _intro_live[0] is not None:
+                        _intro_live[0].stop()
+                        _intro_live[0] = None
+
+                shell_obj.log_response(intro)
             try:
-                shell_obj.cmdloop(intro=intro)
+                shell_obj.cmdloop()
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:

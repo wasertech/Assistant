@@ -481,6 +481,34 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         """
         pass
 
+    @handle(Keys.ControlC, filter=~has_selection)
+    def interrupt_and_stop_tts(event):
+        """Interrupt and stop TTS playback on Ctrl+C.
+        
+        Stops TTS immediately and raises KeyboardInterrupt so the prompt
+        cycle completes properly through singleline() → cmdloop().
+        """
+        shell = XSH.shell
+        if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event:
+            shell._tts_stop_event.set()
+        try:
+            if hasattr(shell, 'kernel_interface') and hasattr(shell.kernel_interface, 'say_interface') and hasattr(shell.kernel_interface.say_interface, 'engine') and hasattr(shell.kernel_interface.say_interface.engine, 'playback_engine'):
+                shell.kernel_interface.say_interface.engine.playback_engine.stop()
+        except Exception:
+            pass
+        try:
+            if hasattr(shell, '_tts_thread') and shell._tts_thread:
+                shell._tts_thread.join(timeout=5)
+        except Exception:
+            pass
+        shell.is_speaking = False
+        shell.console.print()
+        try:
+            event.current_buffer.cancel_completion()
+        except Exception:
+            pass
+        raise KeyboardInterrupt
+
     @handle(Keys.ControlX, Keys.ControlX, filter=has_selection)
     def _cut(event):
         """Cut selected text."""

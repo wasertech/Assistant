@@ -21,6 +21,7 @@
 - **Types**: Use type hints where possible, mypy for checking
 - **Trailing whitespace**: Trimmed automatically
 - **Final newlines**: Required in all files
+- When adding debug logs, make sure to only show them if the DEBUG env var is set to true. If you work inside AssistantShell you can use self.is_debug as a shortcut for that.
 
 ## Project Structure
 - Main package: `assistant/`
