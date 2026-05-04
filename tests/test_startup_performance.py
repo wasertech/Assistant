@@ -1,14 +1,33 @@
 """Tests for Assistant startup performance optimization."""
 import time
+import pytest
 
 
-def _teardown_xonsh():
-    """Clean up XSH state between tests."""
-    from xonsh.built_ins import XSH
+@pytest.fixture(autouse=True)
+def _cleanup_xsh():
+    """Clean up XSH state before each test to prevent cross-test pollution.
     
-    if hasattr(XSH, 'env'): delattr(XSH, 'env')
-    if hasattr(XSH, 'execer'): delattr(XSH, 'execer')
-    if hasattr(XSH, 'shell'): delattr(XSH, 'shell')
+    This handles mock patches from other tests (e.g. test_xontrib patches XSH).
+    Only removes 'shell' to avoid breaking xonsh background threads (history, env).
+    """
+    import xonsh.built_ins
+    
+    # If XSH was patched by another test, restore the original
+    original_xsh = getattr(_cleanup_xsh, '_original_xsh', None)
+    if original_xsh is None:
+        _cleanup_xsh._original_xsh = xonsh.built_ins.XSH
+    
+    if xonsh.built_ins.XSH is not _cleanup_xsh._original_xsh:
+        xonsh.built_ins.XSH = _cleanup_xsh._original_xsh
+    
+    xsh = xonsh.built_ins.XSH
+    # Only remove shell — env/history have background threads that will crash
+    if hasattr(xsh, 'shell'):
+        try:
+            delattr(xsh, 'shell')
+        except AttributeError:
+            pass
+    yield
 
 
 def test_startup_without_intro_under_1s():
@@ -22,8 +41,6 @@ def test_startup_without_intro_under_1s():
 
     Target: sub-1 second for interactive shell startup without intro.
     """
-    _teardown_xonsh()
-    
     from assistant.main import start_services
     
     args = type('Args', (), {
@@ -56,9 +73,7 @@ def test_startup_without_intro_under_1s():
 
 
 def test_startup_without_intro_under_2s():
-    """Regression test: allow more time in case of slow environment."""
-    _teardown_xonsh()
-    
+    """Regression test: allow more time in case of slow environment.    """
     from assistant.main import start_services
     
     args = type('Args', (), {
