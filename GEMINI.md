@@ -31,3 +31,9 @@
 - Core: Listed in setup.py
 - Test: pytest, xonsh (requirements_test.txt)
 - Build: setuptools, wheel
+- External Modules: `listen/` and `say/` are separate projects in their own repos. Install them separately via their respective repo requirements.
+
+## Note on External Modules
+The following modules depend on external repositories:
+- **listen/** - Audio listening functionality (separate repository)
+- **say/** - TTS voice output functionality (separate repository). Tests mock these imports to run without the full module installed.

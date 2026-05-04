@@ -206,7 +206,7 @@ class AssistantShell(PromptToolkitShell):
             [self.key_bindings, load_emacs_shift_selection_bindings()]
         )
         self._register_builtins()
-        self._register_command_not_found_handler()
+        self._ensure_kernel_interface_listening_setup()
 
         callbacks = []
         self.is_listening = False
@@ -247,10 +247,24 @@ class AssistantShell(PromptToolkitShell):
         return hasattr(ki) and ki is not None and ki.is_asr
 
 
-    def _register_command_not_found_handler(self):
-        """Register handler to route unknown commands to the LLM."""
+    def _ensure_kernel_interface_listening_setup(self):
+        """Setup kernel interface related handlers when first accessed."""
         from xonsh.events import events
+        
+        # Handler for command suggestions in prompt (only add once)
+        if not hasattr(self, '_suggestion_handler_added'):
+            @events.on_prompt_rendered
+            def handler_before_render(app, **kwargs):
+                if not app.current_buffer.text and (
+                    suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
+                ):
+                    app.current_buffer.suggestion = Suggestion(suggestion)
+                    XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
 
+            self.prompter.app.before_render.add_handler(handler_before_render)
+            object.__setattr__(self, '_suggestion_handler_added', True)
+        
+        # Register command not found handler for LLM routing
         @events.on_command_not_found
         def _on_command_not_found(cmd, **kwargs):
             """Called when xonsh can't find a command. Routes to LLM if available."""
