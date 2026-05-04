@@ -13,19 +13,15 @@ from halo import Halo
 # from assistant.agent import query_agent
 from assistant.nlp.think import let_me_think_about_it, sorry_unable_to_think
 
-try:
-    from assistant.listen.interface import ListenInterface
+# Lazy import: ListenInterface is only imported when needed (in set_asr())
+# to avoid loading heavy ASR dependencies (numpy, scipy, pyaudio, etc.) at startup
+ListenInterface = None
+is_listen_interface = False
 
-    is_listen_interface = True
-except (ModuleNotFoundError, ImportError) as e:
-    is_listen_interface = False
-
-try:
-    from assistant.say.interface import SayInterface
-
-    is_say_interface = True
-except (ModuleNotFoundError, ImportError) as e:
-    is_say_interface = False
+# Lazy import: SayInterface is only imported when needed (in set_tts())
+# to avoid loading TTS dependencies at startup
+SayInterface = None
+is_say_interface = False
 
 
 class ModernHalo(Halo):
@@ -111,6 +107,16 @@ class AssistantInterface:
         self.agent_client = AgentClient(is_intro=is_intro)
 
     def set_asr(self):
+        global is_listen_interface, ListenInterface
+        if not is_listen_interface:
+            # Lazy import of ListenInterface to avoid heavy ASR deps at startup
+            try:
+                from assistant.listen.interface import ListenInterface as _LI
+                ListenInterface = _LI
+                is_listen_interface = True
+            except (ModuleNotFoundError, ImportError):
+                is_listen_interface = False
+                ListenInterface = None
         if not is_listen_interface:
             self.listen_interface = None
             return is_listen_interface
@@ -118,6 +124,16 @@ class AssistantInterface:
         return is_listen_interface
 
     def set_tts(self):
+        global is_say_interface, SayInterface
+        if not is_say_interface:
+            # Lazy import of SayInterface to avoid TTS deps at startup
+            try:
+                from assistant.say.interface import SayInterface as _SI
+                SayInterface = _SI
+                is_say_interface = True
+            except (ModuleNotFoundError, ImportError):
+                is_say_interface = False
+                SayInterface = None
         if not is_say_interface:
             self.say_interface = None
             return False
