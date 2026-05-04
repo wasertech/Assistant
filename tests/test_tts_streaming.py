@@ -175,7 +175,8 @@ def mock_shell():
     mock_ki.is_asr = False
     mock_ki.say_interface = MagicMock()
     mock_ki.say_interface.engine = MagicMock()
-    shell.kernel_interface = mock_ki
+    # Use _kernel_interface directly for testing (bypass lazy property)
+    object.__setattr__(shell, '_kernel_interface', mock_ki)
     yield shell
 
 

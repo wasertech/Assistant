@@ -215,6 +215,10 @@ class AssistantShell(PromptToolkitShell):
         self._tts_thread = None
         self._tts_queue = queue.Queue()
         self._tts_worker_started = False
+        
+        # Lazy init: defer AssistantInterface creation to avoid ~4s warmup on startup
+        object.__setattr__(self, '_kernel_interface', None)
+        
         self.is_debug = bool(
             XSH.env.get(
                 "DEBUG",
@@ -222,29 +226,26 @@ class AssistantShell(PromptToolkitShell):
             )
         )
 
-        self.kernel_interface = AssistantInterface(
-            verbose=self.is_debug, callbacks=callbacks
-        )
-        self.kernel_interface._shell = self  # Allow operators to access shell ctx
-        if self.kernel_interface.is_asr:
-            self.asr_stop_event = threading.Event()
-            self.bg_listen_thread = None
-        else:
-            self.asr_stop_event = None
-            self.bg_listen_thread = None
-        self.is_listening = False
-        # if self.kernel_interface.is_tts:
-        #    self.tts_stop_event = threading.Event()
-        #   self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
+    @property
+    def kernel_interface(self):
+        """Lazy-loaded property for AssistantInterface to avoid warmup on startup."""
+        if not hasattr(self, '_kernel_interface') or self._kernel_interface is None:
+            from assistant.nlp.interface import AssistantInterface
+            
+            callbacks = []
+            self._kernel_interface = AssistantInterface(
+                verbose=self.is_debug, callbacks=callbacks
+            )
+            self._kernel_interface._shell = self  # Allow operators to access shell ctx
+        
+        return self._kernel_interface
 
-        def handler_before_render(app):
-            if not app.current_buffer.text and (
-                suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
-            ):
-                app.current_buffer.suggestion = Suggestion(suggestion)
-                XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
+    @property
+    def is_asr(self):
+        """Lazy check if ASR is available."""
+        ki = self.kernel_interface
+        return hasattr(ki) and ki is not None and ki.is_asr
 
-        self.prompter.app.before_render.add_handler(handler_before_render)
 
     def _register_command_not_found_handler(self):
         """Register handler to route unknown commands to the LLM."""
