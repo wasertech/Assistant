@@ -2,7 +2,7 @@
 # warnings.filterwarnings("ignore", category="DeprecationWarning", module="prompt_toolkit.eventloop.utils", lineno=118)
 
 # from symtable import Symbol
-import io
+import traceback
 import time
 import subprocess
 import threading
@@ -331,9 +331,7 @@ class AssistantShell(PromptToolkitShell):
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
-            error_stream = io.StringIO()
-            print_exception(file=error_stream, exc_info=exc_info)
-            error_msg = error_stream.getvalue().strip()
+            error_msg = "".join(traceback.format_exception(*exc_info)).strip()
             print(error_msg, file=sys.stderr)
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure

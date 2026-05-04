@@ -34,6 +34,11 @@
 - Build: setuptools, wheel
 - External Modules: `listen/` and `say/` are separate projects in their own repos. Install them separately via their respective repo requirements.
 
+## Testing Interactive Mode
+- **Interactive shell**: `script -q -c "python -m assistant" /dev/null` — runs assistant in a pseudo-terminal, captures all output including Rich/Live rendering and prompt_toolkit ANSI codes. Use `timeout` to prevent hanging: `timeout 15 script -q -c "python -m assistant" /dev/null`. The output shows spinner → markdown streaming → TTS karaoke → final markdown response → prompt.
+- **Single command**: `python -m assistant -c "echo hello"` — fast path, no interactive shell.
+- **No intro**: `python -m assistant -n` — skips the intro message (model warmup).
+
 ## Note on External Modules
 The following modules depend on external repositories:
 - **listen/** - Audio listening functionality (separate repository)
