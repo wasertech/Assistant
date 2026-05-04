@@ -1,10 +1,20 @@
 """Tests for TTS streaming flow, shell say/speak behavior, and markdown stripping."""
 
+import importlib
 import re
 import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+
+def _has_module(name: str) -> bool:
+    """Check if a module can be imported without raising ModuleNotFoundError."""
+    try:
+        importlib.import_module(name)
+        return True
+    except (ModuleNotFoundError, ImportError):
+        return False
 
 
 class TestStripMarkdown:
@@ -74,6 +84,10 @@ class TestStripMarkdown:
         assert "World" in result
 
 
+@pytest.mark.skipif(
+    not _has_module("say.playback"),
+    reason="say.playback module not installed (requires pip install -r tts-say)",
+)
 class TestPlaybackEngineStopRestart:
     """Tests for PlaybackEngine.stop() restarting the playback thread."""
 
@@ -105,6 +119,10 @@ class TestPlaybackEngineStopRestart:
         engine.stop()
 
 
+@pytest.mark.skipif(
+    not _has_module("assistant.say"),
+    reason="assistant.say module not available (requires websockets + say package)",
+)
 class TestTTSGetChunksNoQueue:
     """Tests for TTS._get_chunks_no_queue() generating audio without queuing."""
 
