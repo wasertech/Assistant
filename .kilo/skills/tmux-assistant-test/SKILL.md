@@ -1,3 +1,8 @@
+---
+name: tmux-assistant-test
+description: Automated testing of the Assistant interactive shell via tmux sessions. Use this skill to launch, test, and verify interactive behavior like Rich Live rendering, prompt_toolkit cycles, NLP routing, and TTS.
+---
+
 # Tmux Assistant Interactive Test Skill
 
 Automated testing of the Assistant interactive shell via tmux sessions.
