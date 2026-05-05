@@ -26,17 +26,19 @@ Under the hood it uses a **multi-agent orchestrator**: a main agent receives you
 
 | Feature | Description |
 |---|---|
-| 🤖 **Multi-Agent Architecture** | Orchestrator + specialised agents (system, web researcher, etc.) |
-| 🔌 **Multi-Provider Support** | Ollama, vLLM, OpenAI — or any OpenAI-compatible API |
+| 🤖 **Multi-Agent Architecture** | Orchestrator + specialised agents (system, web researcher, memory, completer) |
+| 🔌 **Multi-Provider Support** | Ollama, vLLM, LM Studio, OpenRouter, Google, NVIDIA, OpenAI — or any OpenAI-compatible API |
 | 🛠️ **Rich Tool Set** | Shell execution, web search (SearXNG), read/edit/write files, read web pages |
 | 🧙 **Setup Wizard** | Interactive wizard generates the TOML config on first launch |
 | 🗂️ **TOML Configuration** | One file (`~/.assistant/config.toml`) to manage providers, models and agents |
-| 💬 **Natural Language Shell** | Type plain English (or French, etc.) alongside regular commands |
+| 💬 **Natural Language Shell** | Type plain English (or French, etc.) alongside regular commands — SyntaxError lines are auto-routed to NLP |
 | 🧠 **Context Management** | Automatic conversation compaction with sliding window and summarisation |
 | 🔍 **Web Search** | Integrated SearXNG web search with a dedicated research agent |
 | 📁 **File Operations** | Agents can read, write and edit files directly |
 | 🖥️ **TUI Passthrough** | Full-screen apps (vim, htop, less, etc.) run without hijacking |
 | 🗣️ **Voice (optional)** | TTS via [say](https://gitlab.com/waser-technologies/technologies/say) and STT via [listen](https://gitlab.com/waser-technologies/technologies/listen) |
+| ⚡ **Fast Startup** | Ultra-fast path for simple commands (< 200ms), lazy NLP init, deferred imports |
+| 🎙️ **Streaming TTS** | Karaoke-style TTS playback with sentence-by-sentence streaming during response generation |
 
 ---
 
@@ -83,11 +85,11 @@ assistant config
 
 The wizard asks you to choose:
 
-1. **Provider** — Ollama *(local)*, vLLM *(local)*, or OpenAI *(API)*.
+1. **Provider** — Ollama *(local)*, vLLM *(local)*, LM Studio, OpenRouter, Google, NVIDIA, or OpenAI *(API)*.
 2. **Endpoint** — API base URL (e.g. `http://localhost:11434/v1`).
 3. **API Key** — leave the default for local providers, or enter your API key.
 4. **Store in keyring** — optionally store the API key securely in your system keyring.
-5. **Model** — model identifier (e.g. `qwen3.5:latest`, `gpt-4o`).
+5. **Model** — model identifier (e.g. `qwen3.6:latest`, `gpt-4o`).
 6. **Context length** — how many tokens the model supports.
 7. **Reasoning** — enable/disable thinking traces.
 8. **Web search** — enable SearXNG and configure its URL.
@@ -110,7 +112,8 @@ That's it — you're in. Type commands, ask questions, or mix both.
 - An **LLM backend** — one of:
   - [Ollama](https://ollama.com/) running locally *(recommended)*
   - [vLLM](https://docs.vllm.ai/) running locally
-  - Any OpenAI-compatible API (OpenAI, Together, Groq, etc.)
+  - [LM Studio](https://lmstudio.ai/) running locally
+  - Any OpenAI-compatible API (OpenAI, Together, Groq, OpenRouter, etc.)
 - *(optional)* [SearXNG](https://docs.searxng.org/) instance for web search
 - *(optional)* [`say`](https://gitlab.com/waser-technologies/technologies/say) for text-to-speech
 - *(optional)* [`listen`](https://gitlab.com/waser-technologies/technologies/listen) for speech-to-text
@@ -173,12 +176,17 @@ does not recognise a command it treats your input as a question:
 There are 20 entries in the current directory.
 ```
 
+Natural language with syntax errors (e.g. single quotes like `c'est quoi?`) is
+automatically routed to the NLP agent instead of raising a Python `SyntaxError`.
+
 ### Multi-Agent Hand-offs
 
 The Orchestrator can hand off tasks to specialised agents:
 
 - **System agent** — runs shell commands, manages files, executes Python code in the shared xonsh session.
 - **Web researcher** — searches the web via SearXNG, reads web pages, and produces reports with citations.
+- **Memory agent** — stores and retrieves persistent information from the memory database.
+- **Completer agent** — provides text completion suggestions for the CLI.
 
 Hand-offs happen automatically based on the query context.
 
@@ -208,42 +216,60 @@ endpoint = "http://localhost:11434/v1"
 credential = "keyring:ollama"
 
 [model.qwen]
-id = "qwen3.5:latest"
-name = "Qwen 3.5 (9B)"
+id = "qwen3.6:latest"
+name = "Qwen 3.6 (9B)"
 provider = "ollama"
-context_length = 128000
+context_length = 256000
+think = false
+temperature = 0.1
 
 [agent.orchestrator]
 name = "Orchestrator"
 model = "qwen"
 description = "Main orchestrator; handles general conversations and delegates tasks."
-tools = ["xonsh", "web_search", "read_webpage", "read_file", "write_file", "edit_file"]
-handoffs = ["system", "web"]
+instructions = "You are Assistant, a sentient artificial intelligence..."
+tools = ["xonsh", "web_search"]
+handoffs = ["system", "web", "memory"]
 
 [agent.system]
 name = "System"
 model = "qwen"
 description = "System shell agent for OS interaction."
-tools = ["xonsh", "read_file", "write_file", "edit_file"]
+tools = ["xonsh"]
+handoffs = []
 
 [agent.web]
 name = "Web Researcher"
 model = "qwen"
 description = "Web research agent with search and page reading."
-tools = ["web_search", "read_webpage"]
+tools = ["web_search"]
+handoffs = []
+
+[agent.memory]
+name = "Memory"
+model = "qwen"
+description = "Memory management agent for persistent storage."
+tools = ["memory_search", "memory_add"]
+handoffs = []
 
 [web_search]
 enabled = true
 searxng_url = "http://localhost:8888"
 
+[completion]
+enabled = true
+wait_timeout = 1
+request_timeout = [10.0, 300.0]
+
 [execution]
 max_turns = 50
 temperature = 0.1
-max_command_output_length = 25000
-think = false
+max_command_output_length = 10000
+command_timeout = 180
 
 [memory]
 enabled = false
+max_entries = 100
 
 [context]
 compaction_threshold = 0.8
@@ -313,9 +339,15 @@ Install [`say`](https://gitlab.com/waser-technologies/technologies/say) and make
 assistant say Hello World and welcome to everyone.
 ```
 
+Assistant supports **streaming TTS** — sentences are spoken as they arrive during
+the LLM response, with a karaoke-style display showing which sentence is being
+pronounced. Press **Ctrl+C** to stop TTS playback at any time.
+
 ### Speech-To-Text
 
 Install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) and enable the listen services.
+
+---
 
 ## Use Assistant as Your Default Shell
 
@@ -329,6 +361,19 @@ chsh -s $(which assistant)
 ```
 
 Log out and when you come back, `Assistant` should be your default shell.
+
+---
+
+## Performance Optimizations
+
+Assistant includes several performance optimizations:
+
+- **Ultra-fast path**: Simple commands like `echo`, `ls`, `pwd` execute in < 200ms by bypassing all xonsh initialization
+- **Fast path**: Single commands and scripts use minimal xonsh setup (< 500ms)
+- **Lazy NLP init**: The LLM interface is deferred until first use, avoiding ~4s warmup on startup
+- **Deferred imports**: Heavy ASR/TTS dependencies (numpy, scipy, pyaudio) are only loaded when voice features are actually used
+
+---
 
 ## Contributions
 
