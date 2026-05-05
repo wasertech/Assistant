@@ -15,6 +15,7 @@ from prompt_toolkit.filters import (
     has_suggestion,
 )
 from prompt_toolkit.input import ansi_escape_sequences
+from prompt_toolkit.key_binding.bindings.emacs import load_emacs_shift_selection_bindings
 from prompt_toolkit.key_binding.bindings.named_commands import get_by_name
 from prompt_toolkit.key_binding.key_bindings import KeyBindings, KeyBindingsBase
 from prompt_toolkit.key_binding.key_processor import KeyPressEvent
@@ -79,8 +80,15 @@ def carriage_return(b, cli, *, autoindent=True):
         any(not _is_blank(i) for i in doc.lines_from_current[1:])
     ):
         b.newline(copy_margin=autoindent)
-    elif not current_line_blank and not can_compile(doc.text):
-        b.newline(copy_margin=autoindent)
+    elif not current_line_blank:
+        can_compile_result, is_syntax_error = can_compile(doc.text)
+        # If can_compile returns True (including SyntaxError cases), submit
+        # the line. SyntaxError means it's not valid Python/xonsh, so it
+        # should be routed to NLP via _push.
+        if not can_compile_result:
+            b.newline(copy_margin=autoindent)
+        else:
+            b.validate_and_handle()
     # elif current_line_blank and in_partial_string:
     #     b.newline(copy_margin=autoindent)
     else:
@@ -92,18 +100,26 @@ def _is_blank(line):
 
 
 def can_compile(src):
-    """Returns whether the code can be compiled, i.e. it is valid xonsh."""
+    """Returns whether the code can be compiled, i.e. it is valid xonsh.
+
+    Returns a tuple (can_compile, is_syntax_error) where:
+    - can_compile: True if the code can be compiled or if it's a SyntaxError
+      (SyntaxError means it should be submitted for NLP routing)
+    - is_syntax_error: True if compilation failed due to SyntaxError
+    """
     src = src if src.endswith("\n") else src + "\n"
     src = transform_command(src, show_diff=False)
     src = src.lstrip()
     try:
         XSH.execer.compile(src, mode="single", glbs=None, locs=XSH.ctx)
-        rtn = True
+        return True, False
     except SyntaxError:
-        rtn = False
+        # SyntaxError means the text is not valid Python/xonsh — it should
+        # be submitted to the shell so that _push can catch the error and
+        # route it to the NLP agent for natural language processing.
+        return True, True
     except Exception:
-        rtn = True
-    return rtn
+        return True, False
 
 
 @Condition
@@ -222,10 +238,21 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     Parameters
     ----------
     ptk_bindings :
-        The default prompt toolkit bindings. We need these to add aliases to them.
+        The xonsh prompt toolkit bindings. We copy them and add our custom bindings.
     """
     key_bindings = KeyBindings()
     handle = key_bindings.add
+
+    # Copy all bindings from the parent (xonsh) key bindings, EXCEPT the
+    # multiline_carriage_return handler which we replace with our own version.
+    # If we copy the xonsh handler, it runs first and inserts a newline for
+    # SyntaxError lines before our handler gets a chance to submit them.
+    for binding in ptk_bindings.bindings:
+        handler_name = getattr(binding.handler, "__name__", "")
+        if handler_name == "multiline_carriage_return":
+            # Skip xonsh's multiline_carriage_return — we provide our own
+            continue
+        handle(*binding.keys, filter=binding.filter)(binding.handler)
     has_selection = HasSelection()
     insert_mode = ViInsertMode() | EmacsInsertMode()
 
@@ -565,3 +592,29 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     create_alias(["escape", "right"], ["escape", "f"])
 
     return key_bindings
+
+
+def load_assistant_emacs_bindings() -> KeyBindings:
+    """Load emacs shift-selection bindings with _newline handlers removed.
+
+    The default PTK emacs shift-selection bindings include a `_newline` handler
+    for Enter/ControlM/ControlJ that conflicts with our custom
+    `multiline_carriage_return` handler in `load_assistant_bindings`. This function
+    wraps `load_emacs_shift_selection_bindings` and filters out those conflicting
+    handlers while preserving all other shift-selection functionality
+    (Shift-Left, Shift-Right, Ctrl-Y yank, etc.).
+    """
+    original = load_emacs_shift_selection_bindings()
+    inner = original.key_bindings
+
+    result = KeyBindings()
+
+    for binding in inner._bindings:
+        handler_name = getattr(binding.handler, "__name__", "")
+        # Skip _newline handlers — we use multiline_carriage_return instead
+        if handler_name == "_newline":
+            continue
+        # Copy the binding over with its filter
+        result.add(*binding.keys, filter=binding.filter)(binding.handler)
+
+    return result

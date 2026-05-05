@@ -201,6 +201,51 @@ try:
                 _log_error(f"Failed to replace inner shell: {e}")
                 raise
 
+            # Monkey-patch the running cmdloop: the old shell's cmdloop is already
+            # executing with 'self' = old shell. We need to delegate its methods
+            # to the new AssistantShell so that Enter key handling, _push, etc.
+            # use the assistant's logic instead of the old xonsh shell's logic.
+            _debug("Monkey-patching old shell to delegate to new AssistantShell")
+            old_inner = None
+            if "_original_inner_shell" in locals():
+                old_inner = _original_inner_shell
+            if old_inner is None:
+                old_inner = getattr(xsh.shell, "shell", None)
+            if old_inner is not None:
+                try:
+                    # Copy assistant-specific attributes to old shell
+                    old_inner.is_debug = new_shell.is_debug
+                    old_inner.is_speaking = new_shell.is_speaking
+                    old_inner.is_listening = new_shell.is_listening
+                    old_inner._tts_stop_event = new_shell._tts_stop_event
+                    old_inner._tts_thread = new_shell._tts_thread
+                    old_inner._tts_queue = new_shell._tts_queue
+                    old_inner._tts_worker_started = new_shell._tts_worker_started
+                    old_inner._kernel_interface = new_shell._kernel_interface
+                    old_inner.console = new_shell.console
+                    old_inner.error_console = new_shell.error_console
+                    old_inner.buffer = new_shell.buffer
+                    old_inner.ctx = new_shell.ctx
+                    old_inner.execer = new_shell.execer
+                    old_inner.need_more_lines = new_shell.need_more_lines
+                    old_inner.src_starts_with_space = new_shell.src_starts_with_space
+                    old_inner.precwd = new_shell.precwd
+                    # Also delegate prompter and key bindings so singleline uses assistant setup
+                    old_inner.prompter = new_shell.prompter
+                    old_inner.key_bindings = new_shell.key_bindings
+                    old_inner._key_bindings_merge = new_shell._key_bindings_merge
+                    old_inner.pt_completer = new_shell.pt_completer
+                    old_inner.prompt_formatter = new_shell.prompt_formatter
+                    # Delegate methods to new_shell by replacing with bound methods
+                    old_inner.push = new_shell.push
+                    for _method_name in ("default", "singleline", "precmd", "emptyline", "reset_buffer"):
+                        _method = getattr(new_shell, _method_name)
+                        _func = getattr(_method, "__func__", _method)
+                        setattr(old_inner, _method_name, _func.__get__(old_inner, type(old_inner)))
+                    _debug("Monkey-patching completed")
+                except Exception as e:  # pylint: disable=broad-except
+                    _debug(f"Monkey-patching failed (non-fatal): {e}")
+
             _debug("Setting environment variables...")
             env = xsh.env
             env["XONSH_INTERACTIVE"] = True
@@ -209,9 +254,18 @@ try:
             env["XONSH_SHOW_COMPLETIONS"] = True
             env["XONSH_AUTOPAIR"] = False
             env["COMPLETIONS_CONFIRM"] = False
+            env["COMPLETION_IN_THREAD"] = True
+            env["UPDATE_COMPLETIONS_ON_KEYPRESS"] = True
             env["XONSH_INTERACTIVE"] = True
+
+            # Set I18N / L10N locale (like main.py)
+            _lang = env.get("LANG", _os.environ.get("LANG", "en_EN.UTF-8")).split(".")[0]
+            _lang_parts = _lang.split("_")
+            env["I18N"] = _lang_parts[0]
+            env["L10N"] = _lang_parts[1] if len(_lang_parts) > 1 else _lang_parts[0]
+
             if "Assistant" not in env.get("TITLE", ""):
-                env["TITLE"] = "{user} & Assistant in Xonsh @ {hostname}: {cwd}"
+                env["TITLE"] = "{current_job:{} | }{user}@{hostname}: {cwd} | Assistant"
             _debug("Environment variables set")
 
             try:
@@ -229,7 +283,6 @@ try:
                 pass
 
             from xonsh.events import events
-            from rich.live import Live
             from rich.markdown import Markdown
 
             shell_obj = new_shell
@@ -252,46 +305,90 @@ try:
 
             intro_text = None
             from rich.console import Console
-            from rich.spinner import Spinner as RichSpinner
             from rich.live import Live as RichLive
 
-            intro_chunks = []
-            live = None
+            _intro_live = [None]
+            _intro_chunks = []
+            _first_token = [True]
 
             def _on_event(event):
                 etype = event.get("type", "")
+                if etype == "status":
+                    _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
+                    if _stext != shell_obj.kernel_interface.spinner.text:
+                        shell_obj.kernel_interface.spinner.text = _stext
+                elif etype == "response_stream" and _first_token[0]:
+                    _first_token[0] = False
+                    if _intro_live[0] is not None:
+                        _intro_live[0].stop()
+                    shell_obj.kernel_interface.spinner.stop()
+
+            def _on_event_full(event):
+                etype = event.get("type", "")
+                _on_event(event)
                 if etype == "response_stream":
                     chunk = event.get("text", "")
-                    intro_chunks.append(chunk)
-                    if live is not None:
-                        live.update(Markdown("".join(intro_chunks)))
+                    if chunk:
+                        _intro_chunks.append(chunk)
+                        if _intro_live[0] is None:
+                            _console = getattr(shell_obj, "console", None) or Console()
+                            _intro_live[0] = RichLive(
+                                Markdown("".join(_intro_chunks)),
+                                console=_console,
+                                refresh_per_second=4,
+                                transient=True,
+                            )
+                            _intro_live[0].start()
+                        else:
+                            _intro_live[0].update(
+                                Markdown("".join(_intro_chunks))
+                            )
 
-            console = Console()
-            spinner = RichSpinner(
-                "dots",
-                "Model is warming up... (Press [CTRL] + [C] to skip)",
-                speed=0.8,
+            shell_obj.kernel_interface.spinner.text = (
+                "Model is warming up... (Press [CTRL] + [C] to skip)"
             )
+            shell_obj.kernel_interface.spinner.start()
 
-            with RichLive(
-                spinner, refresh_per_second=8, transient=False, console=console
-            ) as live_ctx:
-                live = live_ctx
+            try:
+                intro = shell_obj.kernel_interface.get_intro(on_event=_on_event_full)
+            except KeyboardInterrupt:
                 try:
-                    intro = shell_obj.kernel_interface.get_intro(on_event=_on_event)
-                except KeyboardInterrupt:
-                    if live is not None:
-                        live.stop()
+                    shell_obj.kernel_interface.agent_client.abort()
+                except Exception:
+                    pass
+                intro = None
+            except Exception as e:
+                if _intro_live[0] is not None:
+                    _intro_live[0].stop()
+                    _intro_live[0] = None
+                shell_obj.kernel_interface.spinner.stop()
+                shell_obj.log_error(e)
+                sorry = shell_obj.kernel_interface.get_random_sorry_sentence()
+                if sorry:
                     try:
-                        shell_obj.kernel_interface.agent_client.abort()
+                        shell_obj._say_bg(sorry)
                     except Exception:
-                        pass
-                    intro = None
-                except Exception as e:
-                    if live is not None:
-                        live.stop()
-                    shell_obj.log_error(e)
-                    intro = shell_obj.kernel_interface.get_random_sorry_sentence()
+                        shell_obj.log_response(sorry)
+                intro = None
+            finally:
+                shell_obj.kernel_interface.spinner.text = (
+                    shell_obj.kernel_interface.get_random_thinking_sentence()
+                )
+                shell_obj.kernel_interface.spinner.stop()
+
+            # Speak intro text with TTS karaoke if available
+            if intro and _intro_chunks:
+                intro_text = "".join(_intro_chunks)
+                if _intro_live[0] is not None:
+                    _intro_live[0].stop()
+                    _intro_live[0] = None
+                if intro_text.strip():
+                    shell_obj.log_response(Markdown(intro_text.strip()))
+                # TTS in background to avoid blocking the prompt
+                try:
+                    shell_obj._say_bg(intro_text)
+                except Exception:
+                    pass
 
             # Register on_postcommand handler to route subprocess failures to LLM
             _routed_commands = set()
@@ -398,6 +495,8 @@ try:
         env["XONSH_APPEND_NEWLINE"] = True
         env["XONSH_AUTOPAIR"] = True
         env["COMPLETIONS_CONFIRM"] = True
+        env["COMPLETION_IN_THREAD"] = False
+        env["UPDATE_COMPLETIONS_ON_KEYPRESS"] = False
 
         if "Assistant" in env.get("TITLE", ""):
             env["TITLE"] = "{user}@{hostname}: {cwd}"

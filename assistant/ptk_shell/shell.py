@@ -23,6 +23,7 @@ from prompt_toolkit.key_binding.bindings.emacs import (
 )
 from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
 from prompt_toolkit.shortcuts.prompt import PromptSession
+from prompt_toolkit.keys import Keys
 
 from xonsh.built_ins import XSH
 from xonsh.events import events
@@ -83,7 +84,7 @@ from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
 from assistant.ptk_shell.completer import AssistantCompleter
-from assistant.ptk_shell.bindings import load_assistant_bindings
+from assistant.ptk_shell.bindings import load_assistant_bindings, load_assistant_emacs_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
@@ -187,8 +188,10 @@ class AssistantShell(PromptToolkitShell):
             ]
         )
 
-        ptk_bindings = self.prompter.app.key_bindings
-        self.key_bindings = load_assistant_bindings(ptk_bindings)
+        # Use the xonsh bindings from parent init (which includes multiline_carriage_return)
+        # instead of the default PTK bindings.
+        xonsh_bindings = self.key_bindings
+        self.key_bindings = load_assistant_bindings(xonsh_bindings)
         self._overrides_deprecation_warning_shown = False
 
         # Store original `_history_matches` in case we need to restore it
@@ -203,8 +206,9 @@ class AssistantShell(PromptToolkitShell):
         # Goes at the end, since _MergedKeyBindings objects do not have
         # an add() function, which is necessary for on_ptk_create events
         self._key_bindings_merge = merge_key_bindings(
-            [self.key_bindings, load_emacs_shift_selection_bindings()]
+            [self.key_bindings, load_assistant_emacs_bindings()]
         )
+
         self._register_builtins()
         self._ensure_kernel_interface_listening_setup()
 
@@ -899,6 +903,7 @@ class AssistantShell(PromptToolkitShell):
             prompt_args["cursor"] = cursor_shape
 
         events.on_pre_prompt.fire()
+
         # Enable xterm modifyOtherKeys mode so the terminal sends
         # distinct escape sequences for Shift+Enter, Ctrl+Enter, etc.
         # Mode 2 = all keys except those with well-known behavior.
@@ -964,6 +969,9 @@ class AssistantShell(PromptToolkitShell):
             return src, None
         except Exception as e:  # pylint: disable=broad-except
             self.reset_buffer()
+            if self.is_debug:
+                import sys
+                print(f"[DEBUG _push] Exception: {e}, routing to NLP", file=sys.stderr)
             if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
                 self._route_to_nlp(
                     f">>> {line.strip()}\n{str(type(e))}: {str(e)}\n{str(e.__traceback__)}\n"

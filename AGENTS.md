@@ -38,6 +38,7 @@
 - **Interactive shell**: `script -q -c "python -m assistant" /dev/null` — runs assistant in a pseudo-terminal, captures all output including Rich/Live rendering and prompt_toolkit ANSI codes. Use `timeout` to prevent hanging: `timeout 15 script -q -c "python -m assistant" /dev/null`. The output shows spinner → markdown streaming → TTS karaoke → final markdown response → prompt.
 - **Single command**: `python -m assistant -c "echo hello"` — fast path, no interactive shell.
 - **No intro**: `python -m assistant -n` — skips the intro message (model warmup).
+- **tmux interactive test**: Use the `tmux-assistant-test` skill for real terminal testing. Launch a tmux session, load the xontrib, send input, and verify the prompt cycle completes. This is the only way to truly validate interactive behavior (Rich Live rendering, prompt_toolkit cycles, NLP routing, single-quote SyntaxError handling). Example: `tmux_test_run syntax "T'es la?"`
 
 ## Note on External Modules
 The following modules depend on external repositories:
