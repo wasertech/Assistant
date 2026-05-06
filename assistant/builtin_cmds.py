@@ -420,6 +420,7 @@ Examples:
         "execution",
         "web_search",
         "context",
+        "voice",
     )
 
     # If the first arg is a path (not a subcommand), treat it as config path
@@ -674,6 +675,35 @@ Examples:
                 _log_md(shell, f"Updated context: {key} = '{val}'")
             else:
                 _log_md(shell, "Usage: config context <key> [value]")
+                return 1
+
+        elif subcmd == "voice":
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                key = filtered[0]
+                val = cfg.raw.get("voice", {}).get(key)
+                if val is not None:
+                    _log_md(shell, f"# voice.{key}\n\n`{val}`")
+                else:
+                    _log_md(shell, f"Key '{key}' not found in voice.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
+                vc = cfg.raw.get("voice", {})
+                if not vc:
+                    _log_md(shell, "No voice settings.")
+                else:
+                    lines = ["# Voice settings\n"]
+                    for k, v in vc.items():
+                        lines.append(f"- **{k}**: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+                return 0
+            elif len(remaining) >= 2:
+                key = remaining[0]
+                val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
+                cfg.set_value(["voice", key], val)
+                _log_md(shell, f"Updated voice: {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config voice <key> [value]")
                 return 1
         else:
             _log_md(shell, f"Unknown subcommand or insufficient arguments: {subcmd}")

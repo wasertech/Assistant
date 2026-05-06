@@ -131,4 +131,11 @@ DEFAULT_CONFIG = {
         "sliding_window_last": 8,
         "use_summarization": True,
     },
+    "voice": {
+        "tts_enabled": True,
+        "stt_enabled": True,
+        "tts_key": "Ctrl+T",
+        "stt_key": "Ctrl+L",
+        "listen_key": "Ctrl+W",
+    },
 }

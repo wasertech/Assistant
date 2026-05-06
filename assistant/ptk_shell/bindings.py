@@ -511,7 +511,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     @handle(Keys.ControlC, filter=~has_selection)
     def interrupt_and_stop_tts(event):
         """Interrupt and stop TTS playback on Ctrl+C.
-        
+
         Stops TTS immediately and raises KeyboardInterrupt so the prompt
         cycle completes properly through singleline() → cmdloop().
         """
@@ -519,7 +519,12 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event:
             shell._tts_stop_event.set()
         try:
-            if hasattr(shell, 'kernel_interface') and hasattr(shell.kernel_interface, 'say_interface') and hasattr(shell.kernel_interface.say_interface, 'engine') and hasattr(shell.kernel_interface.say_interface.engine, 'playback_engine'):
+            if (
+                hasattr(shell, "kernel_interface")
+                and hasattr(shell.kernel_interface, "say_interface")
+                and hasattr(shell.kernel_interface.say_interface, "engine")
+                and hasattr(shell.kernel_interface.say_interface.engine, "playback_engine")
+            ):
                 shell.kernel_interface.say_interface.engine.playback_engine.stop()
         except Exception:
             pass
@@ -535,6 +540,140 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         except Exception:
             pass
         raise KeyboardInterrupt
+
+    # ── Voice key bindings ──────────────────────────────────────────────
+
+    def _voice_config():
+        """Read voice settings from config."""
+        try:
+            from assistant.config import get_config
+            cfg = get_config(force_reload=False)
+            return cfg.raw.get("voice", {})
+        except Exception:
+            return {}
+
+    @handle(Keys.ControlT, filter=insert_mode & ~has_selection)
+    def toggle_tts(event):
+        """Toggle TTS on/off. Press Ctrl+T to enable or disable text-to-speech.
+
+        Updates both the runtime is_tts flag and the config voice.tts_enabled.
+        """
+        shell = XSH.shell.shell
+        if not hasattr(shell, "kernel_interface"):
+            return
+        ki = shell.kernel_interface
+        if not hasattr(ki, "is_tts"):
+            return
+        vc = _voice_config()
+        current = vc.get("tts_enabled", True)
+        if current:
+            if shell.is_speaking:
+                shell.stop_speaking()
+            ki.is_tts = False
+            vc["tts_enabled"] = False
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["tts_enabled"] = False
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold red]TTS disabled[/]")
+        else:
+            ki.is_tts = True
+            vc["tts_enabled"] = True
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["tts_enabled"] = True
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold green]TTS enabled[/]")
+
+    @handle(Keys.ControlL, filter=insert_mode & ~has_selection)
+    def toggle_stt(event):
+        """Toggle STT on/off. Press Ctrl+L to enable or disable speech-to-text.
+
+        Updates both the runtime is_asr flag and the config voice.stt_enabled.
+        """
+        shell = XSH.shell.shell
+        if not hasattr(shell, "kernel_interface"):
+            return
+        ki = shell.kernel_interface
+        if not hasattr(ki, "is_asr"):
+            return
+        vc = _voice_config()
+        current = vc.get("stt_enabled", True)
+        if current:
+            ki.is_asr = False
+            vc["stt_enabled"] = False
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["stt_enabled"] = False
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold red]STT disabled[/]")
+        else:
+            ki.is_asr = True
+            vc["stt_enabled"] = True
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["stt_enabled"] = True
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold green]STT enabled[/]")
+
+    @handle(Keys.ControlW, filter=insert_mode & ~has_selection)
+    def trigger_listen(event):
+        """Trigger one-shot speech recognition. Press Ctrl+W to listen for a sentence.
+
+        Only works if voice.stt_enabled is True in config.
+        """
+        shell = XSH.shell.shell
+        if not hasattr(shell, "kernel_interface"):
+            return
+        ki = shell.kernel_interface
+        vc = _voice_config()
+        if not vc.get("stt_enabled", True):
+            shell.console.print("[bold red]STT disabled — enable it with Ctrl+L or `config voice stt_enabled true`[/]")
+            return
+        if not hasattr(ki, "is_asr") or not ki.is_asr:
+            shell.console.print("[bold red]STT not available — install the listen module[/]")
+            return
+        if not hasattr(ki, "listen_interface"):
+            shell.console.print("[bold red]Listen interface not available[/]")
+            return
+        if not ki.listen_interface.is_asr_server_up():
+            shell.console.print(
+                "[bold red]ASR server not running — start it with:\n"
+                "uvicorn listen.Wav2Vec.as_service:app --port 5063[/]"
+            )
+            return
+        # Stop any ongoing TTS before listening
+        if shell.is_speaking:
+            shell.stop_speaking()
+        ki.spinner.start("Listening...")
+        try:
+            query = ki.listen_interface.listen()
+            ki.spinner.stop()
+            ki.spinner.info("Stopped listening.")
+            if query:
+                shell.log_query(query)
+                try:
+                    shell._route_to_nlp(query, XSH.history)
+                except Exception as e:
+                    ki.spinner.stop()
+                    shell.log_error(e)
+            else:
+                shell.console.print(f"# Nothing heard\nTranscript: '{query}'")
+        except Exception as e:
+            ki.spinner.stop()
+            shell.console.print(f"# Error\n{str(e)}")
 
     @handle(Keys.ControlX, Keys.ControlX, filter=has_selection)
     def _cut(event):

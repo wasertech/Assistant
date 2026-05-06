@@ -103,6 +103,7 @@ def run_main_menu() -> bool:
             "Web Search Settings",
             "Completion Settings",
             "Execution Settings",
+            "Voice Settings",
             "Reload Config",
             "Exit Without Saving ([Ctrl] + [C])",
             "Save & Exit",
@@ -125,6 +126,8 @@ def run_main_menu() -> bool:
             manage_completion(cfg)
         elif choice == "Execution Settings":
             manage_execution(cfg)
+        elif choice == "Voice Settings":
+            manage_voice(cfg)
         elif choice == "Reload Config":
             get_config(force_reload=True)
             console.print("[dim]Configuration reloaded from disk[/dim]")
@@ -816,6 +819,47 @@ def manage_completion(cfg) -> None:
                     models[model_choice]["max_token"] = int(max_tok)
                 except (ValueError, TypeError):
                     pass
+
+
+def manage_voice(cfg) -> None:
+    """Manage voice settings (TTS, STT, key bindings)."""
+    voice_cfg = cfg.raw.setdefault("voice", {})
+
+    # TTS enabled
+    tts_enabled = questionary.confirm(
+        "Enable Text-To-Speech (TTS)?", default=voice_cfg.get("tts_enabled", True)
+    ).ask()
+    voice_cfg["tts_enabled"] = tts_enabled
+
+    # STT enabled
+    stt_enabled = questionary.confirm(
+        "Enable Speech-To-Text (STT)?", default=voice_cfg.get("stt_enabled", True)
+    ).ask()
+    voice_cfg["stt_enabled"] = stt_enabled
+
+    # TTS key binding
+    tts_key = questionary.text(
+        "TTS toggle key binding:",
+        default=voice_cfg.get("tts_key", "Ctrl+T"),
+    ).ask()
+    if tts_key:
+        voice_cfg["tts_key"] = tts_key
+
+    # STT key binding
+    stt_key = questionary.text(
+        "STT toggle key binding:",
+        default=voice_cfg.get("stt_key", "Ctrl+L"),
+    ).ask()
+    if stt_key:
+        voice_cfg["stt_key"] = stt_key
+
+    # Listen key binding
+    listen_key = questionary.text(
+        "One-shot listen key binding:",
+        default=voice_cfg.get("listen_key", "Ctrl+W"),
+    ).ask()
+    if listen_key:
+        voice_cfg["listen_key"] = listen_key
 
 
 def run_setup_wizard(config_path: Optional[str] = None) -> bool:

@@ -10,7 +10,13 @@ import asyncio
 import os
 import sys
 import queue
+import select
 from types import MethodType
+
+# Pipe FDs for SIGINT signal delivery workaround.
+# Set by main.py to allow Ctrl+C to interrupt time.sleep() in Python 3.14.
+_sigint_pipe_r = -1
+_sigint_pipe_w = -1
 
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory, Suggestion
@@ -450,6 +456,9 @@ class AssistantShell(PromptToolkitShell):
             """
             if not self.kernel_interface.is_tts:
                 return
+            # Check if TTS was aborted — don't enqueue more sentences
+            if self._tts_stop_event.is_set():
+                return
             if not self._tts_worker_started:
                 self._tts_worker_started = True
                 self._tts_thread = threading.Thread(
@@ -578,7 +587,7 @@ class AssistantShell(PromptToolkitShell):
             # Speak any remaining unsaid text
             spoken_text = resp_ctx.get("spoken_text", "")
             unsaid = joined[len(spoken_text):] if spoken_text else joined
-            if unsaid and unsaid.strip():
+            if unsaid and unsaid.strip() and not self._tts_stop_event.is_set():
                 clean_unsaid = _strip_markdown(unsaid)
                 if clean_unsaid and len(clean_unsaid) >= 2:
                     self._tts_stop_event.clear()
@@ -609,13 +618,26 @@ class AssistantShell(PromptToolkitShell):
             _thread_was_alive = False
             if not self._tts_stop_event.is_set():
                 self._tts_stop_event.set()
+                # Stop playback engine immediately
+                try:
+                    if (
+                        hasattr(self, "kernel_interface")
+                        and self.kernel_interface
+                        and hasattr(self.kernel_interface, "say_interface")
+                        and hasattr(self.kernel_interface.say_interface, "engine")
+                        and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                    ):
+                        self.kernel_interface.say_interface.engine.playback_engine.restart()
+                except Exception:
+                    pass
                 if self._tts_thread and self._tts_thread.is_alive():
                     _thread_was_alive = True
                     try:
-                        self._tts_thread.join(timeout=3)
+                        self._tts_thread.join(timeout=2)
                     except Exception:
                         pass
                 self._tts_stop_event.clear()
+                # Drain queue
                 while not self._tts_queue.empty():
                     try:
                         self._tts_queue.get_nowait()
@@ -750,9 +772,28 @@ class AssistantShell(PromptToolkitShell):
                 self._print_rule("cyan")
         except (KeyboardInterrupt, SystemExit):
             self._tts_stop_event.set()
+            # Stop any ongoing TTS playback immediately
+            try:
+                if (
+                    hasattr(self, "kernel_interface")
+                    and self.kernel_interface
+                    and hasattr(self.kernel_interface, "say_interface")
+                    and hasattr(self.kernel_interface.say_interface, "engine")
+                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                ):
+                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+            except Exception:
+                pass
+            # Drain the TTS queue so worker thread has nothing to process
+            while not self._tts_queue.empty():
+                try:
+                    self._tts_queue.get_nowait()
+                    self._tts_queue.task_done()
+                except Exception:
+                    break
             try:
                 if self._tts_thread and self._tts_thread.is_alive():
-                    self._tts_thread.join(timeout=5)
+                    self._tts_thread.join(timeout=2)
             except Exception:
                 pass
             _stop_all()
@@ -1180,18 +1221,32 @@ class AssistantShell(PromptToolkitShell):
         chunks = []
         bg_done = threading.Event()
 
+        def _debug_log(msg):
+            if self.is_debug:
+                try:
+                    with open("/tmp/assistant_tts_debug.log", "a") as f:
+                        f.write(f"{msg}\n")
+                except Exception:
+                    pass
+
         def _generate_chunks():
             try:
                 nonlocal chunks
+                _debug_log("_generate_chunks: starting")
                 chunks = tts_engine._get_chunks(text)
-            except Exception:
+                _debug_log(f"_generate_chunks: done, chunks={len(chunks)}")
+            except Exception as e:
+                _debug_log(f"_generate_chunks: exception: {e}")
                 pass
             finally:
                 bg_done.set()
 
         bg_thread = threading.Thread(target=_generate_chunks, daemon=True)
         bg_thread.start()
+        _debug_log("_generate_chunks: thread started, waiting...")
         bg_thread.join(timeout=30)
+
+        _debug_log(f"_generate_chunks: join returned, chunks={len(chunks)}")
 
         if not chunks:
             return
@@ -1212,21 +1267,35 @@ class AssistantShell(PromptToolkitShell):
 
         def _play_chunks_with_karaoke():
             try:
+                _debug_log(f"_play_chunks_with_karaoke: starting, chunks={len(chunks)}")
                 for i in range(len(chunks)):
                     if _aborted.is_set():
+                        _debug_log(f"_play_chunks_with_karaoke: aborted at i={i}")
                         return
+                    _debug_log(f"_play_chunks_with_karaoke: updating display for i={i}")
                     karaoke_live.update(_build_display(i))
+                    _debug_log(f"_play_chunks_with_karaoke: i={i}, done_event={chunks[i].get('done_event') is not None}")
 
                     if i < len(chunks) - 1:
                         chunk = chunks[i]
                         if chunk.get("done_event") is not None:
-                            try:
-                                chunk["done_event"].wait()
-                            except KeyboardInterrupt:
-                                _aborted.set()
-                                tts_engine.playback_engine.stop()
-                                return
-            except Exception:
+                            _debug_log(f"_play_chunks_with_karaoke: waiting for done_event at i={i}")
+                            # Wait for this chunk to finish playing before
+                            # advancing to the next one. Use a short timeout
+                            # so Ctrl+C can interrupt.
+                            while not chunk["done_event"].is_set():
+                                if _aborted.is_set():
+                                    _debug_log(f"_play_chunks_with_karaoke: aborted while waiting at i={i}")
+                                    return
+                                # In Python 3.14, Event.wait() does NOT deliver SIGINT.
+                                # Use time.sleep with periodic _aborted checks instead.
+                                time.sleep(0.05)
+                            _debug_log(f"_play_chunks_with_karaoke: done_event set at i={i}")
+                _debug_log("_play_chunks_with_karaoke: completed all chunks")
+            except Exception as e:
+                _debug_log(f"_play_chunks_with_karaoke: exception: {e}")
+                import traceback
+                _debug_log(f"_play_chunks_with_karaoke: traceback: {traceback.format_exc()}")
                 pass
 
         karaoke_live = None
@@ -1247,13 +1316,63 @@ class AssistantShell(PromptToolkitShell):
                 target=_play_chunks_with_karaoke, daemon=True
             )
             karaoke_thread.start()
-            karaoke_thread.join()
+            # In Python 3.14, SIGINT from terminal Ctrl+C does NOT interrupt
+            # time.sleep() or Event.wait(). We use select.select() on a pipe
+            # that the SIGINT handler writes to, so Ctrl+C wakes us up.
+            while karaoke_thread.is_alive():
+                _debug_log("main thread: checking if thread is alive")
+                try:
+                    if _sigint_pipe_r >= 0:
+                        # Use select on the SIGINT pipe — when signal handler
+                        # writes to the pipe, select returns and we can check
+                        # _aborted and raise KeyboardInterrupt.
+                        _debug_log("main thread: calling select.select on pipe")
+                        r, _, _ = select.select([_sigint_pipe_r], [], [], 0.01)
+                        if r:
+                            try:
+                                os.read(_sigint_pipe_r, 1)
+                            except OSError:
+                                pass
+                            _debug_log("main thread: SIGINT pipe data received")
+                            _aborted.set()
+                            raise KeyboardInterrupt()
+                        _debug_log("main thread: select.select returned, no data")
+                    else:
+                        # Fallback: use time.sleep if pipe not available (xontrib mode)
+                        # Check _tts_stop_event periodically since time.sleep()
+                        # doesn't respond to SIGINT in Python 3.14.
+                        _debug_log("main thread: calling time.sleep(0.1) (no pipe)")
+                        time.sleep(0.1)
+                        if self._tts_stop_event.is_set():
+                            _debug_log("main thread: _tts_stop_event is set, aborting")
+                            _aborted.set()
+                            break
+                        _debug_log("main thread: time.sleep(0.1) returned normally")
+                except KeyboardInterrupt:
+                    _debug_log("main thread: KeyboardInterrupt raised")
+                    _aborted.set()
+                    if os.environ.get('DEBUG', '').lower() in ('1', 'true', 'yes'):
+                        import traceback
+                        with open("/tmp/assistant_tts_debug.log", "a") as f:
+                            f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt from time.sleep:\n{traceback.format_stack()}\n")
+                    raise
+                if _aborted.is_set():
+                    _debug_log("main thread: _aborted is set in loop, breaking")
+                    break
 
             if _aborted.is_set():
+                _debug_log("main thread: _aborted is set, returning")
                 return
 
+            _debug_log("main thread: updating final display")
             karaoke_live.update(_build_display(len(chunks) - 1))
+            _debug_log("main thread: final display updated")
         except (KeyboardInterrupt, SystemExit):
+            _debug_log("main thread: KeyboardInterrupt/SystemExit caught")
+            if os.environ.get('DEBUG', '').lower() in ('1', 'true', 'yes'):
+                import traceback
+                with open("/tmp/assistant_tts_debug.log", "a") as f:
+                    f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt/SystemExit:\n{traceback.format_stack()}\n")
             _aborted.set()
             tts_engine.playback_engine.stop()
             raise
@@ -1371,7 +1490,10 @@ class AssistantShell(PromptToolkitShell):
         """Sequential TTS worker thread — processes sentences from queue in order."""
         while not self._tts_stop_event.is_set():
             try:
-                text = self._tts_queue.get(timeout=0.5)
+                text = self._tts_queue.get(timeout=0.2)
+            except KeyboardInterrupt:
+                self._tts_stop_event.set()
+                break
             except Exception:
                 continue
             if self._tts_stop_event.is_set():
@@ -1382,11 +1504,7 @@ class AssistantShell(PromptToolkitShell):
                 self._say_sync(text)
             except KeyboardInterrupt:
                 self._tts_stop_event.set()
-                try:
-                    if self.kernel_interface.is_tts:
-                        self.kernel_interface.say_interface.engine.playback_engine.stop()
-                except Exception:
-                    pass
+                break
             except BaseException:
                 pass
             finally:
@@ -1405,7 +1523,6 @@ class AssistantShell(PromptToolkitShell):
             _t = tts_engine.split_sentences(t)
             for _text in _t:
                 if self._tts_stop_event.is_set():
-                    tts_engine.playback_engine.stop()
                     return
                 done_event = threading.Event()
                 tts_failed = [False]
@@ -1437,28 +1554,25 @@ class AssistantShell(PromptToolkitShell):
                 tts_thread = threading.Thread(target=_do_tts, daemon=True)
                 tts_thread.start()
                 # Wait for TTS generation with periodic stop-event checks
+                # In Python 3.14, Event.wait() does NOT deliver SIGINT.
+                # Use time.sleep with periodic stop-event checks instead.
                 while not done_event.is_set():
                     if self._tts_stop_event.is_set():
-                        try:
-                            tts_engine.playback_engine.stop()
-                        except Exception:
-                            pass
                         tts_thread.join(timeout=1)
                         return
-                    tts_thread.join(timeout=0.2)
+                    time.sleep(0.1)
                 if tts_failed[0]:
                     return
                 chunks.append({"text": _text, "done_event": done_event})
         for chunk in chunks:
             if self._tts_stop_event.is_set():
-                tts_engine.playback_engine.stop()
                 return
             if chunk.get("done_event") is not None:
-                while not self._tts_stop_event.is_set():
-                    if chunk["done_event"].wait(timeout=0.5):
-                        break
+                while not chunk["done_event"].is_set():
+                    if self._tts_stop_event.is_set():
+                        return
+                    time.sleep(0.1)
                 if self._tts_stop_event.is_set():
-                    tts_engine.playback_engine.stop()
                     return
 
     def say(self, text, live=None):
@@ -1469,6 +1583,28 @@ class AssistantShell(PromptToolkitShell):
             self._start_streaming_tts_with_live(live, text)
         else:
             self._say_sync(text)
+
+    def stop_speaking(self):
+        """Stop TTS playback immediately."""
+        self._tts_stop_event.set()
+        try:
+            if self._tts_thread and self._tts_thread.is_alive():
+                self._tts_thread.join(timeout=5)
+        except Exception:
+            pass
+        try:
+            if (
+                hasattr(self, "kernel_interface")
+                and self.kernel_interface
+                and hasattr(self.kernel_interface, "say_interface")
+                and hasattr(self.kernel_interface.say_interface, "engine")
+                and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+            ):
+                self.kernel_interface.say_interface.engine.playback_engine.stop()
+        except Exception:
+            pass
+        self.is_speaking = False
+        self.console.print()
 
     def _fix_cwd(self):
         self.precwd = os.getcwd()
