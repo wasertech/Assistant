@@ -132,6 +132,8 @@ def _strip_markdown(text: str) -> str:
     text = re.sub(r'^[-*+]\s+', '', text, flags=re.MULTILINE)
     # Remove horizontal rules
     text = re.sub(r'^[-*_]{3,}\s*$', '', text, flags=re.MULTILINE)
+    # Remove emojis (covers all emoji ranges including symbols, supplemental, and variation selectors)
+    text = re.sub(r'[\u2600-\u26FF\u2700-\u27BF\u2300-\u23FF\u2B50\u2763\u2764\u200D\U0001F000-\U0001F9FF\U0001FA00-\U0001FAFF\U0001FB00-\U0001FBFF]', '', text)
     # Remove line breaks (replace multiple newlines with single space)
     text = re.sub(r'\n{2,}', ' ', text)
     # Clean up whitespace

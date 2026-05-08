@@ -290,6 +290,17 @@ class TestStripMarkdown:
         result = _strip_markdown("Hello    World")
         assert "Hello World" == result
 
+    def test_emojis_removed(self):
+        from assistant.ptk_shell.shell import _strip_markdown
+        assert _strip_markdown("Hello world 👋") == "Hello world"
+        assert _strip_markdown("🎉 Congratulations! 🎉") == "Congratulations!"
+        assert _strip_markdown("✅ Done ✅") == "Done"
+
+    def test_emojis_with_markdown_removed(self):
+        from assistant.ptk_shell.shell import _strip_markdown
+        assert _strip_markdown("**Hello** 👋 **World**") == "Hello World"
+        assert _strip_markdown("# 🚀 Launch") == "Launch"
+
 
 # ---------------------------------------------------------------------------
 # Test 5: Playback engine stop/restart
