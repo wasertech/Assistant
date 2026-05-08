@@ -1,6 +1,11 @@
 """Key bindings for prompt_toolkit xonsh shell."""
 
+import os
+import queue
 import re
+import select
+import threading
+import time
 
 from prompt_toolkit import search
 from prompt_toolkit.application.current import get_app
@@ -508,32 +513,56 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         """
         pass
 
+    def _get_assistant_shell():
+        """Get the AssistantShell instance from XSH, handling both main.py and xontrib modes."""
+        # In main.py: XSH.shell is the AssistantShell directly
+        # In xontrib: XSH.shell is the outer Shell wrapper, XSH.shell.shell is the AssistantShell
+        inner = getattr(XSH.shell, "shell", None)
+        if inner is not None and hasattr(inner, "kernel_interface"):
+            return inner
+        if hasattr(XSH.shell, "kernel_interface"):
+            return XSH.shell
+        return None
+
     @handle(Keys.ControlC, filter=~has_selection)
     def interrupt_and_stop_tts(event):
         """Interrupt and stop TTS playback on Ctrl+C.
 
-        Stops TTS immediately and raises KeyboardInterrupt so the prompt
-        cycle completes properly through singleline() → cmdloop().
+        Sets the stop event immediately. Also aborts any ongoing listening
+        operation so Ctrl+C can break out of a stuck listen. Playback engine
+        reset is deferred to a background thread so it doesn't block.
         """
-        shell = XSH.shell
+        shell = _get_assistant_shell()
+        if shell is None:
+            raise KeyboardInterrupt
         if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event:
             shell._tts_stop_event.set()
+        # Abort any ongoing listening operation — this breaks out of the
+        # trigger_listen keybinding and the listen builtin cmd.
         try:
             if (
                 hasattr(shell, "kernel_interface")
-                and hasattr(shell.kernel_interface, "say_interface")
-                and hasattr(shell.kernel_interface.say_interface, "engine")
-                and hasattr(shell.kernel_interface.say_interface.engine, "playback_engine")
+                and hasattr(shell.kernel_interface, "listen_interface")
+                and hasattr(shell.kernel_interface.listen_interface, "stop")
             ):
-                shell.kernel_interface.say_interface.engine.playback_engine.stop()
-                shell.kernel_interface.say_interface.engine.playback_engine.restart()
+                shell.kernel_interface.listen_interface.stop()
         except Exception:
             pass
-        try:
-            if hasattr(shell, '_tts_thread') and shell._tts_thread:
-                shell._tts_thread.join(timeout=5)
-        except Exception:
-            pass
+        # Reset playback engine in a background thread so it doesn't block.
+
+        def _reset_playback_bg():
+            try:
+                if (
+                    hasattr(shell, "kernel_interface")
+                    and hasattr(shell.kernel_interface, "say_interface")
+                    and hasattr(shell.kernel_interface.say_interface, "engine")
+                    and hasattr(shell.kernel_interface.say_interface.engine, "playback_engine")
+                ):
+                    shell.kernel_interface.say_interface.engine.playback_engine.stop()
+                    shell.kernel_interface.say_interface.engine.playback_engine.restart()
+            except Exception:
+                pass
+        threading.Thread(target=_reset_playback_bg, daemon=True).start()
         shell.is_speaking = False
         shell.console.print()
         try:
@@ -553,9 +582,9 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         except Exception:
             return {}
 
-    @handle(Keys.ControlT, filter=insert_mode & ~has_selection)
+    @handle(Keys.ControlO, filter=insert_mode & ~has_selection)
     def toggle_tts(event):
-        """Toggle TTS on/off. Press Ctrl+T to enable or disable text-to-speech.
+        """Toggle TTS on/off. Press Ctrl+O to enable or disable text-to-speech.
 
         Updates both the runtime is_tts flag and the config voice.tts_enabled.
         """
@@ -592,9 +621,9 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                 pass
             shell.console.print("[bold green]TTS enabled[/]")
 
-    @handle(Keys.ControlL, filter=insert_mode & ~has_selection)
+    @handle(Keys.ControlQ, filter=insert_mode & ~has_selection)
     def toggle_stt(event):
-        """Toggle STT on/off. Press Ctrl+L to enable or disable speech-to-text.
+        """Toggle STT on/off. Press Ctrl+Q to enable or disable speech-to-text.
 
         Updates both the runtime is_asr flag and the config voice.stt_enabled.
         """
@@ -629,19 +658,26 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                 pass
             shell.console.print("[bold green]STT enabled[/]")
 
-    @handle(Keys.ControlW, filter=insert_mode & ~has_selection)
+    @handle(Keys.ControlSpace, filter=insert_mode & ~has_selection)
     def trigger_listen(event):
-        """Trigger one-shot speech recognition. Press Ctrl+W to listen for a sentence.
+        """Trigger one-shot speech recognition. Press Ctrl+Space to listen for a sentence.
 
         Only works if voice.stt_enabled is True in config.
+
+        Runs in a background thread because the listen module internally calls
+        asyncio.run(), which cannot be invoked from an already-running event loop.
+        Uses a Rich Live transient spinner that integrates with prompt_toolkit's
+        rendering so the prompt redraws cleanly after listening finishes.
         """
-        shell = XSH.shell.shell
+        shell = _get_assistant_shell()
+        if shell is None:
+            return
         if not hasattr(shell, "kernel_interface"):
             return
         ki = shell.kernel_interface
         vc = _voice_config()
         if not vc.get("stt_enabled", True):
-            shell.console.print("[bold red]STT disabled — enable it with Ctrl+L or `config voice stt_enabled true`[/]")
+            shell.console.print("[bold red]STT disabled — enable it with Ctrl+Q or `config voice stt_enabled true`[/]")
             return
         if not hasattr(ki, "is_asr") or not ki.is_asr:
             shell.console.print("[bold red]STT not available — install the listen module[/]")
@@ -658,23 +694,110 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         # Stop any ongoing TTS before listening
         if shell.is_speaking:
             shell.stop_speaking()
-        ki.spinner.start("Listening...")
-        try:
-            query = ki.listen_interface.listen()
-            ki.spinner.stop()
-            ki.spinner.info("Stopped listening.")
+
+        # Use a thread-safe queue to receive the result from the background thread
+        result_queue: queue.Queue = queue.Queue()
+        _asr_stop_event = threading.Event()
+        worker_thread = None
+
+        # Use Rich Live transient spinner (integrates with prompt_toolkit rendering)
+        # instead of ModernHalo which draws on a separate thread and leaves the
+        # terminal in a dirty state.
+        from rich.spinner import Spinner as RichSpinner
+        from rich.live import Live
+
+        spinner = RichSpinner("dots", "Listening...", speed=0.8)
+        live = Live(spinner, refresh_per_second=2, transient=True, console=shell.console)
+        live.start()
+
+        def _listen_worker():
+            nonlocal worker_thread
+            try:
+                query = ki.listen_interface.listen()
+                result_queue.put(("ok", query))
+            except KeyboardInterrupt:
+                result_queue.put(("abort", None))
+            except Exception as e:
+                result_queue.put(("err", e))
+
+        worker_thread = threading.Thread(target=_listen_worker, daemon=True)
+        worker_thread.start()
+
+        # Wait for the result with interruptible polling so Ctrl+C can abort
+        # listening immediately. In Python 3.14, queue.get() and time.sleep()
+        # do NOT respond to SIGINT. We use three mechanisms:
+        # 1. SIGINT pipe (when available — main.py mode)
+        # 2. _tts_stop_event (set by interrupt_and_stop_tts key binding)
+        # 3. Worker thread completion (transcription succeeded)
+        from assistant.ptk_shell.shell import _sigint_pipe_r
+        _status, _data = None, None
+        while _status is None:
+            # Check if worker thread already finished (transcription succeeded)
+            if not worker_thread or not worker_thread.is_alive():
+                try:
+                    _status, _data = result_queue.get_nowait()
+                except queue.Empty:
+                    _status, _data = ("abort", None)
+                break
+            try:
+                if _sigint_pipe_r >= 0:
+                    r, _, _ = select.select([_sigint_pipe_r], [], [], 0.02)
+                    if r:
+                        try:
+                            os.read(_sigint_pipe_r, 1)
+                        except OSError:
+                            pass
+                        # Abort listening — stop the microphone and forcibly
+                        # abort the worker thread if it's still blocked.
+                        ki.listen_interface.stop()
+                        _asr_stop_event.set()
+                        if worker_thread and worker_thread.ident:
+                            import ctypes
+                            ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                                ctypes.c_long(worker_thread.ident),
+                                ctypes.py_object(KeyboardInterrupt),
+                            )
+                        _status, _data = ("abort", None)
+                        break
+                else:
+                    time.sleep(0.02)
+                # Also check _tts_stop_event — set by interrupt_and_stop_tts
+                # key binding so Ctrl+C can abort even without the SIGINT pipe.
+                if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event.is_set():
+                    ki.listen_interface.stop()
+                    _asr_stop_event.set()
+                    if worker_thread and worker_thread.ident:
+                        import ctypes
+                        ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                            ctypes.c_long(worker_thread.ident),
+                            ctypes.py_object(KeyboardInterrupt),
+                        )
+                    _status, _data = ("abort", None)
+                    break
+            except KeyboardInterrupt:
+                ki.listen_interface.stop()
+                _asr_stop_event.set()
+                _status, _data = ("abort", None)
+                break
+
+        live.stop()
+
+        if _status == "abort":
+            shell.console.print()
+            return
+
+        if _status == "ok":
+            query = _data
             if query:
                 shell.log_query(query)
                 try:
                     shell._route_to_nlp(query, XSH.history)
                 except Exception as e:
-                    ki.spinner.stop()
                     shell.log_error(e)
             else:
                 shell.console.print(f"# Nothing heard\nTranscript: '{query}'")
-        except Exception as e:
-            ki.spinner.stop()
-            shell.console.print(f"# Error\n{str(e)}")
+        else:
+            shell.console.print(f"# Error\n{str(_data)}")
 
     @handle(Keys.ControlX, Keys.ControlX, filter=has_selection)
     def _cut(event):

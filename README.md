@@ -351,9 +351,9 @@ Install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) an
 
 | Shortcut | Action |
 |---|---|
-| **Ctrl+T** | Toggle TTS on/off (enable or disable text-to-speech) |
-| **Ctrl+L** | Toggle STT on/off (enable or disable speech-to-text) |
-| **Ctrl+W** | Trigger one-shot speech recognition (listen for a sentence) |
+| **Ctrl+O** | Toggle TTS on/off (enable or disable text-to-speech) |
+| **Ctrl+Q** | Toggle STT on/off (enable or disable speech-to-text) |
+| **Ctrl+Space** | Trigger one-shot speech recognition (listen for a sentence) |
 | **Ctrl+C** | Stop TTS playback immediately |
 
 > **Note:** These shortcuts require a terminal that supports the Kitty keyboard protocol or xterm `modifyOtherKeys` mode (enabled automatically by Assistant).
@@ -366,9 +366,9 @@ Voice settings are stored in the `voice` section of `~/.assistant/config.toml`:
 [voice]
 tts_enabled = true
 stt_enabled = true
-tts_key = "Ctrl+T"
-stt_key = "Ctrl+L"
-listen_key = "Ctrl+W"
+tts_key = "Ctrl+O"
+stt_key = "Ctrl+Q"
+listen_key = "Ctrl+Space"
 ```
 
 You can configure voice settings in three ways:
@@ -377,7 +377,7 @@ You can configure voice settings in three ways:
 2. **Direct CLI** — `config voice <key> <value>` (e.g., `config voice tts_enabled false`)
 3. **Manual edit** — edit `~/.assistant/config.toml` directly
 
-Toggle shortcuts (Ctrl+T, Ctrl+L) update the config automatically when pressed, so the runtime state persists across sessions.
+Toggle shortcuts (Ctrl+O, Ctrl+Q) update the config automatically when pressed, so the runtime state persists across sessions.
 
 ---
 

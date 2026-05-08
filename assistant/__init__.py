@@ -134,8 +134,8 @@ DEFAULT_CONFIG = {
     "voice": {
         "tts_enabled": True,
         "stt_enabled": True,
-        "tts_key": "Ctrl+T",
-        "stt_key": "Ctrl+L",
-        "listen_key": "Ctrl+W",
+        "tts_key": "Ctrl+O",
+        "stt_key": "Ctrl+Q",
+        "listen_key": "Ctrl+Space",
     },
 }

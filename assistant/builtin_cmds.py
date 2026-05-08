@@ -237,26 +237,63 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
 """
             _log_md(shell, output)
             return 0
+        # Stop any ongoing TTS before listening
+        if shell.is_speaking:
+            shell.stop_speaking()
         # Start spinner before listening
         shell.kernel_interface.spinner.start("Listening...")
-        try:
-            query = shell.kernel_interface.listen_interface.listen()
-            # Stop spinner and show stopped message
-            shell.kernel_interface.spinner.stop()
-            shell.kernel_interface.spinner.info("Stopped listening.")
 
-            if query:
-                shell.log_query(f"{query}")
-                try:
-                    shell._route_to_nlp(query, XSH.history)
-                except Exception as e:
-                    shell.kernel_interface.spinner.stop()
-                    shell.log_error(e)
-            else:
-                _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
-        except Exception as e:
-            shell.kernel_interface.spinner.stop()
-            _log_md(shell, f"# Error\n{str(e)}")
+        # listen() calls asyncio.run() internally which blocks and cannot be
+        # interrupted by Ctrl+C. Run it in a thread with a timeout so we can
+        # forcibly abort it.
+        result = {"query": None, "error": None, "done": False}
+        worker_thread = None
+
+        def _listen_worker():
+            nonlocal worker_thread
+            try:
+                query = shell.kernel_interface.listen_interface.listen()
+                result["query"] = query
+            except Exception as e:
+                result["error"] = str(e)
+            finally:
+                result["done"] = True
+
+        worker_thread = threading.Thread(target=_listen_worker, daemon=True)
+        worker_thread.start()
+        worker_thread.join(timeout=10)
+
+        # Stop spinner
+        shell.kernel_interface.spinner.stop()
+        shell.kernel_interface.spinner.info("Stopped listening.")
+
+        if not result["done"]:
+            # Thread is still blocked — forcibly abort it
+            shell.kernel_interface.listen_interface.stop()
+            # Use ctypes to raise KeyboardInterrupt in the target thread
+            if worker_thread and worker_thread.ident:
+                import ctypes
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                    ctypes.c_long(worker_thread.ident),
+                    ctypes.py_object(KeyboardInterrupt),
+                )
+            shell.console.print()
+            return 0
+
+        if result["error"]:
+            _log_md(shell, f"# Error\n{result['error']}")
+            return 0
+
+        query = result["query"]
+        if query:
+            shell.log_query(f"{query}")
+            try:
+                shell._route_to_nlp(query, XSH.history)
+            except Exception as e:
+                shell.kernel_interface.spinner.stop()
+                shell.log_error(e)
+        else:
+            _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
     return 0
 
 

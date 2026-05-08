@@ -224,6 +224,7 @@ class AssistantShell(PromptToolkitShell):
         self.is_listening = False
         self.is_speaking = False
         self._tts_stop_event = threading.Event()
+        self.asr_stop_event = threading.Event()
         self._tts_thread = None
         self._tts_queue = queue.Queue()
         self._tts_worker_started = False
@@ -811,36 +812,36 @@ class AssistantShell(PromptToolkitShell):
                 self._print_rule("cyan")
         except (KeyboardInterrupt, SystemExit):
             self._tts_stop_event.set()
-            # Stop any ongoing TTS playback immediately
-            try:
-                if (
-                    hasattr(self, "kernel_interface")
-                    and self.kernel_interface
-                    and hasattr(self.kernel_interface, "say_interface")
-                    and hasattr(self.kernel_interface.say_interface, "engine")
-                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
-                ):
-                    self.kernel_interface.say_interface.engine.playback_engine.stop()
-                    self.kernel_interface.say_interface.engine.playback_engine.restart()
-            except Exception:
-                pass
-            # Drain the TTS queue so worker thread has nothing to process
+            # Drain the TTS queue so worker thread has nothing to process.
+            # The TTS worker thread is daemon — no need to join; it exits on
+            # its own when the queue is empty and the loop condition fails.
             while not self._tts_queue.empty():
                 try:
                     self._tts_queue.get_nowait()
                     self._tts_queue.task_done()
                 except Exception:
                     break
-            try:
-                if self._tts_thread and self._tts_thread.is_alive():
-                    self._tts_thread.join(timeout=2)
-            except Exception:
-                pass
+            # Reset playback engine in a background thread so it doesn't block
+            # the interrupt path.
+            def _reset_playback_bg():
+                try:
+                    if (
+                        hasattr(self, "kernel_interface")
+                        and self.kernel_interface
+                        and hasattr(self.kernel_interface, "say_interface")
+                        and hasattr(self.kernel_interface.say_interface, "engine")
+                        and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                    ):
+                        self.kernel_interface.say_interface.engine.playback_engine.stop()
+                        self.kernel_interface.say_interface.engine.playback_engine.restart()
+                except Exception:
+                    pass
+            threading.Thread(target=_reset_playback_bg, daemon=True).start()
             _stop_all()
             # Abort any ongoing API request
             try:
                 self.kernel_interface.agent_client.abort()
-            except:
+            except Exception:
                 pass
             raise
         except Exception as e:
@@ -1016,31 +1017,36 @@ class AssistantShell(PromptToolkitShell):
                     # may have been set by a previous response's interrupt and
                     # never cleared (if Ctrl+C arrived after is_speaking=False).
                     if self._tts_stop_event.is_set():
-                        try:
-                            if self._tts_thread and self._tts_thread.is_alive():
-                                self._tts_thread.join(timeout=5)
-                        except Exception:
-                            pass
-                        # Drain remaining queue
+                        # TTS playback stops immediately when _tts_stop_event is set.
+                        # The TTS worker thread is daemon — it exits on its own when
+                        # the queue drains or the interpreter shuts down. No need to
+                        # join; joining blocks the prompt cycle and causes futex
+                        # deadlocks from rapid Ctrl+C spam.
+                        # Drain remaining queue so the worker thread has nothing left
+                        # to process and can exit quickly.
                         while not self._tts_queue.empty():
                             try:
                                 self._tts_queue.get_nowait()
                                 self._tts_queue.task_done()
                             except Exception:
                                 break
-                        # Stop and restart playback engine so next response can play
-                        try:
-                            if (
-                                hasattr(self, "kernel_interface")
-                                and self.kernel_interface
-                                and hasattr(self.kernel_interface, "say_interface")
-                                and hasattr(self.kernel_interface.say_interface, "engine")
-                                and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
-                            ):
-                                self.kernel_interface.say_interface.engine.playback_engine.stop()
-                                self.kernel_interface.say_interface.engine.playback_engine.restart()
-                        except Exception:
-                            pass
+                        # Reset playback engine in a background thread so it doesn't
+                        # block the prompt cycle. The stop() + restart() can involve
+                        # pyaudio operations that take time.
+                        def _reset_playback_bg():
+                            try:
+                                if (
+                                    hasattr(self, "kernel_interface")
+                                    and self.kernel_interface
+                                    and hasattr(self.kernel_interface, "say_interface")
+                                    and hasattr(self.kernel_interface.say_interface, "engine")
+                                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                                ):
+                                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                                    self.kernel_interface.say_interface.engine.playback_engine.restart()
+                            except Exception:
+                                pass
+                        threading.Thread(target=_reset_playback_bg, daemon=True).start()
                         self._tts_stop_event.clear()
                         self._tts_worker_started = False
                         self.is_speaking = False
@@ -1326,7 +1332,27 @@ class AssistantShell(PromptToolkitShell):
         bg_thread = threading.Thread(target=_generate_chunks, daemon=True)
         bg_thread.start()
         _debug_log("_generate_chunks: thread started, waiting...")
-        bg_thread.join(timeout=30)
+        # Wait for chunk generation with interruptible polling so Ctrl+C can
+        # abort immediately. In Python 3.14, join() and time.sleep() do NOT
+        # respond to SIGINT.
+        _bg_aborted = threading.Event()
+        while not bg_done.is_set():
+            try:
+                if _sigint_pipe_r >= 0:
+                    r, _, _ = select.select([_sigint_pipe_r], [], [], 0.05)
+                    if r:
+                        try:
+                            os.read(_sigint_pipe_r, 1)
+                        except OSError:
+                            pass
+                        _bg_aborted.set()
+                        break
+                else:
+                    time.sleep(0.05)
+            except KeyboardInterrupt:
+                _bg_aborted.set()
+                break
+        bg_thread.join(timeout=1)
 
         _debug_log(f"_generate_chunks: join returned, chunks={len(chunks)}")
 
@@ -1461,8 +1487,14 @@ class AssistantShell(PromptToolkitShell):
                 with open("/tmp/assistant_tts_debug.log", "a") as f:
                     f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt/SystemExit:\n{traceback.format_stack()}\n")
             _aborted.set()
-            tts_engine.playback_engine.stop()
-            tts_engine.playback_engine.restart()
+            # Reset playback engine in a background thread so it doesn't block.
+            def _reset_playback_bg():
+                try:
+                    tts_engine.playback_engine.stop()
+                    tts_engine.playback_engine.restart()
+                except Exception:
+                    pass
+            threading.Thread(target=_reset_playback_bg, daemon=True).start()
             raise
         except Exception:
             pass
@@ -1878,23 +1910,24 @@ class AssistantShell(PromptToolkitShell):
     def stop_speaking(self):
         """Stop TTS playback immediately."""
         self._tts_stop_event.set()
-        try:
-            if self._tts_thread and self._tts_thread.is_alive():
-                self._tts_thread.join(timeout=5)
-        except Exception:
-            pass
-        try:
-            if (
-                hasattr(self, "kernel_interface")
-                and self.kernel_interface
-                and hasattr(self.kernel_interface, "say_interface")
-                and hasattr(self.kernel_interface.say_interface, "engine")
-                and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
-            ):
-                self.kernel_interface.say_interface.engine.playback_engine.stop()
-                self.kernel_interface.say_interface.engine.playback_engine.restart()
-        except Exception:
-            pass
+        # TTS playback stops immediately when _tts_stop_event is set.
+        # The TTS worker thread is daemon — no need to join; it exits on
+        # its own when the queue is empty.
+        # Reset playback engine in a background thread so it doesn't block.
+        def _reset_playback_bg():
+            try:
+                if (
+                    hasattr(self, "kernel_interface")
+                    and self.kernel_interface
+                    and hasattr(self.kernel_interface, "say_interface")
+                    and hasattr(self.kernel_interface.say_interface, "engine")
+                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                ):
+                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                    self.kernel_interface.say_interface.engine.playback_engine.restart()
+            except Exception:
+                pass
+        threading.Thread(target=_reset_playback_bg, daemon=True).start()
         # Drain queue and reset state so next response can start TTS fresh
         while not self._tts_queue.empty():
             try:

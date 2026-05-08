@@ -840,7 +840,7 @@ def manage_voice(cfg) -> None:
     # TTS key binding
     tts_key = questionary.text(
         "TTS toggle key binding:",
-        default=voice_cfg.get("tts_key", "Ctrl+T"),
+        default=voice_cfg.get("tts_key", "Ctrl+O"),
     ).ask()
     if tts_key:
         voice_cfg["tts_key"] = tts_key
@@ -848,7 +848,7 @@ def manage_voice(cfg) -> None:
     # STT key binding
     stt_key = questionary.text(
         "STT toggle key binding:",
-        default=voice_cfg.get("stt_key", "Ctrl+L"),
+        default=voice_cfg.get("stt_key", "Ctrl+Q"),
     ).ask()
     if stt_key:
         voice_cfg["stt_key"] = stt_key
@@ -856,7 +856,7 @@ def manage_voice(cfg) -> None:
     # Listen key binding
     listen_key = questionary.text(
         "One-shot listen key binding:",
-        default=voice_cfg.get("listen_key", "Ctrl+W"),
+        default=voice_cfg.get("listen_key", "Ctrl+Space"),
     ).ask()
     if listen_key:
         voice_cfg["listen_key"] = listen_key
