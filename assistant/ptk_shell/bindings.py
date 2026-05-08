@@ -526,6 +526,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                 and hasattr(shell.kernel_interface.say_interface.engine, "playback_engine")
             ):
                 shell.kernel_interface.say_interface.engine.playback_engine.stop()
+                shell.kernel_interface.say_interface.engine.playback_engine.restart()
         except Exception:
             pass
         try:

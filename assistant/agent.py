@@ -380,6 +380,15 @@ class Orchestrator:
             for _ag in self.agents.values():
                 if hasattr(_ag, "close_client"):
                     _ag.close_client()
+            # Also write to the SIGINT pipe so select.select() wakes up
+            # This ensures Ctrl+C works during TTS karaoke even when the
+            # Orchestrator's handler fires instead of _force_sigint.
+            from assistant.ptk_shell import shell as _shell_mod
+            if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                try:
+                    os.write(_shell_mod._sigint_pipe_w, b'\x01')
+                except OSError:
+                    pass
             raise KeyboardInterrupt("Ctrl+C")
 
         try:
@@ -607,6 +616,19 @@ class Orchestrator:
         # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
         self._cleanup_history_for_storage(context_messages)
         _sigint_active = False
+        # Restore the _force_sigint handler so Ctrl+C works during TTS karaoke
+        from assistant.ptk_shell import shell as _shell_mod
+        _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
+        if _force_handler is not None:
+            try:
+                _sig.signal(_sig.SIGINT, _force_handler)
+            except ValueError:
+                pass
+        else:
+            try:
+                _sig.signal(_sig.SIGINT, _sig.SIG_DFL)
+            except ValueError:
+                pass
         return context_messages
 
     def _cleanup_history_for_storage(self, messages):

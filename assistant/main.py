@@ -23,8 +23,6 @@ def _patch_execer_parse():
     import assistant.ptk_shell.operators  # noqa: E402
 
 
-
-
 def ignore_sigtstp():
     signal.signal(signal.SIGTSTP, signal.SIG_IGN)
 
@@ -275,7 +273,10 @@ def start_services(shell_kwargs, args, pre_env=None):
         XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
         events.on_timingprobe.fire(name="post_assistant_shell_init")
     else:
+        # For non-interactive modes, ensure AssistantShell is properly initialized
+        from assistant.ptk_shell.shell import AssistantShell
         events.on_timingprobe.fire(name="pre_assistant_shell_init")
+        XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
         events.on_timingprobe.fire(name="post_assistant_shell_init")
     ctx["__name__"] = "__main__"
 
@@ -390,8 +391,37 @@ def main_assistant(args):
             pass
         signal.signal(signal.SIGTTIN, func_sig_ttin_ttou)
         signal.signal(signal.SIGTTOU, func_sig_ttin_ttou)
+        # Force KeyboardInterrupt on SIGINT even when Event.wait() is blocked.
+        # Python 3.14 does not deliver SIGINT to blocked Event.wait() when
+        # the signal comes from an external source (terminal Ctrl+C).
+        # A custom handler forces the KeyboardInterrupt to be raised.
+        # Create a pipe for signal delivery workaround.
+        # In Python 3.14, SIGINT from terminal Ctrl+C does NOT interrupt
+        # time.sleep() or Event.wait(). We use a pipe + select approach:
+        # the signal handler writes to the pipe, which wakes up select().
+        _sigint_pipe_r, _sigint_pipe_w = os.pipe()
+
+        def _force_sigint(n, f):
+            try:
+                os.write(_sigint_pipe_w, b'\x01')
+            except OSError:
+                pass
+        signal.signal(signal.SIGINT, _force_sigint)
+
+        # Pass pipe FDs and force_sigint handler to shell module for use in TTS playback
+        from assistant.ptk_shell import shell as _shell_mod
+        _shell_mod._sigint_pipe_r = _sigint_pipe_r
+        _shell_mod._sigint_pipe_w = _sigint_pipe_w
+        _shell_mod._force_sigint_handler = _force_sigint
 
     events.on_post_init.fire()
+
+    # Re-verify after on_post_init — xonsh may override the handler
+    # xonsh sets 'sys' as a builtin variable, so we use the module-level import
+    if not ON_WINDOWS:
+        _sigint_handler = signal.getsignal(signal.SIGINT)
+        if _sigint_handler != _force_sigint:
+            signal.signal(signal.SIGINT, _force_sigint)
 
     env = XSH.env
     shell = XSH.shell
@@ -420,6 +450,10 @@ def main_assistant(args):
             shell_obj = shell.shell
 
             intro = None
+            _intro_live = [None]
+            _intro_chunks = []
+            _first_token = [True]
+            _intro_aborted = [False]
             if not args.no_intro:
                 events.on_timingprobe.fire(name="pre_intro")
                 try:
@@ -427,10 +461,6 @@ def main_assistant(args):
                         "Model is warming up... (Press [CTRL] + [C] to skip)"
                     )
                     shell_obj.kernel_interface.spinner.start()
-
-                    _intro_live = [None]
-                    _intro_chunks = []
-                    _first_token = [True]
 
                     def _on_event(event):
                         etype = event.get("type", "")
@@ -468,6 +498,18 @@ def main_assistant(args):
                     intro = shell_obj.kernel_interface.get_intro(on_event=_on_event_full)
 
                 except KeyboardInterrupt:
+                    _intro_aborted[0] = True
+                    if shell_obj.is_debug:
+                        sys.stderr.write("[DEBUG] Intro aborted by Ctrl+C\n")
+                        sys.stderr.flush()
+                    # Stop the intro Live context so it doesn't linger on screen
+                    if _intro_live[0] is not None:
+                        # Replace content with empty text to ensure clean removal
+                        _intro_live[0].update(Text(""))
+                        _intro_live[0].stop()
+                        _intro_live[0] = None
+                    # Send ANSI clear screen codes to remove any lingering display
+                    shell_obj.console.print("\x1b[2J\x1b[H", end="")
                     try:
                         shell_obj.kernel_interface.agent_client.abort()
                     except Exception:
@@ -495,19 +537,37 @@ def main_assistant(args):
                     shell_obj.kernel_interface.spinner.stop()
                 events.on_timingprobe.fire(name="post_intro")
 
-            if intro and _intro_chunks:
+            if _intro_chunks and not _intro_aborted[0]:
                 intro_text = "".join(_intro_chunks)
+                if shell_obj.is_debug:
+                    sys.stderr.write(f"[DEBUG] Intro text len={len(intro_text)}, chunks={len(_intro_chunks)}\n")
+                    sys.stderr.flush()
                 try:
+                    if shell_obj.is_debug:
+                        sys.stderr.write("[DEBUG] Calling say() for intro\n")
+                        sys.stderr.flush()
                     shell_obj.say(intro_text, live=_intro_live[0])
+                    if shell_obj.is_debug:
+                        sys.stderr.write("[DEBUG] say() returned\n")
+                        sys.stderr.flush()
                 except (KeyboardInterrupt, SystemExit):
                     if _intro_live[0] is not None:
                         _intro_live[0].stop()
                         _intro_live[0] = None
+                    # Ensure we don't continue with the intro text after interruption
+                    intro_text = ""
+                    # Don't re-raise — just return to the prompt instead of exiting
+                    if shell_obj.is_debug:
+                        sys.stderr.write("[DEBUG] Intro TTS interrupted by Ctrl+C, returning to prompt\n")
+                        sys.stderr.flush()
                 if _intro_live[0] is not None:
                     _intro_live[0].stop()
                     _intro_live[0] = None
                 if intro_text.strip():
                     shell_obj.log_response(Markdown(intro_text.strip()))
+            if shell_obj.is_debug:
+                sys.stderr.write("[DEBUG] About to call cmdloop()\n")
+                sys.stderr.flush()
             try:
                 shell_obj.cmdloop()
             finally:
@@ -519,16 +579,28 @@ def main_assistant(args):
                 shell.ctx["Message"] = Message
             except Exception:
                 pass
-            exc_info = run_code_with_cache(
-                args.command.lstrip(),
-                "<string>",
-                shell.execer,
-                glb=shell.ctx,
-                mode="single",
-            )
+            try:
+                exc_info = run_code_with_cache(
+                    args.command.lstrip(),
+                    "<string>",
+                    shell.execer,
+                    glb=shell.ctx,
+                    mode="single",
+                )
 
-            if history is not None and history.last_cmd_rtn is not None:
-                exit_code = history.last_cmd_rtn
+                if history is not None and history.last_cmd_rtn is not None:
+                    exit_code = history.last_cmd_rtn
+            except SyntaxError:
+                # Natural language input — route to NLP instead of failing
+                user_input = args.command.strip()
+                if hasattr(shell, "_route_to_nlp"):
+                    try:
+                        shell._route_to_nlp(user_input, history)
+                    except Exception as e:
+                        sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
+                        exit_code = 1
+                else:
+                    exit_code = 1
 
         elif args.mode == XonshMode.script_from_file:
             path = os.path.abspath(os.path.expanduser(args.file))
@@ -551,16 +623,27 @@ def main_assistant(args):
                     sys.path[:] = old_sys_path
             else:
                 user_input = " ".join([args.file] + args.args).strip()
-                exc_info = run_code_with_cache(
-                    user_input,
-                    "<string>",
-                    shell.execer,
-                    glb=shell.ctx,
-                    mode="single",
-                )
+                try:
+                    exc_info = run_code_with_cache(
+                        user_input,
+                        "<string>",
+                        shell.execer,
+                        glb=shell.ctx,
+                        mode="single",
+                    )
 
-                if history is not None and history.last_cmd_rtn is not None:
-                    exit_code = history.last_cmd_rtn
+                    if history is not None and history.last_cmd_rtn is not None:
+                        exit_code = history.last_cmd_rtn
+                except SyntaxError:
+                    # Natural language input — route to NLP instead of failing
+                    if hasattr(shell, "_route_to_nlp"):
+                        try:
+                            shell._route_to_nlp(user_input, history)
+                        except Exception as e:
+                            sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
+                            exit_code = 1
+                    else:
+                        exit_code = 1
 
         elif args.mode == XonshMode.script_from_stdin:
             code = sys.stdin.read()
@@ -568,6 +651,9 @@ def main_assistant(args):
                 code, "<stdin>", shell.execer, glb=shell.ctx, loc=None, mode="exec"
             )
     except KeyboardInterrupt:
+        if XSH.env.get("XONSH_DEBUG", False):
+            sys.stderr.write("[DEBUG] KeyboardInterrupt caught in main_assistant outer handler\n")
+            sys.stderr.flush()
         if XSH.env.get("XONSH_HISTORY_SIGINT_FLUSH", True):
             try:
                 XSH.history.flush()
