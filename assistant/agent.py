@@ -864,23 +864,36 @@ class Orchestrator:
                 continue
 
             if fn_name in TOOL_REGISTRY:
-                args = {}
                 try:
-                    args = json.loads(t.function.arguments)
-                except:
-                    pass
+                    args = {}
+                    try:
+                        args = json.loads(t.function.arguments)
+                    except:
+                        pass
 
-                cmd_display = self._get_tool_display_name(fn_name, args)
-                self._emit(
-                    {
-                        "type": "tool_command",
-                        "tool": fn_name,
-                        "command": cmd_display,
-                        "args": args,
-                    }
-                )
+                    cmd_display = self._get_tool_display_name(fn_name, args)
+                    self._emit(
+                        {
+                            "type": "tool_command",
+                            "tool": fn_name,
+                            "command": cmd_display,
+                            "args": args,
+                        }
+                    )
 
-                res = TOOL_REGISTRY[fn_name]["fn"](args)
+                    # Get signal pipe FD for interrupting blocking operations (Python 3.14+)
+                    sigint_pipe_r = -1
+                    try:
+                        from assistant.ptk_shell import shell as _shell_mod
+                        if hasattr(_shell_mod, "_sigint_pipe_r") and _shell_mod._sigint_pipe_r >= 0:
+                            sigint_pipe_r = _shell_mod._sigint_pipe_r
+                    except Exception:
+                        pass
+
+                    res = TOOL_REGISTRY[fn_name]["fn"](args, sigint_pipe_r=sigint_pipe_r)
+                except KeyboardInterrupt as ke:
+                    # Re-raise KeyboardInterrupt so parent loop can handle cleanup
+                    raise
 
                 # Check for abort after tool execution
                 if self._abort_event.is_set():

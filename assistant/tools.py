@@ -212,8 +212,14 @@ WRITE_FILE_TOOL = {
 }
 
 
-def execute_xonsh(args: dict) -> dict:
-    """Execute xonsh code in the current process."""
+def execute_xonsh(args: dict, sigint_pipe_r=-1) -> dict:
+    """Execute xonsh code in the current process.
+
+    Args:
+        args: Arguments dict containing 'code' key
+        sigint_pipe_r: File descriptor for SIGINT signal pipe (for interrupting blocking ops)
+    """
+    import os
     import io as _io
     from contextlib import redirect_stdout, redirect_stderr
 
@@ -230,6 +236,23 @@ def execute_xonsh(args: dict) -> dict:
 
         ctx = dict(XSH.ctx)
 
+        # Set up signal handler for interruptible blocking operations (Python 3.14+)
+        if sigint_pipe_r >= 0:
+            import signal as _sig
+            
+            pipe_fd = {"fd": sigint_pipe_r}
+            
+            def _check_sigint(signum, frame):
+                """Check SIGINT pipe and raise KeyboardInterrupt."""
+                try:
+                    os.read(pipe_fd["fd"], 1)
+                except OSError:
+                    pass
+                raise KeyboardInterrupt("Interrupted by user")
+            
+            # Install handler only for this function's scope
+            old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
+        
         try:
             code_obj = XSH.execer.compile(code, mode="single", glbs=ctx, locs=ctx)
             with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
@@ -251,6 +274,10 @@ def execute_xonsh(args: dict) -> dict:
 
             return {"content": combined, "is_error": False}
 
+        except KeyboardInterrupt as e:
+            # Re-raise KeyboardInterrupt so it can be handled by parent
+            raise
+            
         except Exception as e:
             import traceback
 
@@ -259,6 +286,14 @@ def execute_xonsh(args: dict) -> dict:
             if errors:
                 return {"content": f"{str(e)}\n{errors}\n{tb}", "is_error": True}
             return {"content": f"{str(e)}\n{tb}", "is_error": True}
+        
+        finally:
+            # Restore old signal handler
+            if sigint_pipe_r >= 0:
+                try:
+                    _sig.signal(_sig.SIGINT, old_handler)
+                except ValueError:
+                    pass
 
     except Exception as e:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}

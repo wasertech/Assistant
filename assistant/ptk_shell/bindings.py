@@ -563,7 +563,20 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             except Exception:
                 pass
         threading.Thread(target=_reset_playback_bg, daemon=True).start()
+
+        # Drain the TTS queue so the worker thread has nothing left to process.
+        while not shell._tts_queue.empty():
+            try:
+                shell._tts_queue.get_nowait()
+                shell._tts_queue.task_done()
+            except Exception:
+                break
+
         shell.is_speaking = False
+
+        # Also set the dedicated listen stop event so trigger_listen can abort
+        shell._listen_stop_event.set()
+
         shell.console.print()
         try:
             event.current_buffer.cancel_completion()
@@ -727,8 +740,9 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         # listening immediately. In Python 3.14, queue.get() and time.sleep()
         # do NOT respond to SIGINT. We use three mechanisms:
         # 1. SIGINT pipe (when available — main.py mode)
-        # 2. _tts_stop_event (set by interrupt_and_stop_tts key binding)
-        # 3. Worker thread completion (transcription succeeded)
+        # 2. shell._listen_stop_event (set by interrupt_and_stop_tts key binding)
+        #    — this is a dedicated event NOT cleared by singleline(), unlike
+        #    _tts_stop_event which gets cleared in singleline()'s Ctrl+C handler
         from assistant.ptk_shell.shell import _sigint_pipe_r
         _status, _data = None, None
         while _status is None:
@@ -751,6 +765,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                         # abort the worker thread if it's still blocked.
                         ki.listen_interface.stop()
                         _asr_stop_event.set()
+                        shell._listen_stop_event.set()
                         if worker_thread and worker_thread.ident:
                             import ctypes
                             ctypes.pythonapi.PyThreadState_SetAsyncExc(
@@ -761,9 +776,10 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                         break
                 else:
                     time.sleep(0.02)
-                # Also check _tts_stop_event — set by interrupt_and_stop_tts
+                # Check shell._listen_stop_event — set by interrupt_and_stop_tts
                 # key binding so Ctrl+C can abort even without the SIGINT pipe.
-                if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event.is_set():
+                # This is a dedicated event that singleline() does NOT clear.
+                if shell._listen_stop_event.is_set():
                     ki.listen_interface.stop()
                     _asr_stop_event.set()
                     if worker_thread and worker_thread.ident:
@@ -777,10 +793,28 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             except KeyboardInterrupt:
                 ki.listen_interface.stop()
                 _asr_stop_event.set()
+                shell._listen_stop_event.set()
                 _status, _data = ("abort", None)
                 break
 
         live.stop()
+
+        # Reset TTS state after listen finishes (both abort and success).
+        # This is critical because trigger_listen runs synchronously inside
+        # the key binding and does NOT propagate KeyboardInterrupt to
+        # singleline() — so the cleanup in singleline() never runs when
+        # Ctrl+C aborts listening. We also reset after success so that if
+        # a previous listen was aborted, the next one works cleanly.
+        shell._tts_stop_event.clear()
+        shell._listen_stop_event.clear()
+        while not shell._tts_queue.empty():
+            try:
+                shell._tts_queue.get_nowait()
+                shell._tts_queue.task_done()
+            except Exception:
+                break
+        shell._tts_worker_started = False
+        shell.is_speaking = False
 
         if _status == "abort":
             shell.console.print()
@@ -794,6 +828,14 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                     shell._route_to_nlp(query, XSH.history)
                 except Exception as e:
                     shell.log_error(e)
+                # Force prompt redraw after _route_to_nlp — the transient Live
+                # contexts used inside _route_to_nlp clear the terminal when
+                # stopped, and prompt_toolkit may not redraw the prompt
+                # automatically after a synchronous key-binding handler returns.
+                try:
+                    shell.prompter.app.refresh()
+                except Exception:
+                    pass
             else:
                 shell.console.print(f"# Nothing heard\nTranscript: '{query}'")
         else:

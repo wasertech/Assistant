@@ -89,14 +89,14 @@ class TestTriggerListenKeybinding:
         assert "PyThreadState_SetAsyncExc" in source
         assert "KeyboardInterrupt" in source
 
-    def test_trigger_listen_checks_tts_stop_event(self):
-        """trigger_listen must check _tts_stop_event as a fallback
-        for aborting listening."""
+    def test_trigger_listen_checks_listen_stop_event(self):
+        """trigger_listen must check shell._listen_stop_event (dedicated event
+        not cleared by singleline()) for aborting listening."""
         import inspect
         from assistant.ptk_shell import bindings
 
         source = inspect.getsource(bindings)
-        assert "_tts_stop_event.is_set()" in source
+        assert "shell._listen_stop_event.is_set()" in source
 
     def test_trigger_listen_stops_listen_interface_on_abort(self):
         """trigger_listen must call listen_interface.stop() when aborting."""
@@ -149,6 +149,14 @@ class TestInterruptAndStopTtsAlsoAbortsListen:
 
         source = inspect.getsource(bindings)
         assert "_tts_stop_event.set()" in source
+
+    def test_interrupt_and_stop_tts_sets_listen_stop_event(self):
+        """interrupt_and_stop_tts must set _listen_stop_event to abort listening."""
+        import inspect
+        from assistant.ptk_shell import bindings
+
+        source = inspect.getsource(bindings)
+        assert "shell._listen_stop_event.set()" in source
 
 
 # ---------------------------------------------------------------------------

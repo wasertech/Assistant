@@ -224,6 +224,7 @@ class AssistantShell(PromptToolkitShell):
         self.is_listening = False
         self.is_speaking = False
         self._tts_stop_event = threading.Event()
+        self._listen_stop_event = threading.Event()  # Dedicated stop event for listen — NOT cleared by singleline()
         self.asr_stop_event = threading.Event()
         self._tts_thread = None
         self._tts_queue = queue.Queue()
@@ -732,9 +733,12 @@ class AssistantShell(PromptToolkitShell):
             if live_ctx.get("live") is not None:
                 live_ctx["live"].stop()
                 live_ctx["live"] = None
-            else:
-                # No streaming happened, show static panel
-                self.log_tool_output(event["output"], event.get("is_error", False))
+            # Always show the static panel — even if streaming happened,
+            # the final output should be displayed as a panel so the user
+            # can see the complete tool result. This fixes the issue where
+            # listen mode did not show tool output because the transient
+            # Live context was stopped without displaying the final result.
+            self.log_tool_output(event["output"], event.get("is_error", False))
 
     def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
