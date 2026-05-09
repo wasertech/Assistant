@@ -868,8 +868,25 @@ class Orchestrator:
                     args = {}
                     try:
                         args = json.loads(t.function.arguments)
-                    except:
-                        pass
+                    except json.JSONDecodeError:
+                        # LLM may generate malformed JSON (e.g., unescaped newlines
+                        # in multi-line code strings). Try to recover the code by
+                        # extracting the "code" key value from the raw arguments.
+                        raw = t.function.arguments
+                        # Look for "code": "..." pattern, handling escaped newlines
+                        import re as _re
+                        code_match = _re.search(r'"code"\s*:\s*"(.+?)"', raw, _re.DOTALL)
+                        if code_match:
+                            # Unescape JSON string: \n -> newline, \t -> tab, etc.
+                            try:
+                                args = {"code": code_match.group(1).encode().decode('unicode_escape')}
+                            except Exception:
+                                args = {"code": code_match.group(1)}
+                        else:
+                            # Try without quotes around value
+                            code_match2 = _re.search(r'"code"\s*:\s*(.+?)(?:,|\s*$)', raw, _re.DOTALL)
+                            if code_match2:
+                                args = {"code": code_match2.group(1).strip().strip('"')}
 
                     cmd_display = self._get_tool_display_name(fn_name, args)
                     self._emit(

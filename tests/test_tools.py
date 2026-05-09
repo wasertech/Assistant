@@ -142,40 +142,57 @@ class TestExecuteXonsh:
         assert result["content"] == ""
         assert result["is_error"] is False
 
-    def test_execute_xonsh_success(self):
-        """Test execute_xonsh with successful code execution."""
-        from xonsh.built_ins import XSH as RealXSH
+    def test_execute_xonsh_success_real_execution(self):
+        """INTEGRATION TEST: execute_xonsh must actually capture stdout from real code execution.
 
-        original_ctx = RealXSH.ctx.copy() if hasattr(RealXSH, "ctx") else {}
+        This test does NOT mock run_compiled_code — it exercises the real code path.
+        If this test fails, the xonsh tool is broken and will return (no output) in the UI.
+        """
+        result = execute_xonsh({"code": "print('hello world')"})
+        assert result["is_error"] is False
+        assert "hello world" in result["content"], \
+            f"Expected 'hello world' in output, got: {result['content']!r}"
 
-        try:
-            RealXSH.ctx = {}
-            with patch("xonsh.codecache.run_compiled_code") as mock_run:
-                mock_run.return_value = (None, None, None)
-                result = execute_xonsh({"code": "print('hello')"})
-                assert result["is_error"] is False
-        finally:
-            if hasattr(RealXSH, "ctx"):
-                RealXSH.ctx.clear()
-                RealXSH.ctx.update(original_ctx)
+    def test_execute_xonsh_multiline_output_real_execution(self):
+        """INTEGRATION TEST: execute_xonsh must capture output from multi-line code.
 
-    def test_execute_xonsh_exception(self):
-        """Test execute_xonsh handles exceptions gracefully."""
-        from xonsh.built_ins import XSH as RealXSH
+        This test does NOT mock run_compiled_code — it exercises the real code path.
+        The LLM generates multi-line code; if output capture is broken, the assistant
+        will see (no output) and loop endlessly trying the same code.
+        """
+        code = """
+x = 1 + 2
+print(f"result is {x}")
+"""
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False
+        assert "result is 3" in result["content"], \
+            f"Expected 'result is 3' in output, got: {result['content']!r}"
 
-        original_ctx = RealXSH.ctx.copy() if hasattr(RealXSH, "ctx") else {}
+    def test_execute_xonsh_exception_real_execution(self):
+        """INTEGRATION TEST: execute_xonsh must return error content for failing code.
 
-        try:
-            RealXSH.ctx = {}
-            with patch("xonsh.codecache.run_compiled_code") as mock_run:
-                mock_run.side_effect = ValueError("execution error")
-                result = execute_xonsh({"code": "invalid code"})
-                assert result["is_error"] is True
-                assert "execution error" in result["content"]
-        finally:
-            if hasattr(RealXSH, "ctx"):
-                RealXSH.ctx.clear()
-                RealXSH.ctx.update(original_ctx)
+        This test does NOT mock run_compiled_code — it exercises the real code path.
+        """
+        result = execute_xonsh({"code": "import nonexistent_module_12345_xyz"})
+        assert result["is_error"] is True
+        assert "no such" in result["content"].lower() or "ModuleNotFoundError" in result["content"] or "ImportError" in result["content"], \
+            f"Expected import error in output, got: {result['content']!r}"
+
+    def test_execute_xonsh_stderr_capture_real_execution(self):
+        """INTEGRATION TEST: execute_xonsh must capture stderr output.
+
+        This test does NOT mock run_compiled_code — it exercises the real code path.
+        """
+        import sys
+        code = """
+import sys
+print("error message", file=sys.stderr)
+"""
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False
+        assert "error message" in result["content"], \
+            f"Expected 'error message' in output, got: {result['content']!r}"
 
 
 class TestExecuteReadFile:

@@ -254,12 +254,87 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1) -> dict:
             old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
         
         try:
-            code_obj = XSH.execer.compile(code, mode="single", glbs=ctx, locs=ctx)
-            with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
-                run_compiled_code(code_obj, ctx, ctx, "single")
+            # Compile and execute code line by line using xonsh's normal path.
+            # The LLM generates multi-line code with multiple statements, but
+            # xonsh's mode="single" only accepts one statement at a time.
+            # We split the code into lines and compile/execute each line
+            # individually, accumulating output and errors.
+            lines = code.split("\n")
+            exc_info = (None, None, None)
+            first_error_line = None
+
+            for i, line in enumerate(lines):
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue  # skip empty lines and comments
+
+                try:
+                    line_obj = XSH.execer.compile(
+                        stripped + "\n", mode="single", glbs=ctx, locs=ctx
+                    )
+                except (SyntaxError, TypeError) as compile_err:
+                    msg = str(compile_err)
+                    # "no further code" means this line has multiple statements
+                    # or xonsh-specific syntax. Try compiling the whole remaining
+                    # block as exec mode.
+                    if "no further code" in msg or "expected Module" in msg:
+                        remaining = "\n".join(lines[i:])
+                        try:
+                            block_obj = XSH.execer.compile(
+                                remaining, mode="exec", glbs=ctx, locs=ctx
+                            )
+                            with redirect_stdout(stdout_capture), redirect_stderr(
+                                stderr_capture
+                            ):
+                                run_compiled_code(block_obj, ctx, ctx, "exec")
+                            output = stdout_capture.getvalue()
+                            errors = stderr_capture.getvalue()
+                            combined = ""
+                            if errors:
+                                combined = errors
+                            if output:
+                                combined = (
+                                    output.strip()
+                                    if not combined
+                                    else combined + "\n" + output.strip()
+                                )
+                            return {"content": combined, "is_error": False}
+                        except Exception as block_err:
+                            import traceback
+
+                            tb = "".join(
+                                traceback.format_exception(*exc_info)
+                            ).strip()
+                            if tb:
+                                tb += "\n"
+                            tb += f"Error compiling block at line {i + 1}: {block_err}"
+                            return {"content": tb, "is_error": True}
+                    else:
+                        # Syntax error in this line — skip it (xonsh-specific syntax)
+                        continue
+
+                with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
+                    line_exc = run_compiled_code(line_obj, ctx, ctx, "single")
+                    if line_exc != (None, None, None):
+                        exc_info = line_exc
+                        first_error_line = i + 1
+                        break  # stop on first runtime error
 
             output = stdout_capture.getvalue()
             errors = stderr_capture.getvalue()
+
+            # Check for runtime exceptions
+            if exc_info != (None, None, None):
+                import traceback
+
+                tb = "".join(traceback.format_exception(*exc_info)).strip()
+                if first_error_line:
+                    tb = f"Error at line {first_error_line}:\n{tb}"
+                if errors:
+                    combined = f"{errors}\n{tb}"
+                else:
+                    combined = tb
+                return {"content": combined, "is_error": True}
 
             combined = ""
             if errors:
