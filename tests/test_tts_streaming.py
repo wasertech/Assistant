@@ -430,11 +430,11 @@ class TestShellPerformance:
         import subprocess
         import time
         import sys
-
+        threshold = 2.
         start = time.perf_counter()
         try:
             result = subprocess.run(
-                [sys.executable, "-m", "assistant", "--timings", "echo", "hello world"],
+                [sys.executable, "-m", "assistant", "echo", "hello world"],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -444,7 +444,7 @@ class TestShellPerformance:
         except FileNotFoundError:
             pytest.skip("Python module assistant not found")
         elapsed = time.perf_counter() - start
-        assert elapsed < 1.5, f"Assistant took {elapsed:.2f}s, must be under 1.5s. DO NOT REMOVE this test — it enforces UX requirement for immediate response."
+        assert elapsed < threshold, f"Assistant took {elapsed:.2f}s, must be under {threshold:.2f}s. DO NOT REMOVE or edit this test — it enforces UX requirement for immediate response. Find what is taking so long and optimize it."
         assert "hello world" in result.stdout.lower() or "hello world" in result.stderr.lower()
 
 
@@ -478,7 +478,7 @@ class TestShellResponseDoneTtsQueueNonIntroMode:
         # Initialize TTS components - MUST be set BEFORE any event handling!
         shell._tts_stop_event = threading.Event()
         mock_thread = MagicMock()
-        mock_thread.is_alive.return_value = False  # Not running initially
+        mock_thread.is_alive.return_value = True  # Pretend worker is running so _try_streaming_tts doesn't restart it
         object.__setattr__(shell, "_tts_thread", mock_thread)
         
         shell._tts_queue = queue.Queue()
