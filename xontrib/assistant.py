@@ -246,6 +246,30 @@ try:
                 except Exception as e:  # pylint: disable=broad-except
                     _debug(f"Monkey-patching failed (non-fatal): {e}")
 
+            # Set up SIGINT pipe for Ctrl+C interruptibility (Python 3.14+)
+            # In Python 3.14, SIGINT does NOT interrupt time.sleep() or Event.wait().
+            # The pipe allows select.select() to wake up when Ctrl+C is pressed.
+            # This is critical — without it, Ctrl+C is completely useless.
+            import signal as _sig
+            try:
+                _sigint_pipe_r, _sigint_pipe_w = _os.pipe()
+
+                def _force_sigint_xontrib(n, f):
+                    try:
+                        _os.write(_sigint_pipe_w, b'\x01')
+                    except OSError:
+                        pass
+
+                _sig.signal(_sig.SIGINT, _force_sigint_xontrib)
+                # Pass pipe FDs to shell module so all blocking code can use it
+                from assistant.ptk_shell import shell as _shell_mod
+                _shell_mod._sigint_pipe_r = _sigint_pipe_r
+                _shell_mod._sigint_pipe_w = _sigint_pipe_w
+                _shell_mod._force_sigint_handler = _force_sigint_xontrib
+                _debug("SIGINT pipe set up for xontrib mode")
+            except Exception as e:
+                _debug(f"SIGINT pipe setup failed: {e}")
+
             _debug("Setting environment variables...")
             env = xsh.env
             env["XONSH_INTERACTIVE"] = True
@@ -454,6 +478,30 @@ try:
             return
 
         global _original_xsh_shell, _original_inner_shell
+
+        # Restore SIGINT handler to default and close pipe FDs
+        try:
+            import signal as _sig
+            _force_handler = getattr(
+                __import__("assistant.ptk_shell.shell", fromlist=["_force_sigint_handler"]),
+                "_force_sigint_handler", None
+            )
+            if _force_handler is not None:
+                _sig.signal(_sig.SIGINT, _sig.SIG_DFL)
+        except Exception:
+            pass
+
+        # Close SIGINT pipe FDs
+        try:
+            _shell_mod = __import__("assistant.ptk_shell.shell", fromlist=["_sigint_pipe_r", "_sigint_pipe_w"])
+            if hasattr(_shell_mod, "_sigint_pipe_r") and _shell_mod._sigint_pipe_r >= 0:
+                _os.close(_shell_mod._sigint_pipe_r)
+                _shell_mod._sigint_pipe_r = -1
+            if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                _os.close(_shell_mod._sigint_pipe_w)
+                _shell_mod._sigint_pipe_w = -1
+        except Exception:
+            pass
 
         try:
             from xonsh.shells.ptk_shell import PromptToolkitShell

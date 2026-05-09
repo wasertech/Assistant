@@ -826,6 +826,19 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                 shell.log_query(query)
                 try:
                     shell._route_to_nlp(query, XSH.history)
+                except KeyboardInterrupt:
+                    # Ctrl+C during NLP response — clean up TTS state and return
+                    # to prompt. _route_to_nlp already sets _tts_stop_event and
+                    # drains the queue, but we need to ensure the prompt redraws.
+                    shell._tts_stop_event.clear()
+                    shell._listen_stop_event.clear()
+                    while not shell._tts_queue.empty():
+                        try:
+                            shell._tts_queue.get_nowait()
+                            shell._tts_queue.task_done()
+                        except Exception:
+                            break
+                    shell.console.print()
                 except Exception as e:
                     shell.log_error(e)
                 # Force prompt redraw after _route_to_nlp — the transient Live
