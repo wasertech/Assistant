@@ -377,9 +377,18 @@ class Orchestrator:
         def _sigint_handler(signum, frame):
             if not _sigint_active:
                 return
+            # Close the current streaming response to abort the network request
+            if hasattr(self, "_current_stream") and self._current_stream:
+                try:
+                    self._current_stream.close()
+                except Exception:
+                    pass
+                self._current_stream = None
             for _ag in self.agents.values():
                 if hasattr(_ag, "close_client"):
                     _ag.close_client()
+            # Set abort event so the streaming loop detects it at line 683
+            self._abort_event.set()
             # Also write to the SIGINT pipe so select.select() wakes up
             # This ensures Ctrl+C works during TTS karaoke even when the
             # Orchestrator's handler fires instead of _force_sigint.
@@ -653,6 +662,8 @@ class Orchestrator:
     def _stream_response(self, agent, kwargs, run_messages):
         kwargs["stream"] = True
         response_stream = agent.client.chat.completions.create(**kwargs)
+        # Store stream reference so _sigint_handler can abort it
+        self._current_stream = response_stream
 
         visible = ""
         think_text = ""
@@ -898,16 +909,19 @@ class Orchestrator:
                         }
                     )
 
-                    # Get signal pipe FD for interrupting blocking operations (Python 3.14+)
+                    # Get signal pipe FDs for interrupting blocking operations (Python 3.14+)
                     sigint_pipe_r = -1
+                    sigint_pipe_w = None
                     try:
                         from assistant.ptk_shell import shell as _shell_mod
                         if hasattr(_shell_mod, "_sigint_pipe_r") and _shell_mod._sigint_pipe_r >= 0:
                             sigint_pipe_r = _shell_mod._sigint_pipe_r
+                        if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                            sigint_pipe_w = _shell_mod._sigint_pipe_w
                     except Exception:
                         pass
 
-                    res = TOOL_REGISTRY[fn_name]["fn"](args, sigint_pipe_r=sigint_pipe_r)
+                    res = TOOL_REGISTRY[fn_name]["fn"](args, sigint_pipe_r=sigint_pipe_r, sigint_pipe_w=sigint_pipe_w)
                 except KeyboardInterrupt as ke:
                     # Re-raise KeyboardInterrupt so parent loop can handle cleanup
                     raise

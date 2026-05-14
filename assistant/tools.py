@@ -212,7 +212,7 @@ WRITE_FILE_TOOL = {
 }
 
 
-def execute_xonsh(args: dict, sigint_pipe_r=-1) -> dict:
+def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
     Args:
@@ -244,6 +244,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1) -> dict:
             
             def _check_sigint(signum, frame):
                 """Check SIGINT pipe and raise KeyboardInterrupt."""
+                # Write to pipe so other select.select() loops can detect it
+                if sigint_pipe_w is not None:
+                    try:
+                        os.write(sigint_pipe_w, b'\x01')
+                    except OSError:
+                        pass
                 try:
                     os.read(pipe_fd["fd"], 1)
                 except OSError:
