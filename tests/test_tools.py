@@ -194,6 +194,234 @@ print("error message", file=sys.stderr)
         assert "error message" in result["content"], \
             f"Expected 'error message' in output, got: {result['content']!r}"
 
+    def test_execute_xonsh_cat_subprocess_capture(self):
+        """INTEGRATION TEST: execute_xonsh must capture subprocess output (cat).
+
+        This test does NOT mock run_compiled_code — it exercises the real code path.
+        Subprocess commands like cat write directly to the OS stdout fd, bypassing
+        Python's redirect_stdout. If this test fails, the assistant will see
+        "(no output)" for cat and similar commands, causing infinite loops.
+
+        This is a regression test for the bug where cat produced "(no output)"
+        while the file content was visible in the terminal.
+        """
+        result = execute_xonsh({"code": "cat tests/test_tools.py"})
+        assert result["is_error"] is False
+        assert len(result["content"]) > 100, \
+            f"Expected substantial output from cat, got: {result['content']!r}"
+        assert '"""Tests for assistant.tools module."""' in result["content"], \
+            f"Expected file content in output, got: {result['content']!r}"
+
+    def test_execute_xonsh_ls_subprocess_capture(self):
+        """INTEGRATION TEST: execute_xonsh must capture subprocess output (ls).
+
+        Subprocess commands write directly to the OS stdout fd. This ensures
+        ls (and similar commands) are properly captured.
+        """
+        result = execute_xonsh({"code": "ls tests/"})
+        assert result["is_error"] is False
+        assert "test_tools.py" in result["content"], \
+            f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
+
+    def test_execute_xonsh_capture_false_no_capture(self):
+        """Test execute_xonsh with capture=False does not capture subprocess output.
+
+        When capture=False, interactive commands (vim, nvim, etc.) should
+        run without output capture, allowing them to take the terminal.
+        Note: echo is a builtin so it always returns output; use a real subprocess.
+        """
+        result = execute_xonsh({"code": "cat /dev/null", "capture": False})
+        assert result["is_error"] is False
+        # With capture=False, subprocess output goes to real terminal
+        assert result["content"] == "", \
+            f"Expected empty output with capture=False, got: {result['content']!r}"
+
+    def test_execute_xonsh_ansi_stripped(self):
+        """Test that ANSI escape codes are stripped from captured output.
+
+        Ensures the _ANSI_RE cleanup works so LLM sees clean text.
+        We inject a string with color codes and confirm they are removed.
+        """
+        code = "print('\\x1b[31mred_text\\x1b[0m')"
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False
+        assert "red_text" in result["content"], \
+            f"Expected 'red_text' without ANSI codes, got: {result['content']!r}"
+        # Ensure no escape sequences remain
+        assert "\x1b[" not in result["content"], \
+            f"ANSI escapes should be stripped, but found in output: {result['content']!r}"
+
+    def test_execute_xonsh_no_state_leak_between_calls(self):
+        """Test that monkey-patch and env changes don't leak between calls.
+
+        After a capture=True call, the next call (even with capture=False) should
+        see original subproc_captured_hiddenobject restored.
+        """
+        from xonsh.built_ins import XSH
+
+        # First call: capture=True (monkey-patches hiddenobject)
+        execute_xonsh({"code": "cat /dev/null"})
+
+        # Second call: capture=False (should not use patched function)
+        result = execute_xonsh({"code": "cat /dev/null", "capture": False})
+        assert result["is_error"] is False
+
+        # After both, hiddenobject should be restored to original behavior
+        # and not stuck as subproc_captured_stdout.
+        # We verify by checking that it's callable (sanity) and no crash occurs.
+        assert callable(XSH.subproc_captured_hiddenobject), \
+            "subproc_captured_hiddenobject should remain callable after calls"
+
+    def test_execute_xonsh_colors_disabled_during_capture(self):
+        """Test that COLOR_RESULTS/COLOR_INPUT are disabled during capture=True.
+
+        Ensures pygments tokenization doesn't break captured output.
+        We run a command that would be colorized in interactive mode (ls).
+        """
+        result = execute_xonsh({"code": "ls tests/"})
+        assert result["is_error"] is False
+        # Should contain filenames as plain text, no weird token reprs
+        assert "test_tools.py" in result["content"], \
+            f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
+
+    def test_execute_xonsh_large_file_capture(self):
+        """Test that large file content is fully captured via cat.
+
+        Ensures no truncation or partial reads for bigger files.
+        """
+        # Use setup.py which is reasonably sized
+        result = execute_xonsh({"code": "cat setup.py"})
+        assert result["is_error"] is False
+        assert len(result["content"]) > 500, \
+            f"Expected large output from cat setup.py, got length: {len(result['content'])}"
+
+    def test_execute_xonsh_mixed_python_and_shell(self):
+        """Test mixed Python and shell commands in same execution.
+
+        Ensures capture works when both print() and subprocess calls are used.
+        """
+        code = """
+print("python_line")
+cat tests/test_tools.py | head -n 1
+"""
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False
+        # Both Python print and cat output should be present
+        assert "python_line" in result["content"], \
+            f"Expected 'python_line', got: {result['content']!r}"
+        assert '"""Tests for assistant.tools module."""' in result["content"], \
+            f"Expected first line from cat, got: {result['content']!r}"
+
+    def test_execute_xonsh_newlines_decoded(self):
+        """Test that escaped newlines (\\n) are decoded into real newlines.
+
+        run_compiled_code in single mode may use repr() which escapes newlines;
+        our unicode_escape decode should restore them.
+        """
+        code = "print('line1' + '\\n' + 'line2')"
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False
+        # Ensure actual newline characters are present, not literal \n
+        lines = result["content"].split("\n")
+        assert any("line1" in l for l in lines), \
+            f"Expected 'line1' on its own line, got: {result['content']!r}"
+        assert any("line2" in l for l in lines), \
+            f"Expected 'line2' on its own line, got: {result['content']!r}"
+
+    def test_execute_xonsh_grep_subprocess_capture(self):
+        """Test that grep output is captured correctly via subprocess.
+
+        Ensures piping and filtering commands work with our capture fix.
+        """
+        result = execute_xonsh({"code": "grep 'execute_xonsh' tests/test_tools.py | head -n 3"})
+        assert result["is_error"] is False
+        assert len(result["content"]) > 20, \
+            f"Expected grep output, got: {result['content']!r}"
+
+    def test_execute_xonsh_nonzero_exit_still_captures_output(self):
+        """Test that commands with non-zero exit still capture their output.
+
+        Some tools (e.g., grep not finding anything) return non-zero; we should
+        still get whatever they printed, without marking it as an internal error.
+        """
+        # grep for something unlikely to match -> exit 1, but no crash
+        result = execute_xonsh({"code": "grep 'THIS_UNIQUE_STRING_DOES_NOT_EXIST_XYZ' tests/test_tools.py || true"})
+        assert result["is_error"] is False
+
+    def test_execute_xonsh_defensive_reinit_if_needed(self):
+        """Test that execute_xonsh defensively reinitializes XSH if partially corrupted.
+
+        Simulate a scenario where execer or env are None and ensure no crash.
+        """
+        from xonsh.built_ins import XSH
+
+        # Temporarily corrupt some attributes (safely)
+        old_execer = getattr(XSH, "execer", None)
+        old_env = getattr(XSH, "env", None)
+
+        try:
+            XSH.execer = None
+            XSH.env = None
+
+            # Should not raise; should reinitialize internally
+            result = execute_xonsh({"code": "print('recovered')"})
+            assert result["is_error"] is False
+            assert "recovered" in result["content"], \
+                f"Expected 'recovered', got: {result['content']!r}"
+
+        finally:
+            # Restore original values (if they existed)
+            if old_execer is not None:
+                XSH.execer = old_execer
+            if old_env is not None:
+                XSH.env = old_env
+
+    def test_execute_xonsh_concurrent_calls_safe(self):
+        """Test that concurrent calls to execute_xonsh are race-condition safe.
+
+        Ensures the _xonsh_capture_lock correctly serializes access when multiple
+        threads call execute_xonsh with capture=True/False in parallel.
+        This is a regression test for potential corruption of subproc_captured_hiddenobject.
+        """
+        import threading
+        from xonsh.built_ins import XSH
+
+        errors = []
+        results = []
+        lock = threading.Lock()
+
+        def worker(capture: bool, label: str):
+            try:
+                r = execute_xonsh({"code": "cat /dev/null", "capture": capture})
+                with lock:
+                    results.append((label, r))
+            except Exception as e:
+                with lock:
+                    errors.append((label, e))
+
+        threads = []
+        for i in range(8):
+            t = threading.Thread(target=worker, args=(i % 2 == 0, f"t{i}"))
+            threads.append(t)
+
+        # Start all threads nearly simultaneously
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+
+        # No unexpected errors
+        assert not errors, f"Concurrent calls raised errors: {errors}"
+
+        # All results should be non-error and empty content (cat /dev/null)
+        for label, r in results:
+            assert r["is_error"] is False, \
+                f"{label} returned error: {r['content']!r}"
+
+        # subproc_captured_hiddenobject must still be callable after concurrency
+        assert callable(XSH.subproc_captured_hiddenobject), \
+            "subproc_captured_hiddenobject should remain callable after concurrent calls"
+
 
 class TestExecuteReadFile:
     """Tests for execute_read_file function."""

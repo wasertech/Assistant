@@ -1,25 +1,42 @@
 import os
-import time
-import subprocess
 import re
-import urllib
 import signal
+import subprocess
 import sys
+import threading
+import time
+import urllib
 
 from assistant.nlp.xonsh import XONSH_HINT
+
+# Regex to strip ANSI escape sequences from terminal output
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 XONSH_TOOL = {
     "type": "function",
     "function": {
         "name": "xonsh",
-        "description": ("Execute xonsh code.\n"),
+        "description": (
+            "Execute Python code or shell commands in the current xonsh environment.\n"
+            "- Use this to run scripts, inspect files, list directories, grep, etc.\n"
+            "- Supports both pure Python and shell-style commands (e.g., 'cat file', 'ls -la', 'grep').\n"
+            "- Output is captured and returned as text; use it to read results instead of guessing.\n"
+            "Parameters:\n"
+            "- code: The xonsh/Python/shell command(s) to run (required).\n"
+            "- capture: Whether to capture subprocess output (default True). Set to False only for\n"
+            "  interactive tools that must control the terminal directly (e.g., vim, nvim, copilot, etc.).\n"
+        ),
         "parameters": {
             "type": "object",
             "properties": {
                 "code": {
                     "type": "string",
-                    "description": "Xonsh code to evaluate and execute.",
+                    "description": "Xonsh code or shell command to execute (e.g., 'cat file.txt', 'ls -la', Python statements).",
+                },
+                "capture": {
+                    "type": "boolean",
+                    "description": "Whether to capture subprocess output. True by default for normal commands. Set to False only for interactive tools that need direct terminal access (e.g., vim, nvim, copilot).",
                 }
             },
             "required": ["code"],
@@ -212,11 +229,16 @@ WRITE_FILE_TOOL = {
 }
 
 
+# Global lock to prevent race conditions when monkey-patching XSH.subproc_captured_hiddenobject.
+# This ensures only one thread modifies the global state at a time.
+_xonsh_capture_lock = threading.Lock()
+
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
     Args:
-        args: Arguments dict containing 'code' key
+        args: Arguments dict containing 'code' key and optional 'capture' boolean
         sigint_pipe_r: File descriptor for SIGINT signal pipe (for interrupting blocking ops)
     """
     import os
@@ -227,21 +249,59 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     if not code:
         return {"content": "", "is_error": False}
 
+    # Determine whether to capture subprocess output.
+    # Default is True for non-interactive commands (cat, ls, grep, etc.).
+    # Set to False for interactive commands (vim, nvim, copilot, etc.)
+    # that need the terminal and user input.
+    capture = args.get("capture", True)
+
     try:
         from xonsh.built_ins import XSH
         from xonsh.codecache import run_compiled_code
+        from xonsh.execer import Execer
+
+        # Defensive: reinitialize if corrupted (e.g. after test cleanup)
+        if XSH.execer is None:
+            XSH.execer = Execer()
+        if "__xonsh__" not in XSH.ctx:
+            XSH.ctx["__xonsh__"] = XSH
+        if not hasattr(XSH, "shell"):
+            XSH.shell = None
+        if XSH.env is None:
+            from xonsh.environ import Env
+            XSH.env = Env()
 
         stdout_capture = _io.StringIO()
         stderr_capture = _io.StringIO()
 
         ctx = dict(XSH.ctx)
 
+        if capture:
+            # Monkey-patch subproc_captured_hiddenobject to use subproc_captured_stdout.
+            # xonsh compiles shell commands (cat, ls, grep, etc.) as calls to
+            # subproc_captured_hiddenobject, but that function doesn't actually
+            # capture the output for threadable commands (they write to the real
+            # terminal). subproc_captured_stdout properly captures subprocess output
+            # at the OS fd level. This fix ensures commands like cat are captured
+            # instead of returning "(no output)".
+            with _xonsh_capture_lock:
+                old_hiddenobject = XSH.subproc_captured_hiddenobject
+                XSH.subproc_captured_hiddenobject = XSH.subproc_captured_stdout
+
+            # Disable colorization temporarily — LLM doesn't need ANSI tokens
+            # When xonsh is in interactive mode, output gets tokenized with pygments
+            # which breaks plain text capture (tokens like Token.Literal.String.Single)
+            old_color_style = XSH.env.get("COLOR_RESULTS", True)
+            XSH.env["COLOR_RESULTS"] = False
+            old_input_color = XSH.env.get("COLOR_INPUT", True)
+            XSH.env["COLOR_INPUT"] = False
+
         # Set up signal handler for interruptible blocking operations (Python 3.14+)
         if sigint_pipe_r >= 0:
             import signal as _sig
-            
+
             pipe_fd = {"fd": sigint_pipe_r}
-            
+
             def _check_sigint(signum, frame):
                 """Check SIGINT pipe and raise KeyboardInterrupt."""
                 # Write to pipe so other select.select() loops can detect it
@@ -255,10 +315,10 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 except OSError:
                     pass
                 raise KeyboardInterrupt("Interrupted by user")
-            
+
             # Install handler only for this function's scope
             old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
-        
+
         try:
             # Compile and execute code line by line using xonsh's normal path.
             # The LLM generates multi-line code with multiple statements, but
@@ -353,12 +413,26 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             if not combined:
                 combined = ""
 
+            # Strip ANSI escape sequences — LLM doesn't need terminal colors
+            combined = _ANSI_RE.sub("", combined)
+
+            # run_compiled_code in "single" mode uses repr() to print return values,
+            # which escapes newlines as literal \n. Decode unicode_escape to restore
+            # actual newlines (e.g. "line1\nline2" -> line1<newline>line2).
+            # Strip surrounding quotes first if present (repr adds them).
+            if len(combined) >= 2 and (
+                (combined[0] == "'" and combined[-1] == "'")
+                or (combined[0] == '"' and combined[-1] == '"')
+            ):
+                combined = combined[1:-1]
+            combined = combined.encode().decode("unicode_escape", errors="replace")
+
             return {"content": combined, "is_error": False}
 
         except KeyboardInterrupt as e:
             # Re-raise KeyboardInterrupt so it can be handled by parent
             raise
-            
+
         except Exception as e:
             import traceback
 
@@ -367,7 +441,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             if errors:
                 return {"content": f"{str(e)}\n{errors}\n{tb}", "is_error": True}
             return {"content": f"{str(e)}\n{tb}", "is_error": True}
-        
+
         finally:
             # Restore old signal handler
             if sigint_pipe_r >= 0:
@@ -375,6 +449,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     _sig.signal(_sig.SIGINT, old_handler)
                 except ValueError:
                     pass
+            # Restore original subproc_captured_hiddenobject if we monkey-patched
+            if capture:
+                with _xonsh_capture_lock:
+                    XSH.subproc_captured_hiddenobject = old_hiddenobject
+                XSH.env["COLOR_RESULTS"] = old_color_style
+                XSH.env["COLOR_INPUT"] = old_input_color
 
     except Exception as e:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}
