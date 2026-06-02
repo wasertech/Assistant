@@ -97,7 +97,7 @@ class Agent:
 
 
 class Orchestrator:
-    def __init__(self, on_event: Callable[[dict], None] = None):
+    def __init__(self, on_event: Callable[[dict], None] = None, is_intro=False):
         if not (
             hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
         ):
@@ -106,6 +106,7 @@ class Orchestrator:
             setup()
 
         self.on_event = on_event
+        self._is_intro = is_intro
         self._last_hist_idx = 0
         self._source_cache = {}  # Cache for function source code {func_id: source}
         self._cfg = None
@@ -371,10 +372,32 @@ class Orchestrator:
         # Only works in main thread; ignore in thread workers
         import signal as _sig
 
+        _sigint_active = True
+
         def _sigint_handler(signum, frame):
+            if not _sigint_active:
+                return
+            # Close the current streaming response to abort the network request
+            if hasattr(self, "_current_stream") and self._current_stream:
+                try:
+                    self._current_stream.close()
+                except Exception:
+                    pass
+                self._current_stream = None
             for _ag in self.agents.values():
                 if hasattr(_ag, "close_client"):
                     _ag.close_client()
+            # Set abort event so the streaming loop detects it at line 683
+            self._abort_event.set()
+            # Also write to the SIGINT pipe so select.select() wakes up
+            # This ensures Ctrl+C works during TTS karaoke even when the
+            # Orchestrator's handler fires instead of _force_sigint.
+            from assistant.ptk_shell import shell as _shell_mod
+            if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                try:
+                    os.write(_shell_mod._sigint_pipe_w, b'\x01')
+                except OSError:
+                    pass
             raise KeyboardInterrupt("Ctrl+C")
 
         try:
@@ -534,12 +557,6 @@ class Orchestrator:
                     sys.stderr.write(
                         f"[DEBUG] _stream_response returned: visible={repr(visible[:100])}, tool_calls={bool(tool_calls)}, was_streamed={was_streamed}\n"
                     )
-                if was_streamed:
-                    self._emit({"type": "response_done"})
-                if _is_debug:
-                    sys.stderr.write(
-                        f"[DEBUG] API Response completed in {time.perf_counter() - _api_t0:.4f}s\n"
-                    )
             except Exception as e:
                 if _is_debug:
                     sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
@@ -607,6 +624,20 @@ class Orchestrator:
         # Cleanup history for NEXT turn:
         # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
         self._cleanup_history_for_storage(context_messages)
+        _sigint_active = False
+        # Restore the _force_sigint handler so Ctrl+C works during TTS karaoke
+        from assistant.ptk_shell import shell as _shell_mod
+        _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
+        if _force_handler is not None:
+            try:
+                _sig.signal(_sig.SIGINT, _force_handler)
+            except ValueError:
+                pass
+        else:
+            try:
+                _sig.signal(_sig.SIGINT, _sig.SIG_DFL)
+            except ValueError:
+                pass
         return context_messages
 
     def _cleanup_history_for_storage(self, messages):
@@ -631,6 +662,8 @@ class Orchestrator:
     def _stream_response(self, agent, kwargs, run_messages):
         kwargs["stream"] = True
         response_stream = agent.client.chat.completions.create(**kwargs)
+        # Store stream reference so _sigint_handler can abort it
+        self._current_stream = response_stream
 
         visible = ""
         think_text = ""
@@ -842,23 +875,56 @@ class Orchestrator:
                 continue
 
             if fn_name in TOOL_REGISTRY:
-                args = {}
                 try:
-                    args = json.loads(t.function.arguments)
-                except:
-                    pass
+                    args = {}
+                    try:
+                        args = json.loads(t.function.arguments)
+                    except json.JSONDecodeError:
+                        # LLM may generate malformed JSON (e.g., unescaped newlines
+                        # in multi-line code strings). Try to recover the code by
+                        # extracting the "code" key value from the raw arguments.
+                        raw = t.function.arguments
+                        # Look for "code": "..." pattern, handling escaped newlines
+                        import re as _re
+                        code_match = _re.search(r'"code"\s*:\s*"(.+?)"', raw, _re.DOTALL)
+                        if code_match:
+                            # Unescape JSON string: \n -> newline, \t -> tab, etc.
+                            try:
+                                args = {"code": code_match.group(1).encode().decode('unicode_escape')}
+                            except Exception:
+                                args = {"code": code_match.group(1)}
+                        else:
+                            # Try without quotes around value
+                            code_match2 = _re.search(r'"code"\s*:\s*(.+?)(?:,|\s*$)', raw, _re.DOTALL)
+                            if code_match2:
+                                args = {"code": code_match2.group(1).strip().strip('"')}
 
-                cmd_display = self._get_tool_display_name(fn_name, args)
-                self._emit(
-                    {
-                        "type": "tool_command",
-                        "tool": fn_name,
-                        "command": cmd_display,
-                        "args": args,
-                    }
-                )
+                    cmd_display = self._get_tool_display_name(fn_name, args)
+                    self._emit(
+                        {
+                            "type": "tool_command",
+                            "tool": fn_name,
+                            "command": cmd_display,
+                            "args": args,
+                        }
+                    )
 
-                res = TOOL_REGISTRY[fn_name]["fn"](args)
+                    # Get signal pipe FDs for interrupting blocking operations (Python 3.14+)
+                    sigint_pipe_r = -1
+                    sigint_pipe_w = None
+                    try:
+                        from assistant.ptk_shell import shell as _shell_mod
+                        if hasattr(_shell_mod, "_sigint_pipe_r") and _shell_mod._sigint_pipe_r >= 0:
+                            sigint_pipe_r = _shell_mod._sigint_pipe_r
+                        if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                            sigint_pipe_w = _shell_mod._sigint_pipe_w
+                    except Exception:
+                        pass
+
+                    res = TOOL_REGISTRY[fn_name]["fn"](args, sigint_pipe_r=sigint_pipe_r, sigint_pipe_w=sigint_pipe_w)
+                except KeyboardInterrupt as ke:
+                    # Re-raise KeyboardInterrupt so parent loop can handle cleanup
+                    raise
 
                 # Check for abort after tool execution
                 if self._abort_event.is_set():

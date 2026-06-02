@@ -1,6 +1,11 @@
 """Key bindings for prompt_toolkit xonsh shell."""
 
+import os
+import queue
 import re
+import select
+import threading
+import time
 
 from prompt_toolkit import search
 from prompt_toolkit.application.current import get_app
@@ -15,6 +20,7 @@ from prompt_toolkit.filters import (
     has_suggestion,
 )
 from prompt_toolkit.input import ansi_escape_sequences
+from prompt_toolkit.key_binding.bindings.emacs import load_emacs_shift_selection_bindings
 from prompt_toolkit.key_binding.bindings.named_commands import get_by_name
 from prompt_toolkit.key_binding.key_bindings import KeyBindings, KeyBindingsBase
 from prompt_toolkit.key_binding.key_processor import KeyPressEvent
@@ -79,8 +85,15 @@ def carriage_return(b, cli, *, autoindent=True):
         any(not _is_blank(i) for i in doc.lines_from_current[1:])
     ):
         b.newline(copy_margin=autoindent)
-    elif not current_line_blank and not can_compile(doc.text):
-        b.newline(copy_margin=autoindent)
+    elif not current_line_blank:
+        can_compile_result, is_syntax_error = can_compile(doc.text)
+        # If can_compile returns True (including SyntaxError cases), submit
+        # the line. SyntaxError means it's not valid Python/xonsh, so it
+        # should be routed to NLP via _push.
+        if not can_compile_result:
+            b.newline(copy_margin=autoindent)
+        else:
+            b.validate_and_handle()
     # elif current_line_blank and in_partial_string:
     #     b.newline(copy_margin=autoindent)
     else:
@@ -92,18 +105,26 @@ def _is_blank(line):
 
 
 def can_compile(src):
-    """Returns whether the code can be compiled, i.e. it is valid xonsh."""
+    """Returns whether the code can be compiled, i.e. it is valid xonsh.
+
+    Returns a tuple (can_compile, is_syntax_error) where:
+    - can_compile: True if the code can be compiled or if it's a SyntaxError
+      (SyntaxError means it should be submitted for NLP routing)
+    - is_syntax_error: True if compilation failed due to SyntaxError
+    """
     src = src if src.endswith("\n") else src + "\n"
     src = transform_command(src, show_diff=False)
     src = src.lstrip()
     try:
         XSH.execer.compile(src, mode="single", glbs=None, locs=XSH.ctx)
-        rtn = True
+        return True, False
     except SyntaxError:
-        rtn = False
+        # SyntaxError means the text is not valid Python/xonsh — it should
+        # be submitted to the shell so that _push can catch the error and
+        # route it to the NLP agent for natural language processing.
+        return True, True
     except Exception:
-        rtn = True
-    return rtn
+        return True, False
 
 
 @Condition
@@ -222,10 +243,21 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     Parameters
     ----------
     ptk_bindings :
-        The default prompt toolkit bindings. We need these to add aliases to them.
+        The xonsh prompt toolkit bindings. We copy them and add our custom bindings.
     """
     key_bindings = KeyBindings()
     handle = key_bindings.add
+
+    # Copy all bindings from the parent (xonsh) key bindings, EXCEPT the
+    # multiline_carriage_return handler which we replace with our own version.
+    # If we copy the xonsh handler, it runs first and inserts a newline for
+    # SyntaxError lines before our handler gets a chance to submit them.
+    for binding in ptk_bindings.bindings:
+        handler_name = getattr(binding.handler, "__name__", "")
+        if handler_name == "multiline_carriage_return":
+            # Skip xonsh's multiline_carriage_return — we provide our own
+            continue
+        handle(*binding.keys, filter=binding.filter)(binding.handler)
     has_selection = HasSelection()
     insert_mode = ViInsertMode() | EmacsInsertMode()
 
@@ -481,6 +513,347 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         """
         pass
 
+    def _get_assistant_shell():
+        """Get the AssistantShell instance from XSH, handling both main.py and xontrib modes."""
+        # In main.py: XSH.shell is the AssistantShell directly
+        # In xontrib: XSH.shell is the outer Shell wrapper, XSH.shell.shell is the AssistantShell
+        inner = getattr(XSH.shell, "shell", None)
+        if inner is not None and hasattr(inner, "kernel_interface"):
+            return inner
+        if hasattr(XSH.shell, "kernel_interface"):
+            return XSH.shell
+        return None
+
+    @handle(Keys.ControlC, filter=~has_selection)
+    def interrupt_and_stop_tts(event):
+        """Interrupt and stop TTS playback on Ctrl+C.
+
+        Sets the stop event immediately. Also aborts any ongoing listening
+        operation so Ctrl+C can break out of a stuck listen. Playback engine
+        reset is deferred to a background thread so it doesn't block.
+        """
+        shell = _get_assistant_shell()
+        if shell is None:
+            raise KeyboardInterrupt
+        if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event:
+            shell._tts_stop_event.set()
+        # Abort any ongoing listening operation — this breaks out of the
+        # trigger_listen keybinding and the listen builtin cmd.
+        try:
+            if (
+                hasattr(shell, "kernel_interface")
+                and hasattr(shell.kernel_interface, "listen_interface")
+                and hasattr(shell.kernel_interface.listen_interface, "stop")
+            ):
+                shell.kernel_interface.listen_interface.stop()
+        except Exception:
+            pass
+        # Reset playback engine in a background thread so it doesn't block.
+
+        def _reset_playback_bg():
+            try:
+                if (
+                    hasattr(shell, "kernel_interface")
+                    and hasattr(shell.kernel_interface, "say_interface")
+                    and hasattr(shell.kernel_interface.say_interface, "engine")
+                    and hasattr(shell.kernel_interface.say_interface.engine, "playback_engine")
+                ):
+                    shell.kernel_interface.say_interface.engine.playback_engine.stop()
+                    shell.kernel_interface.say_interface.engine.playback_engine.restart()
+            except Exception:
+                pass
+        threading.Thread(target=_reset_playback_bg, daemon=True).start()
+
+        # Drain the TTS queue so the worker thread has nothing left to process.
+        while not shell._tts_queue.empty():
+            try:
+                shell._tts_queue.get_nowait()
+                shell._tts_queue.task_done()
+            except Exception:
+                break
+
+        shell.is_speaking = False
+
+        # Also set the dedicated listen stop event so trigger_listen can abort
+        shell._listen_stop_event.set()
+
+        shell.console.print()
+        try:
+            event.current_buffer.cancel_completion()
+        except Exception:
+            pass
+        raise KeyboardInterrupt
+
+    # ── Voice key bindings ──────────────────────────────────────────────
+
+    def _voice_config():
+        """Read voice settings from config."""
+        try:
+            from assistant.config import get_config
+            cfg = get_config(force_reload=False)
+            return cfg.raw.get("voice", {})
+        except Exception:
+            return {}
+
+    @handle(Keys.ControlO, filter=insert_mode & ~has_selection)
+    def toggle_tts(event):
+        """Toggle TTS on/off. Press Ctrl+O to enable or disable text-to-speech.
+
+        Updates both the runtime is_tts flag and the config voice.tts_enabled.
+        """
+        shell = XSH.shell.shell
+        if not hasattr(shell, "kernel_interface"):
+            return
+        ki = shell.kernel_interface
+        if not hasattr(ki, "is_tts"):
+            return
+        vc = _voice_config()
+        current = vc.get("tts_enabled", True)
+        if current:
+            if shell.is_speaking:
+                shell.stop_speaking()
+            ki.is_tts = False
+            vc["tts_enabled"] = False
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["tts_enabled"] = False
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold red]TTS disabled[/]")
+        else:
+            ki.is_tts = True
+            vc["tts_enabled"] = True
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["tts_enabled"] = True
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold green]TTS enabled[/]")
+
+    @handle(Keys.ControlQ, filter=insert_mode & ~has_selection)
+    def toggle_stt(event):
+        """Toggle STT on/off. Press Ctrl+Q to enable or disable speech-to-text.
+
+        Updates both the runtime is_asr flag and the config voice.stt_enabled.
+        """
+        shell = XSH.shell.shell
+        if not hasattr(shell, "kernel_interface"):
+            return
+        ki = shell.kernel_interface
+        if not hasattr(ki, "is_asr"):
+            return
+        vc = _voice_config()
+        current = vc.get("stt_enabled", True)
+        if current:
+            ki.is_asr = False
+            vc["stt_enabled"] = False
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["stt_enabled"] = False
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold red]STT disabled[/]")
+        else:
+            ki.is_asr = True
+            vc["stt_enabled"] = True
+            try:
+                from assistant.config import get_config
+                cfg = get_config(force_reload=False)
+                cfg.raw.setdefault("voice", {})["stt_enabled"] = True
+                cfg.save()
+            except Exception:
+                pass
+            shell.console.print("[bold green]STT enabled[/]")
+
+    @handle(Keys.ControlSpace, filter=insert_mode & ~has_selection)
+    def trigger_listen(event):
+        """Trigger one-shot speech recognition. Press Ctrl+Space to listen for a sentence.
+
+        Only works if voice.stt_enabled is True in config.
+
+        Runs in a background thread because the listen module internally calls
+        asyncio.run(), which cannot be invoked from an already-running event loop.
+        Uses a Rich Live transient spinner that integrates with prompt_toolkit's
+        rendering so the prompt redraws cleanly after listening finishes.
+        """
+        shell = _get_assistant_shell()
+        if shell is None:
+            return
+        if not hasattr(shell, "kernel_interface"):
+            return
+        ki = shell.kernel_interface
+        vc = _voice_config()
+        if not vc.get("stt_enabled", True):
+            shell.console.print("[bold red]STT disabled — enable it with Ctrl+Q or `config voice stt_enabled true`[/]")
+            return
+        if not hasattr(ki, "is_asr") or not ki.is_asr:
+            shell.console.print("[bold red]STT not available — install the listen module[/]")
+            return
+        if not hasattr(ki, "listen_interface"):
+            shell.console.print("[bold red]Listen interface not available[/]")
+            return
+        if not ki.listen_interface.is_asr_server_up():
+            shell.console.print(
+                "[bold red]ASR server not running — start it with:\n"
+                "uvicorn listen.Wav2Vec.as_service:app --port 5063[/]"
+            )
+            return
+        # Stop any ongoing TTS before listening
+        if shell.is_speaking:
+            shell.stop_speaking()
+
+        # Use a thread-safe queue to receive the result from the background thread
+        result_queue: queue.Queue = queue.Queue()
+        _asr_stop_event = threading.Event()
+        worker_thread = None
+
+        # Use Rich Live transient spinner (integrates with prompt_toolkit rendering)
+        # instead of ModernHalo which draws on a separate thread and leaves the
+        # terminal in a dirty state.
+        from rich.spinner import Spinner as RichSpinner
+        from rich.live import Live
+
+        spinner = RichSpinner("dots", "Listening...", speed=0.8)
+        live = Live(spinner, refresh_per_second=2, transient=True, console=shell.console)
+        live.start()
+
+        def _listen_worker():
+            nonlocal worker_thread
+            try:
+                query = ki.listen_interface.listen()
+                result_queue.put(("ok", query))
+            except KeyboardInterrupt:
+                result_queue.put(("abort", None))
+            except Exception as e:
+                result_queue.put(("err", e))
+
+        worker_thread = threading.Thread(target=_listen_worker, daemon=True)
+        worker_thread.start()
+
+        # Wait for the result with interruptible polling so Ctrl+C can abort
+        # listening immediately. In Python 3.14, queue.get() and time.sleep()
+        # do NOT respond to SIGINT. We use three mechanisms:
+        # 1. SIGINT pipe (when available — main.py mode)
+        # 2. shell._listen_stop_event (set by interrupt_and_stop_tts key binding)
+        #    — this is a dedicated event NOT cleared by singleline(), unlike
+        #    _tts_stop_event which gets cleared in singleline()'s Ctrl+C handler
+        from assistant.ptk_shell.shell import _sigint_pipe_r
+        _status, _data = None, None
+        while _status is None:
+            # Check if worker thread already finished (transcription succeeded)
+            if not worker_thread or not worker_thread.is_alive():
+                try:
+                    _status, _data = result_queue.get_nowait()
+                except queue.Empty:
+                    _status, _data = ("abort", None)
+                break
+            try:
+                if _sigint_pipe_r >= 0:
+                    r, _, _ = select.select([_sigint_pipe_r], [], [], 0.02)
+                    if r:
+                        try:
+                            os.read(_sigint_pipe_r, 1)
+                        except OSError:
+                            pass
+                        # Abort listening — stop the microphone and forcibly
+                        # abort the worker thread if it's still blocked.
+                        ki.listen_interface.stop()
+                        _asr_stop_event.set()
+                        shell._listen_stop_event.set()
+                        if worker_thread and worker_thread.ident:
+                            import ctypes
+                            ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                                ctypes.c_long(worker_thread.ident),
+                                ctypes.py_object(KeyboardInterrupt),
+                            )
+                        _status, _data = ("abort", None)
+                        break
+                else:
+                    time.sleep(0.02)
+                # Check shell._listen_stop_event — set by interrupt_and_stop_tts
+                # key binding so Ctrl+C can abort even without the SIGINT pipe.
+                # This is a dedicated event that singleline() does NOT clear.
+                if shell._listen_stop_event.is_set():
+                    ki.listen_interface.stop()
+                    _asr_stop_event.set()
+                    if worker_thread and worker_thread.ident:
+                        import ctypes
+                        ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                            ctypes.c_long(worker_thread.ident),
+                            ctypes.py_object(KeyboardInterrupt),
+                        )
+                    _status, _data = ("abort", None)
+                    break
+            except KeyboardInterrupt:
+                ki.listen_interface.stop()
+                _asr_stop_event.set()
+                shell._listen_stop_event.set()
+                _status, _data = ("abort", None)
+                break
+
+        live.stop()
+
+        # Reset TTS state after listen finishes (both abort and success).
+        # This is critical because trigger_listen runs synchronously inside
+        # the key binding and does NOT propagate KeyboardInterrupt to
+        # singleline() — so the cleanup in singleline() never runs when
+        # Ctrl+C aborts listening. We also reset after success so that if
+        # a previous listen was aborted, the next one works cleanly.
+        shell._tts_stop_event.clear()
+        shell._listen_stop_event.clear()
+        while not shell._tts_queue.empty():
+            try:
+                shell._tts_queue.get_nowait()
+                shell._tts_queue.task_done()
+            except Exception:
+                break
+        shell._tts_worker_started = False
+        shell.is_speaking = False
+
+        if _status == "abort":
+            shell.console.print()
+            return
+
+        if _status == "ok":
+            query = _data
+            if query:
+                shell.log_query(query)
+                try:
+                    shell._route_to_nlp(query, XSH.history)
+                except KeyboardInterrupt:
+                    # Ctrl+C during NLP response — clean up TTS state and return
+                    # to prompt. _route_to_nlp already sets _tts_stop_event and
+                    # drains the queue, but we need to ensure the prompt redraws.
+                    shell._tts_stop_event.clear()
+                    shell._listen_stop_event.clear()
+                    while not shell._tts_queue.empty():
+                        try:
+                            shell._tts_queue.get_nowait()
+                            shell._tts_queue.task_done()
+                        except Exception:
+                            break
+                    shell.console.print()
+                except Exception as e:
+                    shell.log_error(e)
+                # Force prompt redraw after _route_to_nlp — the transient Live
+                # contexts used inside _route_to_nlp clear the terminal when
+                # stopped, and prompt_toolkit may not redraw the prompt
+                # automatically after a synchronous key-binding handler returns.
+                try:
+                    shell.prompter.app.refresh()
+                except Exception:
+                    pass
+            else:
+                shell.console.print(f"# Nothing heard\nTranscript: '{query}'")
+        else:
+            shell.console.print(f"# Error\n{str(_data)}")
+
     @handle(Keys.ControlX, Keys.ControlX, filter=has_selection)
     def _cut(event):
         """Cut selected text."""
@@ -537,3 +910,29 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     create_alias(["escape", "right"], ["escape", "f"])
 
     return key_bindings
+
+
+def load_assistant_emacs_bindings() -> KeyBindings:
+    """Load emacs shift-selection bindings with _newline handlers removed.
+
+    The default PTK emacs shift-selection bindings include a `_newline` handler
+    for Enter/ControlM/ControlJ that conflicts with our custom
+    `multiline_carriage_return` handler in `load_assistant_bindings`. This function
+    wraps `load_emacs_shift_selection_bindings` and filters out those conflicting
+    handlers while preserving all other shift-selection functionality
+    (Shift-Left, Shift-Right, Ctrl-Y yank, etc.).
+    """
+    original = load_emacs_shift_selection_bindings()
+    inner = original.key_bindings
+
+    result = KeyBindings()
+
+    for binding in inner._bindings:
+        handler_name = getattr(binding.handler, "__name__", "")
+        # Skip _newline handlers — we use multiline_carriage_return instead
+        if handler_name == "_newline":
+            continue
+        # Copy the binding over with its filter
+        result.add(*binding.keys, filter=binding.filter)(binding.handler)
+
+    return result

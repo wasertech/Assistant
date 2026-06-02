@@ -1,25 +1,42 @@
 import os
-import time
-import subprocess
 import re
-import urllib
 import signal
+import subprocess
 import sys
+import threading
+import time
+import urllib
 
 from assistant.nlp.xonsh import XONSH_HINT
+
+# Regex to strip ANSI escape sequences from terminal output
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 XONSH_TOOL = {
     "type": "function",
     "function": {
         "name": "xonsh",
-        "description": ("Execute xonsh code.\n"),
+        "description": (
+            "Execute Python code or shell commands in the current xonsh environment.\n"
+            "- Use this to run scripts, inspect files, list directories, grep, etc.\n"
+            "- Supports both pure Python and shell-style commands (e.g., 'cat file', 'ls -la', 'grep').\n"
+            "- Output is captured and returned as text; use it to read results instead of guessing.\n"
+            "Parameters:\n"
+            "- code: The xonsh/Python/shell command(s) to run (required).\n"
+            "- capture: Whether to capture subprocess output (default True). Set to False only for\n"
+            "  interactive tools that must control the terminal directly (e.g., vim, nvim, copilot, etc.).\n"
+        ),
         "parameters": {
             "type": "object",
             "properties": {
                 "code": {
                     "type": "string",
-                    "description": "Xonsh code to evaluate and execute.",
+                    "description": "Xonsh code or shell command to execute (e.g., 'cat file.txt', 'ls -la', Python statements).",
+                },
+                "capture": {
+                    "type": "boolean",
+                    "description": "Whether to capture subprocess output. True by default for normal commands. Set to False only for interactive tools that need direct terminal access (e.g., vim, nvim, copilot).",
                 }
             },
             "required": ["code"],
@@ -212,8 +229,19 @@ WRITE_FILE_TOOL = {
 }
 
 
-def execute_xonsh(args: dict) -> dict:
-    """Execute xonsh code in the current process."""
+# Global lock to prevent race conditions when monkey-patching XSH.subproc_captured_hiddenobject.
+# This ensures only one thread modifies the global state at a time.
+_xonsh_capture_lock = threading.Lock()
+
+
+def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
+    """Execute xonsh code in the current process.
+
+    Args:
+        args: Arguments dict containing 'code' key and optional 'capture' boolean
+        sigint_pipe_r: File descriptor for SIGINT signal pipe (for interrupting blocking ops)
+    """
+    import os
     import io as _io
     from contextlib import redirect_stdout, redirect_stderr
 
@@ -221,22 +249,158 @@ def execute_xonsh(args: dict) -> dict:
     if not code:
         return {"content": "", "is_error": False}
 
+    # Determine whether to capture subprocess output.
+    # Default is True for non-interactive commands (cat, ls, grep, etc.).
+    # Set to False for interactive commands (vim, nvim, copilot, etc.)
+    # that need the terminal and user input.
+    capture = args.get("capture", True)
+
     try:
         from xonsh.built_ins import XSH
         from xonsh.codecache import run_compiled_code
+        from xonsh.execer import Execer
+
+        # Defensive: reinitialize if corrupted (e.g. after test cleanup)
+        if XSH.execer is None:
+            XSH.execer = Execer()
+        if "__xonsh__" not in XSH.ctx:
+            XSH.ctx["__xonsh__"] = XSH
+        if not hasattr(XSH, "shell"):
+            XSH.shell = None
+        if XSH.env is None:
+            from xonsh.environ import Env
+            XSH.env = Env()
 
         stdout_capture = _io.StringIO()
         stderr_capture = _io.StringIO()
 
         ctx = dict(XSH.ctx)
 
+        if capture:
+            # Monkey-patch subproc_captured_hiddenobject to use subproc_captured_stdout.
+            # xonsh compiles shell commands (cat, ls, grep, etc.) as calls to
+            # subproc_captured_hiddenobject, but that function doesn't actually
+            # capture the output for threadable commands (they write to the real
+            # terminal). subproc_captured_stdout properly captures subprocess output
+            # at the OS fd level. This fix ensures commands like cat are captured
+            # instead of returning "(no output)".
+            with _xonsh_capture_lock:
+                old_hiddenobject = XSH.subproc_captured_hiddenobject
+                XSH.subproc_captured_hiddenobject = XSH.subproc_captured_stdout
+
+            # Disable colorization temporarily — LLM doesn't need ANSI tokens
+            # When xonsh is in interactive mode, output gets tokenized with pygments
+            # which breaks plain text capture (tokens like Token.Literal.String.Single)
+            old_color_style = XSH.env.get("COLOR_RESULTS", True)
+            XSH.env["COLOR_RESULTS"] = False
+            old_input_color = XSH.env.get("COLOR_INPUT", True)
+            XSH.env["COLOR_INPUT"] = False
+
+        # Set up signal handler for interruptible blocking operations (Python 3.14+)
+        if sigint_pipe_r >= 0:
+            import signal as _sig
+
+            pipe_fd = {"fd": sigint_pipe_r}
+
+            def _check_sigint(signum, frame):
+                """Check SIGINT pipe and raise KeyboardInterrupt."""
+                # Write to pipe so other select.select() loops can detect it
+                if sigint_pipe_w is not None:
+                    try:
+                        os.write(sigint_pipe_w, b'\x01')
+                    except OSError:
+                        pass
+                try:
+                    os.read(pipe_fd["fd"], 1)
+                except OSError:
+                    pass
+                raise KeyboardInterrupt("Interrupted by user")
+
+            # Install handler only for this function's scope
+            old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
+
         try:
-            code_obj = XSH.execer.compile(code, mode="single", glbs=ctx, locs=ctx)
-            with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
-                run_compiled_code(code_obj, ctx, ctx, "single")
+            # Compile and execute code line by line using xonsh's normal path.
+            # The LLM generates multi-line code with multiple statements, but
+            # xonsh's mode="single" only accepts one statement at a time.
+            # We split the code into lines and compile/execute each line
+            # individually, accumulating output and errors.
+            lines = code.split("\n")
+            exc_info = (None, None, None)
+            first_error_line = None
+
+            for i, line in enumerate(lines):
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue  # skip empty lines and comments
+
+                try:
+                    line_obj = XSH.execer.compile(
+                        stripped + "\n", mode="single", glbs=ctx, locs=ctx
+                    )
+                except (SyntaxError, TypeError) as compile_err:
+                    msg = str(compile_err)
+                    # "no further code" means this line has multiple statements
+                    # or xonsh-specific syntax. Try compiling the whole remaining
+                    # block as exec mode.
+                    if "no further code" in msg or "expected Module" in msg:
+                        remaining = "\n".join(lines[i:])
+                        try:
+                            block_obj = XSH.execer.compile(
+                                remaining, mode="exec", glbs=ctx, locs=ctx
+                            )
+                            with redirect_stdout(stdout_capture), redirect_stderr(
+                                stderr_capture
+                            ):
+                                run_compiled_code(block_obj, ctx, ctx, "exec")
+                            output = stdout_capture.getvalue()
+                            errors = stderr_capture.getvalue()
+                            combined = ""
+                            if errors:
+                                combined = errors
+                            if output:
+                                combined = (
+                                    output.strip()
+                                    if not combined
+                                    else combined + "\n" + output.strip()
+                                )
+                            return {"content": combined, "is_error": False}
+                        except Exception as block_err:
+                            import traceback
+
+                            tb = "".join(
+                                traceback.format_exception(*exc_info)
+                            ).strip()
+                            if tb:
+                                tb += "\n"
+                            tb += f"Error compiling block at line {i + 1}: {block_err}"
+                            return {"content": tb, "is_error": True}
+                    else:
+                        # Syntax error in this line — skip it (xonsh-specific syntax)
+                        continue
+
+                with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
+                    line_exc = run_compiled_code(line_obj, ctx, ctx, "single")
+                    if line_exc != (None, None, None):
+                        exc_info = line_exc
+                        first_error_line = i + 1
+                        break  # stop on first runtime error
 
             output = stdout_capture.getvalue()
             errors = stderr_capture.getvalue()
+
+            # Check for runtime exceptions
+            if exc_info != (None, None, None):
+                import traceback
+
+                tb = "".join(traceback.format_exception(*exc_info)).strip()
+                if first_error_line:
+                    tb = f"Error at line {first_error_line}:\n{tb}"
+                if errors:
+                    combined = f"{errors}\n{tb}"
+                else:
+                    combined = tb
+                return {"content": combined, "is_error": True}
 
             combined = ""
             if errors:
@@ -249,7 +413,25 @@ def execute_xonsh(args: dict) -> dict:
             if not combined:
                 combined = ""
 
+            # Strip ANSI escape sequences — LLM doesn't need terminal colors
+            combined = _ANSI_RE.sub("", combined)
+
+            # run_compiled_code in "single" mode uses repr() to print return values,
+            # which escapes newlines as literal \n. Decode unicode_escape to restore
+            # actual newlines (e.g. "line1\nline2" -> line1<newline>line2).
+            # Strip surrounding quotes first if present (repr adds them).
+            if len(combined) >= 2 and (
+                (combined[0] == "'" and combined[-1] == "'")
+                or (combined[0] == '"' and combined[-1] == '"')
+            ):
+                combined = combined[1:-1]
+            combined = combined.encode().decode("unicode_escape", errors="replace")
+
             return {"content": combined, "is_error": False}
+
+        except KeyboardInterrupt as e:
+            # Re-raise KeyboardInterrupt so it can be handled by parent
+            raise
 
         except Exception as e:
             import traceback
@@ -259,6 +441,20 @@ def execute_xonsh(args: dict) -> dict:
             if errors:
                 return {"content": f"{str(e)}\n{errors}\n{tb}", "is_error": True}
             return {"content": f"{str(e)}\n{tb}", "is_error": True}
+
+        finally:
+            # Restore old signal handler
+            if sigint_pipe_r >= 0:
+                try:
+                    _sig.signal(_sig.SIGINT, old_handler)
+                except ValueError:
+                    pass
+            # Restore original subproc_captured_hiddenobject if we monkey-patched
+            if capture:
+                with _xonsh_capture_lock:
+                    XSH.subproc_captured_hiddenobject = old_hiddenobject
+                XSH.env["COLOR_RESULTS"] = old_color_style
+                XSH.env["COLOR_INPUT"] = old_input_color
 
     except Exception as e:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}

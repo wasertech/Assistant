@@ -25,13 +25,14 @@ class AgentClient:
     Automatically falls back to local Orchestrator if the service is unreachable.
     """
 
-    def __init__(self, host="0.0.0.0", port=5068):
+    def __init__(self, host="0.0.0.0", port=5068, is_intro=False):
         self.service_url = f"http://{host}:{port}/api/v1"
         self._orchestrator = None
         self.context = []
         self._host = host
         self._port = port
         self._service_available = None
+        self._is_intro = is_intro
 
     @property
     def orchestrator(self):
@@ -41,7 +42,7 @@ class AgentClient:
             if not self._service_available:
                 if Orchestrator:
                     try:
-                        self._orchestrator = Orchestrator()
+                        self._orchestrator = Orchestrator(is_intro=self._is_intro)
                     except Exception as e:
                         _get_console().print(
                             f"[bold red]Failed to load Orchestrator fallback: {e}[/bold red]"

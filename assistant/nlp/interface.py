@@ -5,6 +5,7 @@ import requests
 import random
 import threading
 
+from assistant import I18N
 from xonsh.built_ins import XSH
 
 from halo import Halo
@@ -12,19 +13,15 @@ from halo import Halo
 # from assistant.agent import query_agent
 from assistant.nlp.think import let_me_think_about_it, sorry_unable_to_think
 
-try:
-    from assistant.listen.interface import ListenInterface
+# Lazy import: ListenInterface is only imported when needed (in set_asr())
+# to avoid loading heavy ASR dependencies (numpy, scipy, pyaudio, etc.) at startup
+ListenInterface = None
+is_listen_interface = False
 
-    is_listen_interface = True
-except (ModuleNotFoundError, ImportError) as e:
-    is_listen_interface = False
-
-try:
-    from assistant.say.interface import SayInterface
-
-    is_say_interface = True
-except (ModuleNotFoundError, ImportError) as e:
-    is_say_interface = False
+# Lazy import: SayInterface is only imported when needed (in set_tts())
+# to avoid loading TTS dependencies at startup
+SayInterface = None
+is_say_interface = False
 
 
 class ModernHalo(Halo):
@@ -104,12 +101,22 @@ class AssistantInterface:
         self.is_asr = self.set_asr()
         self.is_tts = self.set_tts()
 
-    def set_assistant(self, verbose=False, callbacks=[]):
+    def set_assistant(self, verbose=False, callbacks=[], is_intro=False):
         from assistant.as_client import AgentClient
 
-        self.agent_client = AgentClient()
+        self.agent_client = AgentClient(is_intro=is_intro)
 
     def set_asr(self):
+        global is_listen_interface, ListenInterface
+        if not is_listen_interface:
+            # Lazy import of ListenInterface to avoid heavy ASR deps at startup
+            try:
+                from assistant.listen.interface import ListenInterface as _LI
+                ListenInterface = _LI
+                is_listen_interface = True
+            except (ModuleNotFoundError, ImportError):
+                is_listen_interface = False
+                ListenInterface = None
         if not is_listen_interface:
             self.listen_interface = None
             return is_listen_interface
@@ -117,11 +124,25 @@ class AssistantInterface:
         return is_listen_interface
 
     def set_tts(self):
+        global is_say_interface, SayInterface
+        if not is_say_interface:
+            # Lazy import of SayInterface to avoid TTS deps at startup
+            try:
+                from assistant.say.interface import SayInterface as _SI
+                SayInterface = _SI
+                is_say_interface = True
+            except (ModuleNotFoundError, ImportError):
+                is_say_interface = False
+                SayInterface = None
         if not is_say_interface:
             self.say_interface = None
-            return is_say_interface
-        self.say_interface = SayInterface()
-        return is_say_interface
+            return False
+        try:
+            self.say_interface = SayInterface()
+            return True
+        except Exception:
+            self.say_interface = None
+            return False
 
     # def is_ollama_up(self):
     #     # We don't manually check ollama anymore because AgentClient falls back transparently.
@@ -201,16 +222,20 @@ class AssistantInterface:
 
     def get_intro(self, prompt_into="Assistant?", on_event=None):
         """
-        Returns the introduction prompt for the assistant.
-
-        Returns:
-        str: The introduction prompt for the assistant.
+        Returns the introduction prompt for the assistant using intro mode.
+        Intro mode skips memory search, reasoning, and tool calls for a fast warmup.
         """
         try:
-            return self.assistant(prompt_into, on_event=on_event)
+            from assistant.agent import Orchestrator
+
+            orch = Orchestrator(on_event=on_event, is_intro=True)
+            return orch.chat(
+                user_input=prompt_into,
+                user_id=os.environ.get("USER", "anonymous"),
+                context_messages=[],
+            )
         except Exception as e:
             raise e
-            # get_random_sorry_sentence()
 
     def say(self, sentence: str | list[str]):
         if isinstance(sentence, str):

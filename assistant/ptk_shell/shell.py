@@ -2,14 +2,21 @@
 # warnings.filterwarnings("ignore", category="DeprecationWarning", module="prompt_toolkit.eventloop.utils", lineno=118)
 
 # from symtable import Symbol
-import io
+import traceback
 import time
 import subprocess
 import threading
 import asyncio
 import os
 import sys
+import queue
+import select
 from types import MethodType
+
+# Pipe FDs for SIGINT signal delivery workaround.
+# Set by main.py to allow Ctrl+C to interrupt time.sleep() in Python 3.14.
+_sigint_pipe_r = -1
+_sigint_pipe_w = -1
 
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory, Suggestion
@@ -22,6 +29,7 @@ from prompt_toolkit.key_binding.bindings.emacs import (
 )
 from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
 from prompt_toolkit.shortcuts.prompt import PromptSession
+from prompt_toolkit.keys import Keys
 
 from xonsh.built_ins import XSH
 from xonsh.events import events
@@ -34,28 +42,21 @@ from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 from xonsh.tools import print_exception
 
-from rich.console import Console
+from rich.console import Console, Group
 from rich.live import Live
+from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.spinner import Spinner as RichSpinner
 from rich.text import Text
 
-# from rich.console import Console, Group
-from rich.live import Live
-from rich.markdown import Markdown
-
-from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
 from prompt_toolkit.completion import merge_completers
-from prompt_toolkit.key_binding.bindings.emacs import (
-    load_emacs_shift_selection_bindings,
-)
-from prompt_toolkit.history import ThreadedHistory
 
 
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.keys import Keys
 
 # from prompt_toolkit.filters import Condition
+import re
 from xonsh.events import events
 from xonsh.platform import HAS_PYGMENTS
 from types import MethodType
@@ -89,7 +90,7 @@ from assistant import ASSISTANT_PATH, I18N
 from assistant.nlp.interface import AssistantInterface
 
 from assistant.ptk_shell.completer import AssistantCompleter
-from assistant.ptk_shell.bindings import load_assistant_bindings
+from assistant.ptk_shell.bindings import load_assistant_bindings, load_assistant_emacs_bindings
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
@@ -100,6 +101,44 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+
+def _strip_markdown(text: str) -> str:
+    """Strip markdown formatting from text for TTS playback."""
+    # Remove code blocks (``` ... ```)
+    text = re.sub(r'```[\s\S]*?```', '', text)
+    # Remove inline code (` ... `)
+    text = re.sub(r'`([^`]+)`', r'\1', text)
+    # Remove image links ![alt](url) → just alt text
+    text = re.sub(r'!\[([^\]]*)\]\([^)]+\)', r'\1', text)
+    # Remove links [text](url) → just text
+    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    # Remove HTML tags
+    text = re.sub(r'<[^>]+>', '', text)
+    # Remove header markers
+    text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
+    # Remove bold/italic markers
+    text = re.sub(r'\*\*\*(.+?)\*\*\*', r'\1', text)
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+    text = re.sub(r'\*(.+?)\*', r'\1', text)
+    text = re.sub(r'___(.+?)___', r'\1', text)
+    text = re.sub(r'__(.+?)__', r'\1', text)
+    text = re.sub(r'_(.+?)_', r'\1', text)
+    # Remove strikethrough
+    text = re.sub(r'~~(.+?)~~', r'\1', text)
+    # Remove blockquote markers
+    text = re.sub(r'^>\s+', '', text, flags=re.MULTILINE)
+    # Remove list markers
+    text = re.sub(r'^[-*+]\s+', '', text, flags=re.MULTILINE)
+    # Remove horizontal rules
+    text = re.sub(r'^[-*_]{3,}\s*$', '', text, flags=re.MULTILINE)
+    # Remove emojis (covers all emoji ranges including symbols, supplemental, and variation selectors)
+    text = re.sub(r'[\u2600-\u26FF\u2700-\u27BF\u2300-\u23FF\u2B50\u2763\u2764\u200D\U0001F000-\U0001F9FF\U0001FA00-\U0001FAFF\U0001FB00-\U0001FBFF]', '', text)
+    # Remove line breaks (replace multiple newlines with single space)
+    text = re.sub(r'\n{2,}', ' ', text)
+    # Clean up whitespace
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
 
 
 class AssistantShell(PromptToolkitShell):
@@ -157,8 +196,10 @@ class AssistantShell(PromptToolkitShell):
             ]
         )
 
-        ptk_bindings = self.prompter.app.key_bindings
-        self.key_bindings = load_assistant_bindings(ptk_bindings)
+        # Use the xonsh bindings from parent init (which includes multiline_carriage_return)
+        # instead of the default PTK bindings.
+        xonsh_bindings = self.key_bindings
+        self.key_bindings = load_assistant_bindings(xonsh_bindings)
         self._overrides_deprecation_warning_shown = False
 
         # Store original `_history_matches` in case we need to restore it
@@ -173,14 +214,25 @@ class AssistantShell(PromptToolkitShell):
         # Goes at the end, since _MergedKeyBindings objects do not have
         # an add() function, which is necessary for on_ptk_create events
         self._key_bindings_merge = merge_key_bindings(
-            [self.key_bindings, load_emacs_shift_selection_bindings()]
+            [self.key_bindings, load_assistant_emacs_bindings()]
         )
+
         self._register_builtins()
-        self._register_command_not_found_handler()
+        self._ensure_kernel_interface_listening_setup()
 
         callbacks = []
         self.is_listening = False
         self.is_speaking = False
+        self._tts_stop_event = threading.Event()
+        self._listen_stop_event = threading.Event()  # Dedicated stop event for listen — NOT cleared by singleline()
+        self.asr_stop_event = threading.Event()
+        self._tts_thread = None
+        self._tts_queue = queue.Queue()
+        self._tts_worker_started = False
+        
+        # Lazy init: defer AssistantInterface creation to avoid ~4s warmup on startup
+        object.__setattr__(self, '_kernel_interface', None)
+        
         self.is_debug = bool(
             XSH.env.get(
                 "DEBUG",
@@ -188,34 +240,45 @@ class AssistantShell(PromptToolkitShell):
             )
         )
 
-        self.kernel_interface = AssistantInterface(
-            verbose=self.is_debug, callbacks=callbacks
-        )
-        self.kernel_interface._shell = self  # Allow operators to access shell ctx
-        if self.kernel_interface.is_asr:
-            self.asr_stop_event = threading.Event()
-            self.bg_listen_thread = None
-        else:
-            self.asr_stop_event = None
-            self.bg_listen_thread = None
-        self.is_listening = False
-        # if self.kernel_interface.is_tts:
-        #    self.tts_stop_event = threading.Event()
-        #   self.bg_speak_thread = threading.Thread(target=self.speak, kwargs={"stop_event": self.tts_stop_event})
+    @property
+    def kernel_interface(self):
+        """Lazy-loaded property for AssistantInterface to avoid warmup on startup."""
+        if not hasattr(self, '_kernel_interface') or self._kernel_interface is None:
+            from assistant.nlp.interface import AssistantInterface
+            
+            callbacks = []
+            self._kernel_interface = AssistantInterface(
+                verbose=self.is_debug, callbacks=callbacks
+            )
+            self._kernel_interface._shell = self  # Allow operators to access shell ctx
+        
+        return self._kernel_interface
 
-        def handler_before_render(app):
-            if not app.current_buffer.text and (
-                suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
-            ):
-                app.current_buffer.suggestion = Suggestion(suggestion)
-                XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
+    @property
+    def is_asr(self):
+        """Lazy check if ASR is available."""
+        ki = self.kernel_interface
+        return hasattr(ki) and ki is not None and ki.is_asr
 
-        self.prompter.app.before_render.add_handler(handler_before_render)
 
-    def _register_command_not_found_handler(self):
-        """Register handler to route unknown commands to the LLM."""
+    def _ensure_kernel_interface_listening_setup(self):
+        """Setup kernel interface related handlers when first accessed."""
         from xonsh.events import events
+        
+        # Handler for command suggestions in prompt (only add once)
+        if not hasattr(self, '_suggestion_handler_added'):
+            @events.on_prompt_rendered
+            def handler_before_render(app, **kwargs):
+                if not app.current_buffer.text and (
+                    suggestion := XSH.env.get("XONSH_PROMPT_NEXT_CMD_SUGGESTION")
+                ):
+                    app.current_buffer.suggestion = Suggestion(suggestion)
+                    XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
 
+            self.prompter.app.before_render.add_handler(handler_before_render)
+            object.__setattr__(self, '_suggestion_handler_added', True)
+        
+        # Register command not found handler for LLM routing
         @events.on_command_not_found
         def _on_command_not_found(cmd, **kwargs):
             """Called when xonsh can't find a command. Routes to LLM if available."""
@@ -282,9 +345,7 @@ class AssistantShell(PromptToolkitShell):
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
-            error_stream = io.StringIO()
-            print_exception(file=error_stream, exc_info=exc_info)
-            error_msg = error_stream.getvalue().strip()
+            error_msg = "".join(traceback.format_exception(*exc_info)).strip()
             print(error_msg, file=sys.stderr)
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
@@ -342,7 +403,8 @@ class AssistantShell(PromptToolkitShell):
                 self._route_to_nlp(original_cmd, hist, error=nlp_error)
                 return True
             except Exception as e:
-                print(f"[DEBUG default] _route_to_nlp failed: {e}", file=sys.stderr)
+                if self.is_debug:
+                    print(f"[DEBUG default] _route_to_nlp failed: {e}", file=sys.stderr)
                 pass
 
         if XSH.exit is not None:  # pylint: disable=no-member
@@ -357,6 +419,327 @@ class AssistantShell(PromptToolkitShell):
             else False
         )
 
+    def _handle_nlp_event(self, event, think_ctx, resp_ctx, live_ctx,
+                          spinner_ctx,
+                          is_intro=False):
+        """Handle a single NLP event from the Orchestrator.
+
+        Unified event handler reused by _route_to_nlp and other flows.
+        """
+        etype = event.get("type", "")
+
+        def _stop_spinner():
+            """Stop spinner live context."""
+            if spinner_ctx.get("live") is not None:
+                spinner_ctx["live"].stop()
+                spinner_ctx["live"] = None
+
+        def _stop_thinking():
+            """Stop thinking live context."""
+            if think_ctx.get("live") is not None:
+                think_ctx["live"].stop()
+                think_ctx["live"] = None
+
+        def _stop_response():
+            """Stop response live context."""
+            if resp_ctx.get("live") is not None:
+                resp_ctx["live"].stop()
+                resp_ctx["live"] = None
+
+        def _stop_tool_output():
+            """Stop tool output live context."""
+            if live_ctx.get("live") is not None:
+                live_ctx["live"].stop()
+                live_ctx["live"] = None
+
+        def _try_streaming_tts():
+            """Speak each complete sentence as it arrives during streaming.
+
+            Enqueues sentences to a worker thread for sequential playback.
+            Tracks spoken_text (cleaned) to avoid duplicate playback.
+            """
+            if getattr(self, 'is_debug', False):
+                sys.stderr.write(f"[TTS _try_streaming_tts] ENTERED, is_tts={self.kernel_interface.is_tts}\n")
+                sys.stderr.flush()
+            if not self.kernel_interface.is_tts:
+                if getattr(self, 'is_debug', False):
+                    sys.stderr.write(f"[TTS _try_streaming_tts] SKIP: is_tts=False\n")
+                    sys.stderr.flush()
+                return
+            # Check if TTS was aborted — don't enqueue more sentences
+            if self._tts_stop_event.is_set():
+                return
+            if not self._tts_worker_started:
+                self._tts_worker_started = True
+                self._tts_thread = threading.Thread(
+                    target=self._tts_worker, daemon=True
+                )
+                self._tts_thread.start()
+                if getattr(self, 'is_debug', False):
+                    sys.stderr.write("[DEBUG _try_streaming_tts] New worker thread started, alive=" + str(self._tts_thread.is_alive()) + "\n")
+                    sys.stderr.flush()
+            elif self._tts_thread and not self._tts_thread.is_alive():
+                # Dead thread — restart it
+                if getattr(self, 'is_debug', False):
+                    sys.stderr.write("[DEBUG _try_streaming_tts] Old worker thread dead, restarting\n")
+                    sys.stderr.flush()
+                self._tts_thread = threading.Thread(
+                    target=self._tts_worker, daemon=True
+                )
+                self._tts_thread.start()
+
+            accumulated = resp_ctx["full_response"]
+            # Track spoken_text as cleaned text so it matches what we queue
+            spoken_clean = resp_ctx.get("spoken_clean", "")
+            accumulated_clean = _strip_markdown(accumulated)
+            unsaid_clean = accumulated_clean[len(spoken_clean):] if spoken_clean else accumulated_clean
+            
+            if not unsaid_clean:
+                return
+            # Find complete sentences in the unsaid portion
+            # Only use punctuation as boundaries — newlines split mid-sentence
+            stripped = unsaid_clean.lstrip()
+            strip_len = len(unsaid_clean) - len(stripped)
+            if not stripped:
+                return
+            # Find the FIRST sentence boundary in the unsaid portion
+            # so each sentence is queued as soon as it's complete
+            sentence_end = -1
+            for i, ch in enumerate(stripped):
+                if ch in '.!?':
+                    sentence_end = i
+                    break  # Stop at first boundary, not last
+            if sentence_end >= 0:
+                # sentence_end is relative to stripped; convert to absolute position
+                abs_end = strip_len + sentence_end
+                clean_sentence = stripped[:abs_end + 1].strip()
+                if clean_sentence and len(clean_sentence) >= 3:
+                    # spoken_clean advances past the sentence
+                    new_spoken = spoken_clean + unsaid_clean[:abs_end + 1]
+                    resp_ctx["spoken_clean"] = new_spoken
+                    if getattr(self, 'is_debug', False):
+                        sys.stderr.write(f"[TTS QUEUED] clean={repr(clean_sentence[:50])}, new_spoken_len={len(new_spoken)}, queue_size={self._tts_queue.qsize()}\n")
+                        sys.stderr.flush()
+                    self._tts_stop_event.clear()
+                    try:
+                        self._tts_queue.put(clean_sentence)
+                        if getattr(self, 'is_debug', False):
+                            sys.stderr.write(f"[TTS QUEUED] put OK, queue_size={self._tts_queue.qsize()}\n")
+                            sys.stderr.flush()
+                    except Exception as e:
+                        if getattr(self, 'is_debug', False):
+                            sys.stderr.write(f"[TTS QUEUED] put FAILED: {e}\n")
+                            sys.stderr.flush()
+                        pass
+            elif len(unsaid_clean.strip()) >= 20:
+                # No sentence end yet but enough text — wait for a sentence
+                # boundary (.!?). Do NOT queue partial text here because it
+                # would be queued again on every iteration as the stream grows,
+                # causing duplicate/garbled playback. The QUEUED branch handles
+                # actual sentences, and response_done handles remaining text.
+                pass
+
+        # Handle status events with Rich Spinner + Live
+        if etype == "status":
+            _stop_spinner()
+            _stop_thinking()
+            _stop_response()
+            _stop_tool_output()
+            spinner = RichSpinner("dots", event["text"], speed=0.8)
+            spinner_ctx["live"] = Live(
+                spinner, refresh_per_second=2, transient=True, console=self.console
+            )
+            spinner_ctx["live"].start()
+        elif etype == "thinking_stream":
+            _stop_spinner()
+            _stop_response()
+            _stop_tool_output()
+
+            chunk = event.get("text", "")
+            if chunk:
+                think_ctx["chunks"].append(chunk)
+                output_so_far = "".join(think_ctx["chunks"]).strip()
+                if think_ctx["live"] is None:
+                    think_ctx["live"] = Live(
+                        Panel(
+                            Text(output_so_far, style="dim italic"),
+                            title=Text("🧠 Thinking", style="dim italic"),
+                            border_style="dim",
+                            padding=(0, 1),
+                        ),
+                        console=self.console,
+                        refresh_per_second=2,
+                        transient=True,
+                    )
+                    think_ctx["live"].start()
+                else:
+                    think_ctx["live"].update(
+                        Panel(
+                            Text(output_so_far, style="dim italic"),
+                            title=Text("🧠 Thinking", style="dim italic"),
+                            border_style="dim",
+                            padding=(0, 1),
+                        )
+                    )
+        elif etype == "response_stream":
+            _stop_spinner()
+            _stop_thinking()
+            _stop_tool_output()
+
+            chunk = event.get("text", "")
+            if chunk:
+                resp_ctx["chunks"].append(chunk)
+                resp_ctx["full_response"] += chunk
+                if resp_ctx["live"] is None:
+                    resp_ctx["live"] = Live(
+                        Markdown("".join(resp_ctx["chunks"])),
+                        refresh_per_second=5,
+                        transient=True,
+                        console=self.console,
+                    )
+                    resp_ctx["live"].start()
+                else:
+                    resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
+
+                # Try to start/flush streaming TTS
+                _try_streaming_tts()
+
+        elif etype == "response_done":
+            joined = resp_ctx.get("full_response", "")
+            if not resp_ctx.get("saved_response_set"):
+                resp_ctx["saved_response"] = joined
+                resp_ctx["saved_response_set"] = True
+                resp_ctx["chunks"] = []
+            # Stop the streaming Live display BEFORE logging the final response
+            # to prevent duplicate output on screen
+            if resp_ctx.get("live") is not None:
+                resp_ctx["live"].stop()
+                resp_ctx["live"] = None
+            # If tool_command already logged pre-tool text, log only the post-tool final answer
+            if resp_ctx.get("pre_tool_logged"):
+                post_tool_start = resp_ctx.get("post_tool_start", 0)
+                post_tool_text = joined[post_tool_start:] if post_tool_start > 0 else joined
+                if post_tool_text and post_tool_text.strip():
+                    self.log_response(Markdown(post_tool_text.strip()))
+                    resp_ctx["response_logged"] = True
+                    resp_ctx["final_answer_text"] = post_tool_text.strip()
+                    # Queue post-tool text for TTS playback.
+                    # spoken_clean tracks ALL spoken text (pre-tool + post-tool).
+                    # We need unsaid text from post_tool_start onwards.
+                    if not self._tts_stop_event.is_set():
+                        post_tool_clean = _strip_markdown(post_tool_text.strip())
+                        # Calculate unsaid within post-tool portion only.
+                        # spoken_clean covers the full response; post_tool_start
+                        # tells us where post-tool text begins.
+                        spoken_clean = resp_ctx.get("spoken_clean", "")
+                        pre_tool_spoken = spoken_clean[:post_tool_start] if post_tool_start and len(spoken_clean) >= post_tool_start else spoken_clean
+                        post_tool_spoken = spoken_clean[post_tool_start:] if post_tool_start and len(spoken_clean) > post_tool_start else ""
+                        post_tool_clean_full = _strip_markdown(joined)
+                        unsaid_in_post = post_tool_clean_full[len(spoken_clean):] if spoken_clean else post_tool_clean_full
+                        if unsaid_in_post and len(unsaid_in_post) >= 2:
+                            self._tts_stop_event.clear()
+                            try:
+                                self._tts_queue.put(unsaid_in_post)
+                            except Exception:
+                                pass
+            elif not resp_ctx.get("response_logged") and joined and joined.strip():
+                # No tool calls happened in this session — log the full response
+                self.log_response(Markdown(joined.strip()))
+                resp_ctx["response_logged"] = True
+                resp_ctx["final_answer_text"] = joined.strip()
+            # Speak any remaining unsaid text (pre-tool response that wasn't spoken during streaming).
+            # Only run this when no tool calls happened — the pre_tool_logged branch handles
+            # post-tool TTS separately.
+            if not resp_ctx.get("pre_tool_logged"):
+                spoken_clean = resp_ctx.get("spoken_clean", "")
+                joined_clean = _strip_markdown(joined)
+                unsaid_clean = joined_clean[len(spoken_clean):] if spoken_clean else joined_clean
+                if unsaid_clean and unsaid_clean.strip() and not self._tts_stop_event.is_set():
+                    if unsaid_clean and len(unsaid_clean) >= 2:
+                        self._tts_stop_event.clear()
+                        try:
+                            self._tts_queue.put(unsaid_clean)
+                        except Exception:
+                            pass
+            if resp_ctx.get("live") is not None:
+                resp_ctx["live"].stop()
+                resp_ctx["live"] = None
+            resp_ctx["handled"] = True
+
+        elif etype == "tool_command":
+            _stop_spinner()
+            _stop_thinking()
+            _stop_tool_output()
+            if resp_ctx.get("full_response"):
+                if resp_ctx.get("live") is not None:
+                    resp_ctx["live"].transient = False
+                    resp_ctx["live"].stop()
+                    resp_ctx["live"] = None
+                if not resp_ctx.get("response_logged"):
+                    self.log_response(Markdown(resp_ctx["full_response"].strip()))
+                    resp_ctx["response_logged"] = True
+                resp_ctx["pre_tool_logged"] = True
+                resp_ctx["pre_tool_len"] = len(resp_ctx["full_response"])
+                # Mark where post-tool text will start (current full_response length)
+                resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
+            # Do NOT reset full_response or spoken_clean — they accumulate
+            # across tool boundaries. post_tool_start tracks where post-tool
+            # text begins so response_done can slice correctly.
+            # Drain any pending pre-tool sentences from the queue — they were
+            # already spoken during the pre-tool phase.
+            while not self._tts_queue.empty():
+                try:
+                    self._tts_queue.get_nowait()
+                    self._tts_queue.task_done()
+                except Exception:
+                    break
+            self.log_tool_command(
+                event.get("tool", "unknown"), event["command"], event.get("args")
+            )
+        elif etype == "tool_output_stream":
+            _stop_spinner()
+            _stop_thinking()
+
+            chunk = event.get("chunk", "")
+            if chunk:
+                live_ctx["chunks"].append(chunk)
+                output_so_far = "".join(live_ctx["chunks"]).strip()
+                if live_ctx["live"] is None:
+                    live_ctx["live"] = Live(
+                        Panel(
+                            Text(output_so_far, style="dim"),
+                            title=Text("📤 Output", style="bold green"),
+                            border_style="green",
+                            padding=(0, 1),
+                        ),
+                        console=self.console,
+                        refresh_per_second=2,
+                    )
+                    live_ctx["live"].start()
+                else:
+                    live_ctx["live"].update(
+                        Panel(
+                            Text(output_so_far, style="dim"),
+                            title=Text("📤 Output", style="bold green"),
+                            border_style="green",
+                            padding=(0, 1),
+                        )
+                    )
+        elif etype == "tool_output":
+            _stop_spinner()
+            _stop_thinking()
+            _stop_tool_output()
+            # Stop live display if active
+            if live_ctx.get("live") is not None:
+                live_ctx["live"].stop()
+                live_ctx["live"] = None
+            # Always show the static panel — even if streaming happened,
+            # the final output should be displayed as a panel so the user
+            # can see the complete tool result. This fixes the issue where
+            # listen mode did not show tool output because the transient
+            # Live context was stopped without displaying the final result.
+            self.log_tool_output(event["output"], event.get("is_error", False))
+
     def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         if self.is_debug:
@@ -366,188 +749,45 @@ class AssistantShell(PromptToolkitShell):
             )
         if not raw_line or not raw_line.strip():
             return ""
-        # if self.kernel_interface.is_nlp_server_up():
         # Accumulators for streaming output
         live_ctx = {"live": None, "chunks": []}
         think_ctx = {"live": None, "chunks": []}
-        resp_ctx = {"live": None, "chunks": []}
-        spinner_ctx = {"live": None, "spinner": None}
+        resp_ctx = {"live": None, "chunks": [], "full_response": "", "response_logged": False}
+        spinner_ctx = {"live": None}
 
-        def _stop_spinner():
-            if spinner_ctx["live"] is not None:
+        def _stop_all():
+            """Stop all live contexts."""
+            if spinner_ctx.get("live") is not None:
                 spinner_ctx["live"].stop()
                 spinner_ctx["live"] = None
-                spinner_ctx["spinner"] = None
+            if think_ctx.get("live") is not None:
+                think_ctx["live"].stop()
+                think_ctx["live"] = None
+            if resp_ctx.get("live") is not None:
+                resp_ctx["live"].stop()
+                resp_ctx["live"] = None
+            if live_ctx.get("live") is not None:
+                live_ctx["live"].stop()
+                live_ctx["live"] = None
 
         def _start_spinner(text="Recalling memories..."):
-            _stop_spinner()
-            console = Console()
+            _stop_all()
             spinner = RichSpinner("dots", text, speed=0.8)
             spinner_ctx["live"] = Live(
-                spinner, refresh_per_second=8, transient=True, console=console
+                spinner, refresh_per_second=2, transient=True, console=self.console
             )
             spinner_ctx["live"].start()
 
         def _on_event(event):
-            etype = event.get("type", "")
             if self.is_debug:
                 print(
-                    f"[DEBUG _on_event] type={etype}, text={repr(event.get('text', ''))[:80]}",
+                    f"[DEBUG _on_event] type={event.get('type', '')}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
                     file=sys.stderr,
                 )
-
-            # Handle status events with Rich Spinner + Live
-            if etype == "status":
-                _stop_spinner()
-                spinner = RichSpinner("dots", event["text"], speed=0.8)
-                spinner_ctx["live"] = Live(
-                    spinner, refresh_per_second=8, transient=True, console=Console()
-                )
-                spinner_ctx["live"].start()
-            elif etype == "thinking":
-                # self.kernel_interface.spinner.stop()
-                if think_ctx["live"] is not None:
-                    think_ctx["live"].stop()
-                    think_ctx["live"] = None
-                    final = "".join(think_ctx["chunks"]).strip()
-                    if final:
-                        self.log_thinking(final)
-                    think_ctx["chunks"] = []
-                self.log_thinking(event["text"])
-                # self.kernel_interface.spinner.start()
-            elif etype == "thinking_stream":
-                _stop_spinner()
-
-                chunk = event.get("text", "")
-                if chunk:
-                    think_ctx["chunks"].append(chunk)
-                    output_so_far = "".join(think_ctx["chunks"]).strip()
-                    if think_ctx["live"] is None:
-                        think_ctx["live"] = Live(
-                            Panel(
-                                Text(output_so_far, style="dim italic"),
-                                title=Text("🧠 Thinking", style="dim italic"),
-                                border_style="dim",
-                                padding=(0, 1),
-                            ),
-                            console=self.console,
-                            refresh_per_second=8,
-                            transient=True,
-                        )
-                        think_ctx["live"].start()
-                    else:
-                        think_ctx["live"].update(
-                            Panel(
-                                Text(output_so_far, style="dim italic"),
-                                title=Text("🧠 Thinking", style="dim italic"),
-                                border_style="dim",
-                                padding=(0, 1),
-                            )
-                        )
-            elif etype == "response_stream":
-                _stop_spinner()
-
-                # Cleanup thinking context
-                if think_ctx["live"] is not None:
-                    think_ctx["live"].stop()
-                    think_ctx["live"] = None
-                    final = "".join(think_ctx["chunks"]).strip()
-                    if final:
-                        self.log_thinking(final)
-                    think_ctx["chunks"] = []
-
-                # Unified block start
-                if not resp_ctx.get("header_printed"):
-                    self._print_separator("Assistant", "cyan")
-                    resp_ctx["header_printed"] = True
-
-                if resp_ctx["live"] is None:
-                    resp_ctx["live"] = Live("", auto_refresh=True, transient=False)
-                    resp_ctx["live"].start()
-
-                chunk = event.get("text", "")
-                if chunk:
-                    # Append new chunk to current response session
-                    resp_ctx["chunks"].append(chunk)
-                    # We might want to keep the whole history of chunks for the final log,
-                    # but only show the current turn in the live update?
-                    # Actually, for seamlessness, showing the accumulated chunks of the current routing is fine.
-                    resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
-
-            elif etype == "response_done":
-                # Finalize the LIVE display for this turn, but don't print the rule yet
-                # because we might have another turn (tool call).
-                if resp_ctx["live"] is not None:
-                    resp_ctx["live"].stop()
-                    resp_ctx["live"] = None
-
-                _stop_spinner()
-
-                # Cleanup lingering thinking context
-                if think_ctx["live"] is not None:
-                    think_ctx["live"].stop()
-                    think_ctx["live"] = None
-                    final = "".join(think_ctx["chunks"]).strip()
-                    if final:
-                        self.log_thinking(final)
-                    think_ctx["chunks"] = []
-
-                resp_ctx["chunks"] = []
-                resp_ctx["handled"] = True
-            elif etype == "tool_command":
-                if resp_ctx["live"] is not None:
-                    resp_ctx["live"].stop()
-                    resp_ctx["live"] = None
-
-                _stop_spinner()
-                if think_ctx["live"] is not None:
-                    think_ctx["live"].stop()
-                    think_ctx["live"] = None
-                    final = "".join(think_ctx["chunks"]).strip()
-                    if final:
-                        self.log_thinking(final)
-                    think_ctx["chunks"] = []
-                self.log_tool_command(
-                    event.get("tool", "unknown"), event["command"], event.get("args")
-                )
-            elif etype == "tool_output_stream":
-                _stop_spinner()
-                chunk = event.get("chunk", "")
-                if chunk:
-                    live_ctx["chunks"].append(chunk)
-                    output_so_far = "".join(live_ctx["chunks"]).strip()
-                    if live_ctx["live"] is None:
-                        # self.kernel_interface.spinner.stop()
-                        live_ctx["live"] = Live(
-                            Panel(
-                                Text(output_so_far, style="dim"),
-                                title=Text("📤 Output", style="bold green"),
-                                border_style="green",
-                                padding=(0, 1),
-                            ),
-                            console=self.console,
-                            refresh_per_second=8,
-                        )
-                        live_ctx["live"].start()
-                    else:
-                        live_ctx["live"].update(
-                            Panel(
-                                Text(output_so_far, style="dim"),
-                                title=Text("📤 Output", style="bold green"),
-                                border_style="green",
-                                padding=(0, 1),
-                            )
-                        )
-            elif etype == "tool_output":
-                _stop_spinner()
-                # Stop live display if active
-                if live_ctx["live"] is not None:
-                    live_ctx["live"].stop()
-                    live_ctx["live"] = None
-                    live_ctx["chunks"] = []
-                else:
-                    # No streaming happened, show static panel
-                    self.log_tool_output(event["output"], event.get("is_error", False))
+            self._handle_nlp_event(
+                event, think_ctx, resp_ctx, live_ctx,
+                spinner_ctx,
+            )
 
         _start_spinner("Recalling memories...")
 
@@ -574,35 +814,63 @@ class AssistantShell(PromptToolkitShell):
             # Finalize the block with the rule if it was started
             if resp_ctx.get("header_printed"):
                 self._print_rule("cyan")
-            elif response and response.strip() and not resp_ctx["handled"]:
-                self.log_response(Markdown(response.strip()))
         except (KeyboardInterrupt, SystemExit):
-            _stop_spinner()
-            if resp_ctx["live"]:
-                resp_ctx["live"].stop()
-            if think_ctx["live"]:
-                think_ctx["live"].stop()
+            self._tts_stop_event.set()
+            # Drain the TTS queue so worker thread has nothing to process.
+            # The TTS worker thread is daemon — no need to join; it exits on
+            # its own when the queue is empty and the loop condition fails.
+            while not self._tts_queue.empty():
+                try:
+                    self._tts_queue.get_nowait()
+                    self._tts_queue.task_done()
+                except Exception:
+                    break
+            # Reset playback engine in a background thread so it doesn't block
+            # the interrupt path.
+            def _reset_playback_bg():
+                try:
+                    if (
+                        hasattr(self, "kernel_interface")
+                        and self.kernel_interface
+                        and hasattr(self.kernel_interface, "say_interface")
+                        and hasattr(self.kernel_interface.say_interface, "engine")
+                        and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                    ):
+                        self.kernel_interface.say_interface.engine.playback_engine.stop()
+                        self.kernel_interface.say_interface.engine.playback_engine.restart()
+                except Exception:
+                    pass
+            threading.Thread(target=_reset_playback_bg, daemon=True).start()
+            _stop_all()
             # Abort any ongoing API request
             try:
                 self.kernel_interface.agent_client.abort()
-            except:
+            except Exception:
                 pass
             raise
         except Exception as e:
-            _stop_spinner()
+            _stop_all()
             self.log_error(e)
             sorry = self.kernel_interface.get_random_sorry_sentence()
             if sorry:
                 self.log_response(Markdown(sorry))
         finally:
-            _stop_spinner()
-            # Clean up any lingering live context
-            if live_ctx["live"] is not None:
-                live_ctx["live"].stop()
-            if think_ctx["live"] is not None:
-                think_ctx["live"].stop()
-            if resp_ctx["live"] is not None:
-                resp_ctx["live"].stop()
+            _stop_all()
+
+        # After the API call returns, the full response is available in `response`.
+        # Check if there's unsaid text that wasn't spoken during streaming
+        # (because response_done fired before all chunks arrived).
+        # Only queue if response_done didn't already handle it.
+        if not self._tts_stop_event.is_set() and response and not resp_ctx.get("handled"):
+            spoken_clean = resp_ctx.get("spoken_clean", "")
+            response_clean = _strip_markdown(response)
+            unsaid_clean = response_clean[len(spoken_clean):] if spoken_clean else response_clean
+            if unsaid_clean and unsaid_clean.strip() and len(unsaid_clean.strip()) >= 2:
+                self._tts_stop_event.clear()
+                try:
+                    self._tts_queue.put(unsaid_clean.strip())
+                except Exception:
+                    pass
 
         # History update
         if hist is not None:
@@ -612,15 +880,22 @@ class AssistantShell(PromptToolkitShell):
 
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
-        parts = line.strip().split()
-        if not parts:
+        stripped = line.strip()
+        if not stripped:
             return False
-        cmd_name = parts[0].lower()
+        m = re.match(r'^(\S+)\s*(.*)', stripped, re.DOTALL)
+        if not m:
+            return False
+        cmd_name = m.group(1).lower()
         if cmd_name in BUILTIN_COMMANDS:
             cmd_info = BUILTIN_COMMANDS[cmd_name]
             fn = cmd_info.get("fn")
             if fn is not None:
-                fn(parts[1:] if len(parts) > 1 else [])
+                rest = m.group(2).strip()
+                if rest:
+                    fn(rest.split())
+                else:
+                    fn([])
                 return True
         return False
 
@@ -729,6 +1004,7 @@ class AssistantShell(PromptToolkitShell):
             prompt_args["cursor"] = cursor_shape
 
         events.on_pre_prompt.fire()
+
         # Enable xterm modifyOtherKeys mode so the terminal sends
         # distinct escape sequences for Shift+Enter, Ctrl+Enter, etc.
         # Mode 2 = all keys except those with well-known behavior.
@@ -740,6 +1016,51 @@ class AssistantShell(PromptToolkitShell):
                 try:
                     line = self.prompter.prompt(**prompt_args)
                     break
+                except KeyboardInterrupt:
+                    # Always clean up TTS state on Ctrl+C — the stop event
+                    # may have been set by a previous response's interrupt and
+                    # never cleared (if Ctrl+C arrived after is_speaking=False).
+                    if self._tts_stop_event.is_set():
+                        # TTS playback stops immediately when _tts_stop_event is set.
+                        # The TTS worker thread is daemon — it exits on its own when
+                        # the queue drains or the interpreter shuts down. No need to
+                        # join; joining blocks the prompt cycle and causes futex
+                        # deadlocks from rapid Ctrl+C spam.
+                        # Drain remaining queue so the worker thread has nothing left
+                        # to process and can exit quickly.
+                        while not self._tts_queue.empty():
+                            try:
+                                self._tts_queue.get_nowait()
+                                self._tts_queue.task_done()
+                            except Exception:
+                                break
+                        # Reset playback engine in a background thread so it doesn't
+                        # block the prompt cycle. The stop() + restart() can involve
+                        # pyaudio operations that take time.
+                        def _reset_playback_bg():
+                            try:
+                                if (
+                                    hasattr(self, "kernel_interface")
+                                    and self.kernel_interface
+                                    and hasattr(self.kernel_interface, "say_interface")
+                                    and hasattr(self.kernel_interface.say_interface, "engine")
+                                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                                ):
+                                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                                    self.kernel_interface.say_interface.engine.playback_engine.restart()
+                            except Exception:
+                                pass
+                        threading.Thread(target=_reset_playback_bg, daemon=True).start()
+                        self._tts_stop_event.clear()
+                        self._tts_worker_started = False
+                        self.is_speaking = False
+                        if getattr(self, 'is_debug', False):
+                            sys.stderr.write("[DEBUG Ctrl+C] TTS reset: stop_event=cleared, worker_started=False\n")
+                            sys.stderr.flush()
+                        self.console.print()
+                        continue
+                    else:
+                        raise
                 except Exception as e:
                     # Retry on EINTR (errno 4) — tcsetattr in prompt_toolkit's
                     # raw_mode() is not automatically retried by Python (PEP 475
@@ -781,6 +1102,9 @@ class AssistantShell(PromptToolkitShell):
             return src, None
         except Exception as e:  # pylint: disable=broad-except
             self.reset_buffer()
+            if self.is_debug:
+                import sys
+                print(f"[DEBUG _push] Exception: {e}, routing to NLP", file=sys.stderr)
             if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
                 self._route_to_nlp(
                     f">>> {line.strip()}\n{str(type(e))}: {str(e)}\n{str(e.__traceback__)}\n"
@@ -803,6 +1127,10 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     raw_line = line
                     line = self.precmd(line)
+                    if self._try_builtin(raw_line):
+                        if XSH.history is not None and XSH.history.last_cmd_rtn is None:
+                            XSH.history.last_cmd_rtn = 0
+                        continue
                     self.default(line, raw_line)
             except (KeyboardInterrupt, SystemExit) as e:
                 self.reset_buffer()
@@ -824,15 +1152,6 @@ class AssistantShell(PromptToolkitShell):
                     print('Use "exit" to leave the shell.', file=sys.stderr)
                 else:
                     break
-
-    def set_last_seen(self):
-        last_seen_file = os.path.join(ASSISTANT_PATH, "history", ".last_seen")
-        try:
-            os.mkdir(os.path.join(ASSISTANT_PATH, "history"))
-        except FileExistsError:
-            pass
-        with open(last_seen_file, "w") as f:
-            f.write(subprocess.check_output(["date"]).decode("utf-8").strip())
 
     def _get_term_width(self):
         """Get terminal width, with a sensible fallback."""
@@ -975,74 +1294,226 @@ class AssistantShell(PromptToolkitShell):
         )
         self.console.print(panel)
 
-    def say(self, response: str | list[str]):
-        if isinstance(response, str):
-            response = response.split("\n")
-        is_tts = self.kernel_interface.is_tts
+    def _start_streaming_tts_with_live(self, live, text):
+        """Start streaming TTS playback for the given text using an existing Live context.
 
-        if not is_tts:
-            self.log_response("\n".join(response))
-        else:
+        Used by the intro flow where a Live is already created.
+        Stops the existing Live, creates a karaoke display, plays audio,
+        then restores the Markdown display.
+        """
+        if not self.kernel_interface.is_tts:
+            return
+
+        tts_engine = None
+        try:
+            tts_engine = self.kernel_interface.say_interface.engine
+        except Exception:
+            return
+
+        chunks = []
+        bg_done = threading.Event()
+
+        def _debug_log(msg):
+            if self.is_debug:
+                try:
+                    with open("/tmp/assistant_tts_debug.log", "a") as f:
+                        f.write(f"{msg}\n")
+                except Exception:
+                    pass
+
+        def _generate_chunks():
             try:
-                self.kernel_interface.spinner.start()
-                self.is_speaking = True
-                for sentence in response:
-                    for (
-                        _sentence
-                    ) in self.kernel_interface.say_interface.engine.split_sentences(
-                        sentence
-                    ):
-                        try:
-                            asyncio.run(
-                                self.kernel_interface.say_interface.engine.tts(
-                                    _sentence,
-                                    language=(
-                                        "EN-NEWEST"
-                                        if I18N.lower() == "en"
-                                        else I18N.upper()
-                                    ),
-                                    speaker=(
-                                        "en-newest"
-                                        if I18N.lower() == "en"
-                                        else I18N.lower()
-                                    ),
-                                    style_wav=f"{self.kernel_interface.say_interface.engine.config['tts']['speaker_wav']}",
-                                    save_output=False,
-                                )
-                            )
-                        except (ConnectionRefusedError, OSError):
-                            pass
-                        except Exception as tts_e:
-                            raise tts_e
-                        self.kernel_interface.spinner.text = (
-                            "Speaking... (Press [Ctrl] + [C] to stop)"
-                        )
+                nonlocal chunks
+                _debug_log("_generate_chunks: starting")
+                chunks = tts_engine._get_chunks(text)
+                _debug_log(f"_generate_chunks: done, chunks={len(chunks)}")
+            except Exception as e:
+                _debug_log(f"_generate_chunks: exception: {e}")
+                pass
+            finally:
+                bg_done.set()
 
-                    try:
-                        self.kernel_interface.say_interface.engine.playback_engine.wait_done()
-                    except KeyboardInterrupt:
-                        self.kernel_interface.spinner.stop()
-                        self.kernel_interface.say_interface.engine.playback_engine.stop()
-                        self.is_speaking = False
+        bg_thread = threading.Thread(target=_generate_chunks, daemon=True)
+        bg_thread.start()
+        _debug_log("_generate_chunks: thread started, waiting...")
+        # Wait for chunk generation with interruptible polling so Ctrl+C can
+        # abort immediately. In Python 3.14, join() and time.sleep() do NOT
+        # respond to SIGINT.
+        _bg_aborted = threading.Event()
+        while not bg_done.is_set():
+            try:
+                if _sigint_pipe_r >= 0:
+                    r, _, _ = select.select([_sigint_pipe_r], [], [], 0.05)
+                    if r:
+                        try:
+                            os.read(_sigint_pipe_r, 1)
+                        except OSError:
+                            pass
+                        _bg_aborted.set()
                         break
-                self.kernel_interface.spinner.stop()
-                self.is_speaking = False
-                self.log_response("\n".join(response))
+                else:
+                    time.sleep(0.05)
             except KeyboardInterrupt:
-                self.kernel_interface.spinner.stop()
-                if hasattr(
-                    self.kernel_interface.say_interface.engine, "playback_engine"
-                ):
-                    self.kernel_interface.say_interface.engine.playback_engine.stop()
-                self.is_speaking = False
+                _bg_aborted.set()
+                break
+        bg_thread.join(timeout=1)
+
+        _debug_log(f"_generate_chunks: join returned, chunks={len(chunks)}")
+
+        if not chunks:
+            return
+
+        _aborted = threading.Event()
+
+        def _build_display(current_index):
+            display_text = Text()
+            for j, c in enumerate(chunks):
+                chunk_text = c["text"]
+                if j < current_index:
+                    display_text.append(chunk_text, style="white")
+                elif j == current_index:
+                    display_text.append(chunk_text, style="bold white")
+                else:
+                    display_text.append(chunk_text, style="dim")
+            return display_text
+
+        def _play_chunks_with_karaoke():
+            try:
+                _debug_log(f"_play_chunks_with_karaoke: starting, chunks={len(chunks)}")
+                for i in range(len(chunks)):
+                    if _aborted.is_set():
+                        _debug_log(f"_play_chunks_with_karaoke: aborted at i={i}")
+                        return
+                    _debug_log(f"_play_chunks_with_karaoke: updating display for i={i}")
+                    karaoke_live.update(_build_display(i))
+                    _debug_log(f"_play_chunks_with_karaoke: i={i}, done_event={chunks[i].get('done_event') is not None}")
+
+                    if i < len(chunks) - 1:
+                        chunk = chunks[i]
+                        if chunk.get("done_event") is not None:
+                            _debug_log(f"_play_chunks_with_karaoke: waiting for done_event at i={i}")
+                            # Wait for this chunk to finish playing before
+                            # advancing to the next one. Use a short timeout
+                            # so Ctrl+C can interrupt.
+                            while not chunk["done_event"].is_set():
+                                if _aborted.is_set():
+                                    _debug_log(f"_play_chunks_with_karaoke: aborted while waiting at i={i}")
+                                    return
+                                # In Python 3.14, Event.wait() does NOT deliver SIGINT.
+                                # Use time.sleep with periodic _aborted checks instead.
+                                time.sleep(0.05)
+                            _debug_log(f"_play_chunks_with_karaoke: done_event set at i={i}")
+                _debug_log("_play_chunks_with_karaoke: completed all chunks")
+            except Exception as e:
+                _debug_log(f"_play_chunks_with_karaoke: exception: {e}")
+                import traceback
+                _debug_log(f"_play_chunks_with_karaoke: traceback: {traceback.format_exc()}")
+                pass
+
+        karaoke_live = None
+        try:
+            if live is not None:
+                live.stop()
+                live = None
+
+            karaoke_live = Live(
+                _build_display(0),
+                refresh_per_second=4,
+                transient=True,
+                console=self.console,
+            )
+            karaoke_live.start()
+
+            karaoke_thread = threading.Thread(
+                target=_play_chunks_with_karaoke, daemon=True
+            )
+            karaoke_thread.start()
+            # In Python 3.14, SIGINT from terminal Ctrl+C does NOT interrupt
+            # time.sleep() or Event.wait(). We use select.select() on a pipe
+            # that the SIGINT handler writes to, so Ctrl+C wakes us up.
+            while karaoke_thread.is_alive():
+                _debug_log("main thread: checking if thread is alive")
+                try:
+                    if _sigint_pipe_r >= 0:
+                        # Use select on the SIGINT pipe — when signal handler
+                        # writes to the pipe, select returns and we can check
+                        # _aborted and raise KeyboardInterrupt.
+                        _debug_log("main thread: calling select.select on pipe")
+                        r, _, _ = select.select([_sigint_pipe_r], [], [], 0.01)
+                        if r:
+                            try:
+                                os.read(_sigint_pipe_r, 1)
+                            except OSError:
+                                pass
+                            _debug_log("main thread: SIGINT pipe data received")
+                            _aborted.set()
+                            raise KeyboardInterrupt()
+                        _debug_log("main thread: select.select returned, no data")
+                    else:
+                        # Fallback: use time.sleep if pipe not available (xontrib mode)
+                        # Check _tts_stop_event periodically since time.sleep()
+                        # doesn't respond to SIGINT in Python 3.14.
+                        _debug_log("main thread: calling time.sleep(0.1) (no pipe)")
+                        time.sleep(0.1)
+                        if self._tts_stop_event.is_set():
+                            _debug_log("main thread: _tts_stop_event is set, aborting")
+                            _aborted.set()
+                            break
+                        _debug_log("main thread: time.sleep(0.1) returned normally")
+                except KeyboardInterrupt:
+                    _debug_log("main thread: KeyboardInterrupt raised")
+                    _aborted.set()
+                    if os.environ.get('DEBUG', '').lower() in ('1', 'true', 'yes'):
+                        import traceback
+                        with open("/tmp/assistant_tts_debug.log", "a") as f:
+                            f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt from time.sleep:\n{traceback.format_stack()}\n")
+                    raise
+                except Exception as e:
+                    _debug_log(f"main thread: exception in loop: {e}")
+                    if _aborted.is_set():
+                        _debug_log("main thread: _aborted is set in loop, breaking")
+                        break
+                if _aborted.is_set():
+                    _debug_log("main thread: _aborted is set in loop, breaking")
+                    break
+
+            if _aborted.is_set():
+                _debug_log("main thread: _aborted is set, returning")
+                return
+
+            _debug_log("main thread: updating final display")
+            karaoke_live.update(_build_display(len(chunks) - 1))
+            _debug_log("main thread: final display updated")
+        except (KeyboardInterrupt, SystemExit):
+            _debug_log("main thread: KeyboardInterrupt/SystemExit caught")
+            if os.environ.get('DEBUG', '').lower() in ('1', 'true', 'yes'):
+                import traceback
+                with open("/tmp/assistant_tts_debug.log", "a") as f:
+                    f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt/SystemExit:\n{traceback.format_stack()}\n")
+            _aborted.set()
+            # Reset playback engine in a background thread so it doesn't block.
+            def _reset_playback_bg():
+                try:
+                    tts_engine.playback_engine.stop()
+                    tts_engine.playback_engine.restart()
+                except Exception:
+                    pass
+            threading.Thread(target=_reset_playback_bg, daemon=True).start()
+            raise
+        except Exception:
+            pass
+        finally:
+            if karaoke_live is not None:
+                karaoke_live.stop()
 
     def log_error(self, error):
         self.kernel_interface.spinner.stop()
         self._print_separator("Error", "red")
 
-        if isinstance(error, str):
-            error = Markdown(error)
-        self.error_console.print(error)
+        if not isinstance(error, str):
+            error = str(error)
+        error_md = Markdown(error)
+        self.console.print(error_md)
         self._print_rule("red")
 
     def handle_xonsh_error(self, error, raw_line):
@@ -1075,9 +1546,7 @@ class AssistantShell(PromptToolkitShell):
                 if query:
                     self.log_query(query)
                     try:
-                        answer = self.kernel_interface.assistant(query)
-                        if answer:
-                            self.say(answer)
+                        self._route_to_nlp(query, XSH.history)
                     except Exception as e:
                         self.log_error(e)
                 else:
@@ -1130,6 +1599,350 @@ class AssistantShell(PromptToolkitShell):
                 f.write(str(time.time()))
         except Exception:
             pass
+
+    def _say_bg(self, text):
+        """Background TTS speech — called from non-daemon thread."""
+        if self.is_debug:
+            print(f"[DEBUG] _say_bg('{text}')")
+        self.is_speaking = True
+        try:
+            self.say(text)
+        except BaseException:
+            pass
+        finally:
+            self.is_speaking = False
+
+    def _tts_worker(self):
+        """Sequential TTS worker thread — processes sentences from queue in order.
+        
+        Each sentence is spoken synchronously before moving to the next,
+        ensuring correct ordering and no overlap.
+        """
+        if getattr(self, 'is_debug', False):
+            sys.stderr.write("[TTS WORKER] Thread started, stop_event=" + str(self._tts_stop_event.is_set()) + "\n")
+            sys.stderr.flush()
+        iteration = 0
+        while not self._tts_stop_event.is_set():
+            iteration += 1
+            qsize_before = self._tts_queue.qsize()
+            try:
+                text = self._tts_queue.get(timeout=0.2)
+            except KeyboardInterrupt:
+                self._tts_stop_event.set()
+                break
+            except Exception:
+                if getattr(self, 'is_debug', False) and iteration % 20 == 0:
+                    sys.stderr.write("[TTS WORKER] Empty queue #" + str(iteration) + ", qsize=" + str(qsize_before) + ", stop=" + str(self._tts_stop_event.is_set()) + "\n")
+                    sys.stderr.flush()
+                continue
+            if self._tts_stop_event.is_set():
+                self._tts_queue.task_done()
+                break
+            if getattr(self, 'is_debug', False):
+                sys.stderr.write(f"[TTS WORKER] Got text: {repr(text[:50])}\n")
+                sys.stderr.flush()
+            if getattr(self, 'is_debug', False):
+                sys.stderr.write(f"[TTS WORKER] Got text: {repr(text[:50])}\n")
+                sys.stderr.flush()
+            self.is_speaking = True
+            try:
+                self._say_sync(text)
+            except KeyboardInterrupt:
+                self._tts_stop_event.set()
+                break
+            except BaseException:
+                pass
+            finally:
+                self.is_speaking = False
+            self._tts_queue.task_done()
+
+    def _synthesize_and_queue(self, text):
+        """Synthesize a sentence and queue it to the playback engine.
+        
+        Does NOT block waiting for playback — the playback engine handles
+        sequencing asynchronously.
+        """
+        if not self.kernel_interface.is_tts:
+            return
+        self._tts_stop_event.clear()
+        tts_engine = self.kernel_interface.say_interface.engine
+        clean_text = _strip_markdown(text)
+        for t in clean_text.split("\n"):
+            _t = tts_engine.split_sentences(t)
+            for _text in _t:
+                if self._tts_stop_event.is_set():
+                    return
+                # Fire synthesis in its own thread — don't block the worker
+                def _do_tts(text=_text):
+                    if getattr(self, 'is_debug', False):
+                        sys.stderr.write(f"[TTS _do_tts] Starting for: {repr(text[:50])}\n")
+                        sys.stderr.flush()
+                    try:
+                        done_event = asyncio.run(
+                            asyncio.wait_for(
+                                tts_engine.tts(
+                                    text,
+                                    language=(
+                                        "EN" if I18N.lower() == "en" else I18N.upper()
+                                    ),
+                                    speaker=(
+                                        "af_heart" if I18N.lower() == "en" else "ff_siwis"
+                                    ),
+                                    style_wav=f"{tts_engine.config['tts']['speaker_wav']}",
+                                    save_output=False,
+                                ),
+                                timeout=30
+                            )
+                        )
+                        if getattr(self, 'is_debug', False):
+                            sys.stderr.write(f"[TTS _do_tts] Done, done_event={done_event is not None}\n")
+                            sys.stderr.flush()
+                    except asyncio.TimeoutError:
+                        if getattr(self, 'is_debug', False):
+                            sys.stderr.write(f"[TTS _do_tts] Timeout for: {repr(text[:50])}\n")
+                            sys.stderr.flush()
+                        pass
+                    except Exception as e:
+                        if getattr(self, 'is_debug', False):
+                            sys.stderr.write(f"[TTS _do_tts] Error for {repr(text[:50])}: {e}\n")
+                            sys.stderr.flush()
+                        pass
+                threading.Thread(target=_do_tts, daemon=True).start()
+
+    def _say_sync(self, text):
+        """Synchronously speak text, chunk by chunk, checking _tts_stop_event
+        between chunks so Ctrl+C can interrupt playback."""
+        if not self.kernel_interface.is_tts:
+            return
+        self._tts_stop_event.clear()
+        tts_engine = self.kernel_interface.say_interface.engine
+        clean_text = _strip_markdown(text)
+        # Split on newlines for multi-line text, but do NOT re-split sentences
+        # — the text from the queue is already a complete sentence.
+        for t in clean_text.split("\n"):
+            t = t.strip()
+            if not t:
+                continue
+            if self._tts_stop_event.is_set():
+                return
+            if getattr(self, 'is_debug', False):
+                sys.stderr.write(f"[TTS _say_sync] Starting for: {repr(t[:50])}\n")
+                sys.stderr.flush()
+            # Run TTS synthesis in a separate thread so Ctrl+C can interrupt
+            # via the SIGINT pipe. In Python 3.14, asyncio.run() does NOT
+            # respond to SIGINT, so we need a thread + pipe mechanism.
+            synthesis_done = threading.Event()
+            synthesis_result = [None]
+
+            def _do_synthesis(sentence=t):
+                try:
+                    if getattr(self, 'is_debug', False):
+                        sys.stderr.write(
+                            f"[TTS _do_synthesis] Starting for: {repr(sentence[:50])}\n"
+                        )
+                        sys.stderr.flush()
+                    synthesis_result[0] = asyncio.run(
+                        asyncio.wait_for(
+                            tts_engine.tts(
+                                sentence,
+                                language=(
+                                    "EN" if I18N.lower() == "en" else I18N.upper()
+                                ),
+                                speaker=(
+                                    "af_heart" if I18N.lower() == "en" else "ff_siwis"
+                                ),
+                                style_wav=f"{tts_engine.config['tts']['speaker_wav']}",
+                                save_output=False,
+                            ),
+                            timeout=30
+                        )
+                    )
+                    if getattr(self, 'is_debug', False):
+                        sys.stderr.write(
+                            f"[TTS _do_synthesis] Done, done_event={synthesis_result[0] is not None}\n"
+                        )
+                        sys.stderr.flush()
+                except asyncio.TimeoutError:
+                    if getattr(self, 'is_debug', False):
+                        sys.stderr.write(
+                            f"[TTS _do_synthesis] Timeout for: {repr(sentence[:50])}\n"
+                        )
+                        sys.stderr.flush()
+                except Exception as e:
+                    if getattr(self, 'is_debug', False):
+                        sys.stderr.write(
+                            f"[TTS _do_synthesis] Error for {repr(sentence[:50])}: {e}\n"
+                        )
+                        sys.stderr.flush()
+                finally:
+                    synthesis_done.set()
+
+            syn_thread = threading.Thread(target=_do_synthesis, daemon=True)
+            syn_thread.start()
+
+            # Wait for synthesis to complete, but allow Ctrl+C interruption
+            # via the SIGINT pipe or _tts_stop_event
+            while not synthesis_done.is_set():
+                if self._tts_stop_event.is_set():
+                    try:
+                        if (
+                            hasattr(self, "kernel_interface")
+                            and self.kernel_interface
+                            and hasattr(self.kernel_interface, "say_interface")
+                            and hasattr(self.kernel_interface.say_interface, "engine")
+                            and hasattr(
+                                self.kernel_interface.say_interface.engine,
+                                "playback_engine",
+                            )
+                        ):
+                            self.kernel_interface.say_interface.engine.playback_engine.stop()
+                    except Exception:
+                        pass
+                    return
+                if _sigint_pipe_r >= 0:
+                    try:
+                        r, _, _ = select.select([_sigint_pipe_r], [], [], 0.01)
+                        if r:
+                            try:
+                                os.read(_sigint_pipe_r, 1)
+                            except OSError:
+                                pass
+                            try:
+                                if (
+                                    hasattr(self, "kernel_interface")
+                                    and self.kernel_interface
+                                    and hasattr(self.kernel_interface, "say_interface")
+                                    and hasattr(self.kernel_interface.say_interface, "engine")
+                                    and hasattr(
+                                        self.kernel_interface.say_interface.engine,
+                                        "playback_engine",
+                                    )
+                                ):
+                                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                                    self.kernel_interface.say_interface.engine.playback_engine.restart()
+                            except Exception:
+                                pass
+                            return
+                    except Exception:
+                        pass
+                else:
+                    time.sleep(0.05)
+
+            done_event = synthesis_result[0]
+            if getattr(self, 'is_debug', False):
+                sys.stderr.write(f"[TTS _say_sync] Done, done_event={done_event is not None}\n")
+                sys.stderr.flush()
+            # Wait for playback to complete, but check _tts_stop_event
+            # periodically so Ctrl+C can interrupt. In Python 3.14,
+            # Event.wait() does NOT deliver SIGINT, so we use
+            # time.sleep with periodic checks instead.
+            if done_event is not None:
+                while not done_event.is_set():
+                    if self._tts_stop_event.is_set():
+                        try:
+                            if (
+                                hasattr(self, "kernel_interface")
+                                and self.kernel_interface
+                                and hasattr(self.kernel_interface, "say_interface")
+                                and hasattr(self.kernel_interface.say_interface, "engine")
+                                and hasattr(
+                                    self.kernel_interface.say_interface.engine,
+                                    "playback_engine",
+                                )
+                            ):
+                                self.kernel_interface.say_interface.engine.playback_engine.stop()
+                                # Restart playback engine so next response can play audio
+                                self.kernel_interface.say_interface.engine.playback_engine.restart()
+                        except Exception:
+                            pass
+                        return
+                    if _sigint_pipe_r >= 0:
+                        try:
+                            r, _, _ = select.select([_sigint_pipe_r], [], [], 0.01)
+                            if r:
+                                try:
+                                    os.read(_sigint_pipe_r, 1)
+                                except OSError:
+                                    pass
+                                try:
+                                    if (
+                                        hasattr(self, "kernel_interface")
+                                        and self.kernel_interface
+                                        and hasattr(self.kernel_interface, "say_interface")
+                                        and hasattr(self.kernel_interface.say_interface, "engine")
+                                        and hasattr(
+                                            self.kernel_interface.say_interface.engine,
+                                            "playback_engine",
+                                        )
+                                    ):
+                                        self.kernel_interface.say_interface.engine.playback_engine.stop()
+                                        self.kernel_interface.say_interface.engine.playback_engine.restart()
+                                except Exception:
+                                    pass
+                                return
+                        except Exception:
+                            pass
+                    else:
+                        time.sleep(0.05)
+                        if self._tts_stop_event.is_set():
+                            try:
+                                if (
+                                    hasattr(self, "kernel_interface")
+                                    and self.kernel_interface
+                                    and hasattr(self.kernel_interface, "say_interface")
+                                    and hasattr(self.kernel_interface.say_interface, "engine")
+                                    and hasattr(
+                                        self.kernel_interface.say_interface.engine,
+                                        "playback_engine",
+                                    )
+                                ):
+                                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                                    self.kernel_interface.say_interface.engine.playback_engine.restart()
+                            except Exception:
+                                pass
+                            return
+
+    def say(self, text, live=None):
+        """Speak text with optional Live display for karaoke."""
+        if not self.kernel_interface.is_tts:
+            return
+        if live is not None:
+            self._start_streaming_tts_with_live(live, text)
+        else:
+            self._say_sync(text)
+
+    def stop_speaking(self):
+        """Stop TTS playback immediately."""
+        self._tts_stop_event.set()
+        # TTS playback stops immediately when _tts_stop_event is set.
+        # The TTS worker thread is daemon — no need to join; it exits on
+        # its own when the queue is empty.
+        # Reset playback engine in a background thread so it doesn't block.
+        def _reset_playback_bg():
+            try:
+                if (
+                    hasattr(self, "kernel_interface")
+                    and self.kernel_interface
+                    and hasattr(self.kernel_interface, "say_interface")
+                    and hasattr(self.kernel_interface.say_interface, "engine")
+                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                ):
+                    self.kernel_interface.say_interface.engine.playback_engine.stop()
+                    self.kernel_interface.say_interface.engine.playback_engine.restart()
+            except Exception:
+                pass
+        threading.Thread(target=_reset_playback_bg, daemon=True).start()
+        # Drain queue and reset state so next response can start TTS fresh
+        while not self._tts_queue.empty():
+            try:
+                self._tts_queue.get_nowait()
+                self._tts_queue.task_done()
+            except Exception:
+                break
+        self._tts_stop_event.clear()
+        self._tts_worker_started = False
+        self.is_speaking = False
+        self.console.print()
 
     def _fix_cwd(self):
         self.precwd = os.getcwd()

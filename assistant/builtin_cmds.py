@@ -6,13 +6,6 @@ from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
 
-def _expand_env_vars(args):
-    """Expand environment variables in command arguments."""
-    if not args:
-        return args
-    return [os.path.expandvars(arg) for arg in args]
-
-
 def _log_md(shell, content):
     """Helper to lazily load and log Markdown content."""
     from rich.markdown import Markdown
@@ -89,7 +82,6 @@ def echo_fn(args, stdin=None):
     """Echo the STRING(s) to standard output."""
     if args is None:
         args = []
-    args = _expand_env_vars(args)
     if "-h" in args or "--help" in args:
         print(ECHO_HELP)
         return 0
@@ -245,30 +237,63 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
 """
             _log_md(shell, output)
             return 0
+        # Stop any ongoing TTS before listening
+        if shell.is_speaking:
+            shell.stop_speaking()
         # Start spinner before listening
         shell.kernel_interface.spinner.start("Listening...")
-        try:
-            query = shell.kernel_interface.listen_interface.listen()
-            # Stop spinner and show stopped message
-            shell.kernel_interface.spinner.stop()
-            shell.kernel_interface.spinner.info("Stopped listening.")
 
-            if query:
-                shell.log_query(f"{query}")
-                try:
-                    answer = shell.kernel_interface.assistant(query)
-                    if answer:
-                        shell.say(answer)
-                    # else:
-                    #     shell.log_error("Assistant failed to reply.")
-                except Exception as e:
-                    shell.kernel_interface.spinner.stop()
-                    shell.log_error(e)
-            else:
-                _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
-        except Exception as e:
-            shell.kernel_interface.spinner.stop()
-            _log_md(shell, f"# Error\n{str(e)}")
+        # listen() calls asyncio.run() internally which blocks and cannot be
+        # interrupted by Ctrl+C. Run it in a thread with a timeout so we can
+        # forcibly abort it.
+        result = {"query": None, "error": None, "done": False}
+        worker_thread = None
+
+        def _listen_worker():
+            nonlocal worker_thread
+            try:
+                query = shell.kernel_interface.listen_interface.listen()
+                result["query"] = query
+            except Exception as e:
+                result["error"] = str(e)
+            finally:
+                result["done"] = True
+
+        worker_thread = threading.Thread(target=_listen_worker, daemon=True)
+        worker_thread.start()
+        worker_thread.join(timeout=10)
+
+        # Stop spinner
+        shell.kernel_interface.spinner.stop()
+        shell.kernel_interface.spinner.info("Stopped listening.")
+
+        if not result["done"]:
+            # Thread is still blocked — forcibly abort it
+            shell.kernel_interface.listen_interface.stop()
+            # Use ctypes to raise KeyboardInterrupt in the target thread
+            if worker_thread and worker_thread.ident:
+                import ctypes
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                    ctypes.c_long(worker_thread.ident),
+                    ctypes.py_object(KeyboardInterrupt),
+                )
+            shell.console.print()
+            return 0
+
+        if result["error"]:
+            _log_md(shell, f"# Error\n{result['error']}")
+            return 0
+
+        query = result["query"]
+        if query:
+            shell.log_query(f"{query}")
+            try:
+                shell._route_to_nlp(query, XSH.history)
+            except Exception as e:
+                shell.kernel_interface.spinner.stop()
+                shell.log_error(e)
+        else:
+            _log_md(shell, f"# Nothing heard\nTranscript: '{query}'")
     return 0
 
 
@@ -294,13 +319,13 @@ stop: stop speaking
         elif args[0] == "stop":
             shell.stop_speaking()
             _log_md(shell, "stop")
-            return 0
+            return 0, None
         else:
             shell.say(" ".join(args))
-            return 0
+            return 0, None
     else:
         _log_md(shell, "Usage: `say [OPTIONS]... [STRING]...`")
-        return 1
+        return 1, None
 
 
 def memory_fn(args, stdin=None):
@@ -432,6 +457,7 @@ Examples:
         "execution",
         "web_search",
         "context",
+        "voice",
     )
 
     # If the first arg is a path (not a subcommand), treat it as config path
@@ -686,6 +712,35 @@ Examples:
                 _log_md(shell, f"Updated context: {key} = '{val}'")
             else:
                 _log_md(shell, "Usage: config context <key> [value]")
+                return 1
+
+        elif subcmd == "voice":
+            filtered = [r for r in remaining if r not in ("-h", "--help")]
+            if len(filtered) == 1:
+                key = filtered[0]
+                val = cfg.raw.get("voice", {}).get(key)
+                if val is not None:
+                    _log_md(shell, f"# voice.{key}\n\n`{val}`")
+                else:
+                    _log_md(shell, f"Key '{key}' not found in voice.")
+                return 0
+            elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
+                vc = cfg.raw.get("voice", {})
+                if not vc:
+                    _log_md(shell, "No voice settings.")
+                else:
+                    lines = ["# Voice settings\n"]
+                    for k, v in vc.items():
+                        lines.append(f"- **{k}**: `{v}`")
+                    _log_md(shell, "\n".join(lines))
+                return 0
+            elif len(remaining) >= 2:
+                key = remaining[0]
+                val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
+                cfg.set_value(["voice", key], val)
+                _log_md(shell, f"Updated voice: {key} = '{val}'")
+            else:
+                _log_md(shell, "Usage: config voice <key> [value]")
                 return 1
         else:
             _log_md(shell, f"Unknown subcommand or insufficient arguments: {subcmd}")

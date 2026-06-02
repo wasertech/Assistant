@@ -962,7 +962,7 @@ $(@path which xonsh)
 $(@path which xonsh).parent
 # Path('/path/to')
 
-$RAISE_SUBPROC_ERROR = True
+$XONSH_SUBPROC_CMD_RAISE_ERROR = True
 if ![@noerr ls nononofile]:  # Do not raise exception in case of error.
     echo file 
 ```

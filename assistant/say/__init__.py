@@ -10,7 +10,7 @@ from assistant import I18N
 
 try:
     from say.TTS import utils as tts_utils
-    from say.TTS.as_client import tts, split_sentences, playback_engine
+    from say.TTS.as_client import tts, tts_no_queue, split_sentences, playback_engine
 
     # from num2words import num2words
 except (ModuleNotFoundError, ImportError) as e:
@@ -66,35 +66,114 @@ class TTS:
             print("\n".join(text))
             return
 
+        chunks = []
         for t in text:
             _t = split_sentences(t)
             for _text in _t:
-                # tts_utils.echo(_text, no_newline=True)
                 try:
-                    asyncio.run(
+                    done_event = asyncio.run(
                         tts(
                             _text,
                             language=(
-                                "EN-NEWEST" if I18N.lower() == "en" else I18N.upper()
+                                "EN" if I18N.lower() == "en" else I18N.upper()
                             ),
                             speaker=(
-                                "en-newest" if I18N.lower() == "en" else I18N.lower()
+                                "af_heart" if I18N.lower() == "en" else "ff_siwis"
                             ),
                             style_wav=f"{self.config['tts']['speaker_wav']}",
                             save_output=False,
                         )
                     )
+                    chunks.append({"text": _text, "done_event": done_event})
                 except (ConnectionRefusedError, OSError):
-                    pass  # Server is not active or something
+                    chunks.append({"text": _text, "done_event": None})
                 except Exception as tts_e:
                     raise tts_e
-            # tts_utils.echo("", no_newline=False)
-            # asyncio.run(tts(text, language="fr-fr" if I18N == "fr" else I18N.lower(), voice_name="freeman", preset='fast', save_output=False))
-            try:
-                playback_engine.wait_done()
-            except KeyboardInterrupt:
-                playback_engine.stop()
-                break
+
+        for chunk in chunks:
+            if chunk.get("done_event") is not None:
+                try:
+                    chunk["done_event"].wait()
+                except KeyboardInterrupt:
+                    playback_engine.stop()
+                    break
+
+    def _get_chunks(self, text: list[str] | str):
+        """Generate TTS audio for all text without playing. Returns chunk list.
+
+        Each chunk is a dict with 'text' and 'done_event' keys. Used for background
+        generation so the main thread can show animation while audio is generated.
+        The done_event is set when that specific chunk finishes playing.
+        """
+        if isinstance(text, str):
+            text = text.split("\n")
+        if not self.is_allowed_to_speak:
+            return []
+
+        chunks = []
+        for t in text:
+            _t = split_sentences(t)
+            for _text in _t:
+                try:
+                    done_event = asyncio.run(
+                        tts(
+                            _text,
+                            language=(
+                                "EN" if I18N.lower() == "en" else I18N.upper()
+                            ),
+                            speaker=(
+                                "af_heart" if I18N.lower() == "en" else "ff_siwis"
+                            ),
+                            style_wav=f"{self.config['tts']['speaker_wav']}",
+                            save_output=False,
+                        )
+                    )
+                    chunks.append({"text": _text, "done_event": done_event})
+                except (ConnectionRefusedError, OSError):
+                    chunks.append({"text": _text, "done_event": None})
+                except Exception as tts_e:
+                    raise tts_e
+            if len(text) > 1:
+                chunks.append({"text": "\n", "done_event": None})
+        return chunks
+
+    def _get_chunks_no_queue(self, text: list[str] | str):
+        """Generate TTS audio without adding to playback queue. Returns chunk list.
+
+        Each chunk is a dict with 'text' and 'audio' keys. Used for streaming
+        where audio should NOT be played until response_done.
+        """
+        if isinstance(text, str):
+            text = text.split("\n")
+        if not self.is_allowed_to_speak:
+            return []
+
+        chunks = []
+        for t in text:
+            _t = split_sentences(t)
+            for _text in _t:
+                try:
+                    wav = asyncio.run(
+                        tts_no_queue(
+                            _text,
+                            language=(
+                                "EN" if I18N.lower() == "en" else I18N.upper()
+                            ),
+                            speaker=(
+                                "af_heart" if I18N.lower() == "en" else "ff_siwis"
+                            ),
+                            style_wav=f"{self.config['tts']['speaker_wav']}",
+                        )
+                    )
+                    if wav is not None:
+                        chunks.append({"text": _text, "audio": wav})
+                except (ConnectionRefusedError, OSError):
+                    chunks.append({"text": _text, "audio": None})
+                except Exception as tts_e:
+                    raise tts_e
+            if len(text) > 1:
+                chunks.append({"text": "\n", "audio": None})
+        return chunks
 
     async def asay(self, text: list[str]):
         if isinstance(text, str):
@@ -110,8 +189,8 @@ class TTS:
                 try:
                     await tts(
                         _text,
-                        language="EN-NEWEST" if I18N.lower() == "en" else I18N.upper(),
-                        speaker="en-newest" if I18N.lower() == "en" else I18N.lower(),
+                        language="EN" if I18N.lower() == "en" else I18N.upper(),
+                        speaker="af_heart" if I18N.lower() == "en" else "ff_siwis",
                         style_wav=f"{self.config['tts']['speaker_wav']}",
                         save_output=False,
                     )
