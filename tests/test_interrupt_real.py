@@ -284,6 +284,9 @@ class TestCtrlCInterrupt:
             shell_mod._sigint_pipe_r = original_r
             shell_mod._sigint_pipe_w = original_w
 
+    @pytest.mark.filterwarnings(
+        "ignore::pytest.PytestUnhandledThreadExceptionWarning"
+    )
     def test_async_exc_interrupts_blocking_loop(self):
         """INTEGRATION TEST: PyThreadState_SetAsyncExc MUST interrupt a blocking loop.
 

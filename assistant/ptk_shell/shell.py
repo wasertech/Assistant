@@ -42,12 +42,8 @@ from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 from xonsh.tools import print_exception
 
-from rich.console import Console, Group
-from rich.live import Live
-from rich.markdown import Markdown
-from rich.panel import Panel
-from rich.spinner import Spinner as RichSpinner
-from rich.text import Text
+# Rich imports are lazy to keep startup < 1s.
+# They are imported inside functions where used (log_response, log_tool_output, etc.)
 
 from prompt_toolkit.completion import merge_completers
 
@@ -101,6 +97,12 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+
+def _get_rich_markdown():
+    """Lazy import of rich.markdown.Markdown to keep startup fast."""
+    from rich.markdown import Markdown as RichMarkdown
+    return RichMarkdown
 
 
 def _strip_markdown(text: str) -> str:
@@ -425,8 +427,118 @@ class AssistantShell(PromptToolkitShell):
         """Handle a single NLP event from the Orchestrator.
 
         Unified event handler reused by _route_to_nlp and other flows.
+        Uses a persistent Live with Group to avoid gaps between phases.
         """
         etype = event.get("type", "")
+
+        # Initialize persistent Live + Group on first call (lazy import to keep startup fast)
+        if "live" not in think_ctx:
+            from rich.console import Group as RichGroup
+            from rich.live import Live as RichLive
+            from rich.markdown import Markdown as RichMarkdown
+            from rich.panel import Panel as RichPanel
+            from rich.text import Text as RichText
+
+            # Store references so helpers don't reimport every time.
+            think_ctx["live"] = None
+            think_ctx["group"] = RichGroup()  # holds all visible elements
+            think_ctx["chunks"] = []
+            think_ctx["current_phase"] = None
+            think_ctx["_RichLive"] = RichLive
+            think_ctx["_RichGroup"] = RichGroup
+            think_ctx["_RichMarkdown"] = RichMarkdown
+            think_ctx["_RichPanel"] = RichPanel
+            think_ctx["_RichText"] = RichText
+
+        def _ensure_live():
+            """Ensure we have a persistent Live instance for streaming.
+
+            If Rich/Live is not available (e.g., tests), no-op silently.
+            """
+            if think_ctx.get("live") is None:
+                # Ensure helper classes are cached in think_ctx.
+                if "_RichLive" not in think_ctx:
+                    try:
+                        from rich.console import Group as RichGroup
+                        from rich.live import Live as RichLive
+                        from rich.markdown import Markdown as RichMarkdown
+                        from rich.panel import Panel as RichPanel
+                        from rich.text import Text as RichText
+
+                        think_ctx["_RichLive"] = RichLive
+                        think_ctx["_RichGroup"] = RichGroup
+                        think_ctx["_RichMarkdown"] = RichMarkdown
+                        think_ctx["_RichPanel"] = RichPanel
+                        think_ctx["_RichText"] = RichText
+                    except ImportError:
+                        # Rich not available (e.g., some test envs) — no-op.
+                        return
+
+                RichLive = think_ctx["_RichLive"]
+                RichGroup = think_ctx["_RichGroup"]
+                think_ctx["group"] = RichGroup()
+                think_ctx["live"] = RichLive(
+                    think_ctx["group"],
+                    console=self.console,
+                    refresh_per_second=4,
+                    transient=False,  # never auto-erase; we control finalization
+                )
+                think_ctx["live"].start()
+
+        def _add_thinking_panel(text):
+            """Add/update thinking panel in the Group."""
+            if not text:
+                return
+            RichPanel = think_ctx["_RichPanel"]
+            RichText = think_ctx["_RichText"]
+            RichGroup = think_ctx["_RichGroup"]
+
+            # Remove existing thinking panels (keep only latest)
+            new_children = [c for c in think_ctx["group"].renderables 
+                           if not isinstance(c, RichPanel) or "Thinking" not in str(getattr(c.title, "", ""))]
+            panel = RichPanel(
+                RichText(text, style="dim italic"),
+                title=RichText("🧠 Thinking", style="dim italic"),
+                border_style="dim",
+                padding=(0, 1),
+            )
+            new_children.append(panel)
+            think_ctx["group"] = RichGroup(*new_children)
+
+        def _add_response_markdown(text):
+            """Add/update response markdown in the Group.
+
+            If RichMarkdown is not available (e.g., tests), no-op silently.
+            """
+            if not text:
+                return
+            if "_RichMarkdown" not in think_ctx or "_RichGroup" not in think_ctx:
+                # Not fully initialized (tests) — safe no-op.
+                return
+
+            RichMarkdown = think_ctx["_RichMarkdown"]
+            RichGroup = think_ctx["_RichGroup"]
+
+            # Remove existing Markdown elements (keep only latest)
+            new_children = [c for c in think_ctx["group"].renderables 
+                           if not isinstance(c, RichMarkdown)]
+            new_children.append(RichMarkdown(text))
+            think_ctx["group"] = RichGroup(*new_children)
+
+        def _finalize_thinking():
+            """Finalize thinking: add static panel to Group."""
+            text = "".join(think_ctx.get("chunks", [])).strip()
+            if not text:
+                return
+            _add_thinking_panel(text)
+            think_ctx["chunks"] = []
+
+        def _finalize_response():
+            """Finalize response: add static markdown to Group."""
+            text = resp_ctx.get("full_response", "").strip()
+            if not text or resp_ctx.get("response_logged"):
+                return
+            _add_response_markdown(text)
 
         def _stop_spinner():
             """Stop spinner live context."""
@@ -435,16 +547,16 @@ class AssistantShell(PromptToolkitShell):
                 spinner_ctx["live"] = None
 
         def _stop_thinking():
-            """Stop thinking live context."""
-            if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
-                think_ctx["live"] = None
+            """Finalize thinking panel so it stays visible, then clear state."""
+            if think_ctx.get("current_phase") == "thinking":
+                _finalize_thinking()
+            think_ctx["current_phase"] = None
 
         def _stop_response():
-            """Stop response live context."""
-            if resp_ctx.get("live") is not None:
-                resp_ctx["live"].stop()
-                resp_ctx["live"] = None
+            """Finalize response markdown so it stays visible, then clear state."""
+            if think_ctx.get("current_phase") == "response":
+                _finalize_response()
+            think_ctx["current_phase"] = None
 
         def _stop_tool_output():
             """Stop tool output live context."""
@@ -545,92 +657,92 @@ class AssistantShell(PromptToolkitShell):
             _stop_thinking()
             _stop_response()
             _stop_tool_output()
+
+            from rich.live import Live as RichLive
+            from rich.spinner import Spinner as RichSpinner
+
             spinner = RichSpinner("dots", event["text"], speed=0.8)
-            spinner_ctx["live"] = Live(
+            spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
             spinner_ctx["live"].start()
+
         elif etype == "thinking_stream":
             _stop_spinner()
-            _stop_response()
             _stop_tool_output()
 
             chunk = event.get("text", "")
-            if chunk:
-                think_ctx["chunks"].append(chunk)
-                output_so_far = "".join(think_ctx["chunks"]).strip()
-                if think_ctx["live"] is None:
-                    think_ctx["live"] = Live(
-                        Panel(
-                            Text(output_so_far, style="dim italic"),
-                            title=Text("🧠 Thinking", style="dim italic"),
-                            border_style="dim",
-                            padding=(0, 1),
-                        ),
-                        console=self.console,
-                        refresh_per_second=2,
-                        transient=True,
-                    )
-                    think_ctx["live"].start()
-                else:
-                    think_ctx["live"].update(
-                        Panel(
-                            Text(output_so_far, style="dim italic"),
-                            title=Text("🧠 Thinking", style="dim italic"),
-                            border_style="dim",
-                            padding=(0, 1),
-                        )
-                    )
+            if not chunk:
+                return
+
+            # Ensure persistent Live+Group exists
+            _ensure_live()
+            think_ctx["current_phase"] = "thinking"
+
+            # Accumulate thinking chunks and update panel in Group
+            think_ctx["chunks"].append(chunk)
+            output_so_far = "".join(think_ctx["chunks"]).strip()
+            _add_thinking_panel(output_so_far)
+
         elif etype == "response_stream":
             _stop_spinner()
-            _stop_thinking()
             _stop_tool_output()
 
-            chunk = event.get("text", "")
-            if chunk:
-                resp_ctx["chunks"].append(chunk)
-                resp_ctx["full_response"] += chunk
-                if resp_ctx["live"] is None:
-                    resp_ctx["live"] = Live(
-                        Markdown("".join(resp_ctx["chunks"])),
-                        refresh_per_second=5,
-                        transient=True,
-                        console=self.console,
-                    )
-                    resp_ctx["live"].start()
-                else:
-                    resp_ctx["live"].update(Markdown("".join(resp_ctx["chunks"])))
+            # If we were in thinking mode, finalize that first (keeps it visible).
+            if think_ctx.get("current_phase") == "thinking":
+                _finalize_thinking()
 
-                # Try to start/flush streaming TTS
-                _try_streaming_tts()
+            chunk = event.get("text", "")
+            if not chunk:
+                return
+
+            # Ensure persistent Live+Group exists
+            _ensure_live()
+            think_ctx["current_phase"] = "response"
+
+            resp_ctx["chunks"].append(chunk)
+            resp_ctx["full_response"] += chunk
+
+            # Debounce updates to reduce flicker.
+            if "last_update_len" not in resp_ctx:
+                resp_ctx["last_update_len"] = 0
+
+            current_len = len(resp_ctx["full_response"])
+            should_refresh = False
+
+            delta = current_len - resp_ctx["last_update_len"]
+            should_refresh = (
+                delta > 60          # significant chunk
+                or current_len < 300  # early phase: more responsive
+            )
+
+            if should_refresh:
+                _add_response_markdown(resp_ctx["full_response"])
+                resp_ctx["last_update_len"] = current_len
+
+            # Try to start/flush streaming TTS (unchanged).
+            _try_streaming_tts()
 
         elif etype == "response_done":
             joined = resp_ctx.get("full_response", "")
-            if not resp_ctx.get("saved_response_set"):
-                resp_ctx["saved_response"] = joined
-                resp_ctx["saved_response_set"] = True
-                resp_ctx["chunks"] = []
-            # Stop the streaming Live display BEFORE logging the final response
-            # to prevent duplicate output on screen
-            if resp_ctx.get("live") is not None:
-                resp_ctx["live"].stop()
-                resp_ctx["live"] = None
-            # If tool_command already logged pre-tool text, log only the post-tool final answer
+
+            # Finalize: stop the persistent Live cleanly.
+            live = think_ctx.get("live")
+            if live is not None:
+                live.stop()
+                think_ctx["live"] = None
+
+            # If tool_command already logged pre-tool text, log only the post-tool final answer.
             if resp_ctx.get("pre_tool_logged"):
                 post_tool_start = resp_ctx.get("post_tool_start", 0)
                 post_tool_text = joined[post_tool_start:] if post_tool_start > 0 else joined
                 if post_tool_text and post_tool_text.strip():
-                    self.log_response(Markdown(post_tool_text.strip()))
+                    self.log_response(_get_rich_markdown()(post_tool_text.strip()))
                     resp_ctx["response_logged"] = True
                     resp_ctx["final_answer_text"] = post_tool_text.strip()
                     # Queue post-tool text for TTS playback.
-                    # spoken_clean tracks ALL spoken text (pre-tool + post-tool).
-                    # We need unsaid text from post_tool_start onwards.
                     if not self._tts_stop_event.is_set():
                         post_tool_clean = _strip_markdown(post_tool_text.strip())
-                        # Calculate unsaid within post-tool portion only.
-                        # spoken_clean covers the full response; post_tool_start
-                        # tells us where post-tool text begins.
                         spoken_clean = resp_ctx.get("spoken_clean", "")
                         pre_tool_spoken = spoken_clean[:post_tool_start] if post_tool_start and len(spoken_clean) >= post_tool_start else spoken_clean
                         post_tool_spoken = spoken_clean[post_tool_start:] if post_tool_start and len(spoken_clean) > post_tool_start else ""
@@ -643,56 +755,124 @@ class AssistantShell(PromptToolkitShell):
                             except Exception:
                                 pass
             elif not resp_ctx.get("response_logged") and joined and joined.strip():
-                # No tool calls happened in this session — log the full response
-                self.log_response(Markdown(joined.strip()))
+                # No tool calls happened in this session — log the full response.
+                self.log_response(_get_rich_markdown()(joined.strip()))
                 resp_ctx["response_logged"] = True
                 resp_ctx["final_answer_text"] = joined.strip()
+
             # Speak any remaining unsaid text (pre-tool response that wasn't spoken during streaming).
-            # Only run this when no tool calls happened — the pre_tool_logged branch handles
-            # post-tool TTS separately.
             if not resp_ctx.get("pre_tool_logged"):
                 spoken_clean = resp_ctx.get("spoken_clean", "")
                 joined_clean = _strip_markdown(joined)
                 unsaid_clean = joined_clean[len(spoken_clean):] if spoken_clean else joined_clean
                 if unsaid_clean and unsaid_clean.strip() and not self._tts_stop_event.is_set():
-                    if unsaid_clean and len(unsaid_clean) >= 2:
+                    if len(unsaid_clean) >= 2:
                         self._tts_stop_event.clear()
                         try:
                             self._tts_queue.put(unsaid_clean)
                         except Exception:
                             pass
-            if resp_ctx.get("live") is not None:
-                resp_ctx["live"].stop()
-                resp_ctx["live"] = None
+
+            think_ctx["current_phase"] = None
             resp_ctx["handled"] = True
 
         elif etype == "tool_command":
             _stop_spinner()
             _stop_thinking()
             _stop_tool_output()
+
+            # Finalize any in-progress phase so previous text stays visible.
+            current = think_ctx.get("current_phase")
+            if current == "thinking":
+                _finalize_thinking()
+            elif current == "response":
+                _finalize_response()
+            think_ctx["current_phase"] = None
+
+            # If there was a pre-tool response, mark it logged.
             if resp_ctx.get("full_response"):
-                if resp_ctx.get("live") is not None:
-                    resp_ctx["live"].transient = False
-                    resp_ctx["live"].stop()
-                    resp_ctx["live"] = None
                 if not resp_ctx.get("response_logged"):
-                    self.log_response(Markdown(resp_ctx["full_response"].strip()))
+                    self.log_response(_get_rich_markdown()(resp_ctx["full_response"].strip()))
                     resp_ctx["response_logged"] = True
                 resp_ctx["pre_tool_logged"] = True
-                resp_ctx["pre_tool_len"] = len(resp_ctx["full_response"])
-                # Mark where post-tool text will start (current full_response length)
                 resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
-            # Do NOT reset full_response or spoken_clean — they accumulate
-            # across tool boundaries. post_tool_start tracks where post-tool
-            # text begins so response_done can slice correctly.
-            # Drain any pending pre-tool sentences from the queue — they were
-            # already spoken during the pre-tool phase.
+
+            # Drain any pending pre-tool sentences from the queue.
             while not self._tts_queue.empty():
                 try:
                     self._tts_queue.get_nowait()
                     self._tts_queue.task_done()
                 except Exception:
                     break
+
+            self.log_tool_command(
+                event.get("tool", "unknown"), event["command"], event.get("args")
+            )
+
+        elif etype == "tool_command":
+            _stop_spinner()
+            _stop_thinking()
+            _stop_tool_output()
+
+            # Finalize any in-progress phase so previous text stays visible.
+            current = think_ctx.get("current_phase")
+            if current == "thinking":
+                _finalize_thinking()
+            elif current == "response":
+                _finalize_response()
+            think_ctx["current_phase"] = None
+
+            # If there was a pre-tool response, mark it logged.
+            if resp_ctx.get("full_response"):
+                if not resp_ctx.get("response_logged"):
+                    self.log_response(_get_rich_markdown()(resp_ctx["full_response"].strip()))
+                    resp_ctx["response_logged"] = True
+                resp_ctx["pre_tool_logged"] = True
+                resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
+
+            # Drain any pending pre-tool sentences from the queue.
+            while not self._tts_queue.empty():
+                try:
+                    self._tts_queue.get_nowait()
+                    self._tts_queue.task_done()
+                except Exception:
+                    break
+
+            self.log_tool_command(
+                event.get("tool", "unknown"), event["command"], event.get("args")
+            )
+            _stop_thinking()
+            _stop_tool_output()
+
+            # Finalize any in-progress phase so previous text stays visible.
+            current = think_ctx.get("current_phase")
+            if current == "thinking":
+                _finalize_thinking()
+            elif current == "response":
+                _finalize_response()
+            think_ctx["current_phase"] = None
+
+            # Stop the Live instance (now that content is finalized as static)
+            if think_ctx.get("live") is not None:
+                think_ctx["live"].stop()
+                think_ctx["live"] = None
+
+            # If there was a pre-tool response, mark it logged.
+            if resp_ctx.get("full_response"):
+                if not resp_ctx.get("response_logged"):
+                    self.log_response(_get_rich_markdown()(resp_ctx["full_response"].strip()))
+                    resp_ctx["response_logged"] = True
+                resp_ctx["pre_tool_logged"] = True
+                resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
+
+            # Drain any pending pre-tool sentences from the queue.
+            while not self._tts_queue.empty():
+                try:
+                    self._tts_queue.get_nowait()
+                    self._tts_queue.task_done()
+                except Exception:
+                    break
+
             self.log_tool_command(
                 event.get("tool", "unknown"), event["command"], event.get("args")
             )
@@ -700,15 +880,27 @@ class AssistantShell(PromptToolkitShell):
             _stop_spinner()
             _stop_thinking()
 
+            # Finalize any previous phase so it stays visible.
+            current = think_ctx.get("current_phase")
+            if current == "thinking":
+                _finalize_thinking()
+            elif current == "response":
+                _finalize_response()
+            think_ctx["current_phase"] = None
+
+            from rich.live import Live as RichLive
+            from rich.panel import Panel as RichPanel
+            from rich.text import Text as RichText
+
             chunk = event.get("chunk", "")
             if chunk:
                 live_ctx["chunks"].append(chunk)
                 output_so_far = "".join(live_ctx["chunks"]).strip()
                 if live_ctx["live"] is None:
-                    live_ctx["live"] = Live(
-                        Panel(
-                            Text(output_so_far, style="dim"),
-                            title=Text("📤 Output", style="bold green"),
+                    live_ctx["live"] = RichLive(
+                        RichPanel(
+                            RichText(output_so_far, style="dim"),
+                            title=RichText("📤 Output", style="bold green"),
                             border_style="green",
                             padding=(0, 1),
                         ),
@@ -718,9 +910,9 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"].start()
                 else:
                     live_ctx["live"].update(
-                        Panel(
-                            Text(output_so_far, style="dim"),
-                            title=Text("📤 Output", style="bold green"),
+                        RichPanel(
+                            RichText(output_so_far, style="dim"),
+                            title=RichText("📤 Output", style="bold green"),
                             border_style="green",
                             padding=(0, 1),
                         )
@@ -751,8 +943,16 @@ class AssistantShell(PromptToolkitShell):
             return ""
         # Accumulators for streaming output
         live_ctx = {"live": None, "chunks": []}
-        think_ctx = {"live": None, "chunks": []}
-        resp_ctx = {"live": None, "chunks": [], "full_response": "", "response_logged": False}
+        think_ctx = {
+            "live": None,
+            "chunks": [],
+            "current_phase": None,  # 'thinking' | 'response' | 'tool_output' | None
+        }
+        resp_ctx = {
+            "chunks": [],
+            "full_response": "",
+            "response_logged": False,
+        }
         spinner_ctx = {"live": None}
 
         def _stop_all():
@@ -763,17 +963,19 @@ class AssistantShell(PromptToolkitShell):
             if think_ctx.get("live") is not None:
                 think_ctx["live"].stop()
                 think_ctx["live"] = None
-            if resp_ctx.get("live") is not None:
-                resp_ctx["live"].stop()
-                resp_ctx["live"] = None
             if live_ctx.get("live") is not None:
                 live_ctx["live"].stop()
                 live_ctx["live"] = None
 
+        # _ensure_live, _finalize_thinking, _finalize_response are now defined in _handle_nlp_event.
+
         def _start_spinner(text="Recalling memories..."):
+            from rich.live import Live as RichLive
+            from rich.spinner import Spinner as RichSpinner
+
             _stop_all()
             spinner = RichSpinner("dots", text, speed=0.8)
-            spinner_ctx["live"] = Live(
+            spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
             spinner_ctx["live"].start()
@@ -853,7 +1055,7 @@ class AssistantShell(PromptToolkitShell):
             self.log_error(e)
             sorry = self.kernel_interface.get_random_sorry_sentence()
             if sorry:
-                self.log_response(Markdown(sorry))
+                self.log_response(_get_rich_markdown()(sorry))
         finally:
             _stop_all()
 
@@ -1210,7 +1412,7 @@ class AssistantShell(PromptToolkitShell):
         self._print_separator("Assistant", "cyan")
 
         if isinstance(response, str):
-            response = Markdown(response)
+            response = _get_rich_markdown()(response)
         self.console.print(response)
         self._print_rule("cyan")
 
@@ -1410,13 +1612,15 @@ class AssistantShell(PromptToolkitShell):
                 _debug_log(f"_play_chunks_with_karaoke: traceback: {traceback.format_exc()}")
                 pass
 
+        from rich.live import Live as RichLive
+
         karaoke_live = None
         try:
             if live is not None:
                 live.stop()
                 live = None
 
-            karaoke_live = Live(
+            karaoke_live = RichLive(
                 _build_display(0),
                 refresh_per_second=4,
                 transient=True,
@@ -1512,7 +1716,7 @@ class AssistantShell(PromptToolkitShell):
 
         if not isinstance(error, str):
             error = str(error)
-        error_md = Markdown(error)
+        error_md = _get_rich_markdown()(error)
         self.console.print(error_md)
         self._print_rule("red")
 
@@ -1827,7 +2031,7 @@ class AssistantShell(PromptToolkitShell):
                         pass
                 else:
                     time.sleep(0.05)
-
+            
             done_event = synthesis_result[0]
             if getattr(self, 'is_debug', False):
                 sys.stderr.write(f"[TTS _say_sync] Done, done_event={done_event is not None}\n")
@@ -1884,6 +2088,7 @@ class AssistantShell(PromptToolkitShell):
                             pass
                     else:
                         time.sleep(0.05)
+
                         if self._tts_stop_event.is_set():
                             try:
                                 if (
@@ -1900,7 +2105,7 @@ class AssistantShell(PromptToolkitShell):
                                     self.kernel_interface.say_interface.engine.playback_engine.restart()
                             except Exception:
                                 pass
-                            return
+                    return
 
     def say(self, text, live=None):
         """Speak text with optional Live display for karaoke."""

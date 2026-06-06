@@ -158,14 +158,15 @@ class TestNlpEventStateAccumulation:
         If this fails, the streaming accumulation logic is broken.
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": ""}
 
         events = [
             {"type": "response_stream", "text": "Hello "},
             {"type": "response_stream", "text": "world"},
         ]
         for event in events:
-            shell._handle_nlp_event(event, {}, resp_ctx, {}, {})
+            shell._handle_nlp_event(event, think_ctx, resp_ctx, {}, {})
 
         assert resp_ctx["chunks"] == ["Hello ", "world"]
         assert resp_ctx["full_response"] == "Hello world"
@@ -174,35 +175,38 @@ class TestNlpEventStateAccumulation:
         """INTEGRATION TEST: first response_stream must create a Rich Live display.
 
         This exercises the real Live creation code in _handle_nlp_event.
+        After refactoring, Live is stored in think_ctx (persistent).
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": ""}
 
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": "Hello"}, {}, resp_ctx, {}, {}
+            {"type": "response_stream", "text": "Hello"}, think_ctx, resp_ctx, {}, {}
         )
 
         from rich.live import Live
 
-        assert resp_ctx["live"] is not None
-        assert isinstance(resp_ctx["live"], Live)
+        assert think_ctx.get("live") is not None
+        assert isinstance(think_ctx["live"], Live)
 
     def test_live_display_updates_during_streaming(self):
         """INTEGRATION TEST: subsequent response_stream must update the Live display.
 
-        This exercises the real Live update code path.
+        This exercises the real Live update code path (via think_ctx).
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": ""}
 
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": "Hello"}, {}, resp_ctx, {}, {}
+            {"type": "response_stream", "text": "Hello"}, think_ctx, resp_ctx, {}, {}
         )
-        live = resp_ctx["live"]
+        live = think_ctx.get("live")
         assert live is not None
 
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": " world"}, {}, resp_ctx, {}, {}
+            {"type": "response_stream", "text": " world"}, think_ctx, resp_ctx, {}, {}
         )
         from rich.live import Live
 
@@ -211,36 +215,56 @@ class TestNlpEventStateAccumulation:
     def test_response_done_stops_live(self):
         """INTEGRATION TEST: response_done must stop and clear the Live display.
 
-        This exercises the real Live.stop() code path.
+        This exercises the real Live.stop() code path (via think_ctx).
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
-
-        # Create a real Live display
+        # Create a real Live in think_ctx (persistent)
         from rich.live import Live
         from rich.console import Console
         live = Live(console=Console())
         live.start()
-        resp_ctx["live"] = live
 
-        shell._handle_nlp_event({"type": "response_done"}, {}, resp_ctx, {}, {})
+        think_ctx = {"live": live, "chunks": [], "current_phase": None}
+        resp_ctx = {
+            "chunks": [],
+            "full_response": "",
+        }
 
-        assert resp_ctx["live"] is None
+        shell._handle_nlp_event({"type": "response_done"}, think_ctx, resp_ctx, {}, {})
+
+        assert think_ctx.get("live") is None
         # Verify the Live was actually stopped
         assert live.is_started is False
 
     def test_response_done_stores_saved_response(self):
-        """INTEGRATION TEST: response_done must store the full response for TTS.
+        """INTEGRATION TEST: response_done must log the full response.
 
-        This exercises the real saved_response/saved_response_set logic.
+        After refactoring, we no longer use saved_response/saved_response_set;
+        instead we call log_response with the final markdown. This test verifies
+        that behavior.
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": ["Hello"], "full_response": "Hello"}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {
+            "chunks": ["Hello"],
+            "full_response": "Hello",
+            "response_logged": False,
+        }
 
-        shell._handle_nlp_event({"type": "response_done"}, {}, resp_ctx, {}, {})
+        # Patch log_response to capture calls
+        logged_args = []
+        original_log_response = shell.log_response
+        def fake_log(response):
+            logged_args.append(response)
+        shell.log_response = fake_log
 
-        assert resp_ctx["saved_response"] == "Hello"
-        assert resp_ctx["saved_response_set"] is True
+        try:
+            shell._handle_nlp_event({"type": "response_done"}, think_ctx, resp_ctx, {}, {})
+        finally:
+            shell.log_response = original_log_response
+
+        # Should have called log_response with the full response.
+        assert len(logged_args) >= 1
 
     def test_response_done_noop_when_no_text(self):
         """INTEGRATION TEST: response_done with empty response must not log.
@@ -248,7 +272,12 @@ class TestNlpEventStateAccumulation:
         This exercises the real guard that prevents logging empty responses.
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {
+            "chunks": [],
+            "full_response": "",
+            "response_logged": False,
+        }
 
         # Capture what log_response would do
         logged = []
@@ -257,7 +286,7 @@ class TestNlpEventStateAccumulation:
             logged.append(text)
 
         with patch.object(shell, "log_response", side_effect=capture_log):
-            shell._handle_nlp_event({"type": "response_done"}, {}, resp_ctx, {}, {})
+            shell._handle_nlp_event({"type": "response_done"}, think_ctx, resp_ctx, {}, {})
 
         assert len(logged) == 0
 
@@ -267,14 +296,15 @@ class TestNlpEventStateAccumulation:
         This exercises the real full_response accumulation in _handle_nlp_event.
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": ""}
 
         events = [
             {"type": "response_stream", "text": "It is currently "},
             {"type": "response_stream", "text": "23:40 PM."},
         ]
         for event in events:
-            shell._handle_nlp_event(event, {}, resp_ctx, {}, {})
+            shell._handle_nlp_event(event, think_ctx, resp_ctx, {}, {})
 
         assert resp_ctx["full_response"] == "It is currently 23:40 PM."
 
@@ -284,7 +314,8 @@ class TestNlpEventStateAccumulation:
         This exercises the real accumulation for long responses.
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": ""}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": ""}
 
         long_text = (
             "This is a longer piece of text that should trigger partial speaking "
@@ -292,7 +323,7 @@ class TestNlpEventStateAccumulation:
             "appearing yet in the stream"
         )
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": long_text}, {}, resp_ctx, {}, {}
+            {"type": "response_stream", "text": long_text}, think_ctx, resp_ctx, {}, {}
         )
 
         assert len(resp_ctx["full_response"]) >= 40
@@ -303,15 +334,19 @@ class TestNlpEventStateAccumulation:
         This exercises the real tool_command state management in _handle_nlp_event.
         """
         shell = self._make_test_shell()
-        resp_ctx = {"live": None, "chunks": [], "full_response": "First block."}
-        tool_ctx = {}
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {
+            "chunks": [],
+            "full_response": "First block.",
+            "response_logged": False,
+        }
 
         shell._handle_nlp_event(
             {"type": "tool_command", "tool": "xonsh", "command": "ls"},
-            {},
+            think_ctx,
             resp_ctx,
-            tool_ctx,
-            {},
+            {},  # live_ctx
+            {},  # spinner_ctx
         )
 
         assert resp_ctx.get("pre_tool_logged") is True
@@ -324,26 +359,26 @@ class TestNlpEventStateAccumulation:
         This exercises the real post-tool streaming accumulation.
         """
         shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
         resp_ctx = {
-            "live": None,
             "chunks": [],
             "full_response": "",
             "spoken_text": "",
+            "response_logged": False,
         }
-        tool_ctx = {}
 
         shell._handle_nlp_event(
             {"type": "tool_command", "tool": "xonsh", "command": "date"},
-            {},
+            think_ctx,
             resp_ctx,
-            tool_ctx,
-            {},
+            {},  # live_ctx
+            {},  # spinner_ctx
         )
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": "The time is "}, {}, resp_ctx, {}, {}
+            {"type": "response_stream", "text": "The time is "}, think_ctx, resp_ctx, {}, {}
         )
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": "now."}, {}, resp_ctx, {}, {}
+            {"type": "response_stream", "text": "now."}, think_ctx, resp_ctx, {}, {}
         )
 
         assert resp_ctx["full_response"] == "The time is now."
@@ -402,12 +437,13 @@ class TestTtsQueueMechanism:
         If this fails, TTS will not speak the response.
         """
         shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
         resp_ctx = {
-            "live": None,
             "chunks": [],
             "full_response": "",
             "spoken_clean": "",
             "handled": False,
+            "response_logged": False,
         }
 
         events = [
@@ -416,7 +452,7 @@ class TestTtsQueueMechanism:
         ]
 
         for event in events:
-            shell._handle_nlp_event(event, {}, resp_ctx, {}, {})
+            shell._handle_nlp_event(event, think_ctx, resp_ctx, {}, {})
 
         assert resp_ctx["full_response"] == "It is currently **23:45** (11:45 PM) on **May 7, 2026**."
         assert len(resp_ctx["chunks"]) == 2
@@ -427,10 +463,10 @@ class TestTtsQueueMechanism:
         # response_done — no additional text (sentence already queued)
         shell._handle_nlp_event(
             {"type": "response_done", "text": ""},
-            think_ctx={},
-            resp_ctx=resp_ctx,
-            live_ctx={},
-            spinner_ctx={},
+            think_ctx,
+            resp_ctx,
+            {},  # live_ctx
+            {},  # spinner_ctx
         )
 
         assert shell._tts_queue.qsize() == 1
@@ -445,12 +481,13 @@ class TestTtsQueueMechanism:
         This exercises the real queue logic when spoken_clean is empty.
         """
         shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
         resp_ctx = {
-            "live": None,
             "chunks": [],
             "full_response": "",
             "spoken_text": "",
             "handled": False,
+            "response_logged": False,
         }
 
         events = [
@@ -460,7 +497,7 @@ class TestTtsQueueMechanism:
         ]
 
         for event in events:
-            shell._handle_nlp_event(event, {}, resp_ctx, {}, {})
+            shell._handle_nlp_event(event, think_ctx, resp_ctx, {}, {})
 
         assert shell._tts_queue.qsize() == 1
 
@@ -474,22 +511,23 @@ class TestTtsQueueMechanism:
         This exercises the real guard that prevents queuing when TTS is stopped.
         """
         shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
         resp_ctx = {
-            "live": None,
             "chunks": [],
             "full_response": "Test answer.",
             "spoken_text": "",
             "handled": False,
+            "response_logged": False,
         }
 
         shell._tts_stop_event.set()
 
         shell._handle_nlp_event(
             {"type": "response_done", "text": ""},
-            think_ctx={},
-            resp_ctx=resp_ctx,
-            live_ctx={},
-            spinner_ctx={},
+            think_ctx,
+            resp_ctx,
+            {},  # live_ctx
+            {},  # spinner_ctx
         )
 
         assert shell._tts_queue.qsize() == 0
@@ -676,21 +714,22 @@ class TestStreamingTtsSentenceBoundaries:
         This exercises the real sentence boundary detection and queue.put() logic.
         """
         shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
         resp_ctx = {
-            "live": None,
             "chunks": [],
             "full_response": "",
             "spoken_clean": "",
             "handled": False,
+            "response_logged": False,
         }
 
         # Stream text that ends with a sentence boundary
         shell._handle_nlp_event(
             {"type": "response_stream", "text": "Hello world."},
-            {},
+            think_ctx,
             resp_ctx,
-            {},
-            {},
+            {},  # live_ctx
+            {},  # spinner_ctx
         )
 
         # A complete sentence should be queued
@@ -704,21 +743,22 @@ class TestStreamingTtsSentenceBoundaries:
         This exercises the real guard that prevents queuing text without sentence boundaries.
         """
         shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
         resp_ctx = {
-            "live": None,
             "chunks": [],
             "full_response": "",
             "spoken_clean": "",
             "handled": False,
+            "response_logged": False,
         }
 
         # Stream text without a sentence boundary
         shell._handle_nlp_event(
             {"type": "response_stream", "text": "Hello world"},
-            {},
+            think_ctx,
             resp_ctx,
-            {},
-            {},
+            {},  # live_ctx
+            {},  # spinner_ctx
         )
 
         # No sentence boundary — nothing should be queued

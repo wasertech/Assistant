@@ -491,17 +491,12 @@ class Orchestrator:
             run_messages = [sys_msg]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
-            # Append dynamic context (time, cwd) to the LAST message only
-            # to keep the static prompt/history stable in the KV cache
-            if run_messages:
-                last_msg = run_messages[-1].copy()
-                last_msg["content"] = str(last_msg["content"]) + "\n\n" + dynamic_env
-                # Re-calculate tokens because content changed
-                last_msg["_tokens"] = count_message_tokens(last_msg)
-                run_messages[-1] = last_msg
-            else:
+            # Append dynamic context (time, cwd) as a SYSTEM message only.
+            # Previously we appended it to the last user/tool message content, which
+            # caused the model to echo these metadata lines into visible output.
+            # By using a dedicated system message, they stay internal and invisible.
+            if dynamic_env:
                 run_messages.append({"role": "system", "content": dynamic_env})
-                run_messages[-1]["_tokens"] = count_message_tokens(run_messages[-1])
 
             # Sync tokens and compact if needed
             _ctx_t0 = time.perf_counter()

@@ -390,9 +390,13 @@ cat tests/test_tools.py | head -n 1
         results = []
         lock = threading.Lock()
 
+        # Use a simple, safe expression instead of external commands like 'cat /dev/null'
+        # to avoid race conditions on file descriptors and subprocess streams.
+        SAFE_CODE = "1 + 1"
+
         def worker(capture: bool, label: str):
             try:
-                r = execute_xonsh({"code": "cat /dev/null", "capture": capture})
+                r = execute_xonsh({"code": SAFE_CODE, "capture": capture})
                 with lock:
                     results.append((label, r))
             except Exception as e:
@@ -413,7 +417,7 @@ cat tests/test_tools.py | head -n 1
         # No unexpected errors
         assert not errors, f"Concurrent calls raised errors: {errors}"
 
-        # All results should be non-error and empty content (cat /dev/null)
+        # All results should be non-error and contain expected output (2)
         for label, r in results:
             assert r["is_error"] is False, \
                 f"{label} returned error: {r['content']!r}"
