@@ -83,7 +83,8 @@ except ImportError:
 
 
 from assistant import ASSISTANT_PATH, I18N
-from assistant.nlp.interface import AssistantInterface
+
+# AssistantInterface is imported lazily inside kernel_interface property to keep startup < 1s.
 
 from assistant.ptk_shell.completer import AssistantCompleter
 from assistant.ptk_shell.bindings import load_assistant_bindings, load_assistant_emacs_bindings
@@ -564,6 +565,17 @@ class AssistantShell(PromptToolkitShell):
                 live_ctx["live"].stop()
                 live_ctx["live"] = None
 
+        def _stop_all():
+            """Stop all live contexts (used by tool_command to avoid leftover spinners)."""
+            _stop_spinner()
+            _finalize_thinking() if think_ctx.get("current_phase") == "thinking" else None
+            _finalize_response() if think_ctx.get("current_phase") == "response" else None
+            think_ctx["current_phase"] = None
+            if think_ctx.get("live") is not None:
+                think_ctx["live"].stop()
+                think_ctx["live"] = None
+            _stop_tool_output()
+
         def _try_streaming_tts():
             """Speak each complete sentence as it arrives during streaming.
 
@@ -805,77 +817,25 @@ class AssistantShell(PromptToolkitShell):
                 except Exception:
                     break
 
-            self.log_tool_command(
-                event.get("tool", "unknown"), event["command"], event.get("args")
-            )
-
-        elif etype == "tool_command":
-            _stop_spinner()
-            _stop_thinking()
-            _stop_tool_output()
-
-            # Finalize any in-progress phase so previous text stays visible.
-            current = think_ctx.get("current_phase")
-            if current == "thinking":
-                _finalize_thinking()
-            elif current == "response":
-                _finalize_response()
-            think_ctx["current_phase"] = None
-
-            # If there was a pre-tool response, mark it logged.
-            if resp_ctx.get("full_response"):
-                if not resp_ctx.get("response_logged"):
-                    self.log_response(_get_rich_markdown()(resp_ctx["full_response"].strip()))
-                    resp_ctx["response_logged"] = True
-                resp_ctx["pre_tool_logged"] = True
-                resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
-
-            # Drain any pending pre-tool sentences from the queue.
-            while not self._tts_queue.empty():
-                try:
-                    self._tts_queue.get_nowait()
-                    self._tts_queue.task_done()
-                except Exception:
-                    break
+            tool_name = event.get("tool", "unknown") or "unknown"
+            command_text = (event.get("command") or "").strip().splitlines()[0].strip()[:120]
+            status_msg = f"Running {tool_name}..." + (" " + command_text if command_text else "")
 
             self.log_tool_command(
-                event.get("tool", "unknown"), event["command"], event.get("args")
+                tool_name, event["command"], event.get("args")
             )
-            _stop_thinking()
-            _stop_tool_output()
 
-            # Finalize any in-progress phase so previous text stays visible.
-            current = think_ctx.get("current_phase")
-            if current == "thinking":
-                _finalize_thinking()
-            elif current == "response":
-                _finalize_response()
-            think_ctx["current_phase"] = None
+            # Show a spinner while waiting for the next phase so it never looks frozen.
+            from rich.live import Live as RichLive
+            from rich.spinner import Spinner as RichSpinner
 
-            # Stop the Live instance (now that content is finalized as static)
-            if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
-                think_ctx["live"] = None
-
-            # If there was a pre-tool response, mark it logged.
-            if resp_ctx.get("full_response"):
-                if not resp_ctx.get("response_logged"):
-                    self.log_response(_get_rich_markdown()(resp_ctx["full_response"].strip()))
-                    resp_ctx["response_logged"] = True
-                resp_ctx["pre_tool_logged"] = True
-                resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
-
-            # Drain any pending pre-tool sentences from the queue.
-            while not self._tts_queue.empty():
-                try:
-                    self._tts_queue.get_nowait()
-                    self._tts_queue.task_done()
-                except Exception:
-                    break
-
-            self.log_tool_command(
-                event.get("tool", "unknown"), event["command"], event.get("args")
+            _stop_all()  # ensure clean state before starting status spinner
+            spinner = RichSpinner("dots", status_msg, speed=0.8)
+            spinner_ctx["live"] = RichLive(
+                spinner, refresh_per_second=2, transient=True, console=self.console
             )
+            spinner_ctx["live"].start()
+
         elif etype == "tool_output_stream":
             _stop_spinner()
             _stop_thinking()

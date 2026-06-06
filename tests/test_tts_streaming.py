@@ -641,7 +641,7 @@ class TestShellPerformance:
         import time
         import sys
 
-        threshold = 2.5
+        threshold = 1.0
         start = time.perf_counter()
         try:
             result = subprocess.run(
