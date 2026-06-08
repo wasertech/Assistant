@@ -172,10 +172,10 @@ class TestNlpEventStateAccumulation:
         assert resp_ctx["full_response"] == "Hello world"
 
     def test_response_stream_creates_live_display(self):
-        """INTEGRATION TEST: first response_stream must create a Rich Live display.
+        """INTEGRATION TEST: first response_stream streams to stdout and sets phase.
 
-        This exercises the real Live creation code in _handle_nlp_event.
-        After refactoring, Live is stored in think_ctx (persistent).
+        After refactor, thinking/response no longer uses Rich Live (conflicts with prompt_toolkit).
+        Instead, text is streamed directly to stdout and phase is tracked in think_ctx.
         """
         shell = self._make_test_shell()
         think_ctx = {"live": None, "chunks": [], "current_phase": None}
@@ -185,15 +185,15 @@ class TestNlpEventStateAccumulation:
             {"type": "response_stream", "text": "Hello"}, think_ctx, resp_ctx, {}, {}
         )
 
-        from rich.live import Live
-
-        assert think_ctx.get("live") is not None
-        assert isinstance(think_ctx["live"], Live)
+        # No more Rich Live for response streaming; text goes straight to stdout.
+        assert think_ctx["current_phase"] == "response"
+        assert resp_ctx["full_response"] == "Hello"
+        assert resp_ctx["chunks"] == ["Hello"]
 
     def test_live_display_updates_during_streaming(self):
-        """INTEGRATION TEST: subsequent response_stream must update the Live display.
+        """INTEGRATION TEST: subsequent response_stream appends to full_response.
 
-        This exercises the real Live update code path (via think_ctx).
+        After refactor, streaming is stdout-based; full_response accumulates correctly.
         """
         shell = self._make_test_shell()
         think_ctx = {"live": None, "chunks": [], "current_phase": None}
@@ -202,39 +202,33 @@ class TestNlpEventStateAccumulation:
         shell._handle_nlp_event(
             {"type": "response_stream", "text": "Hello"}, think_ctx, resp_ctx, {}, {}
         )
-        live = think_ctx.get("live")
-        assert live is not None
+        assert think_ctx["current_phase"] == "response"
+        assert resp_ctx["full_response"] == "Hello"
 
         shell._handle_nlp_event(
             {"type": "response_stream", "text": " world"}, think_ctx, resp_ctx, {}, {}
         )
-        from rich.live import Live
-
-        assert isinstance(live, Live)
+        assert resp_ctx["full_response"] == "Hello world"
+        assert resp_ctx["chunks"] == ["Hello", " world"]
 
     def test_response_done_stops_live(self):
-        """INTEGRATION TEST: response_done must stop and clear the Live display.
+        """INTEGRATION TEST: response_done finalizes cleanly (no Rich Live to stop).
 
-        This exercises the real Live.stop() code path (via think_ctx).
+        After refactor, thinking/response no longer uses Rich Live, so response_done
+        just ensures a newline and logs the final response.
         """
         shell = self._make_test_shell()
-        # Create a real Live in think_ctx (persistent)
-        from rich.live import Live
-        from rich.console import Console
-        live = Live(console=Console())
-        live.start()
-
-        think_ctx = {"live": live, "chunks": [], "current_phase": None}
+        think_ctx = {"live": None, "chunks": [], "current_phase": "response"}
         resp_ctx = {
             "chunks": [],
-            "full_response": "",
+            "full_response": "Final answer",
         }
 
         shell._handle_nlp_event({"type": "response_done"}, think_ctx, resp_ctx, {}, {})
 
-        assert think_ctx.get("live") is None
-        # Verify the Live was actually stopped
-        assert live.is_started is False
+        # Phase cleared, response logged, no Live object to manage.
+        assert think_ctx["current_phase"] is None
+        assert resp_ctx["response_logged"] is True
 
     def test_response_done_stores_saved_response(self):
         """INTEGRATION TEST: response_done must log the full response.
