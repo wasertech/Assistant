@@ -140,6 +140,7 @@ dmypy.json
 
 # Kilo Code
 .kilo/*-lock.json
+.kilo/
 
 # Local config
 config.toml
