@@ -80,8 +80,8 @@ assistant/traces/                 # NOUVEAU sous-module (la "commande dédiée")
 └── cmd.py                        # commande built-in `traces` (list/show/edit/regen/eval/validate/refuse/export)
 
 assistant/envindex.py             # NOUVEAU : index des helpers via complétion xonsh
-assistant/projectfile.py          # NOUVEAU : contexte par dossier (.Assistant.toml, tomllib)
-assistant/memory.py               # AMÉLIORÉ : vrai index (keyword + embeddings légers)
+assistant/projectfile.py          # NOUVEAU : mémoire de dossier (.Assistant.toml libre, tomllib)
+assistant/memory.py               # AMÉLIORÉ : vrai index (keyword + embeddings légers) + scopes global/project
 assistant/agent.py                # MODIFIÉ : instrumentation steps, compaction LLM, injection index
 assistant/tools.py                # MODIFIÉ : cmd_search + outils mémoire v2
 assistant/builtin_cmds.py         # MODIFIÉ : enregistrement de `traces`
@@ -111,40 +111,26 @@ assistant/setup_wizard.py         # MODIFIÉ : modèles par agent, agents custom
 }
 ```
 
-### Fichier de contexte par dossier : `.Assistant.toml`
+### Mémoire de dossier : `.Assistant.toml` (libre, unifiée avec la mémoire)
 
-Fichier caché **par dossier** où Assistant est invoqué, en **TOML** (pas MD) : parseable via `tomllib` (stdlib 3.11+), lisible, versionnable. Assistant sait exactement où il est, ce qu'il y a fait, et les notes du projet.
+**Free-form, décidé par l'agent** : pas de schéma imposé. Le fichier est une **forme de mémoire** : la mémoire globale (`~/.assistant/memory.json`) pour les faits transverses, `.Assistant.toml` pour la mémoire du dossier courant. Tous les dossiers n'en ont pas besoin ; quand il existe, son contenu dépend du projet (notes, décisions, commandes utiles, conventions, état du chantier…). L'agent décide de la structure à la volée.
 
 ```toml
-# .Assistant.toml : contexte du dossier, géré par Assistant (créé s'il est absent)
-schema_version = 1
+# Exemple libre : ce que l'agent juge utile pour CE dossier
+[notes]
+chantier = "traces/mémoire, branche feat/trace-tool"
+conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 
-[project]
-name = "assistant"        # inféré du nom du dossier
-description = ""          # complété par l'utilisateur ou l'agent
-language = "fr"           # langue préférée dans ce dossier
-
-[context]
-created_at = "2026-07-31T19:02:00+02:00"
-last_visit = "2026-07-31T19:02:00+02:00"
-visits = 3
-
-[memory]
-notes = [
-  "WIP: chantier traces/mémoire, branche feat/trace-tool",
-]
-
-[history]
-recent_commands = ["make TODO.md", "git push origin feat/trace-tool"]
-max_commands = 20
+[decisions]
+"modèles par rôle" = "wizard: interactif MoE rapide, traces gros modèle"
 ```
 
-**Comportement :**
-1. Génération auto au démarrage de session ou au `cd` dans un dossier **sans** fichier.
-2. Chargé dans l'env summary à chaque tour (le modèle sait où il est, ce qui a été fait).
-3. Mis à jour en fin de session (visits, last_visit, notes, commandes récentes).
-4. **Dans la prompt** : expliquer le principe du fichier, comment le parser (`tomllib`), et qu'il faut **en créer un s'il est absent**. Ancrage : `XONSH_INTRO` dans `assistant/nlp/xonsh.py` (ou bloc dédié du prompt système).
-5. Extensible : famille `.Assistant.*` possible plus tard (ex. `.Assistant.traces.jsonl`), le TOML reste le format canonique de contexte.
+**Unification avec la mémoire** (le point clé) :
+1. `memory.py` gagne la notion de **scope** : `global` (store existant) et `project` (`.Assistant.toml` du cwd). Mêmes outils, deux stores : `memory_search`/`memory_add`/builtin `memory` avec `--scope project` (ou auto si le dossier a un fichier).
+2. `memory_str` du prompt fusionne : mémoire globale + mémoire du dossier courant (si fichier présent).
+3. Création **seulement quand l'agent en a besoin** (pas auto partout) : la prompt explique le principe, comment parser/écrire (`tomllib`, libre), et qu'il faut le créer s'il est utile et absent.
+4. Ancrage prompt : `XONSH_INTRO` (`assistant/nlp/xonsh.py`) + section mémoire du prompt système.
+5. La famille `.Assistant.*` reste ouverte (ex. `.Assistant.traces.jsonl` pour les traces du dossier), mais le contexte/mémoire de dossier = ce fichier libre.
 
 ---
 
@@ -181,10 +167,11 @@ max_commands = 20
 3. Outil `cmd_search` dans `tools.py` : le modèle cherche les outils résolus depuis le PATH au lieu de deviner.
 4. Injection intelligente : quelques outils jugés utiles pour la requête courante ajoutés dynamiquement aux tools du modèle (via l'index).
 5. Branché sur `_get_env_summary` (remplace le scan minimal) + tests + commit.
-6. `projectfile.py` : module `.Assistant.toml` par dossier (`tomllib`) : lecture, création auto si absent, mise à jour (visits, last_visit, notes, commandes récentes).
-7. **Intégration prompt** (`XONSH_INTRO`) : expliquer le principe du fichier, comment le parser (`tomllib`), et qu'il faut **en créer un s'il est absent**.
-8. Événements : création au démarrage de session / au `cd` dans un dossier sans fichier ; écriture en fin de session.
-9. Tests + commit.
+6. `memory.py` : notion de **scope** (`global` + `project`) ; le scope project lit/écrit `.Assistant.toml` du cwd (libre, `tomllib`).
+7. `projectfile.py` : helpers lecture/écriture du `.Assistant.toml` (free-form), **créé seulement si l'agent en a besoin**.
+8. `memory_str` : fusion mémoire globale + mémoire du dossier courant.
+9. **Intégration prompt** (`XONSH_INTRO`) : expliquer que c'est une mémoire de dossier, libre, à créer s'il est utile et absent.
+10. Tests + commit.
 
 ### Phase 4 : Mémoire v2
 1. `memory.py` : index réel : recherche par mots-clés (TF-IDF léger) + embeddings optionnels (modèle léger local), métadonnées (timestamp, source, statut), cap intelligent au lieu de "100 derniers".

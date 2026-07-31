@@ -307,7 +307,7 @@ class AssistantShell(PromptToolkitShell):
             if fn is not None:
                 XSH.aliases[name] = fn
 
-    # TODO(project-file): auto-generate/load ./.Assistant.toml per directory at session start or on cd; prompt explains how to parse (tomllib) and to create it if absent (plan Phase 3)
+    # TODO(project-file): ./.Assistant.toml as free-form per-directory MEMORY (agent decides structure, created only when useful); unified with memory as scope "project"; prompt explains principle (plan Phase 3/4)
     def default(self, line, raw_line=None):
         """Implements code execution."""
         line = line if line.endswith("\n") else line + "\n"
