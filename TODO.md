@@ -12,5 +12,5 @@
 | [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L794) | 794 | @mcp built-in mcp/acp server command to expose Assistant to other agents |
 | [assistant/memory.py](assistant/memory.py#L15) | 15 | @memory-v2 real index, keyword TF-IDF + optional local embeddings; metadata (timestamp, source, status); smart cap (plan Phase 4) |
 | [assistant/ptk_shell/completer.py](assistant/ptk_shell/completer.py#L139) | 139 | @prediction use xonsh completion suggestions (CommandsCache/completers) to guide model; dedicated model per role via wizard, never orchestrator (plan Phase 6) |
-| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L310) | 310 | @project-file auto-generate/load ./.Assistant.md per directory at session start or on cd (plan Phase 3) |
+| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L310) | 310 | @project-file auto-generate/load ./.Assistant.toml per directory at session start or on cd; prompt explains how to parse (tomllib) and to create it if absent (plan Phase 3) |
 | [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L1286) | 1286 | @intro fix intro not showing sometimes + display reasoning_content |

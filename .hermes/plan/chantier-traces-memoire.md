@@ -80,6 +80,7 @@ assistant/traces/                 # NOUVEAU sous-module (la "commande dédiée")
 └── cmd.py                        # commande built-in `traces` (list/show/edit/regen/eval/validate/refuse/export)
 
 assistant/envindex.py             # NOUVEAU : index des helpers via complétion xonsh
+assistant/projectfile.py          # NOUVEAU : contexte par dossier (.Assistant.toml, tomllib)
 assistant/memory.py               # AMÉLIORÉ : vrai index (keyword + embeddings légers)
 assistant/agent.py                # MODIFIÉ : instrumentation steps, compaction LLM, injection index
 assistant/tools.py                # MODIFIÉ : cmd_search + outils mémoire v2
@@ -109,6 +110,41 @@ assistant/setup_wizard.py         # MODIFIÉ : modèles par agent, agents custom
   "edits": []
 }
 ```
+
+### Fichier de contexte par dossier : `.Assistant.toml`
+
+Fichier caché **par dossier** où Assistant est invoqué, en **TOML** (pas MD) : parseable via `tomllib` (stdlib 3.11+), lisible, versionnable. Assistant sait exactement où il est, ce qu'il y a fait, et les notes du projet.
+
+```toml
+# .Assistant.toml : contexte du dossier, géré par Assistant (créé s'il est absent)
+schema_version = 1
+
+[project]
+name = "assistant"        # inféré du nom du dossier
+description = ""          # complété par l'utilisateur ou l'agent
+language = "fr"           # langue préférée dans ce dossier
+
+[context]
+created_at = "2026-07-31T19:02:00+02:00"
+last_visit = "2026-07-31T19:02:00+02:00"
+visits = 3
+
+[memory]
+notes = [
+  "WIP: chantier traces/mémoire, branche feat/trace-tool",
+]
+
+[history]
+recent_commands = ["make TODO.md", "git push origin feat/trace-tool"]
+max_commands = 20
+```
+
+**Comportement :**
+1. Génération auto au démarrage de session ou au `cd` dans un dossier **sans** fichier.
+2. Chargé dans l'env summary à chaque tour (le modèle sait où il est, ce qui a été fait).
+3. Mis à jour en fin de session (visits, last_visit, notes, commandes récentes).
+4. **Dans la prompt** : expliquer le principe du fichier, comment le parser (`tomllib`), et qu'il faut **en créer un s'il est absent**. Ancrage : `XONSH_INTRO` dans `assistant/nlp/xonsh.py` (ou bloc dédié du prompt système).
+5. Extensible : famille `.Assistant.*` possible plus tard (ex. `.Assistant.traces.jsonl`), le TOML reste le format canonique de contexte.
 
 ---
 
@@ -145,6 +181,10 @@ assistant/setup_wizard.py         # MODIFIÉ : modèles par agent, agents custom
 3. Outil `cmd_search` dans `tools.py` : le modèle cherche les outils résolus depuis le PATH au lieu de deviner.
 4. Injection intelligente : quelques outils jugés utiles pour la requête courante ajoutés dynamiquement aux tools du modèle (via l'index).
 5. Branché sur `_get_env_summary` (remplace le scan minimal) + tests + commit.
+6. `projectfile.py` : module `.Assistant.toml` par dossier (`tomllib`) : lecture, création auto si absent, mise à jour (visits, last_visit, notes, commandes récentes).
+7. **Intégration prompt** (`XONSH_INTRO`) : expliquer le principe du fichier, comment le parser (`tomllib`), et qu'il faut **en créer un s'il est absent**.
+8. Événements : création au démarrage de session / au `cd` dans un dossier sans fichier ; écriture en fin de session.
+9. Tests + commit.
 
 ### Phase 4 : Mémoire v2
 1. `memory.py` : index réel : recherche par mots-clés (TF-IDF léger) + embeddings optionnels (modèle léger local), métadonnées (timestamp, source, statut), cap intelligent au lieu de "100 derniers".
