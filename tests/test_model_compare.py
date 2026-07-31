@@ -4,7 +4,6 @@ This uses the ACTUAL Assistant module — same system prompt, same env summary,
 same tools, same everything. Just swapping the model name.
 
 Usage:
-  python -m pytest tests/test_model_compare.py -v -s
   python tests/test_model_compare.py --model qwen
   python tests/test_model_compare.py --model all
 """
@@ -215,12 +214,13 @@ def score_task(task_id: str, turn1_response: str, turn2_response: str, elapsed: 
     return score, detail, checks
 
 
-# ── OpenAI API client for llama-server ─────────────────────────────────────
-from openai import OpenAI, APIError
+# ── Chat API client for llama-server (OpenAI-compatible, via requests) ─────
+import requests
+from assistant.nlp.http_client import HTTPChatClient
 
-def test_model(model_id: str, tasks: list, config: dict, trace_dir: str = None) -> list:
+def _test_model(model_id: str, tasks: list, config: dict, trace_dir: str = None) -> list:
     """Run multi-turn evaluation for one model through the real Assistant prompt."""
-    client = OpenAI(base_url=BASE_URL, api_key=API_KEY, timeout=300)
+    client = HTTPChatClient(base_url=BASE_URL, api_key=API_KEY, timeout=300)
     
     print(f"  Warmup...", file=sys.stderr)
     try:
@@ -263,7 +263,7 @@ def test_model(model_id: str, tasks: list, config: dict, trace_dir: str = None) 
                     tokens1 = resp.usage.total_tokens if resp.usage else 0
                     total_tokens += tokens1
                     break
-                except APIError as e:
+                except requests.exceptions.RequestException as e:
                     if attempt == config["retries"] - 1:
                         raise
                     time.sleep(2 * (attempt + 1))
@@ -295,7 +295,7 @@ def test_model(model_id: str, tasks: list, config: dict, trace_dir: str = None) 
                         tokens2 = resp2.usage.total_tokens if resp2.usage else 0
                         total_tokens += tokens2
                         break
-                    except APIError as e:
+                    except requests.exceptions.RequestException as e:
                         if attempt == config["retries"] - 1:
                             raise
                         time.sleep(2 * (attempt + 1))
@@ -427,7 +427,7 @@ def main():
             print(f"Testing: {short_name} ({model_id})", file=sys.stderr)
             print(f"{'='*60}", file=sys.stderr)
             try:
-                results = test_model(model_id, TEST_TASKS, config, args.trace_dir)
+                results = _test_model(model_id, TEST_TASKS, config, args.trace_dir)
                 
                 succeed_count = sum(1 for r in results if r["score"] >= 50)
                 total_count = len(results)
@@ -462,7 +462,7 @@ def main():
         model_id = model_map[short_name]
         config = MODEL_CONFIGS.get(model_id, MODEL_CONFIGS["google/gemma-4-26b-a4b"])
         print(f"Testing {short_name} ({model_id})...", file=sys.stderr)
-        results = test_model(model_id, TEST_TASKS, config, args.trace_dir)
+        results = _test_model(model_id, TEST_TASKS, config, args.trace_dir)
         
         succeed_count = sum(1 for r in results if r["score"] >= 50)
         total_count = len(results)
