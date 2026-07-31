@@ -1,12 +1,11 @@
-"""Tests for trace/storage foundations (Phase 0).
+"""Tests for trace/storage foundations (Phase 0 + Phase 1).
 
-Covers the source-level regressions (memory result key, session logging gating)
-and the v1 ``_log_interaction`` form, which stays unwired in Phase 0.
+Covers the source-level regressions (memory result key, recording wiring) and
+the Phase 1 replacement of the v1 JSONL ``_log_interaction``: recording is
+always-on and steps are written to the SQLite ``TraceStore``.
 """
 
 import inspect
-import json
-import os
 import re
 from types import SimpleNamespace
 
@@ -45,13 +44,17 @@ class TestSourceRegressions:
         assert "max_tool_output_in_context" in source
         assert "_full_output" in source
 
-    def test_log_interaction_restores_full_output(self):
+    def test_record_step_restores_full_output(self):
         """Trace storage keeps the full tool output, not the compressed one."""
         from assistant.agent import Orchestrator
 
-        source = inspect.getsource(Orchestrator._log_interaction)
-        assert 'm.pop("_full_output")' in source
-        assert 'm.pop("_compressed", None)' in source
+        clean_src = inspect.getsource(Orchestrator._clean_message_for_storage)
+        assert 'm.pop("_full_output")' in clean_src
+        assert 'm.pop("_compressed", None)' in clean_src
+        assert 'm.pop("_tokens", None)' in clean_src
+        # _record_step routes every stored message (incl. tool_results) through it.
+        step_src = inspect.getsource(Orchestrator._record_step)
+        assert "_clean_message_for_storage" in step_src
 
     def test_config_exposes_context_soft_bound(self):
         from assistant import DEFAULT_CONFIG
@@ -63,144 +66,80 @@ class TestSourceRegressions:
             "max_tool_output_in_context"
         ]
 
+    def test_config_exposes_traces_enabled(self):
+        from assistant import DEFAULT_CONFIG
+        from assistant.config import Config
 
-class TestInitSessionLogging:
-    """_init_session_logging wires a session id + conversation file path."""
+        # Phase 1: on by default, explicit opt-out via traces.enabled.
+        assert DEFAULT_CONFIG["traces"]["enabled"] is True
+        cfg = Config(path="/nonexistent/path/config.toml")
+        assert cfg.traces_enabled is True
+
+
+class TestInitSession:
+    """_init_session wires a conversation id in the SQLite trace store."""
 
     def _light_orchestrator(self, tmp_path, monkeypatch):
         from assistant.agent import Orchestrator
+        from assistant.traces.store import TraceStore
 
-        monkeypatch.setattr("assistant.agent.ASSISTANT_PATH", str(tmp_path))
+        monkeypatch.setattr(
+            "assistant.agent.trace_store",
+            TraceStore(db_path=str(tmp_path / "assistant.db")),
+        )
         orch = object.__new__(Orchestrator)
         orch._cfg = SimpleNamespace(private_data_gathering_enabled=True)
         return orch
 
-    def test_session_id_format_and_file_creation(self, tmp_path, monkeypatch):
+    def test_session_id_format_and_store_record(self, tmp_path, monkeypatch):
+        from assistant.traces.store import TraceStore
+
         orch = self._light_orchestrator(tmp_path, monkeypatch)
 
-        orch._init_session_logging()
+        orch._init_session()
 
         assert re.fullmatch(
-            r"conv_\d{8}_\d{6}_[a-z0-9]{6}", orch._session_id
-        ), orch._session_id
-        expected_path = os.path.join(
-            tmp_path, "data", "conversations", f"{orch._session_id}.jsonl"
-        )
-        assert orch._conversation_file == expected_path
-        # The conversations data dir is created; the jsonl is written on first use.
-        assert os.path.isdir(os.path.join(tmp_path, "data", "conversations"))
+            r"conv_\d{8}_\d{6}_[a-z0-9]{6}", orch._conversation_id
+        ), orch._conversation_id
+        assert orch._step_counter == 0
+        # A conversation row is created in the SQLite store (always-on).
+        store = TraceStore(db_path=str(tmp_path / "assistant.db"))
+        conv = store.get_conversation(orch._conversation_id)
+        assert conv is not None
+        assert conv.status == "active"
 
     def test_session_id_unique_across_calls(self, tmp_path, monkeypatch):
         orch = self._light_orchestrator(tmp_path, monkeypatch)
 
-        orch._init_session_logging()
-        first = orch._session_id
-        orch._init_session_logging()
-        second = orch._session_id
+        orch._init_session()
+        first = orch._conversation_id
+        orch._init_session()
+        second = orch._conversation_id
 
         assert first != second
 
-    def test_init_and_reset_gate_on_private_data_gathering(self):
+
+class TestWiringGateRemoved:
+    """Recording is on by default: the private_data_gathering gate is gone,
+    replaced by the controllable ``traces.enabled`` switch."""
+
+    def test_init_and_reset_call_init_session_without_gate(self):
         from assistant.agent import Orchestrator
 
         for method in (Orchestrator.__init__, Orchestrator.reset_session):
             source = inspect.getsource(method)
-            assert "if self._cfg.private_data_gathering_enabled:" in source
-            assert "self._init_session_logging()" in source
+            assert "if self._cfg.private_data_gathering_enabled:" not in source
+            assert "self._init_session()" in source
 
-
-class TestLogInteractionV1:
-    """The v1 _log_interaction form (kept unwired in Phase 0) writes full JSONL."""
-
-    def _make_response(self):
-        usage = SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15)
-        return SimpleNamespace(
-            id="chatcmpl-test-1",
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(role="assistant", content="hello there"),
-                    finish_reason="stop",
-                )
-            ],
-            usage=usage,
-            model="qwen3.5:latest",
-            created=1234567890,
-        )
-
-    def _call_log_interaction(self, orch, kwargs, run_messages):
-        orch._log_interaction(kwargs, run_messages, self._make_response())
-
-    def test_writes_full_messages_and_response_fields(self, tmp_path):
+    def test_init_session_gates_on_traces_enabled(self):
         from assistant.agent import Orchestrator
 
-        log_file = tmp_path / "conv_test.jsonl"
-        orch = object.__new__(Orchestrator)
-        orch._conversation_file = str(log_file)
+        source = inspect.getsource(Orchestrator._init_session)
+        assert "traces_enabled" in source
 
-        long_tool_output = "x" * 5000
-        kwargs = {
-            "model": "qwen3.5:latest",
-            "temperature": 0.1,
-            "tools": [{"type": "function", "function": {"name": "xonsh"}}],
-        }
-        run_messages = [
-            {"role": "user", "content": "run something"},
-            {
-                "role": "tool",
-                "tool_call_id": "call_abc123",
-                "name": "xonsh",
-                "content": long_tool_output,
-            },
-        ]
-
-        self._call_log_interaction(orch, kwargs, run_messages)
-
-        assert log_file.exists()
-        lines = log_file.read_text().splitlines()
-        assert len(lines) == 1
-        entry = json.loads(lines[0])
-
-        # request_args are preserved, including the full untruncated messages.
-        assert entry["request_args"]["model"] == "qwen3.5:latest"
-        assert entry["request_args"]["temperature"] == 0.1
-        assert entry["request_args"]["tools"] == kwargs["tools"]
-        assert entry["request_args"]["messages"] == run_messages
-        tool_msg = entry["request_args"]["messages"][1]
-        assert tool_msg["content"] == long_tool_output
-        assert len(tool_msg["content"]) == 5000
-
-        # response fields are captured.
-        response = entry["response"]
-        assert response["id"] == "chatcmpl-test-1"
-        assert response["choices"][0]["message"]["role"] == "assistant"
-        assert response["choices"][0]["message"]["content"] == "hello there"
-        assert response["choices"][0]["finish_reason"] == "stop"
-        assert response["usage"] == {
-            "prompt_tokens": 10,
-            "completion_tokens": 5,
-            "total_tokens": 15,
-        }
-        assert response["model"] == "qwen3.5:latest"
-        assert response["created"] == 1234567890
-
-    def test_append_writes_one_line_per_call(self, tmp_path):
+    def test_v1_jsonl_session_logging_removed(self):
         from assistant.agent import Orchestrator
 
-        log_file = tmp_path / "conv_test.jsonl"
-        orch = object.__new__(Orchestrator)
-        orch._conversation_file = str(log_file)
-
-        kwargs = {"model": "qwen3.5:latest", "temperature": 0.1, "tools": None}
-        run_messages = [
-            {"role": "user", "content": "first"},
-            {"role": "user", "content": "second"},
-        ]
-
-        self._call_log_interaction(orch, kwargs, run_messages)
-        self._call_log_interaction(orch, kwargs, run_messages)
-
-        lines = log_file.read_text().splitlines()
-        assert len(lines) == 2
-        for line in lines:
-            entry = json.loads(line)
-            assert entry["request_args"]["messages"] == run_messages
+        assert not hasattr(Orchestrator, "_init_session_logging")
+        assert not hasattr(Orchestrator, "_conversation_file")
+        assert not hasattr(Orchestrator, "_log_interaction")

@@ -241,6 +241,13 @@ class Config:
         )
 
     @property
+    def traces_enabled(self) -> bool:
+        """Trace recording switch (Phase 1: on by default, explicit opt-out)."""
+        return self.raw.get("traces", {}).get(
+            "enabled", DEFAULT_CONFIG["traces"]["enabled"]
+        )
+
+    @property
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]

@@ -126,6 +126,7 @@ DEFAULT_CONFIG = {
     },
     "memory": {"enabled": False, "max_entries": 100},
     "private_data_gathering": {"enabled": False},
+    "traces": {"enabled": True},
     "context": {
         "compaction_threshold": 0.8,
         "sliding_window_first": 2,

@@ -3,7 +3,7 @@
 If a tool result exceeds the soft context bound, compress it for the model
 context instead of naive truncation: keep the useful parts (tail-heavy
 commands keep head + tail, JSON gets a structural summary), mark what was
-dropped. Storage keeps the full output via ``_log_interaction`` (trace
+dropped. Storage keeps the full output via ``_record_step`` (trace
 fidelity); this module only shapes what the model sees.
 
 Inspired by rtk (Rust Token Killer) but native and command-aware: we know

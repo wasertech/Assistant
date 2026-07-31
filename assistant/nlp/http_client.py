@@ -9,6 +9,12 @@ class StreamChunk:
 
     def __init__(self, data: dict):
         self._data = data
+        # Metadata is captured by the trace recorder: id/model usually arrive on
+        # the first chunk, finish_reason and usage on the last one.
+        self.id = data.get("id")
+        self.model = data.get("model")
+        usage_data = data.get("usage")
+        self.usage = Usage(usage_data) if usage_data else None
         choices = data.get("choices", [{}])
         self.choices = [Choice(choice) for choice in choices]
 

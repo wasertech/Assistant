@@ -14,10 +14,10 @@ from assistant.config import get_config, DEFAULT_CONFIG_PATH
 from assistant.memory import memory
 from assistant.tools import TOOL_REGISTRY
 from assistant.utils import count_messages_tokens, count_message_tokens
-from assistant import ASSISTANT_PATH
 from assistant.nlp.providers import get_provider
 from assistant.nlp.xonsh import XONSH_INTRO
 from assistant.main import get_random_thinking_sentence
+from assistant.traces.store import store as trace_store
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -96,6 +96,17 @@ class Agent:
             self._client = None
 
 
+def _usage_to_dict(usage):
+    """Normalize a response/chunk usage object into a JSON-safe dict."""
+    if usage is None:
+        return None
+    return {
+        "prompt_tokens": getattr(usage, "prompt_tokens", None),
+        "completion_tokens": getattr(usage, "completion_tokens", None),
+        "total_tokens": getattr(usage, "total_tokens", None),
+    }
+
+
 class Orchestrator:
     def __init__(self, on_event: Callable[[dict], None] = None, is_intro=False):
         if not (
@@ -124,11 +135,13 @@ class Orchestrator:
 
         self._ensure_config()
 
-        # Session setup
-        self._session_id = None
-        self._conversation_file = None
-        if self._cfg.private_data_gathering_enabled:
-            self._init_session_logging()
+        # Session setup: trace recording (Phase 1). Controlled by config
+        # traces.enabled (default true); _init_session only needs a conversation
+        # id (the session object no longer writes jsonl files).
+        self._conversation_id = None
+        self._step_counter = 0
+        self._traces_ok = False
+        self._init_session()
 
     def abort(self):
         """Abort any ongoing request by closing all agent clients."""
@@ -184,26 +197,49 @@ class Orchestrator:
                 new_agents[a_id] = new_agent
             self.agents = new_agents
 
-    def _init_session_logging(self):
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        random_suffix = "".join(
-            random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
-        )
-        self._session_id = f"conv_{timestamp}_{random_suffix}"
-        data_dir = os.path.join(ASSISTANT_PATH, "data", "conversations")
-        os.makedirs(data_dir, exist_ok=True)
-        self._conversation_file = os.path.join(data_dir, f"{self._session_id}.jsonl")
+    def _init_session(self):
+        """Start a new traced conversation in the SQLite store.
+
+        The v1 JSONL session logging was removed: a conversation row is created
+        in ``TraceStore`` and only ``self._conversation_id`` (plus the per-call
+        ``self._step_counter``) is kept in memory. Recording is controlled by
+        ``traces.enabled`` (default true); when disabled, no DB row is created
+        and ``_record_step`` is a no-op.
+        """
+        self._step_counter = 0
+        self._conversation_id = None
+        self._traces_ok = False
+        if not getattr(self._cfg, "traces_enabled", True):
+            return
+        try:
+            self._conversation_id = trace_store.init_conversation(subject=None)
+            self._traces_ok = True
+        except Exception as e:
+            if self._is_debug():
+                sys.stderr.write(f"[DEBUG] _init_session failed: {e}\n")
+            # Degraded mode: no DB row. Keep a plain id for session identity but
+            # mark traces as unavailable so _record_step short-circuits instead
+            # of failing on every step (FK violation on the orphan id).
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            random_suffix = "".join(
+                random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
+            )
+            self._conversation_id = f"conv_{timestamp}_{random_suffix}"
 
     def reset_session(self, context_messages=None):
         """Create a new session and optionally compact the context."""
         if context_messages is None:
             context_messages = []
-        if self._cfg.private_data_gathering_enabled:
-            self._init_session_logging()
+        if self._traces_ok:
+            try:
+                trace_store.set_status(self._conversation_id, "closed")
+            except Exception:
+                pass
+        self._init_session()
         # Reset conversation context tracking for new session
         self._last_user_time = None
         self._msg_count = 0
-        return {"session_id": self._session_id, "compacted": False}
+        return {"session_id": self._conversation_id, "compacted": False}
 
     def _emit(self, event: dict):
         if self.on_event:
@@ -331,6 +367,24 @@ class Orchestrator:
 
         if var_texts:
             summary_blocks.append("--- User Context ---\n" + "\n".join(var_texts))
+
+        # Previous conversations for trace-awareness (Phase 1): a short raw list
+        # so the model knows what past traces exist. Kept at the end of the
+        # (static) env summary to preserve the cacheable KV prefix.
+        if getattr(getattr(self, "_cfg", None), "traces_enabled", True):
+            try:
+                convs = trace_store.list_conversations(limit=10)
+                if convs:
+                    conv_lines = ["--- Previous conversations ---"]
+                    for c in convs:
+                        subject = (c.subject or "")[:60]
+                        conv_lines.append(
+                            f"- {c.id} ({c.created_at}, {c.model or '?'}, {c.status}, "
+                            f"{c.n_steps} steps): {subject}"
+                        )
+                    summary_blocks.append("\n".join(conv_lines))
+            except Exception:
+                pass
 
         final_summary = "\n\n".join(summary_blocks)
         if len(final_summary) > 2000:
@@ -527,6 +581,11 @@ class Orchestrator:
             if dynamic_env:
                 run_messages.append({"role": "system", "content": dynamic_env})
 
+            # Trace fidelity: snapshot the real conversation before
+            # _manage_context mutates run_messages in place (compaction must
+            # shape the prompt only, never what is stored in the trace).
+            trace_messages = [dict(m) for m in run_messages]
+
             # Sync tokens and compact if needed
             _ctx_t0 = time.perf_counter()
             self._manage_context(run_messages, context_messages, agent)
@@ -564,8 +623,8 @@ class Orchestrator:
                     sys.stderr.write(f"[DEBUG] Emitted status event for {agent.name}\n")
 
                 _api_t0 = time.perf_counter()
-                visible, think_text, tool_calls, was_streamed = self._stream_response(
-                    agent, kwargs, run_messages
+                visible, think_text, tool_calls, was_streamed, response_meta = (
+                    self._stream_response(agent, kwargs, run_messages)
                 )
                 if _is_debug:
                     sys.stderr.write(
@@ -623,7 +682,12 @@ class Orchestrator:
                 ]
                 context_messages.append(assistant_msg)
 
+                # Record this API-call step (always-on), collecting the tool
+                # messages that _process_tool_calls appended this turn.
+                _ctx_len_before = len(context_messages)
                 handoff_target = self._process_tool_calls(tool_calls, context_messages)
+                tool_results = context_messages[_ctx_len_before:]
+                self._record_step(agent, kwargs, trace_messages, response_meta, tool_results)
                 if handoff_target:
                     active_agent_id = handoff_target
                     total_turns += 1
@@ -636,12 +700,14 @@ class Orchestrator:
                 self._handle_handoff_return(
                     agent.name, visible, context_messages, active_agent_id
                 )
+                self._record_step(agent, kwargs, trace_messages, response_meta, [])
                 active_agent_id = "orchestrator"
                 total_turns += 1
                 continue
 
             # self._emit({"type": "status", "text": "Generating response..."})
             context_messages.append(assistant_msg)
+            self._record_step(agent, kwargs, trace_messages, response_meta, [])
             if self._cfg.memory_enabled:
                 try:
                     memory.add(context_messages, user_id=user_id)
@@ -683,6 +749,14 @@ class Orchestrator:
         tool_calls = []
         is_streamed = True
 
+        # Streaming metadata for trace recording: id/model usually arrive on the
+        # first chunk, finish_reason/usage on the last one. Track the last seen
+        # non-None value; usage is frequently absent on ollama/llama_cpp.
+        resp_id = None
+        resp_model = None
+        finish_reason = None
+        usage = None
+
         in_think_tag = False
         full_content = ""
 
@@ -712,6 +786,15 @@ class Orchestrator:
                 raise KeyboardInterrupt("Aborted by user")
 
             chunk_count += 1
+            if getattr(chunk, "id", None):
+                resp_id = chunk.id
+            if getattr(chunk, "model", None):
+                resp_model = chunk.model
+            if chunk.choices:
+                fr = chunk.choices[0].finish_reason
+                if fr:
+                    finish_reason = fr
+                usage = getattr(chunk, "usage", None) or usage
             if chunk_count % 20 == 0:
                 # Debug every 20 chunks to see progress
                 now = time.time()
@@ -847,7 +930,29 @@ class Orchestrator:
                 # (Usually visible was already streamed if not in tags, but just in case)
                 pass
 
-        return visible, think_text, tool_calls, is_streamed
+        # Assemble trace metadata from the stream chunks (the raw response
+        # object is never materialized in streaming mode).
+        response_meta = {
+            "id": resp_id,
+            "model": resp_model,
+            "finish_reason": finish_reason,
+            "usage": _usage_to_dict(usage),
+            "content": visible,
+            "reasoning": think_text,
+            "tool_calls": [
+                {
+                    "id": t.id,
+                    "type": "function",
+                    "function": {
+                        "name": t.function.name,
+                        "arguments": t.function.arguments,
+                    },
+                }
+                for t in tool_calls
+            ],
+        }
+
+        return visible, think_text, tool_calls, is_streamed, response_meta
 
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
@@ -1037,58 +1142,71 @@ class Orchestrator:
             }
         )
 
-    def _log_interaction(self, kwargs, run_messages, response):
+    @staticmethod
+    def _clean_message_for_storage(m):
+        """Restore full tool outputs and drop private context-only keys."""
+        if not isinstance(m, dict):
+            return m
+        m = dict(m)
+        if m.get("_full_output") is not None:
+            m["content"] = m.pop("_full_output")
+        m.pop("_compressed", None)
+        m.pop("_tokens", None)
+        return m
+
+    def _record_step(self, agent, kwargs, run_messages, response_meta, tool_results):
+        """Record one API-call step in the SQLite trace store.
+
+        Replaces the v1 JSONL ``_log_interaction`` (unwired in Phase 0): each
+        LLM call inside ``chat()`` writes a single ``Step`` row. Tool messages
+        keep their full output here (``_full_output`` restored) while the
+        private context-only keys (``_compressed``, ``_tokens``) are stripped
+        from both ``messages`` and ``tool_results``.
+        """
         try:
-            # Trace fidelity: tool messages compressed for the context keep their
-            # full output here; private context-only keys are stripped.
-            stored_messages = []
-            for m in run_messages:
-                if not isinstance(m, dict):
-                    stored_messages.append(m)
-                    continue
-                m = dict(m)
-                if m.get("_full_output") is not None:
-                    m["content"] = m.pop("_full_output")
-                m.pop("_compressed", None)
-                stored_messages.append(m)
-            log_entry = {
-                "request_args": {
-                    "model": kwargs.get("model"),
-                    "messages": stored_messages,
-                    "temperature": kwargs.get("temperature"),
-                    "tools": kwargs.get("tools"),
+            from assistant.traces.schema import Step, classify_execution
+
+            if not self._traces_ok or not self._conversation_id:
+                return
+
+            # Trace fidelity: restore full tool outputs and drop private keys.
+            stored_messages = [self._clean_message_for_storage(m) for m in run_messages]
+
+            user_msg = None
+            for m in reversed(stored_messages):
+                if m.get("role") == "user":
+                    user_msg = m
+                    break
+
+            tool_calls = response_meta.get("tool_calls") or []
+            fn_name = ""
+            if tool_calls:
+                fn_name = tool_calls[0]["function"]["name"]
+            execution = classify_execution(fn_name, bool(tool_calls))
+
+            self._step_counter += 1
+            step = Step(
+                conversation_id=self._conversation_id,
+                step=self._step_counter,
+                created_at=datetime.datetime.now().isoformat(timespec="seconds"),
+                model=kwargs.get("model") or (agent.model_name if agent else None),
+                execution=execution.value,
+                status="aborted" if self._abort_event.is_set() else "ok",
+                user_msg=user_msg,
+                assistant={
+                    "content": response_meta.get("content") or "",
+                    "reasoning": response_meta.get("reasoning") or "",
+                    "tool_calls": tool_calls,
                 },
-                "response": {
-                    "id": response.id,
-                    "choices": [
-                        {
-                            "message": {
-                                "role": c.message.role,
-                                "content": c.message.content,
-                            },
-                            "finish_reason": c.finish_reason,
-                        }
-                        for c in response.choices
-                    ],
-                    "usage": {
-                        "prompt_tokens": (
-                            response.usage.prompt_tokens if response.usage else None
-                        ),
-                        "completion_tokens": (
-                            response.usage.completion_tokens if response.usage else None
-                        ),
-                        "total_tokens": (
-                            response.usage.total_tokens if response.usage else None
-                        ),
-                    },
-                    "model": response.model,
-                    "created": response.created,
-                },
-            }
-            with open(self._conversation_file, "a") as f:
-                f.write(json.dumps(log_entry) + "\n")
-        except:
-            pass
+                tool_results=[self._clean_message_for_storage(tr) for tr in tool_results],
+                tokens=response_meta.get("usage"),
+                messages=stored_messages,
+                tools=kwargs.get("tools"),
+            )
+            trace_store.record_step(step)
+        except Exception as e:
+            if self._is_debug():
+                sys.stderr.write(f"[DEBUG] _record_step failed: {e}\n")
 
     # TODO(compaction): density layers by age, recent rounds full precision, middle caveman think + rtk-like tool output via dedicated LLM (never orchestrator), oldest drop reasoning + tool outputs (skeleton: user intent + conclusion + key facts), last resort rolling LLM summary of oldest turns rendered in system prompt (dynamic_env pattern); wire use_summarization (plan Phase 5)
     def _compact_context(

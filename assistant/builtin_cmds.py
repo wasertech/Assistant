@@ -5,6 +5,8 @@ import os
 from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
+from assistant.traces.cmd import TRACES_HELP, traces_fn
+
 
 def _log_md(shell, content):
     """Helper to lazily load and log Markdown content."""
@@ -807,6 +809,11 @@ BUILTIN_COMMANDS = {
         "fn": memory_fn,
         "description": "Interact with assistant memory (list/search/add/clear/count)",
         "usage": MEMORY_HELP,
+    },
+    "traces": {
+        "fn": traces_fn,
+        "description": "Inspect and regenerate conversation traces (list/show/regen)",
+        "usage": TRACES_HELP,
     },
     "reset": {
         "fn": reset_fn,
