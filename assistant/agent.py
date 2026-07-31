@@ -1076,7 +1076,7 @@ class Orchestrator:
         except:
             pass
 
-    # TODO(compaction): density layers by age, recent rounds full precision, middle caveman think + rtk-like tool output via dedicated LLM (never orchestrator), oldest drop reasoning + tool outputs (skeleton: user intent + conclusion + key facts); wire use_summarization (plan Phase 5)
+    # TODO(compaction): density layers by age, recent rounds full precision, middle caveman think + rtk-like tool output via dedicated LLM (never orchestrator), oldest drop reasoning + tool outputs (skeleton: user intent + conclusion + key facts), last resort rolling LLM summary of oldest turns; wire use_summarization (plan Phase 5)
     def _compact_context(
         self,
         context_messages: List[Dict[str, Any]],

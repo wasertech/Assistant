@@ -81,7 +81,7 @@ assistant/traces/                 # NOUVEAU sous-module (la "commande dédiée")
 
 assistant/envindex.py             # NOUVEAU : index des helpers via complétion xonsh
 assistant/projectfile.py          # NOUVEAU : mémoire de dossier (.Assistant.toml libre, tomllib)
-assistant/compress.py             # NOUVEAU : couches de densité (caveman think, rtk-like tool output, skeleton ancien)
+assistant/compress.py             # NOUVEAU : couches de densité (caveman think, rtk-like tool output, skeleton ancien, résumé rolling)
 assistant/memory.py               # AMÉLIORÉ : vrai index (keyword + embeddings légers) + scopes global/project
 assistant/agent.py                # MODIFIÉ : instrumentation steps, compaction LLM, injection index
 assistant/tools.py                # MODIFIÉ : cmd_search + outils mémoire v2
@@ -189,9 +189,10 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 | 0 | Derniers N rounds | **Pleine précision** (intacts, friendly KV-cache) | aucun |
 | 1 | Rounds moyens | Pensées → **caveman** ; sorties d'outils → **rtk-like** | LLM dédié léger (`context.summ_model`, jamais l'orchestrateur) + règles déterministes command-aware |
 | 2 | Rounds les plus anciens | **Drop raisonnement + sorties d'outils** ; garder l'intention utilisateur + conclusion/action de l'assistant + faits clés extraits | `compress_skeleton` (déterministe, fallback LLM dédié) |
+| 3 | Dernier recours (si le budget contexte est encore dépassé) | **Résumé LLM dédié des tours les plus anciens → rolling window** : résumé incrémental au fil des tours qui vieillissent | `summarize_oldest` (merge incrémental, jamais l'orchestrateur) |
 
-1. `compress.py` : trois compresseurs : `compress_think` (caveman via LLM dédié, fallback heuristique), `compress_tool_output` (rtk-like : règles par type de commande, truncation intelligente, garde stderr/erreurs, extrait les faits des JSON), `compress_skeleton` (couche 2 : drop think + tool outputs, garde intention utilisateur, conclusion/action assistant, faits clés promus en une ligne).
-2. Intégré dans `_compact_context` : échelle 0 → 1 → 2 selon l'âge, **seuils configurables** (`context.compaction_layers` : N rounds pleine précision, M rounds compressés, le reste en squelette).
+1. `compress.py` : quatre compresseurs : `compress_think` (caveman via LLM dédié, fallback heuristique), `compress_tool_output` (rtk-like : règles par type de commande, truncation intelligente, garde stderr/erreurs, extrait les faits des JSON), `compress_skeleton` (couche 2 : drop think + tool outputs, garde intention utilisateur, conclusion/action assistant, faits clés promus en une ligne), `summarize_oldest` (couche 3 : résumé rolling des tours les plus anciens, merge incrémental, jamais l'orchestrateur).
+2. Intégré dans `_compact_context` : échelle 0 → 1 → 2 → 3, **seuils configurables** (`context.compaction_layers` : N rounds pleine précision, M rounds compressés, P rounds squelette, le reste en résumé rolling) ; la couche 3 ne se déclenche que si le budget est encore dépassé après la couche 2.
 3. Garder le fallback fenêtré si la compression échoue/timeout.
 4. `use_summarization` branché sur la config existante.
 5. Cohérence traces : la compression n'agit que sur le **prompt**, le stockage garde tout (v2, voir Phase 0/1) : complète `TODO(traces)` sur `_cleanup_history_for_storage`.
