@@ -18,14 +18,15 @@ XONSH_TOOL = {
     "function": {
         "name": "xonsh",
         "description": (
-            "Execute Python code or shell commands in the current xonsh environment.\n"
-            "- Use this to run scripts, inspect files, list directories, grep, etc.\n"
-            "- Supports both pure Python and shell-style commands (e.g., 'cat file', 'ls -la', 'grep').\n"
-            "- Output is captured and returned as text; use it to read results instead of guessing.\n"
+            "Execute Python code or shell commands in the shared xonsh REPL environment - a Python 3++ interpreter where you mix Python and terminal commands seamlessly.\n"
+            "- State persists across calls: variables, imports, cwd survive between executions.\n"
+            "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
+            "- Write plain shell syntax (ls -la, grep, cat file) — xonsh handles it natively, no subprocess module needed.\n"
+            "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
+            "Full reference: https://xon.sh\n"
             "Parameters:\n"
-            "- code: The xonsh/Python/shell command(s) to run (required).\n"
-            "- capture: Whether to capture subprocess output (default True). Set to False only for\n"
-            "  interactive tools that must control the terminal directly (e.g., vim, nvim, copilot, etc.).\n"
+            "- code: The xonsh command or Python statement to run. Keep it one operation per call.\n"
+            "- capture: Whether to capture subprocess output (default True). Set to False only for interactive tools that must control the terminal directly (e.g., vim, nvim).\n"
         ),
         "parameters": {
             "type": "object",
@@ -425,7 +426,23 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 or (combined[0] == '"' and combined[-1] == '"')
             ):
                 combined = combined[1:-1]
-            combined = combined.encode().decode("unicode_escape", errors="replace")
+            # Only unescape the escape sequences repr() produces. The unicode_escape
+            # codec is ASCII-only and corrupts non-ASCII UTF-8 (e.g. "é" bytes
+            # 0xC3 0xA9 decode as "Ã©"). Preserve literal backslashes first with a
+            # sentinel so "\\\\n" (repr'd backslash+n) stays backslash+n, not a newline.
+            _REPR_BS = "\x00BS\x00"  # sentinel — NUL never appears in command output
+            combined = combined.replace("\\\\", _REPR_BS)
+            combined = combined.replace("\\n", "\n")
+            combined = combined.replace("\\r", "\r")
+            combined = combined.replace("\\t", "\t")
+            # repr() escapes non-printable and non-ASCII-BMP characters as \xHH, \uHHHH,
+            # \UHHHHHHHH — decode them back so the LLM sees real UTF-8 characters.
+            combined = re.sub(
+                r"\\U([0-9a-fA-F]{8})|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})",
+                lambda m: chr(int(m.group(1) or m.group(2) or m.group(3), 16)),
+                combined,
+            )
+            combined = combined.replace(_REPR_BS, "\\")
 
             return {"content": combined, "is_error": False}
 

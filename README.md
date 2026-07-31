@@ -400,8 +400,6 @@ Log out and when you come back, `Assistant` should be your default shell.
 
 Assistant includes several performance optimizations:
 
-- **Ultra-fast path**: Simple commands like `echo`, `ls`, `pwd` execute in < 200ms by bypassing all xonsh initialization
-- **Fast path**: Single commands and scripts use minimal xonsh setup (< 500ms)
 - **Lazy NLP init**: The LLM interface is deferred until first use, avoiding ~4s warmup on startup
 - **Deferred imports**: Heavy ASR/TTS dependencies (numpy, scipy, pyaudio) are only loaded when voice features are actually used
 

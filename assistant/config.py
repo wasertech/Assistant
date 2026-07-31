@@ -95,6 +95,26 @@ class Config:
 
         return cred
 
+    def _check_env_cred(self, provider_id: str) -> bool:
+        """Return True if credential for this provider is resolvable from environment variables."""
+        env_key = f"ASSISTANT_{provider_id.upper()}_API_KEY"
+        if os.environ.get(env_key):
+            return True
+
+        standard_vars = {
+            "openai": ["OPENAI_API_KEY"],
+            "openrouter": ["OPENROUTER_API_KEY"],
+            "nim": ["NIM_API_KEY", "NVIDIA_API_KEY"],
+            "google": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            "vllm": ["VLLM_API_KEY"],
+            "llama_cpp": ["LLAMA_CPP_API_KEY"],
+        }
+        for key in standard_vars.get(provider_id, []):
+            if os.environ.get(key):
+                return True
+
+        return False
+
     # Helpers
     def get_agent_config(self, agent_id: str) -> dict:
         return self.raw.get("agent", {}).get(agent_id, {})

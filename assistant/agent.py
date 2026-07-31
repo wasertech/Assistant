@@ -118,6 +118,10 @@ class Orchestrator:
 
         self._abort_event = threading.Event()
 
+        # Conversation context tracking
+        self._last_user_time = None  # Time of last user message
+        self._msg_count = 0  # Total messages exchanged
+
         self._ensure_config()
 
         # Session setup
@@ -196,6 +200,9 @@ class Orchestrator:
             context_messages = []
         if self._cfg.private_data_gathering_enabled:
             self._init_session_logging()
+        # Reset conversation context tracking for new session
+        self._last_user_time = None
+        self._msg_count = 0
         return {"session_id": self._session_id, "compacted": False}
 
     def _emit(self, event: dict):
@@ -429,6 +436,7 @@ class Orchestrator:
         _u_t0 = time.perf_counter()
         user_msg = {"role": "user", "content": user_input}
         user_msg["_tokens"] = count_message_tokens(user_msg)
+        self._last_user_time = time.time()
         context_messages.append(user_msg)
         if _is_debug:
             sys.stderr.write(
@@ -465,6 +473,25 @@ class Orchestrator:
 
             # Construct system prompt (instructions + env + memory)
             sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary
+
+            # Add conversation context (time since last user msg, total exchanges)
+            if self._last_user_time is not None:
+                elapsed = time.time() - self._last_user_time
+                days = int(elapsed // 86400)
+                hours = int((elapsed % 86400) // 3600)
+                mins = int((elapsed % 3600) // 60)
+                if days > 0:
+                    time_str = f"il y a {days} jour(s)"
+                elif hours > 0:
+                    time_str = f"il y a {hours} heure(s)"
+                else:
+                    time_str = f"il y a {mins} minute(s)"
+            else:
+                time_str = "premier message"
+
+            msg_count = len(context_messages)
+            sys_prompt += f"\n\nConversation context:\n- Last user message: {time_str}\n- Total messages exchanged: {msg_count}"
+
             if memory_str:
                 sys_prompt += memory_str
 
@@ -570,7 +597,16 @@ class Orchestrator:
                 raise e
 
             assistant_msg = {"role": "assistant", "content": visible}
+            # Count tokens before adding reasoning — thinking is never kept in long-term
+            # history (see _cleanup_history_for_storage), so it should not count toward
+            # the stored message's token budget.
             assistant_msg["_tokens"] = count_message_tokens(assistant_msg)
+
+            # Persist native reasoning extracted by _stream_response from the streaming deltas.
+            # LM Studio (and other providers) return it as delta.reasoning_content; without
+            # storing it, thinking never appears in traces or conversation history.
+            if think_text:
+                assistant_msg["reasoning"] = think_text
 
             if tool_calls:
                 assistant_msg["tool_calls"] = [
