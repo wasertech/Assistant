@@ -1076,7 +1076,7 @@ class Orchestrator:
         except:
             pass
 
-    # TODO(compaction): replace naive sliding window with dedicated-LLM summary (context.summ_model, never orchestrator); wire use_summarization (plan Phase 5)
+    # TODO(compaction): tiered per-message-type compression, recent rounds full precision, past thoughts caveman-style via dedicated LLM (never orchestrator), past tool outputs rtk-like command-aware; wire use_summarization (plan Phase 5)
     def _compact_context(
         self,
         context_messages: List[Dict[str, Any]],
