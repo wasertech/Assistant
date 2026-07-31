@@ -156,8 +156,8 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 2. `store.py` : **SQLite** (`~/.assistant/assistant.db`, `sqlite3` stdlib + FTS5) : tables `traces`/`steps`, index natifs (status, model, date) ; migration des `conv_*.jsonl` existants (import one-shot) ; l'index `conversations/index.json` disparaît (requêtes SQL directes) ; **exposé dans le prompt système** : tableau compressé des conversations précédentes (id, date, modèle, statut, n_steps, sujet) pour que le modèle sache ce qui existe et puisse y revenir (`traces show`, mémoire).
 3. `cmd.py` : `traces list [--status X] [--model Y]`, `traces show <id> [--step N]` (un tour par écran).
 4. Enregistrer `traces` dans `BUILTIN_COMMANDS`.
-5. Instrumentation `_log_interaction` : écrire le schéma v2 (+ `execution` via classifieur) sans casser le format actuel.
-6. `traces regen <id> <step> [--model <id>]` : régénère une étape via le client LLM existant. `--model` permet d'utiliser le **gros modèle de traces** même si l'interactif est un MoE rapide (rôle traces du wizard). L'ancienne version reste conservée dans `edits[]`.
+5. Instrumentation `_log_interaction` : écrire le schéma v2 (+ `execution` via classifieur) sans casser le format actuel. **`_log_interaction` est actuellement défini mais jamais appelé** (statut « unwired », verrouillé par les tests) : la Phase 1 doit **câbler l'appel** dans `chat()` après la réponse, gated par `private_data_gathering_enabled`, et conserver la restauration `_full_output` pour les tool results compressés (hotfix Phase 0).
+6. `traces regen <id> <step> [--model <id>]` : régénère une étape via le client LLM existant (`provider.create_client`). `--model` permet d'utiliser le **gros modèle de traces** même si l'interactif est un MoE rapide (rôle traces du wizard). **Le rôle traces du wizard est planifié Phase 7** : en attendant, `--model` accepte tout id de `DEFAULT_MODELS_BY_PROVIDER` / config `model.<id>`, défaut = modèle interactif. L'ancienne version reste conservée dans `edits[]`.
 7. Tests + commit.
 
 ### Phase 2 : Export depuis la mémoire (le "délire")
