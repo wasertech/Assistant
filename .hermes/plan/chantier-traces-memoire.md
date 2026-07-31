@@ -81,7 +81,7 @@ assistant/traces/                 # NOUVEAU sous-module (la "commande dédiée")
 
 assistant/envindex.py             # NOUVEAU : index des helpers via complétion xonsh
 assistant/projectfile.py          # NOUVEAU : mémoire de dossier (.Assistant.toml libre, tomllib)
-assistant/compress.py             # NOUVEAU : compression par type (caveman think, rtk-like tool output)
+assistant/compress.py             # NOUVEAU : couches de densité (caveman think, rtk-like tool output, skeleton ancien)
 assistant/memory.py               # AMÉLIORÉ : vrai index (keyword + embeddings légers) + scopes global/project
 assistant/agent.py                # MODIFIÉ : instrumentation steps, compaction LLM, injection index
 assistant/tools.py                # MODIFIÉ : cmd_search + outils mémoire v2
@@ -180,23 +180,23 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 3. Intégration prompt : `memory_str` construit avec les vrais résultats (le fix Phase 0 le rend fonctionnel).
 4. Tests + commit.
 
-### Phase 5 : Compression adaptée à Assistant (par type de message)
+### Phase 5 : Compression adaptée à Assistant (couches de densité)
 
-**Principe** : pas de résumé global du milieu, mais une **compression ciblée par type de message** (techniques inspirées de `caveman-compression` et `rtk` (Rust Token Killer), **sans en dépendre**) :
+**Principe** : pas de résumé global du milieu, mais une **échelle de densité par couches** selon l'âge des messages (techniques inspirées de `caveman-compression` et `rtk` (Rust Token Killer), **sans en dépendre**) :
 
-| Zone | Traitement | Technique |
-|---|---|---|
-| Derniers N rounds | **pleine précision** (intacts, friendly KV-cache) | aucun |
-| Pensées (`think`) passées | **caveman** : style télégraphique, mots-clés denses, squelette du raisonnement (décisions, enchaînements, conclusions) | LLM dédié léger (`context.summ_model`, jamais l'orchestrateur), ~50% de tokens |
-| Sorties d'outils passées | **rtk-like** : garder l'essentiel (code retour, erreurs, faits extraits), strip le bulk (stdout verbeux, JSON volumineux) | **déterministe** et command-aware (on sait ce qui a tourné : `git`, `ls`, JSON, python…) : comme rtk mais dans `agent.py` |
+| Couche | Âge | Traitement | Technique |
+|---|---|---|---|
+| 0 | Derniers N rounds | **Pleine précision** (intacts, friendly KV-cache) | aucun |
+| 1 | Rounds moyens | Pensées → **caveman** ; sorties d'outils → **rtk-like** | LLM dédié léger (`context.summ_model`, jamais l'orchestrateur) + règles déterministes command-aware |
+| 2 | Rounds les plus anciens | **Drop raisonnement + sorties d'outils** ; garder l'intention utilisateur + conclusion/action de l'assistant + faits clés extraits | `compress_skeleton` (déterministe, fallback LLM dédié) |
 
-1. `compress.py` : deux compresseurs : `compress_think` (caveman via LLM dédié, fallback heuristique) et `compress_tool_output` (rtk-like : règles par type de commande, truncation intelligente, garde stderr/erreurs, extrait les faits des JSON).
-2. Intégré dans `_compact_context` : hiérarchie pleine précision → caveman → rtk-like selon l'âge du message ; les N derniers rounds restent intacts.
+1. `compress.py` : trois compresseurs : `compress_think` (caveman via LLM dédié, fallback heuristique), `compress_tool_output` (rtk-like : règles par type de commande, truncation intelligente, garde stderr/erreurs, extrait les faits des JSON), `compress_skeleton` (couche 2 : drop think + tool outputs, garde intention utilisateur, conclusion/action assistant, faits clés promus en une ligne).
+2. Intégré dans `_compact_context` : échelle 0 → 1 → 2 selon l'âge, **seuils configurables** (`context.compaction_layers` : N rounds pleine précision, M rounds compressés, le reste en squelette).
 3. Garder le fallback fenêtré si la compression échoue/timeout.
 4. `use_summarization` branché sur la config existante.
 5. Cohérence traces : la compression n'agit que sur le **prompt**, le stockage garde tout (v2, voir Phase 0/1) : complète `TODO(traces)` sur `_cleanup_history_for_storage`.
 6. Note : le modèle peut déjà raisonner en format caveman (trick de prompt), la compression s'applique ensuite aux pensées passées.
-7. Tests (compaction sur trace longue : tokens avant/après, faits conservés) + commit.
+7. Tests (compaction sur trace longue : tokens avant/après par couche, faits conservés, conclusions de la couche 2 exploitables) + commit.
 
 ### Phase 6 : Suggestions & prédiction
 1. Les suggestions xonsh (completion) guident le modèle : injecter dans le prompt les complétions du contexte courant (`completer.py` → `envindex`).
