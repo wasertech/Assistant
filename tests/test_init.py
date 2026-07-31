@@ -151,6 +151,12 @@ class TestDefaultConfig:
         assert isinstance(orch["tools"], list)
         assert "xonsh" in orch["tools"]
 
+    def test_default_orchestrator_has_memory_tools(self):
+        """Test orchestrator agent re-enables memory tools by default."""
+        orch = assistant.DEFAULT_CONFIG["agent"]["orchestrator"]
+        assert "memory_search" in orch["tools"]
+        assert "memory_add" in orch["tools"]
+
     def test_default_system_agent_has_tools_and_handoffs(self):
         """Test system agent has tools and handoffs."""
         sys_agent = assistant.DEFAULT_CONFIG["agent"]["system"]

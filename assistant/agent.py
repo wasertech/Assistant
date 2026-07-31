@@ -424,10 +424,10 @@ class Orchestrator:
             try:
                 mem = memory.search(query=user_input, user_id=user_id, limit=3)
                 results = mem.get("results", [])
-                memory_str = "\n".join(f"- {e['memory']}" for e in results)
+                memory_str = "\n".join(f"- {e['content']}" for e in results)
                 if memory_str:
                     memory_str = f"\nRecent Memories:\n{memory_str}"
-            except:
+            except (KeyError, TypeError):
                 pass
             if _is_debug:
                 sys.stderr.write(
@@ -599,9 +599,8 @@ class Orchestrator:
                 raise e
 
             assistant_msg = {"role": "assistant", "content": visible}
-            # Count tokens before adding reasoning — thinking is never kept in long-term
-            # history (see _cleanup_history_for_storage), so it should not count toward
-            # the stored message's token budget.
+            # Count tokens after adding reasoning — reasoning is preserved for trace
+            # fidelity (kept in the message), so it counts toward the token budget.
             assistant_msg["_tokens"] = count_message_tokens(assistant_msg)
 
             # Persist native reasoning extracted by _stream_response from the streaming deltas.
@@ -654,9 +653,9 @@ class Orchestrator:
                 {"role": "assistant", "content": "Max tool executions reached."}
             )
 
-        # Cleanup history for NEXT turn:
-        # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
-        self._cleanup_history_for_storage(context_messages)
+        # Tool results and reasoning stay integral in the context for the next turn
+        # (trace fidelity); display truncation lives in log_tool_output, and the size
+        # is bounded by _manage_context / compaction (plan Phase 5).
         _sigint_active = False
         # Restore the _force_sigint handler so Ctrl+C works during TTS karaoke
         from assistant.ptk_shell import shell as _shell_mod
@@ -672,26 +671,6 @@ class Orchestrator:
             except ValueError:
                 pass
         return context_messages
-
-    # TODO(traces): keep thinking + full tool results at storage time, truncate at display only; v2 schema (plan Phase 0/1)
-    def _cleanup_history_for_storage(self, messages):
-        """Prune massive tool returns and thinking blocks from history to save tokens."""
-        for msg in messages:
-            # 1. Truncate massive tool results (anything over 4k chars)
-            if msg.get("role") == "tool":
-                content = str(msg.get("content", ""))
-                if len(content) > 4000:
-                    msg["content"] = (
-                        content[:2000]
-                        + "\n... (truncated for history) ...\n"
-                        + content[-2000:]
-                    )
-                    msg["_tokens"] = count_message_tokens(msg)
-
-            # 2. Never keep reasoning in long-term history (already done in chat() but safety check)
-            if "think" in msg:
-                del msg["think"]
-                msg["_tokens"] = count_message_tokens(msg)
 
     def _stream_response(self, agent, kwargs, run_messages):
         kwargs["stream"] = True

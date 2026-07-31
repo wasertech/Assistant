@@ -74,8 +74,8 @@ DEFAULT_CONFIG = {
             "tools": [
                 "xonsh",
                 "web_search",
-                # "memory_search",
-                # "memory_add",
+                "memory_search",
+                "memory_add",
             ],
             # "handoffs": ["system", "web", "memory"],
         },

@@ -602,6 +602,8 @@ def create_agent(cfg) -> None:
         "read_file",
         "write_file",
         "edit_file",
+        "memory_search",
+        "memory_add",
     ]
     tools = questionary.checkbox(
         "Select Tools:",
@@ -678,6 +680,8 @@ def edit_agent(cfg, agent_id: str) -> None:
             "read_file",
             "write_file",
             "edit_file",
+            "memory_search",
+            "memory_add",
         ]
         tools = questionary.checkbox(
             "Select Tools:",

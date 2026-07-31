@@ -1451,6 +1451,20 @@ class AssistantShell(PromptToolkitShell):
         border = "red" if is_error else "green"
         title_style = "bold red" if is_error else "bold green"
         title_text = "❌ Error" if is_error else "📤 Output"
+
+        # Display-only truncation: tool results stay integral in the context for the
+        # next turn (trace fidelity); only the rendered panel is cut. Stored data is
+        # never modified. The limit comes from max_command_output_length (default
+        # 10000) with a 4000 fallback if the config cannot be read.
+        if output:
+            try:
+                from assistant.config import get_config
+
+                limit = get_config().max_command_output_length or 4000
+            except Exception:
+                limit = 4000
+            if len(output) > limit:
+                output = output[:limit] + "\n...(truncated for display)..."
         content = (
             Text(output.strip(), style="dim")
             if output and output.strip()

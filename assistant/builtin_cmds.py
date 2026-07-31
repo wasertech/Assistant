@@ -367,7 +367,7 @@ def memory_fn(args, stdin=None):
         else:
             lines = [f"Found {len(entries)} matching memories:\n"]
             for i, entry in enumerate(entries, 1):
-                mem = entry.get("memory", "")
+                mem = entry.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
                 lines.append(f"  {i}. {display}\n")
             _log_md(shell, "\n".join(lines))
