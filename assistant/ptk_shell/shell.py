@@ -307,6 +307,7 @@ class AssistantShell(PromptToolkitShell):
             if fn is not None:
                 XSH.aliases[name] = fn
 
+    # TODO(project-file): auto-generate/load ./.Assistant.md per directory at session start or on cd (plan Phase 3)
     def default(self, line, raw_line=None):
         """Implements code execution."""
         line = line if line.endswith("\n") else line + "\n"
@@ -1282,6 +1283,7 @@ class AssistantShell(PromptToolkitShell):
             return src, None
         return src, code
 
+    # TODO(intro): fix intro not showing sometimes + display reasoning_content
     def cmdloop(self, intro=None):
         """Enters a loop that reads and execute input from user."""
         if intro:

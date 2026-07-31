@@ -12,6 +12,7 @@ class SimpleJSONMemory:
         if not self.filepath.exists():
             self.filepath.write_text("[]")
 
+    # TODO(memory-v2): real index, keyword TF-IDF + optional local embeddings; metadata (timestamp, source, status); smart cap (plan Phase 4)
     def search(
         self, query: str, user_id: str = "anonymous", limit: int = 5
     ) -> Dict[str, Any]:

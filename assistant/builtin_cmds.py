@@ -413,6 +413,7 @@ Subcommands:
   help           Show this help"""
 
 
+# TODO(config-wizard): per-role model selection (interactive/traces/prediction/memory) + agent create/customize at first launch (plan Phase 7)
 def config_fn(args, stdin=None):
     """Run the configuration wizard or update config directly."""
     from assistant.setup_wizard import run_setup_wizard
@@ -790,6 +791,7 @@ def reset_fn(args, stdin=None):
     return 0
 
 
+# TODO(mcp): built-in mcp/acp server command to expose Assistant to other agents
 BUILTIN_COMMANDS = {
     "help": {
         "fn": help_fn,

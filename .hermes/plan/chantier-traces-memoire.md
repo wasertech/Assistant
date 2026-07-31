@@ -1,0 +1,189 @@
+# Chantier : Traces, Mémoire & Index d'Environnement (Assistant)
+
+> **Branche de travail :** `feat/trace-tool` (base = `dev` @ `e3991e3`, poussée sur GitLab)
+> **Document vivant** : on continue de l'éditer au fil des découvertes.
+> **Repo consommateur :** OneOS (`feat/trace-editor` sur GitHub) : l'export des traces doit rester compatible avec son pipeline (`request_args.messages`).
+
+## Objectif
+
+Faire d'Assistant une machine à produire des **traces de haute qualité** pour l'ajustement des modèles, en exploitant sa nature de REPL xonsh : **tout est déjà dans la mémoire de l'environnement**. Plus besoin d'un flag booléen (`private_data_gathering_enabled`) pour sauvegarder les traces : on exporte depuis la mémoire, dans plusieurs formats (JSONL OneOS, Arrow, …). En parallèle : donner au modèle un **index des outils disponibles dans l'environnement** (via la complétion xonsh), une **vraie mémoire**, une **compaction intelligente**, des **suggestions utiles** avec un modèle dédié, et un **wizard config** qui permet de choisir un modèle différent par agent et de créer/customiser des agents.
+
+---
+
+## État des lieux (immersion 2026-07-31)
+
+| Élément | Chemin | Constat |
+|---|---|---|
+| Orchestrator (boucle agent) | `assistant/agent.py` (`Orchestrator`, `Agent`) | Modèle/providers/tools/handoffs **par agent** via config. `chat()` construit le prompt système par tour. |
+| Prompt système | `agent.py:474-526` | `instructions + XONSH_INTRO + env_summary + contexte conversation (temps, nb msg) + memory_str` + `dynamic_env` en message système séparé (KV-cache). |
+| Env summary | `agent.py:247-342` (`_get_env_summary`) | Scan "HYPER-MINIMAL" de `XSH.ctx` : 20 clés max, 5 vars max. Primitif, pas d'index. |
+| Enregistrement traces | `agent.py:1035-1074` (`_log_interaction`) | 1 ligne JSON par appel : `{request_args: {model, messages, temperature, tools}, response: {id, choices, usage, model, created}}`. Pas de session/step/status. |
+| Gate d'enregistrement | `agent.py:130-131` | `if self._cfg.private_data_gathering_enabled:` → le **bool**. À supprimer de l'équation traces. |
+| **Perte d'info au stockage** | `agent.py:674-691` (`_cleanup_history_for_storage`) | Supprime les `think`, tronque les tool results > 4k chars **avant** écriture. Les traces sont déjà dégradées. |
+| Mémoire | `assistant/memory.py` (`SimpleJSONMemory`) | Liste JSON de strings, `search()` = "derniers N éléments". Aucun index réel. |
+| **BUG mémoire (silencieux)** | `agent.py:425` | `memory.search()` retourne `{"results": [{"content": m}]}` (memory.py:24) mais `chat()` lit `e['memory']` → `KeyError` avalé par `except: pass` → **la recherche mémoire ne marche jamais dans le chat**. |
+| **BUG idem (builtin)** | `builtin_cmds.py:394` | `memory search` lit `entry.get("memory", "")` → affiche toujours vide. |
+| Outils mémoire | `tools.py:480-504` (`execute_memory_search/add`) | OK côté shape (`e['content']`), mais **désactivés par défaut** : commentés dans `DEFAULT_CONFIG` (orchestrator) et absents de la checkbox du wizard (`setup_wizard.py:598-605`). |
+| Compaction | `agent.py:1076-1125` (`_compact_context`) | Sliding window naïf : drop du milieu, remplacé par un message système avec les 100 premiers chars de chaque message. **Très faible.** `use_summarization` existe en config mais n'est pas utilisé. |
+| Complétion | `assistant/ptk_shell/completer.py` | Agent `completer` dédié possible (config) : prédiction LLM via `/completions`, cache+debounce. Déjà séparé de l'orchestrateur ✅. |
+| Wizard config | `assistant/setup_wizard.py` (1110 l.) | `run_initial_setup` / `run_setup_wizard` / `manage_agents` / `create_agent` / `edit_agent`. Existe ✅ mais à enrichir (modèles par agent, agents custom, mémoire, completer). |
+| Commandes built-in | `assistant/builtin_cmds.py` (`BUILTIN_COMMANDS`) | `echo, pwd, assistant, listen, say, memory, config, help, reset`. La nouvelle commande `traces` s'ajoute ici. |
+| Xonsh dispo | venv : **xonsh 0.23.2** | `CommandsCache(env).all_commands()` (index des binaires du PATH), 16 modules `xonsh.completers` (commands, path, python, dirs, man, environment, …). **Matière première de l'index.** |
+| Historique xonsh | `XSH.history` (JSON history) | Enregistre chaque entrée shell : la "mémoire de l'environnement" extensible. |
+
+### Bugs & dette à corriger (prérequis Phase 0)
+
+- [ ] `agent.py:425` : `e['memory']` → `e['content']` (le KeyError silencieux masque tout).
+- [ ] `builtin_cmds.py:394` : `entry.get("memory")` → `entry.get("content")`.
+- [ ] Réactiver `memory_search`/`memory_add` dans `DEFAULT_CONFIG` (orchestrator) et dans `create_agent` (checkbox).
+- [ ] `_cleanup_history_for_storage` : ne plus supprimer les `think` ; conserver les tool results complets dans la trace (tronquer seulement à l'affichage, pas au stockage).
+- [ ] `use_summarization` config existante mais jamais branchée.
+
+---
+
+## Vision : distinction **méthode d'exécution** (xonsh / subproc / nlp)
+
+Chaque étape d'une trace doit enregistrer **comment** elle a été exécutée :
+
+| Méthode | Définition | Où la détecter |
+|---|---|---|
+| `xonsh` | Code exécuté dans le REPL partagé (état persistant : vars, imports, cwd) | `execute_xonsh` quand le code passe par l'execer xonsh |
+| `subproc` | Exécution en sous-processus isolé (pas de persistance d'état) | `subprocess.run`, `os.system`, `!(...)`/`$()` capturés, ou `capture=False` |
+| `nlp` | Routé vers le LLM, pas d'exécution shell (question, handoff) | Routing du shell (`assistant_fn`), `transfer_to_*` |
+| `tool` | Autres outils (web_search, read_file, memory…) | `_process_tool_calls` par `fn_name` |
+
+**Implémentation :** un classifieur `classify_execution(code, capture)` dans `assistant/traces/schema.py` (heuristique sur le code + surcharge explicite), et l'instrumentation au point d'exécution (`agent.py:_process_tool_calls`, routing shell). Le champ `execution` est stocké dans chaque `Step` et exporté.
+
+### Modèles par usage : décision utilisateur au wizard
+
+Le wizard demande à l'utilisateur quel modèle utiliser pour **chaque rôle**. L'idée : en interactif on veut un MoE rapide et efficient ; quand on génère des traces on peut se permettre un modèle beaucoup plus grand (et lent) ; la prédiction veut un petit modèle à faible latence.
+
+| Usage | Rôle dans la config | Type recommandé | Exemple local |
+|---|---|---|---|
+| Chat interactif | `agent.orchestrator.model` | MoE rapide et efficient | qwen3.6-27b-mtp (26 tps) |
+| Génération / régénération de traces | `agent.traces.model` (nouveau) | Grand modèle (dense / raisonnement) | grm dense Q5, DeepSeek V4 |
+| Prédiction / complétion | `agent.completer.model` | Petit, latence faible | ornith |
+| Mémoire / embeddings | `memory.embed_model` (nouveau) | Léger local | gemma-4-26b-a4b |
+
+C'est **l'utilisateur** qui décide : le wizard pose la question pour chaque rôle, avec des defaults proposés mais modifiables (Phase 7).
+
+---
+
+## Architecture cible
+
+```
+assistant/traces/                 # NOUVEAU sous-module (la "commande dédiée")
+├── __init__.py
+├── schema.py                     # Trace, Step (avec .execution), status, edits[]
+├── store.py                      # lecture/écriture depuis la mémoire xonsh + conv_*.jsonl
+├── export.py                     # exporters : oneos-jsonl (request_args.messages), arrow (pyarrow), sft
+└── cmd.py                        # commande built-in `traces` (list/show/edit/regen/eval/validate/refuse/export)
+
+assistant/envindex.py             # NOUVEAU : index des helpers via complétion xonsh
+assistant/memory.py               # AMÉLIORÉ : vrai index (keyword + embeddings légers)
+assistant/agent.py                # MODIFIÉ : instrumentation steps, compaction LLM, injection index
+assistant/tools.py                # MODIFIÉ : cmd_search + outils mémoire v2
+assistant/builtin_cmds.py         # MODIFIÉ : enregistrement de `traces`
+assistant/setup_wizard.py         # MODIFIÉ : modèles par agent, agents custom, completer, mémoire
+```
+
+**Schéma de step (trace.v2)** : rétrocompatible avec OneOS à l'export :
+
+```json
+{
+  "schema": "trace.v2",
+  "conversation_id": "conv_20260731_184501_ab12",
+  "step": 3,
+  "created_at": "2026-07-31T18:45:01+02:00",
+  "model": "qwen3.5:35b-a3b",
+  "execution": "xonsh",
+  "status": "pending",
+  "user_msg": {"content": "…"},
+  "assistant": {
+    "content": "…",
+    "reasoning": "…",
+    "tool_calls": [{"id": "call_1", "name": "xonsh", "arguments": "…"}]
+  },
+  "tool_results": [{"call_id": "call_1", "exit_code": 0, "stdout": "…", "stderr": "", "error": null}],
+  "tokens": {"prompt": 123, "completion": 45},
+  "edits": []
+}
+```
+
+---
+
+## Phases
+
+### Phase 0 : Fondations (fix mémoire + tests)
+1. Fix `agent.py:425` et `builtin_cmds.py:394` (`e['content']`).
+2. Réactiver les outils mémoire par défaut + checkbox wizard.
+3. Ne plus supprimer les `think` dans `_cleanup_history_for_storage` (les conserver dans la trace ; tronquer à l'affichage).
+4. Tests : `tests/test_memory.py` (search/add roundtrip), `tests/test_trace_storage.py`.
+5. Commit sur `feat/trace-tool`.
+
+### Phase 1 : Sous-module `traces` + commande built-in
+1. `schema.py` : dataclasses `Trace`/`Step`, enum `Execution` (xonsh/subproc/nlp/tool), `status`, `edits[]`, classifieur.
+2. `store.py` : lire les `conv_*.jsonl` existants (migration → `Trace`), index `conversations/index.json` (id → status/model/date/n_steps/tokens) pour un listage rapide.
+3. `cmd.py` : `traces list [--status X] [--model Y]`, `traces show <id> [--step N]` (un tour par écran).
+4. Enregistrer `traces` dans `BUILTIN_COMMANDS`.
+5. Instrumentation `_log_interaction` : écrire le schéma v2 (+ `execution` via classifieur) sans casser le format actuel.
+6. `traces regen <id> <step> [--model <id>]` : régénère une étape via le client LLM existant. `--model` permet d'utiliser le **gros modèle de traces** même si l'interactif est un MoE rapide (rôle traces du wizard). L'ancienne version reste conservée dans `edits[]`.
+7. Tests + commit.
+
+### Phase 2 : Export depuis la mémoire (le "délire")
+1. `store.py` : reconstruire une trace depuis **la mémoire xonsh** (`XSH.history` + contexte de session) : la trace n'est plus dépendante du bool.
+2. `export.py` : `traces export <id|--all> --format oneos` (reconstruit `request_args.messages` exact) ; `--format arrow` (pyarrow) ; `--format sft`.
+3. Validation croisée : exporter une conv et la comparer à un échantillon réel (`conv_20260408_182056` pattern) : vérifier (a) pas de tool-call msg avec content non vide, (b) chaque tool result suivi d'une réponse assistant, (c) fin sur texte assistant.
+4. Tests + commit.
+
+### Phase 3 : Index d'environnement (`cmd_search` + injection)
+1. `envindex.py` : collecte **lazy** (après input utilisateur, jamais au démarrage) des helpers :
+   - `CommandsCache(XSH.env).all_commands()` → binaires du PATH,
+   - modules `xonsh.completers` (commands, path, python, dirs, man, environment…) → suggestions typées,
+   - fonctions/vars définies dans `XSH.ctx` (déjà scannées par `_get_env_summary`).
+2. Index rapide : nom → {description courte, catégorie, doc/help disponible (`obj?`, `$man`)}.
+3. Outil `cmd_search` dans `tools.py` : le modèle cherche les outils résolus depuis le PATH au lieu de deviner.
+4. Injection intelligente : quelques outils jugés utiles pour la requête courante ajoutés dynamiquement aux tools du modèle (via l'index).
+5. Branché sur `_get_env_summary` (remplace le scan minimal) + tests + commit.
+
+### Phase 4 : Mémoire v2
+1. `memory.py` : index réel : recherche par mots-clés (TF-IDF léger) + embeddings optionnels (modèle léger local), métadonnées (timestamp, source, statut), cap intelligent au lieu de "100 derniers".
+2. Outils `memory_search`/`memory_add` enrichis (limite, filtres, suppression par id).
+3. Intégration prompt : `memory_str` construit avec les vrais résultats (le fix Phase 0 le rend fonctionnel).
+4. Tests + commit.
+
+### Phase 5 : Compaction intelligente
+1. Remplacer le sliding window naïf : résumé des messages du milieu par **LLM dédié** (config `context.summ_model`, jamais l'orchestrateur), préservant : décisions, tool calls réussis, variables d'état, conclusions.
+2. Garder le fallback fenêtré si le résumé échoue/timeout.
+3. `use_summarization` branché sur la config existante.
+4. Tests (compaction sur trace longue) + commit.
+
+### Phase 6 : Suggestions & prédiction
+1. Les suggestions xonsh (completion) guident le modèle : injecter dans le prompt les complétions du contexte courant (`completer.py` → `envindex`).
+2. S'assurer que la prédiction n'utilise **jamais** le modèle de l'orchestrateur : l'agent `completer` existe déjà (config), l'exposer dans le wizard (Phase 7).
+3. Rendre les suggestions plus utiles : filtrer par type (commande/fichier/var), scorer par fréquence d'usage.
+4. Tests + commit.
+
+### Phase 7 : Wizard config enrichi
+1. `manage_agents` : choisir un **modèle différent par agent** (déjà possible via `_select_model_with_add_option` : l'exposer mieux), créer/customiser des agents **sans devoir tout créer**.
+2. `create_agent` : checkbox outils complète (memory_search, memory_add, cmd_search, …), modèle dédié optionnel par agent, agent `completer` configurable.
+3. Écran **« Modèles par usage »** : pose la question pour chaque rôle (interactif, traces, prédiction, mémoire) avec les defaults proposés : décision utilisateur.
+4. `run_initial_setup` (premier lancement) : proposer les mêmes options (pas seulement le provider).
+5. Tests manuels via `config` + commit.
+
+---
+
+## Dépendances nouvelles
+- `pyarrow` (export Arrow) : optionnel, import lazy dans `export.py`.
+- Aucune dépendance pour l'index (xonsh 0.23.2 fournit tout).
+
+## Risques & questions ouvertes
+- **Compat OneOS** : l'export `request_args.messages` doit rester identique au format actuel (contrat avec `edit_traces.py`/`extract_traces.py`). Ne pas changer la structure des messages, seulement ajouter du métadonnée.
+- **Perf** : `CommandsCache.all_commands()` peut être lent au premier appel : collecte lazy + cache TTL.
+- **KV-cache** : l'injection dynamique d'outils change le prompt système : à faire en fin de message système (déjà le pattern `dynamic_env`), jamais en tête.
+- **Embeddings mémoire** : modèle choisi par l'utilisateur au wizard (rôle mémoire) ; default proposé gemma/ornith sur llama-server :8080.
+- **Arrow** : le consommateur OneOS ne lit que du JSONL aujourd'hui : l'export Arrow est un format de sortie libre (dataset HF), pas une entrée pipeline.
+- ~~Faut-il un `traces regen`…~~ → **Oui**, intégré Phase 1 item 6 : `--model` pour le gros modèle de traces, ancienne version conservée dans `edits[]`.
+
+## À faire ailleurs (OneOS)
+- Améliorer substantiellement `edit_traces.py` (wizard de curation) pour consommer les traces v2 et produire le set d'ajustement : suivre sur `feat/trace-editor` (OneOS), document séparé.

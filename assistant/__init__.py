@@ -46,6 +46,7 @@ DEFAULT_MODELS_BY_PROVIDER = {
 DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
 # TODO: improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly)
+# TODO(plan): trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard)
 DEFAULT_CONFIG = {
     "provider": {
         "ollama": {

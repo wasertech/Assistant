@@ -849,6 +849,7 @@ def execute_write_file(args: dict) -> dict:
 
 
 # Central Registry
+# TODO(cmd-search): add cmd_search tool resolving helpers from env index with help/docs, skills-like for xonsh (plan Phase 3)
 TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},

@@ -1,15 +1,16 @@
 ### TODOs
 | Filename | line # | TODO |
 |:------|:------:|:------|
-| [assistant/main.py](assistant/main.py#L355) | 355 | Skips assistant xontrib. |
-| [assistant/__init__.py](assistant/__init__.py#L45) | 45 | improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly) |
-
-### Features
-- [ ] Améliorer la mémoire et la compaction du contexte
-- [ ] Améliorer la prediction
-- [ ] Corriger l'historique des commande (dans la prompt)
-- [ ] Corriger et améliorer la commande built in config
-- [ ] Faire une commande built-in mcp/acp pour lancer un serveur mcp/acp Assistant pour laisser d'autres agent les utiliser.
-- [ ] Fix intro (not showing sometimes) + missing display reasoning_content
-- [ ] create a cmd_search tool and builtin cmd that allows to search for commands index with help and docs (skills-like for xonsh)
-- [ ] automatic ./.Assistant.md file generation and loading for the current directory at the start of a new session or dir change.
+| [assistant/tools.py](assistant/tools.py#L852) | 852 | @cmd-search add cmd_search tool resolving helpers from env index with help/docs, skills-like for xonsh (plan Phase 3) |
+| [assistant/agent.py](assistant/agent.py#L234) | 234 | @history fix command history in prompt (recent commands, dedup, truncated, cwd-aware) (plan Phase 3/6) |
+| [assistant/agent.py](assistant/agent.py#L248) | 248 | @env-index build lazy index of helpers from xonsh completions (CommandsCache.all_commands + xonsh.completers.*) resolved from $PATH; inject cmd_search tool for the model; replace hyper-minimal ctx scan (plan Phase 3) |
+| [assistant/agent.py](assistant/agent.py#L676) | 676 | @traces keep thinking + full tool results at storage time, truncate at display only; v2 schema (plan Phase 0/1) |
+| [assistant/agent.py](assistant/agent.py#L1079) | 1079 | @compaction replace naive sliding window with dedicated-LLM summary (context.summ_model, never orchestrator); wire use_summarization (plan Phase 5) |
+| [assistant/__init__.py](assistant/__init__.py#L48) | 48 | improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly) |
+| [assistant/__init__.py](assistant/__init__.py#L49) | 49 | @plan trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard) |
+| [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L416) | 416 | @config-wizard per-role model selection (interactive/traces/prediction/memory) + agent create/customize at first launch (plan Phase 7) |
+| [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L794) | 794 | @mcp built-in mcp/acp server command to expose Assistant to other agents |
+| [assistant/memory.py](assistant/memory.py#L15) | 15 | @memory-v2 real index, keyword TF-IDF + optional local embeddings; metadata (timestamp, source, status); smart cap (plan Phase 4) |
+| [assistant/ptk_shell/completer.py](assistant/ptk_shell/completer.py#L139) | 139 | @prediction use xonsh completion suggestions (CommandsCache/completers) to guide model; dedicated model per role via wizard, never orchestrator (plan Phase 6) |
+| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L310) | 310 | @project-file auto-generate/load ./.Assistant.md per directory at session start or on cd (plan Phase 3) |
+| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L1286) | 1286 | @intro fix intro not showing sometimes + display reasoning_content |

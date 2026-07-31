@@ -136,6 +136,7 @@ class AssistantCompleter:
         
         return False
 
+    # TODO(prediction): use xonsh completion suggestions (CommandsCache/completers) to guide model; dedicated model per role via wizard, never orchestrator (plan Phase 6)
     def _get_completions(self, text: str) -> List[str]:
         """Get completions with proper debouncing to avoid provider spam."""
         

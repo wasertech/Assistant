@@ -231,6 +231,7 @@ class Orchestrator:
 
         return (content.strip(), "")
 
+    # TODO(history): fix command history in prompt (recent commands, dedup, truncated, cwd-aware) (plan Phase 3/6)
     def _get_dynamic_env(self):
         """Coarsened dynamic info for KV-cache stability."""
         cwd = os.getcwd()
@@ -244,6 +245,7 @@ class Orchestrator:
         dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}\nLANG: {os.environ.get('LANG', 'en_US.UTF_8')}"
         return cwd, dynamic_env
 
+    # TODO(env-index): build lazy index of helpers from xonsh completions (CommandsCache.all_commands + xonsh.completers.*) resolved from $PATH; inject cmd_search tool for the model; replace hyper-minimal ctx scan (plan Phase 3)
     def _get_env_summary(self) -> str:
         """Efficiently collect environment info with caching and KV-cache optimization."""
         now = time.time()
@@ -671,6 +673,7 @@ class Orchestrator:
                 pass
         return context_messages
 
+    # TODO(traces): keep thinking + full tool results at storage time, truncate at display only; v2 schema (plan Phase 0/1)
     def _cleanup_history_for_storage(self, messages):
         """Prune massive tool returns and thinking blocks from history to save tokens."""
         for msg in messages:
@@ -1073,6 +1076,7 @@ class Orchestrator:
         except:
             pass
 
+    # TODO(compaction): replace naive sliding window with dedicated-LLM summary (context.summ_model, never orchestrator); wire use_summarization (plan Phase 5)
     def _compact_context(
         self,
         context_messages: List[Dict[str, Any]],
