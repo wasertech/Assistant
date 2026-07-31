@@ -142,6 +142,9 @@ dmypy.json
 .kilo/*-lock.json
 .kilo/
 
+# Hermes Agent
+.hermes/
+
 # Local config
 config.toml
 
