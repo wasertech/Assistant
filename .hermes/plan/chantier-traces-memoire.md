@@ -75,7 +75,7 @@ C'est **l'utilisateur** qui décide : le wizard pose la question pour chaque rô
 assistant/traces/                 # NOUVEAU sous-module (la "commande dédiée")
 ├── __init__.py
 ├── schema.py                     # Trace, Step (avec .execution), status, edits[]
-├── store.py                      # lecture/écriture depuis la mémoire xonsh + conv_*.jsonl
+├── store.py                      # SQLite (~/.assistant/assistant.db, sqlite3 stdlib + FTS5) : traces/steps, migration conv_*.jsonl
 ├── export.py                     # exporters : oneos-jsonl (request_args.messages), arrow (pyarrow), sft
 └── cmd.py                        # commande built-in `traces` (list/show/edit/regen/eval/validate/refuse/export)
 
@@ -146,7 +146,7 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 
 ### Phase 1 : Sous-module `traces` + commande built-in
 1. `schema.py` : dataclasses `Trace`/`Step`, enum `Execution` (xonsh/subproc/nlp/tool), `status`, `edits[]`, classifieur.
-2. `store.py` : lire les `conv_*.jsonl` existants (migration → `Trace`), index `conversations/index.json` (id → status/model/date/n_steps/tokens) pour un listage rapide, **exposé dans le prompt système** : tableau compressé des conversations précédentes (id, date, modèle, statut, n_steps, sujet) pour que le modèle sache ce qui existe et puisse y revenir (`traces show`, mémoire).
+2. `store.py` : **SQLite** (`~/.assistant/assistant.db`, `sqlite3` stdlib + FTS5) : tables `traces`/`steps`, index natifs (status, model, date) ; migration des `conv_*.jsonl` existants (import one-shot) ; l'index `conversations/index.json` disparaît (requêtes SQL directes) ; **exposé dans le prompt système** : tableau compressé des conversations précédentes (id, date, modèle, statut, n_steps, sujet) pour que le modèle sache ce qui existe et puisse y revenir (`traces show`, mémoire).
 3. `cmd.py` : `traces list [--status X] [--model Y]`, `traces show <id> [--step N]` (un tour par écran).
 4. Enregistrer `traces` dans `BUILTIN_COMMANDS`.
 5. Instrumentation `_log_interaction` : écrire le schéma v2 (+ `execution` via classifieur) sans casser le format actuel.
@@ -175,7 +175,7 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 10. Tests + commit.
 
 ### Phase 4 : Mémoire v2
-1. `memory.py` : index réel : recherche par mots-clés (TF-IDF léger) + embeddings optionnels (modèle léger local), métadonnées (timestamp, source, statut), cap intelligent au lieu de "100 derniers".
+1. `memory.py` : index réel dans la **même DB SQLite** : table `memory` (id, scope, content, source, timestamp, status, embedding BLOB) + **FTS5** pour la recherche mots-clés, embeddings optionnels (modèle léger local), cap intelligent au lieu de "100 derniers".
 2. Outils `memory_search`/`memory_add` enrichis (limite, filtres, suppression par id).
 3. Intégration prompt : `memory_str` construit avec les vrais résultats (le fix Phase 0 le rend fonctionnel) + **petite phrase expliquant l'interaction mémoire** : outils dédiés (`memory_search`/`memory_add`) **et accès direct via l'outil `xonsh`** (lire/écrire `~/.assistant/memory.json`, `.Assistant.toml` avec `json`/`tomllib`) ; l'agent choisit le chemin le plus adapté (outil pour chercher/ajouter, xonsh pour inspecter/éditer les fichiers bruts).
 4. Tests + commit.
