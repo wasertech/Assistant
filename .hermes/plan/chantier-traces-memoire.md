@@ -144,6 +144,13 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 4. Tests : `tests/test_memory.py` (search/add roundtrip), `tests/test_trace_storage.py`.
 5. Commit sur `feat/trace-tool`.
 
+### Hotfix Phase 0 : borne douce rtk-like (recommandation review)
+1. `assistant/compress.py` : `compress_tool_output` (déterministe, command-aware) : JSON → résumé structurel (nb items + premier item), commandes tail-heavy (`git`, `ls`, `find`…) → head court + tail large, générique → head + tail équilibré, marqueur du nb de chars drop.
+2. Config : `context.max_tool_output_in_context` (défaut 20000), distinct de `max_command_output_length` (affichage).
+3. `_process_tool_calls` : si le tool result dépasse la borne, il est compressé **pour le contexte** ; la version complète est conservée sur `_full_output` et **restaurée par `_log_interaction`** (fidélité trace, stockage intact).
+4. `compress_tool_output` est **sorti de la Phase 5** : il existe maintenant, la Phase 5 le complète (couche 1 de l'échelle de densité).
+5. Tests : `tests/test_compress.py` (sous la borne, JSON, tail-heavy, générique) + régressions source dans `test_trace_storage.py`.
+
 ### Phase 1 : Sous-module `traces` + commande built-in
 1. `schema.py` : dataclasses `Trace`/`Step`, enum `Execution` (xonsh/subproc/nlp/tool), `status`, `edits[]`, classifieur.
 2. `store.py` : **SQLite** (`~/.assistant/assistant.db`, `sqlite3` stdlib + FTS5) : tables `traces`/`steps`, index natifs (status, model, date) ; migration des `conv_*.jsonl` existants (import one-shot) ; l'index `conversations/index.json` disparaît (requêtes SQL directes) ; **exposé dans le prompt système** : tableau compressé des conversations précédentes (id, date, modèle, statut, n_steps, sujet) pour que le modèle sache ce qui existe et puisse y revenir (`traces show`, mémoire).
@@ -191,7 +198,7 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 | 2 | Rounds les plus anciens | **Drop raisonnement + sorties d'outils** ; garder l'intention utilisateur + conclusion/action de l'assistant + faits clés extraits | `compress_skeleton` (déterministe, fallback LLM dédié) |
 | 3 | Dernier recours (si le budget contexte est encore dépassé) | **Résumé LLM dédié des tours les plus anciens → rolling window** : résumé incrémental au fil des tours qui vieillissent | `summarize_oldest` (merge incrémental, jamais l'orchestrateur) |
 
-1. `compress.py` : quatre compresseurs : `compress_think` (caveman via LLM dédié, fallback heuristique), `compress_tool_output` (rtk-like : règles par type de commande, truncation intelligente, garde stderr/erreurs, extrait les faits des JSON), `compress_skeleton` (couche 2 : drop think + tool outputs, garde intention utilisateur, conclusion/action assistant, faits clés promus en une ligne), `summarize_oldest` (couche 3 : résumé rolling des tours les plus anciens, merge incrémental, jamais l'orchestrateur).
+1. `compress.py` : compléter les compresseurs (le rtk-like `compress_tool_output` existe déjà depuis le hotfix Phase 0) : `compress_think` (caveman via LLM dédié, fallback heuristique), `compress_skeleton` (couche 2 : drop think + tool outputs, garde intention utilisateur, conclusion/action assistant, faits clés promus en une ligne), `summarize_oldest` (couche 3 : résumé rolling des tours les plus anciens, merge incrémental, jamais l'orchestrateur).
 2. Intégré dans `_compact_context` : échelle 0 → 1 → 2 → 3, **seuils configurables** (`context.compaction_layers` : N rounds pleine précision, M rounds compressés, P rounds squelette, le reste en résumé rolling) ; la couche 3 ne se déclenche que si le budget est encore dépassé après la couche 2. La couche 3 est rendue **dans le prompt système** (bloc résumé rolling, pattern `dynamic_env` : fin de message système, KV-cache friendly), pas comme message de conversation.
 3. Garder le fallback fenêtré si la compression échoue/timeout.
 4. `use_summarization` branché sur la config existante.

@@ -131,6 +131,7 @@ DEFAULT_CONFIG = {
         "sliding_window_first": 2,
         "sliding_window_last": 8,
         "use_summarization": True,
+        "max_tool_output_in_context": 20000,
     },
     "voice": {
         "tts_enabled": True,

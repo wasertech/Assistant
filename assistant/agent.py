@@ -959,6 +959,29 @@ class Orchestrator:
                     "name": fn_name,
                     "content": res["content"] or "",
                 }
+                # Soft bound (rtk-like): if the output exceeds the context budget,
+                # compress it for the model context (deterministic, command-aware).
+                # The full output is kept on _full_output for trace storage.
+                content = tool_msg["content"]
+                if content:
+                    bound = getattr(self._cfg, "max_tool_output_in_context", None)
+                    if not bound:
+                        try:
+                            from assistant.config import get_config
+
+                            bound = get_config().max_tool_output_in_context
+                        except Exception:
+                            bound = 0
+                    if bound and len(content) > bound:
+                        from assistant.compress import compress_tool_output
+
+                        tool_msg["_full_output"] = content
+                        tool_msg["content"] = compress_tool_output(
+                            content,
+                            command=cmd_display if fn_name == "xonsh" else fn_name,
+                            limit=bound,
+                        )
+                        tool_msg["_compressed"] = True
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)
                 context_messages.append(tool_msg)
@@ -1016,10 +1039,22 @@ class Orchestrator:
 
     def _log_interaction(self, kwargs, run_messages, response):
         try:
+            # Trace fidelity: tool messages compressed for the context keep their
+            # full output here; private context-only keys are stripped.
+            stored_messages = []
+            for m in run_messages:
+                if not isinstance(m, dict):
+                    stored_messages.append(m)
+                    continue
+                m = dict(m)
+                if m.get("_full_output") is not None:
+                    m["content"] = m.pop("_full_output")
+                m.pop("_compressed", None)
+                stored_messages.append(m)
             log_entry = {
                 "request_args": {
                     "model": kwargs.get("model"),
-                    "messages": run_messages,
+                    "messages": stored_messages,
                     "temperature": kwargs.get("temperature"),
                     "tools": kwargs.get("tools"),
                 },

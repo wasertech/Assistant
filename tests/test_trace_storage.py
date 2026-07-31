@@ -36,6 +36,33 @@ class TestSourceRegressions:
             Orchestrator.chat
         )
 
+    def test_soft_bound_uses_compress_tool_output(self):
+        """The context soft bound compresses oversized tool results (rtk-like)."""
+        from assistant.agent import Orchestrator
+
+        source = inspect.getsource(Orchestrator._process_tool_calls)
+        assert "compress_tool_output" in source
+        assert "max_tool_output_in_context" in source
+        assert "_full_output" in source
+
+    def test_log_interaction_restores_full_output(self):
+        """Trace storage keeps the full tool output, not the compressed one."""
+        from assistant.agent import Orchestrator
+
+        source = inspect.getsource(Orchestrator._log_interaction)
+        assert 'm.pop("_full_output")' in source
+        assert 'm.pop("_compressed", None)' in source
+
+    def test_config_exposes_context_soft_bound(self):
+        from assistant import DEFAULT_CONFIG
+        from assistant.config import Config
+
+        assert DEFAULT_CONFIG["context"]["max_tool_output_in_context"] > 0
+        cfg = Config(path="/nonexistent/path/config.toml")
+        assert cfg.max_tool_output_in_context == DEFAULT_CONFIG["context"][
+            "max_tool_output_in_context"
+        ]
+
 
 class TestInitSessionLogging:
     """_init_session_logging wires a session id + conversation file path."""

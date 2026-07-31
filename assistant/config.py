@@ -234,6 +234,13 @@ class Config:
         )
 
     @property
+    def max_tool_output_in_context(self) -> int:
+        return self.raw.get("context", {}).get(
+            "max_tool_output_in_context",
+            DEFAULT_CONFIG["context"]["max_tool_output_in_context"],
+        )
+
+    @property
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]
