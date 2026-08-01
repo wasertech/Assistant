@@ -307,7 +307,7 @@ class AssistantShell(PromptToolkitShell):
             if fn is not None:
                 XSH.aliases[name] = fn
 
-    # TODO(project-file): ./.Assistant.toml as free-form per-directory MEMORY (agent decides structure, created only when useful); unified with memory as scope "project"; prompt explains principle (plan Phase 3/4)
+    # TODO(project-file): project memory metadata (source/status) + smart cap (plan Phase 4)
     def default(self, line, raw_line=None):
         """Implements code execution."""
         line = line if line.endswith("\n") else line + "\n"

@@ -166,20 +166,21 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 3. Validation croisée : **invariants recalés sur la réalité** (68 fichiers legacy réels, 100 % finissent sur `user`/`tool`, jamais `assistant`) : (a) pas de tool-call msg avec content non vide, (b) chaque **tool result non terminal** suivi d'une réponse assistant, (c) le tableau se termine sur le dernier input (user ou tool), la complétion vit dans l'enveloppe `response.choices[0].message`. Le classifieur legacy (`extract_traces`) garde sa logique, le gap (fichiers à last_role=user vs tool) est reporté en Phase 3.
 4. Tests + commit (review `phase2.md` traitée : `--all` skip les conv vides, `--output`+`--all` → erreur explicite, `normalize_messages` → `ValueError`, `_epoch_from_iso` → `None` au lieu de 0).
 
-### Phase 3 : Index d'environnement (`cmd_search` + injection)
+### Phase 3 : Index d'environnement (`cmd_search` + injection) (FAIT)
 1. `envindex.py` : collecte **lazy** (après input utilisateur, jamais au démarrage) des helpers :
-   - `CommandsCache(XSH.env).all_commands()` → binaires du PATH,
+   - `os.scandir` + `os.access(X_OK)` sur le PATH (pas de dépendance xonsh à l'import),
    - modules `xonsh.completers` (commands, path, python, dirs, man, environment…) → suggestions typées,
    - fonctions/vars définies dans `XSH.ctx` (déjà scannées par `_get_env_summary`).
 2. Index rapide : nom → {description courte, catégorie, doc/help disponible (`obj?`, `$man`)}.
 3. Outil `cmd_search` dans `tools.py` : le modèle cherche les outils résolus depuis le PATH au lieu de deviner.
-4. Injection intelligente : quelques outils jugés utiles pour la requête courante ajoutés dynamiquement aux tools du modèle (via l'index).
+4. Injection intelligente : **les 5 meilleures commandes pertinentes pour la requête courante** ajoutées au bloc dynamique de `_get_env_summary` (pas littéralement aux tools du modèle : le pattern KV-cache friendly prime, déviation assumée vs plan item 4).
 5. Branché sur `_get_env_summary` (remplace le scan minimal) + tests + commit.
 6. `memory.py` : notion de **scope** (`global` + `project`) ; le scope project lit/écrit `.Assistant.toml` du cwd (libre, `tomllib`).
 7. `projectfile.py` : helpers lecture/écriture du `.Assistant.toml` (free-form), **créé seulement si l'agent en a besoin**.
 8. `memory_str` : fusion mémoire globale + mémoire du dossier courant.
-9. **Intégration prompt** (`XONSH_INTRO`) : expliquer que c'est une mémoire de dossier, libre, à créer s'il est utile et absent.
+9. **Intégration prompt** (`XONSH_INTRO`) : expliquer que c'est une mémoire de dossier, libre, à créer s'il est utile et absent. (Fix review : `memories` = **array de strings**, jamais `[[memories]]`.)
 10. Tests + commit.
+**Review `phase3.md` traitée** : (Bug 1) `memory add` single message stocké verbatim sans préfixe `role:` (shell et tool LLM identiques) ; (Bug 2) doc XONSH_INTRO alignée sur le schéma réel `memories = [...]` + test round-trip tomllib ; (Bug 13) `tomli_w` manquant → erreur remontée (plus de silence) ; (S7) TTL et budget statique configurables via `context.env_summary_ttl` / `env_summary_static_budget` ; (S5) guard `memory_enabled` dupliqué retiré ; (S11) `memory add` affiche le total ; (S12) TODO atomic write Phase 4 ; (S4/S9) budget `render_entries` documenté + tests overshoot.
 
 ### Phase 4 : Mémoire v2
 1. `memory.py` : index réel dans la **même DB SQLite** : table `memory` (id, scope, content, source, timestamp, status, embedding BLOB) + **FTS5** pour la recherche mots-clés, embeddings optionnels (modèle léger local), cap intelligent au lieu de "100 derniers".

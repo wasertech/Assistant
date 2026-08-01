@@ -241,6 +241,31 @@ class Config:
         )
 
     @property
+    def env_index_enabled(self) -> bool:
+        return self.raw.get("context", {}).get(
+            "env_index_enabled", DEFAULT_CONFIG["context"]["env_index_enabled"]
+        )
+
+    @property
+    def env_summary_ttl(self) -> float:
+        """TTL (seconds) for the static env summary cache."""
+        return float(
+            self.raw.get("context", {}).get(
+                "env_summary_ttl", DEFAULT_CONFIG["context"]["env_summary_ttl"]
+            )
+        )
+
+    @property
+    def env_summary_static_budget(self) -> int:
+        """Char budget for the static env summary block."""
+        return int(
+            self.raw.get("context", {}).get(
+                "env_summary_static_budget",
+                DEFAULT_CONFIG["context"]["env_summary_static_budget"],
+            )
+        )
+
+    @property
     def traces_enabled(self) -> bool:
         """Trace recording switch (Phase 1: on by default, explicit opt-out)."""
         return self.raw.get("traces", {}).get(

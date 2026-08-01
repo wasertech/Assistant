@@ -40,7 +40,7 @@ class TestMemoryRoundtrip:
         assert "results" in results
         assert len(results["results"]) == 1
         entry = results["results"][0]
-        # The result shape uses the 'content' key — never 'memory'.
+        # The result shape uses the 'content' key - never 'memory'.
         assert "content" in entry
         assert "memory" not in entry
         assert "user question: remember the answer to life" in entry["content"]
@@ -166,3 +166,129 @@ class TestMemoryCorruption:
         assert mem.search(query="anything") == {"results": []}
         _add_exchange(mem, "still works")
         assert mem.count() == 1
+
+
+class TestProjectScope:
+    """scope='project' reads/writes the .Assistant.toml of the current cwd."""
+
+    @pytest.fixture()
+    def proj_memory(self, tmp_path, monkeypatch):
+        """A project-scope memory: global file isolated in tmp, cwd = tmp."""
+        monkeypatch.chdir(tmp_path)
+        return SimpleJSONMemory(filepath=str(tmp_path / "global.json"))
+
+    def test_add_then_search_roundtrip(self, proj_memory):
+        proj_memory.add(
+            [
+                {"role": "user", "content": "project question"},
+                {"role": "assistant", "content": "project answer"},
+            ],
+            scope="project",
+        )
+        results = proj_memory.search(query="question", scope="project")
+        assert len(results["results"]) == 1
+        assert "project question" in results["results"][0]["content"]
+        assert "project answer" in results["results"][0]["content"]
+
+    def test_search_substring_case_insensitive(self, proj_memory):
+        proj_memory.add(
+            [{"role": "assistant", "content": "Remember the SQLite schema"}],
+            scope="project",
+        )
+        assert len(proj_memory.search(query="sqlite", scope="project")["results"]) == 1
+        assert len(proj_memory.search(query="SCHEMA", scope="project")["results"]) == 1
+        assert proj_memory.search(query="nope", scope="project") == {"results": []}
+
+    def test_read_never_creates_the_file(self, tmp_path, proj_memory):
+        assert not (tmp_path / ".Assistant.toml").exists()
+        assert proj_memory.search(query="x", scope="project") == {"results": []}
+        assert proj_memory.get_all(scope="project") == []
+        assert proj_memory.count(scope="project") == 0
+        assert not (tmp_path / ".Assistant.toml").exists()
+
+    def test_add_creates_file_with_memories(self, tmp_path, proj_memory):
+        proj_memory.add([{"role": "assistant", "content": "fact"}], scope="project")
+        assert (tmp_path / ".Assistant.toml").exists()
+        from assistant.projectfile import project_memories
+
+        # Single message: stored verbatim, no role prefix (both the shell
+        # `memory add` and the memory_add tool store the exact same text).
+        assert project_memories() == ["fact"]
+
+    def test_single_message_stored_verbatim_both_paths(self, proj_memory):
+        """Bug 1 invariant: shell `memory add X` and tool memory_add(X)
+        produce the same stored text (no role prefix on a single message)."""
+        proj_memory.add([{"role": "user", "content": "remember this"}], scope="project")
+        proj_memory.add(
+            [{"role": "assistant", "content": "remember this"}], scope="project"
+        )
+        assert proj_memory.get_all(scope="project") == ["remember this", "remember this"]
+
+    def test_multi_message_exchange_keeps_role_prefix(self, proj_memory):
+        """A real user/assistant exchange keeps the role prefix."""
+        proj_memory.add(
+            [
+                {"role": "user", "content": "question"},
+                {"role": "assistant", "content": "answer"},
+            ],
+            scope="project",
+        )
+        assert proj_memory.get_all(scope="project") == [
+            "user: question\nassistant: answer"
+        ]
+
+    def test_cohabitation_with_other_sections(self, tmp_path, proj_memory):
+        import tomllib
+
+        (tmp_path / ".Assistant.toml").write_text(
+            "memories = ['before']\n[notes]\nchantier = 'traces'\n",
+            encoding="utf-8",
+        )
+        proj_memory.add([{"role": "assistant", "content": "after"}], scope="project")
+
+        data = tomllib.loads((tmp_path / ".Assistant.toml").read_text())
+        assert data["notes"] == {"chantier": "traces"}
+        assert data["memories"] == ["before", "after"]
+
+    def test_get_all_count_clear(self, proj_memory):
+        proj_memory.add([{"role": "assistant", "content": "a"}], scope="project")
+        proj_memory.add([{"role": "assistant", "content": "b"}], scope="project")
+        assert proj_memory.count(scope="project") == 2
+        assert proj_memory.get_all(scope="project") == ["a", "b"]
+
+        proj_memory.clear(scope="project")
+        assert proj_memory.count(scope="project") == 0
+        assert proj_memory.search(query="a", scope="project") == {"results": []}
+
+    def test_add_raises_when_tomli_w_missing(self, tmp_path, proj_memory, monkeypatch):
+        """Bug 13 regression: a project memory add that cannot write must
+        surface the error (e.g. missing tomli_w), never swallow it silently."""
+        import builtins
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == "tomli_w":
+                raise ImportError("No module named 'tomli_w'")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        with pytest.raises(ImportError):
+            proj_memory.add(
+                [{"role": "assistant", "content": "fact"}], scope="project"
+            )
+
+    def test_global_scope_untouched_by_project_ops(self, tmp_path, proj_memory):
+        _add_exchange(proj_memory, "global fact")
+        assert proj_memory.count() == 1
+
+        proj_memory.add(
+            [{"role": "assistant", "content": "project fact"}], scope="project"
+        )
+        proj_memory.clear(scope="project")
+
+        assert proj_memory.count() == 1
+        assert (
+            "global fact"
+            in proj_memory.search(query="global", limit=5)["results"][0]["content"]
+        )

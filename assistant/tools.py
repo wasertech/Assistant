@@ -21,7 +21,7 @@ XONSH_TOOL = {
             "Execute Python code or shell commands in the shared xonsh REPL environment - a Python 3++ interpreter where you mix Python and terminal commands seamlessly.\n"
             "- State persists across calls: variables, imports, cwd survive between executions.\n"
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
-            "- Write plain shell syntax (ls -la, grep, cat file) — xonsh handles it natively, no subprocess module needed.\n"
+            "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
@@ -38,11 +38,22 @@ XONSH_TOOL = {
                 "capture": {
                     "type": "boolean",
                     "description": "Whether to capture subprocess output. True by default for normal commands. Set to False only for interactive tools that need direct terminal access (e.g., vim, nvim, copilot).",
-                }
+                },
             },
             "required": ["code"],
         },
     },
+}
+
+MEMORY_SCOPE_PROP = {
+    "scope": {
+        "type": "string",
+        "description": (
+            "Memory scope: 'global' (persistent store across sessions) or "
+            "'project' (the current directory's .Assistant.toml). Defaults to 'global'."
+        ),
+        "enum": ["global", "project"],
+    }
 }
 
 MEMORY_SEARCH_TOOL = {
@@ -56,7 +67,8 @@ MEMORY_SEARCH_TOOL = {
                 "query": {
                     "type": "string",
                     "description": "The search query to look for in memory.",
-                }
+                },
+                **MEMORY_SCOPE_PROP,
             },
             "required": ["query"],
         },
@@ -74,9 +86,35 @@ MEMORY_ADD_TOOL = {
                 "text": {
                     "type": "string",
                     "description": "The text to store in memory.",
-                }
+                },
+                **MEMORY_SCOPE_PROP,
             },
             "required": ["text"],
+        },
+    },
+}
+
+CMD_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "cmd_search",
+        "description": (
+            "Search available commands/binaries from the PATH, xonsh aliases and "
+            "session helpers (with their category, a short description, and a "
+            "--help/man hint). Use it to discover real commands instead of guessing."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "The command or helper name (or keyword, e.g. 'grep', "
+                        "'python', 'compress') to search for."
+                    ),
+                },
+            },
+            "required": ["query"],
         },
     },
 }
@@ -270,6 +308,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             XSH.shell = None
         if XSH.env is None:
             from xonsh.environ import Env
+
             XSH.env = Env()
 
         stdout_capture = _io.StringIO()
@@ -289,7 +328,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 old_hiddenobject = XSH.subproc_captured_hiddenobject
                 XSH.subproc_captured_hiddenobject = XSH.subproc_captured_stdout
 
-            # Disable colorization temporarily — LLM doesn't need ANSI tokens
+            # Disable colorization temporarily - LLM doesn't need ANSI tokens
             # When xonsh is in interactive mode, output gets tokenized with pygments
             # which breaks plain text capture (tokens like Token.Literal.String.Single)
             old_color_style = XSH.env.get("COLOR_RESULTS", True)
@@ -308,7 +347,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 # Write to pipe so other select.select() loops can detect it
                 if sigint_pipe_w is not None:
                     try:
-                        os.write(sigint_pipe_w, b'\x01')
+                        os.write(sigint_pipe_w, b"\x01")
                     except OSError:
                         pass
                 try:
@@ -369,15 +408,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                         except Exception as block_err:
                             import traceback
 
-                            tb = "".join(
-                                traceback.format_exception(*exc_info)
-                            ).strip()
+                            tb = "".join(traceback.format_exception(*exc_info)).strip()
                             if tb:
                                 tb += "\n"
                             tb += f"Error compiling block at line {i + 1}: {block_err}"
                             return {"content": tb, "is_error": True}
                     else:
-                        # Syntax error in this line — skip it (xonsh-specific syntax)
+                        # Syntax error in this line - skip it (xonsh-specific syntax)
                         continue
 
                 with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
@@ -414,7 +451,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             if not combined:
                 combined = ""
 
-            # Strip ANSI escape sequences — LLM doesn't need terminal colors
+            # Strip ANSI escape sequences - LLM doesn't need terminal colors
             combined = _ANSI_RE.sub("", combined)
 
             # run_compiled_code in "single" mode uses repr() to print return values,
@@ -430,13 +467,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # codec is ASCII-only and corrupts non-ASCII UTF-8 (e.g. "é" bytes
             # 0xC3 0xA9 decode as "Ã©"). Preserve literal backslashes first with a
             # sentinel so "\\\\n" (repr'd backslash+n) stays backslash+n, not a newline.
-            _REPR_BS = "\x00BS\x00"  # sentinel — NUL never appears in command output
+            _REPR_BS = "\x00BS\x00"  # sentinel - NUL never appears in command output
             combined = combined.replace("\\\\", _REPR_BS)
             combined = combined.replace("\\n", "\n")
             combined = combined.replace("\\r", "\r")
             combined = combined.replace("\\t", "\t")
             # repr() escapes non-printable and non-ASCII-BMP characters as \xHH, \uHHHH,
-            # \UHHHHHHHH — decode them back so the LLM sees real UTF-8 characters.
+            # \UHHHHHHHH - decode them back so the LLM sees real UTF-8 characters.
             combined = re.sub(
                 r"\\U([0-9a-fA-F]{8})|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})",
                 lambda m: chr(int(m.group(1) or m.group(2) or m.group(3), 16)),
@@ -479,10 +516,15 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
 
 def execute_memory_search(args: dict) -> dict:
     query = args.get("query", "")
+    scope = (
+        args.get("scope", "global")
+        if args.get("scope") in ("global", "project")
+        else "global"
+    )
     from assistant.memory import memory
 
     try:
-        results = memory.search(query=query, limit=5)
+        results = memory.search(query=query, limit=5, scope=scope)
         entries = results.get("results", [])
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
@@ -494,14 +536,36 @@ def execute_memory_search(args: dict) -> dict:
 
 def execute_memory_add(args: dict) -> dict:
     text = args.get("text", "")
+    scope = (
+        args.get("scope", "global")
+        if args.get("scope") in ("global", "project")
+        else "global"
+    )
     from assistant.memory import memory
 
     try:
         msg = [{"role": "assistant", "content": text}]
-        memory.add(msg)
+        memory.add(msg, scope=scope)
         return {"content": "Successfully added to memory.", "is_error": False}
     except Exception as e:
         return {"content": f"Memory add error: {e}", "is_error": True}
+
+
+def execute_cmd_search(args: dict) -> dict:
+    """Resolve helpers from the environment index (PATH, aliases, ctx)."""
+    from assistant.envindex import env_index, render_entries
+
+    query = args.get("query", "")
+    if not query or not query.strip():
+        return {"content": "Error: Empty search query.", "is_error": True}
+    try:
+        results = env_index.search(query=query, limit=10)
+        entries = results.get("results", [])
+        if not entries:
+            return {"content": f"No commands found for '{query}'.", "is_error": False}
+        return {"content": render_entries(entries), "is_error": False}
+    except Exception as e:
+        return {"content": f"Command search error: {e}", "is_error": True}
 
 
 def execute_web_search(args: dict) -> dict:
@@ -849,11 +913,11 @@ def execute_write_file(args: dict) -> dict:
 
 
 # Central Registry
-# TODO(cmd-search): add cmd_search tool resolving helpers from env index with help/docs, skills-like for xonsh (plan Phase 3)
 TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
+    "cmd_search": {"spec": CMD_SEARCH_TOOL, "fn": execute_cmd_search},
     "web_search": {"spec": WEB_SEARCH_TOOL, "fn": execute_web_search},
     "read_webpage": {"spec": READ_WEBPAGE_TOOL, "fn": execute_read_webpage},
     "read_file": {"spec": READ_FILE_TOOL, "fn": execute_read_file},

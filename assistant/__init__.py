@@ -1,6 +1,7 @@
 # from xonsh.main import setup
 import os
 import warnings
+
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
 warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
@@ -76,6 +77,7 @@ DEFAULT_CONFIG = {
                 "web_search",
                 "memory_search",
                 "memory_add",
+                "cmd_search",
             ],
             # "handoffs": ["system", "web", "memory"],
         },
@@ -84,7 +86,7 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
-            "tools": ["xonsh"],
+            "tools": ["xonsh", "cmd_search"],
             "handoffs": [],
         },
         "web": {
@@ -133,6 +135,9 @@ DEFAULT_CONFIG = {
         "sliding_window_last": 8,
         "use_summarization": True,
         "max_tool_output_in_context": 20000,
+        "env_index_enabled": True,
+        "env_summary_ttl": 5.0,
+        "env_summary_static_budget": 1200,
     },
     "voice": {
         "tts_enabled": True,

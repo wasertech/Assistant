@@ -75,7 +75,7 @@ def _parse_opts(args: List[str]) -> Dict[str, Any]:
 def _render_step(step: Step) -> str:
     """Render one Step payload as a Markdown section."""
     parts = [
-        f"## Step {step.step} — {step.execution} ({step.status})",
+        f"## Step {step.step} - {step.execution} ({step.status})",
         f"- model: `{step.model or '-'}`",
         f"- date: {step.created_at}",
     ]

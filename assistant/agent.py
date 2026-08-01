@@ -267,7 +267,8 @@ class Orchestrator:
 
         return (content.strip(), "")
 
-    # TODO(history): fix command history in prompt (recent commands, dedup, truncated, cwd-aware) (plan Phase 3/6)
+    # TODO(history): session history by cwd (recent commands for the current
+    # project, not the whole session) (plan Phase 6)
     def _get_dynamic_env(self):
         """Coarsened dynamic info for KV-cache stability."""
         cwd = os.getcwd()
@@ -281,97 +282,150 @@ class Orchestrator:
         dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}\nLANG: {os.environ.get('LANG', 'en_US.UTF_8')}"
         return cwd, dynamic_env
 
-    # TODO(env-index): build lazy index of helpers from xonsh completions (CommandsCache.all_commands + xonsh.completers.*) resolved from $PATH; inject cmd_search tool for the model; replace hyper-minimal ctx scan (plan Phase 3)
-    def _get_env_summary(self) -> str:
-        """Efficiently collect environment info with caching and KV-cache optimization."""
+    def _get_env_summary(self, query: str = "") -> str:
+        """Build the environment summary injected into the system prompt.
+
+        Static blocks (cacheable, kept in the ``context.env_summary_ttl`` TTL)
+        lead for KV-cache stability; dynamic blocks (relevant commands, recent
+        commands, previous conversations) are recomputed each call and appended
+        at the end. The env index gate (``context.env_index_enabled``) selects
+        between the new index-based source and the legacy minimal ctx scan.
+        """
         now = time.time()
         cwd, dynamic_info = self._get_dynamic_env()
+        cfg = getattr(self, "_cfg", None)
+        ttl = getattr(cfg, "env_summary_ttl", 5.0) if cfg else 5.0
 
-        # Cache check: use a 5-second TTL
+        # Static (cacheable) part.
         if (
             hasattr(self, "_cached_env_summary")
             and getattr(self, "_cached_env_cwd", "") == cwd
-            and now - getattr(self, "_cached_env_time", 0) < 5
+            and now - getattr(self, "_cached_env_time", 0) < ttl
         ):
-            return self._cached_env_summary, dynamic_info
+            static = getattr(self, "_cached_env_summary", "")
+        else:
+            static = self._build_static_env_summary()
+            self._cached_env_summary = static
+            self._cached_env_cwd = cwd
+            self._cached_env_time = now
 
-        # Static part starts first to allow KV-caching
-        summary_blocks = []
+        blocks = [static] if static else []
+        # Dynamic blocks (recomputed every call).
+        blocks.extend(self._dynamic_env_blocks(query))
 
-        # User functions/variables (HYPER-MINIMAL)
+        final_summary = "\n\n".join(b for b in blocks if b)
+        if len(final_summary) > 3000:
+            final_summary = final_summary[:2997] + "..."
+
+        return final_summary, dynamic_info
+
+    def _build_static_env_summary(self) -> str:
+        """Cacheable environment block (top of the summary)."""
+        cfg = getattr(self, "_cfg", None)
+        static_budget = getattr(cfg, "env_summary_static_budget", 1200) or 1200
+        if getattr(cfg, "env_index_enabled", True):
+            try:
+                from assistant.envindex import env_index, render_entries
+
+                entries = env_index.all_entries()
+                if entries:
+                    body = render_entries(entries, budget=static_budget)
+                    if body:
+                        return "--- Available helpers ---\n" + body
+            except Exception:
+                pass
+            return ""
+        # Degraded fallback: legacy minimal ctx scan (when the index is gated
+        # off). Mirrors the previous HYPER-MINIMAL behaviour.
+        body = self._minimal_ctx_scan()
+        if body:
+            return "--- User Context ---\n" + body
+        return ""
+
+    def _minimal_ctx_scan(self) -> str:
+        """Legacy minimal XSH.ctx scan used only when env_index_enabled is off."""
         var_texts = []
         try:
             if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "ctx"):
                 ctx = builtins.__xonsh__.ctx
                 _safe_types = (int, float, str, bool)
-
-                # Limit keys inspection to avoid slow loops or hangs in huge contexts.
-                # Avoid list() or sorted() on all keys if possible.
                 keys = []
                 _xonsh_prefixes = ("XONSH_", "BASH_")
-                _system_vars = {
-                    "USER",
-                    # "SHELL",
-                    "TERM",
-                    "PWD",
-                    "LANG",
-                    "HOME",
-                }
+                _system_vars = {"USER", "TERM", "PWD", "LANG", "HOME"}
                 try:
                     for k in ctx.keys():
                         if not k.startswith("_") and not k.isupper():
                             if k in _system_vars:
                                 continue
-                            skip = False
-                            for prefix in _xonsh_prefixes:
-                                if k.startswith(prefix):
-                                    skip = True
-                                    break
-                            if not skip:
-                                keys.append(k)
+                            if any(k.startswith(p) for p in _xonsh_prefixes):
+                                continue
+                            keys.append(k)
                         if len(keys) >= 20:
                             break
-                except:
+                except Exception:
                     pass
 
                 for k in keys:
                     try:
-                        # Defensive: skip anything that looks like a lazy object or property
-                        # by using type() check before access if possible, but ctx[k] is needed.
                         v = ctx[k]
                         if isinstance(v, types.FunctionType):
                             mod = getattr(v, "__module__", "")
                             if mod in ("__main__", "<run_path>"):
                                 v_id = id(v)
-                                if v_id in self._source_cache:
-                                    var_texts.append(self._source_cache[v_id])
+                                _source_cache = getattr(self, "_source_cache", {})
+                                if v_id in _source_cache:
+                                    var_texts.append(_source_cache[v_id])
                                 else:
-                                    # Heavy operation: only do in debug mode or skip
                                     if self._is_debug():
                                         try:
                                             src = inspect.getsource(v)
-                                            self._source_cache[v_id] = src[:500]
-                                            var_texts.append(self._source_cache[v_id])
-                                        except:
+                                            _source_cache[v_id] = src[:500]
+                                            var_texts.append(_source_cache[v_id])
+                                        except Exception:
                                             pass
                         elif isinstance(v, _safe_types):
                             if k in ("XSH", "builtins", "ctx"):
                                 continue
                             var_texts.append(f"${k}={repr(v)[:100]}")
-                    except:
+                    except Exception:
                         pass
                     if len(var_texts) >= 5:
-                        break  # VERY STRICT LIMIT
-        except:
+                        break
+        except Exception:
             pass
+        return "\n".join(var_texts) if var_texts else ""
 
-        if var_texts:
-            summary_blocks.append("--- User Context ---\n" + "\n".join(var_texts))
+    def _dynamic_env_blocks(self, query: str) -> list:
+        """Recomputed-per-call blocks: relevant commands, recent commands,
+        previous conversations."""
+        cfg = getattr(self, "_cfg", None)
+        env_index_on = getattr(cfg, "env_index_enabled", True)
+        blocks = []
 
-        # Previous conversations for trace-awareness (Phase 1): a short raw list
-        # so the model knows what past traces exist. Kept at the end of the
-        # (static) env summary to preserve the cacheable KV prefix.
-        if getattr(getattr(self, "_cfg", None), "traces_enabled", True):
+        # Relevant commands for this request (depends on query, only when the
+        # index is enabled and a query was provided).
+        if query and env_index_on:
+            try:
+                from assistant.envindex import env_index, render_entries
+
+                results = env_index.search(query=query, limit=5)
+                entries = results.get("results", [])
+                if entries:
+                    body = render_entries(entries, budget=600)
+                    if body:
+                        blocks.append(
+                            "--- Relevant commands for this request ---\n" + body
+                        )
+            except Exception:
+                pass
+
+        # Recent shell commands from XSH.history (guarded, deduped).
+        recent = self._recent_commands(limit=10)
+        if recent:
+            blocks.append("--- Recent commands ---\n" + "\n".join(recent))
+
+        # Previous conversations for trace-awareness (Phase 1).
+        if getattr(cfg, "traces_enabled", True):
             try:
                 convs = trace_store.list_conversations(limit=10)
                 if convs:
@@ -382,20 +436,47 @@ class Orchestrator:
                             f"- {c.id} ({c.created_at}, {c.model or '?'}, {c.status}, "
                             f"{c.n_steps} steps): {subject}"
                         )
-                    summary_blocks.append("\n".join(conv_lines))
+                    blocks.append("\n".join(conv_lines))
             except Exception:
                 pass
 
-        final_summary = "\n\n".join(summary_blocks)
-        if len(final_summary) > 2000:
-            final_summary = final_summary[:1997] + "..."
+        return blocks
 
-        self._cached_env_summary = final_summary
-        self._cached_env_cwd = cwd
-        # Force fresh timestamp but using the same rounding logic
-        _, dynamic_env = self._get_dynamic_env()
-        self._cached_env_time = now
-        return final_summary, dynamic_env
+    def _recent_commands(self, limit: int = 10) -> list:
+        """Best-effort recent shell commands from XSH.history, deduped and
+        truncated. Never raises: history must not break the chat loop."""
+        try:
+            try:
+                from xonsh.built_ins import XSH
+            except Exception:
+                return []
+            if XSH is None:
+                return []
+            history = getattr(XSH, "history", None)
+            if history is None:
+                return []
+            items = history.items()
+            entries = list(items) if hasattr(items, "__iter__") else []
+        except Exception:
+            return []
+        commands: list = []
+        # history.items() is oldest->newest; we walk newest->oldest for recency
+        # and stop once the dedup'd list is full (bounded scan window).
+        recent_window = entries[-200:] if len(entries) > 200 else entries
+        for entry in reversed(recent_window):
+            if not isinstance(entry, dict):
+                continue
+            inp = entry.get("inp")
+            if not isinstance(inp, str):
+                continue
+            inp = inp.strip()
+            if not inp:
+                continue
+            if inp not in commands:
+                commands.append(inp)
+            if len(commands) >= limit:
+                break
+        return [c if len(c) <= 100 else c[:97] + "..." for c in commands]
 
     def _is_debug(self):
         """Check if debug mode is active via config or ENV."""
@@ -456,9 +537,10 @@ class Orchestrator:
             # This ensures Ctrl+C works during TTS karaoke even when the
             # Orchestrator's handler fires instead of _force_sigint.
             from assistant.ptk_shell import shell as _shell_mod
+
             if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
                 try:
-                    os.write(_shell_mod._sigint_pipe_w, b'\x01')
+                    os.write(_shell_mod._sigint_pipe_w, b"\x01")
                 except OSError:
                     pass
             raise KeyboardInterrupt("Ctrl+C")
@@ -478,11 +560,40 @@ class Orchestrator:
             try:
                 mem = memory.search(query=user_input, user_id=user_id, limit=3)
                 results = mem.get("results", [])
-                memory_str = "\n".join(f"- {e['content']}" for e in results)
-                if memory_str:
-                    memory_str = f"\nRecent Memories:\n{memory_str}"
+                global_lines = [f"- {e['content']}" for e in results]
+                if global_lines:
+                    memory_str = "Recent Memories (global):\n" + "\n".join(global_lines)
             except (KeyError, TypeError):
                 pass
+            # Project memory: only if a .Assistant.toml exists in the cwd. The
+            # read path never creates the file (Phase 3 scope unification).
+            # (memory_enabled is already checked by the outer guard.)
+            try:
+                from assistant import projectfile
+
+                if projectfile.exists():
+                    try:
+                        pmem = memory.search(
+                            query=user_input, user_id=user_id, limit=3, scope="project"
+                        )
+                        presults = pmem.get("results", [])
+                        if presults:
+                            project_lines = [f"- {e['content']}" for e in presults]
+                            project_block = (
+                                "Recent Memories (project .Assistant.toml):\n"
+                                + "\n".join(project_lines)
+                            )
+                            memory_str = (
+                                (memory_str + "\n" + project_block)
+                                if memory_str
+                                else project_block
+                            )
+                    except (KeyError, TypeError):
+                        pass
+            except Exception:
+                pass
+            if memory_str:
+                memory_str = f"\n{memory_str}"
             if _is_debug:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
@@ -521,7 +632,7 @@ class Orchestrator:
 
             # Get fresh env info
             _e_t0 = time.perf_counter()
-            env_summary, dynamic_env = self._get_env_summary()
+            env_summary, dynamic_env = self._get_env_summary(user_input)
             if _is_debug:
                 sys.stderr.write(
                     f"[DEBUG] _get_env_summary took {time.perf_counter() - _e_t0:.4f}s\n"
@@ -658,7 +769,7 @@ class Orchestrator:
                 raise e
 
             assistant_msg = {"role": "assistant", "content": visible}
-            # Count tokens after adding reasoning — reasoning is preserved for trace
+            # Count tokens after adding reasoning - reasoning is preserved for trace
             # fidelity (kept in the message), so it counts toward the token budget.
             assistant_msg["_tokens"] = count_message_tokens(assistant_msg)
 
@@ -687,7 +798,9 @@ class Orchestrator:
                 _ctx_len_before = len(context_messages)
                 handoff_target = self._process_tool_calls(tool_calls, context_messages)
                 tool_results = context_messages[_ctx_len_before:]
-                self._record_step(agent, kwargs, trace_messages, response_meta, tool_results)
+                self._record_step(
+                    agent, kwargs, trace_messages, response_meta, tool_results
+                )
                 if handoff_target:
                     active_agent_id = handoff_target
                     total_turns += 1
@@ -725,6 +838,7 @@ class Orchestrator:
         _sigint_active = False
         # Restore the _force_sigint handler so Ctrl+C works during TTS karaoke
         from assistant.ptk_shell import shell as _shell_mod
+
         _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
         if _force_handler is not None:
             try:
@@ -1004,16 +1118,25 @@ class Orchestrator:
                         raw = t.function.arguments
                         # Look for "code": "..." pattern, handling escaped newlines
                         import re as _re
-                        code_match = _re.search(r'"code"\s*:\s*"(.+?)"', raw, _re.DOTALL)
+
+                        code_match = _re.search(
+                            r'"code"\s*:\s*"(.+?)"', raw, _re.DOTALL
+                        )
                         if code_match:
                             # Unescape JSON string: \n -> newline, \t -> tab, etc.
                             try:
-                                args = {"code": code_match.group(1).encode().decode('unicode_escape')}
+                                args = {
+                                    "code": code_match.group(1)
+                                    .encode()
+                                    .decode("unicode_escape")
+                                }
                             except Exception:
                                 args = {"code": code_match.group(1)}
                         else:
                             # Try without quotes around value
-                            code_match2 = _re.search(r'"code"\s*:\s*(.+?)(?:,|\s*$)', raw, _re.DOTALL)
+                            code_match2 = _re.search(
+                                r'"code"\s*:\s*(.+?)(?:,|\s*$)', raw, _re.DOTALL
+                            )
                             if code_match2:
                                 args = {"code": code_match2.group(1).strip().strip('"')}
 
@@ -1032,14 +1155,23 @@ class Orchestrator:
                     sigint_pipe_w = None
                     try:
                         from assistant.ptk_shell import shell as _shell_mod
-                        if hasattr(_shell_mod, "_sigint_pipe_r") and _shell_mod._sigint_pipe_r >= 0:
+
+                        if (
+                            hasattr(_shell_mod, "_sigint_pipe_r")
+                            and _shell_mod._sigint_pipe_r >= 0
+                        ):
                             sigint_pipe_r = _shell_mod._sigint_pipe_r
-                        if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                        if (
+                            hasattr(_shell_mod, "_sigint_pipe_w")
+                            and _shell_mod._sigint_pipe_w >= 0
+                        ):
                             sigint_pipe_w = _shell_mod._sigint_pipe_w
                     except Exception:
                         pass
 
-                    res = TOOL_REGISTRY[fn_name]["fn"](args, sigint_pipe_r=sigint_pipe_r, sigint_pipe_w=sigint_pipe_w)
+                    res = TOOL_REGISTRY[fn_name]["fn"](
+                        args, sigint_pipe_r=sigint_pipe_r, sigint_pipe_w=sigint_pipe_w
+                    )
                 except KeyboardInterrupt as ke:
                     # Re-raise KeyboardInterrupt so parent loop can handle cleanup
                     raise
@@ -1057,7 +1189,7 @@ class Orchestrator:
                         "is_error": res["is_error"],
                     }
                 )
-                
+
                 tool_msg = {
                     "role": "tool",
                     "tool_call_id": t.id,
@@ -1207,7 +1339,9 @@ class Orchestrator:
                     "reasoning": response_meta.get("reasoning") or "",
                     "tool_calls": tool_calls,
                 },
-                tool_results=[self._clean_message_for_storage(tr) for tr in tool_results],
+                tool_results=[
+                    self._clean_message_for_storage(tr) for tr in tool_results
+                ],
                 tokens=response_meta.get("usage"),
                 messages=stored_messages,
                 tools=kwargs.get("tools"),

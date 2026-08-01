@@ -416,7 +416,7 @@ def main_assistant(args):
 
     events.on_post_init.fire()
 
-    # Re-verify after on_post_init — xonsh may override the handler
+    # Re-verify after on_post_init - xonsh may override the handler
     # xonsh sets 'sys' as a builtin variable, so we use the module-level import
     if not ON_WINDOWS:
         _sigint_handler = signal.getsignal(signal.SIGINT)
@@ -556,7 +556,7 @@ def main_assistant(args):
                         _intro_live[0] = None
                     # Ensure we don't continue with the intro text after interruption
                     intro_text = ""
-                    # Don't re-raise — just return to the prompt instead of exiting
+                    # Don't re-raise - just return to the prompt instead of exiting
                     if shell_obj.is_debug:
                         sys.stderr.write("[DEBUG] Intro TTS interrupted by Ctrl+C, returning to prompt\n")
                         sys.stderr.flush()
@@ -591,7 +591,7 @@ def main_assistant(args):
                 if history is not None and history.last_cmd_rtn is not None:
                     exit_code = history.last_cmd_rtn
             except SyntaxError:
-                # Natural language input — route to NLP instead of failing
+                # Natural language input - route to NLP instead of failing
                 user_input = args.command.strip()
                 if hasattr(shell, "_route_to_nlp"):
                     try:
@@ -635,7 +635,7 @@ def main_assistant(args):
                     if history is not None and history.last_cmd_rtn is not None:
                         exit_code = history.last_cmd_rtn
                 except SyntaxError:
-                    # Natural language input — route to NLP instead of failing
+                    # Natural language input - route to NLP instead of failing
                     if hasattr(shell, "_route_to_nlp"):
                         try:
                             shell._route_to_nlp(user_input, history)

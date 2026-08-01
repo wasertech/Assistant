@@ -1,6 +1,6 @@
 """Standalone entry point for xonsh worker subprocess.
 
-This module is intentionally minimal — no heavy imports at module level.
+This module is intentionally minimal - no heavy imports at module level.
 When multiprocessing spawn re-imports this file, there's nothing interruptible
 to trigger a traceback on SIGINT.
 """

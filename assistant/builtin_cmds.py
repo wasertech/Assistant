@@ -270,11 +270,12 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
         shell.kernel_interface.spinner.info("Stopped listening.")
 
         if not result["done"]:
-            # Thread is still blocked — forcibly abort it
+            # Thread is still blocked - forcibly abort it
             shell.kernel_interface.listen_interface.stop()
             # Use ctypes to raise KeyboardInterrupt in the target thread
             if worker_thread and worker_thread.ident:
                 import ctypes
+
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(
                     ctypes.c_long(worker_thread.ident),
                     ctypes.py_object(KeyboardInterrupt),
@@ -339,13 +340,40 @@ def memory_fn(args, stdin=None):
     if args is None:
         args = []
 
+    # Optional --scope global|project token (defaults to global). Accepted as
+    # the first token(s), in either "--scope project" or "--scope=project" form
+    # (plus the friendly "scope project" alias), before the subcommand.
+    scope = "global"
+    if args:
+        first = args[0]
+        if first == "--scope":
+            if len(args) >= 2 and args[1] in ("global", "project"):
+                scope = args[1]
+                args = args[2:]
+            else:
+                _log_md(shell, "Usage: memory --scope <global|project> [subcommand]")
+                return 1
+        elif first.startswith("--scope="):
+            val = first.split("=", 1)[1]
+            if val in ("global", "project"):
+                scope = val
+                args = args[1:]
+            else:
+                _log_md(shell, "Usage: memory --scope <global|project> [subcommand]")
+                return 1
+        elif first == "scope" and len(args) >= 2 and args[1] in ("global", "project"):
+            scope = args[1]
+            args = args[2:]
+
     if not args or args[0] == "list":
-        memories = memory.get_all()
+        memories = memory.get_all(scope=scope)
         if not memories:
             _log_md(shell, "No memories stored.")
         else:
             n = min(len(memories), 10)
-            lines = [f"Last {n} memories (of {len(memories)} total):\n"]
+            lines = [
+                f"Last {n} memories (of {len(memories)} total) [scope: {scope}]:\n"
+            ]
             for i, mem in enumerate(memories[-n:], 1):
                 display = mem[:120] + "..." if len(mem) > 120 else mem
                 lines.append(f"  {i}. {display}\n")
@@ -362,12 +390,12 @@ def memory_fn(args, stdin=None):
             _log_md(shell, "Usage: memory search <query>")
             return 1
         query = " ".join(args[1:])
-        results = memory.search(query=query, limit=5)
+        results = memory.search(query=query, limit=5, scope=scope)
         entries = results.get("results", [])
         if not entries:
             _log_md(shell, "No matching memories found.")
         else:
-            lines = [f"Found {len(entries)} matching memories:\n"]
+            lines = [f"Found {len(entries)} matching memories [scope: {scope}]:\n"]
             for i, entry in enumerate(entries, 1):
                 mem = entry.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
@@ -379,32 +407,33 @@ def memory_fn(args, stdin=None):
             _log_md(shell, "Usage: memory add <text>")
             return 1
         text = " ".join(args[1:])
-        import json
-
-        filepath = memory.filepath
         try:
-            data = json.loads(filepath.read_text())
-        except Exception:
-            data = []
-        data.append(f"user: {text}")
-        if len(data) > 100:
-            data = data[-100:]
-        filepath.write_text(json.dumps(data, indent=2))
-        _log_md(shell, f"Memory added: {text}")
+            memory.add([{"role": "user", "content": text}], scope=scope)
+        except Exception as e:
+            _log_md(shell, f"Memory add error: {e}")
+            return 1
+        _log_md(shell, f"Memory added ({scope}): {text}")
+        _log_md(
+            shell,
+            f"Total memories [scope: {scope}]: {memory.count(scope=scope)}",
+        )
         return 0
     elif subcmd == "count":
-        _log_md(shell, f"Total memories: {memory.count()}")
+        _log_md(shell, f"Total memories [scope: {scope}]: {memory.count(scope=scope)}")
         return 0
     elif subcmd == "clear":
-        memory.clear()
-        _log_md(shell, "All memories cleared.")
+        memory.clear(scope=scope)
+        _log_md(shell, f"All memories cleared [scope: {scope}].")
         return 0
     else:
         _log_md(shell, f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}")
         return 1
 
 
-MEMORY_HELP = """Usage: memory [SUBCOMMAND]
+MEMORY_HELP = """Usage: memory [--scope global|project] [SUBCOMMAND]
+
+The scope selects the memory store: `global` (default, ~/.assistant/memory.json) or
+`project` (the current directory's .Assistant.toml `memories` array).
 
 Subcommands:
   list           Show recent memories (default)
