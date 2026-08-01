@@ -7,8 +7,11 @@ follows the builtin convention: ``shell = XSH.shell.shell`` then
 """
 
 import datetime
+import json
+import os
 from typing import Any, Dict, List, Optional
 
+from assistant.traces.export import export_arrow, export_oneos, export_sft
 from assistant.traces.schema import Execution, Step
 from assistant.traces.store import store
 
@@ -18,9 +21,19 @@ Subcommands:
   list [--status X] [--model Y] [--limit N]  List past conversations (default 20)
   show <id> [--step N]                       Show conversation steps (one turn per section)
   regen <id> <step> [--model <id>]           Regenerate a step with the LLM
+  export <id|--all> [--format oneos|sft|arrow] [--output PATH|--output-dir DIR]
+                                             Export steps as OneOS/SFT/Arrow files
   help                                       Show this help"""
 
-_VALUE_FLAGS = ("--status", "--model", "--limit", "--step")
+_VALUE_FLAGS = (
+    "--status",
+    "--model",
+    "--limit",
+    "--step",
+    "--format",
+    "--output",
+    "--output-dir",
+)
 
 
 def _log_md(shell, content):
@@ -203,8 +216,113 @@ def _traces_regen(shell, args: List[str]) -> int:
     return 0
 
 
+def _default_export_dir() -> str:
+    """Legacy OneOS directory: ``<ASSISTANT_PATH>/data/conversations``."""
+    from assistant import ASSISTANT_PATH
+
+    return os.path.join(ASSISTANT_PATH, "data", "conversations")
+
+
+def _write_jsonl(path: str, records: List[Dict[str, Any]]) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for record in records:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def _export_one_conversation(
+    store, conv_id: str, fmt: str, output_dir: str, output: Optional[str], cfg=None
+) -> str:
+    """Export a single conversation and return the written path."""
+    if fmt == "oneos":
+        path = output or os.path.join(output_dir, f"{conv_id}.jsonl")
+        _write_jsonl(path, export_oneos(store, conv_id, cfg=cfg))
+        return path
+    if fmt == "sft":
+        path = output or os.path.join(output_dir, f"{conv_id}_sft.jsonl")
+        _write_jsonl(path, export_sft(store, conv_id))
+        return path
+    path = output or os.path.join(output_dir, f"{conv_id}.parquet")
+    return export_arrow(store, [conv_id], path, cfg=cfg)
+
+
+def _traces_export(shell, args: List[str]) -> int:
+    from assistant.config import get_config
+
+    opts = _parse_opts(args)
+    if opts.get("help"):
+        _log_md(shell, TRACES_HELP)
+        return 0
+    positional = opts.get("_positional", [])
+    fmt = (opts.get("format") or "oneos").lower()
+    if fmt not in ("oneos", "sft", "arrow"):
+        _log_md(shell, f"traces export error: unknown format {fmt!r} (oneos|sft|arrow)")
+        return 1
+    output_dir = opts.get("output-dir") or _default_export_dir()
+
+    if "--all" in positional:
+        if opts.get("output"):
+            _log_md(
+                shell,
+                "traces export error: --output cannot be used with --all "
+                "(use --output-dir)",
+            )
+            return 1
+        # Conversations without steps (empty sessions) have nothing to export.
+        conversations = [
+            c for c in store.list_conversations(limit=1000) if c.n_steps > 0
+        ]
+        if not conversations:
+            _log_md(shell, "traces export error: no conversations with steps to export")
+            return 1
+        try:
+            if fmt == "arrow":
+                path = opts.get("output") or os.path.join(
+                    output_dir, "traces_export.parquet"
+                )
+                export_arrow(
+                    store, [c.id for c in conversations], path, cfg=get_config()
+                )
+                _log_md(
+                    shell, f"Exported {len(conversations)} conversation(s) to `{path}`"
+                )
+                return 0
+            paths = [
+                _export_one_conversation(
+                    store, c.id, fmt, output_dir, None, cfg=get_config()
+                )
+                for c in conversations
+            ]
+        except ValueError as e:
+            _log_md(shell, f"traces export error: {e}")
+            return 1
+        _log_md(shell, "Exported:\n" + "\n".join(f"- {p}" for p in paths))
+        return 0
+
+    if not positional:
+        _log_md(
+            shell,
+            "Usage: traces export <id|--all> "
+            "[--format oneos|sft|arrow] [--output PATH|--output-dir DIR]",
+        )
+        return 1
+    conv_id = positional[0]
+    if store.get_conversation(conv_id) is None:
+        _log_md(shell, f"traces export error: conversation {conv_id} not found")
+        return 1
+    try:
+        path = _export_one_conversation(
+            store, conv_id, fmt, output_dir, opts.get("output"), cfg=get_config()
+        )
+    except ValueError as e:
+        _log_md(shell, f"traces export error: {e}")
+        return 1
+    _log_md(shell, f"Exported to `{path}`")
+    return 0
+
+
 def traces_fn(args: Optional[List[str]], stdin=None) -> int:
-    """Inspect and regenerate conversation traces (list/show/regen)."""
+    """Inspect, regenerate and export conversation traces (list/show/regen/export)."""
     from xonsh.built_ins import XSH
 
     shell = XSH.shell.shell
@@ -221,6 +339,8 @@ def traces_fn(args: Optional[List[str]], stdin=None) -> int:
             return _traces_show(shell, args[1:])
         if subcmd == "regen":
             return _traces_regen(shell, args[1:])
+        if subcmd == "export":
+            return _traces_export(shell, args[1:])
         _log_md(shell, f"Unknown subcommand: {subcmd}\n\n{TRACES_HELP}")
         return 1
     except Exception as e:
@@ -319,6 +439,10 @@ def regenerate_step(
         edits=[old_step.to_dict()],
         messages=messages,
         tools=old_step.tools,
+        response_meta={
+            "model": model_cfg["id"],
+            "temperature": getattr(cfg, "temperature", 0.1),
+        },
     )
     store.record_step(new_step)
     return new_step

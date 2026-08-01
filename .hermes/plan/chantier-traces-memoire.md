@@ -160,11 +160,11 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 6. `traces regen <id> <step> [--model <id>]` : régénère une étape via le client LLM existant (`provider.create_client`), l'ancienne version reste dans `edits[]`. `--model` inconnu → **`ValueError` clair** (plus de silence : l'utilisateur croyait utiliser un gros modèle). **Le rôle traces du wizard est planifié Phase 7** : en attendant, `--model` accepte tout id de `DEFAULT_MODELS_BY_PROVIDER` / config `model.<id>`, défaut = modèle de l'étape.
 7. Tests + commit. FAIT : `tests/test_traces_phase1.py` (schéma, store, record_step, cmd, env summary), régressions source mises à jour, suite complète verte.
 
-### Phase 2 : Export depuis la mémoire (le "délire")
-1. `store.py` : reconstruire une trace depuis **la mémoire xonsh** (`XSH.history` + contexte de session) : la trace n'est plus dépendante du bool.
-2. `export.py` : `traces export <id|--all> --format oneos` (reconstruit `request_args.messages` exact) ; `--format arrow` (pyarrow) ; `--format sft`.
-3. Validation croisée : exporter une conv et la comparer à un échantillon réel (`conv_20260408_182056` pattern) : vérifier (a) pas de tool-call msg avec content non vide, (b) chaque tool result suivi d'une réponse assistant, (c) fin sur texte assistant.
-4. Tests + commit.
+### Phase 2 : Export depuis la mémoire (FAIT)
+1. `history.py` réécrit : **pont XSH.history** = struct de history canonique. `append_step(step)` miroire chaque step dans `XSH.history` (entrée `inp`/`out`/`rtn`/`ts` + `meta` step), appelé depuis `_record_step` (best-effort, jamais bloquant). `steps_from_history()` reconstruit des steps depuis les fichiers JSON xonsh (primitif de reconstruction).
+2. `export.py` : `traces export <id|--all> --format oneos` (reconstruit `request_args.messages` exact, snapshot pré-call, enveloppe `response` restreinte) ; `--format arrow` (pyarrow) ; `--format sft` (conversation complète : fin toujours sur message agent, `reasoning`/réflexion après chaque user et chaque tool result, champ dédié `completion` = cible d'entraînement explicite).
+3. Validation croisée : **invariants recalés sur la réalité** (68 fichiers legacy réels, 100 % finissent sur `user`/`tool`, jamais `assistant`) : (a) pas de tool-call msg avec content non vide, (b) chaque **tool result non terminal** suivi d'une réponse assistant, (c) le tableau se termine sur le dernier input (user ou tool), la complétion vit dans l'enveloppe `response.choices[0].message`. Le classifieur legacy (`extract_traces`) garde sa logique, le gap (fichiers à last_role=user vs tool) est reporté en Phase 3.
+4. Tests + commit (review `phase2.md` traitée : `--all` skip les conv vides, `--output`+`--all` → erreur explicite, `normalize_messages` → `ValueError`, `_epoch_from_iso` → `None` au lieu de 0).
 
 ### Phase 3 : Index d'environnement (`cmd_search` + injection)
 1. `envindex.py` : collecte **lazy** (après input utilisateur, jamais au démarrage) des helpers :

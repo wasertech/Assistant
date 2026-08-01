@@ -95,9 +95,10 @@ class Step:
     edits: List[Dict[str, Any]] = field(default_factory=list)
     messages: Optional[List[Dict[str, Any]]] = None  # run_messages for regen
     tools: Optional[List[Dict[str, Any]]] = None
+    response_meta: Optional[Dict[str, Any]] = None  # {id, model, finish_reason, temp}
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        data = {
             "conversation_id": self.conversation_id,
             "step": self.step,
             "created_at": self.created_at,
@@ -112,6 +113,9 @@ class Step:
             "messages": self.messages,
             "tools": self.tools,
         }
+        if self.response_meta is not None:
+            data["response_meta"] = self.response_meta
+        return data
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Step":
@@ -129,4 +133,5 @@ class Step:
             edits=data.get("edits") or [],
             messages=data.get("messages"),
             tools=data.get("tools"),
+            response_meta=data.get("response_meta"),
         )

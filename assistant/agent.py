@@ -1184,6 +1184,15 @@ class Orchestrator:
                 fn_name = tool_calls[0]["function"]["name"]
             execution = classify_execution(fn_name, bool(tool_calls))
 
+            # Restricted response envelope for export: never store
+            # content/reasoning/tool_calls here (they live in Step.assistant).
+            step_response_meta = {
+                "id": response_meta.get("id"),
+                "model": response_meta.get("model"),
+                "finish_reason": response_meta.get("finish_reason"),
+                "temperature": kwargs.get("temperature"),
+            }
+
             self._step_counter += 1
             step = Step(
                 conversation_id=self._conversation_id,
@@ -1202,8 +1211,18 @@ class Orchestrator:
                 tokens=response_meta.get("usage"),
                 messages=stored_messages,
                 tools=kwargs.get("tools"),
+                response_meta=step_response_meta,
             )
             trace_store.record_step(step)
+            # XSH.history is the canonical history struct: mirror the step
+            # into the xonsh history (best-effort, never breaks the loop).
+            try:
+                from assistant.history import append_step
+
+                append_step(step)
+            except Exception:
+                if self._is_debug():
+                    sys.stderr.write("[DEBUG] history mirror failed\n")
         except Exception as e:
             if self._is_debug():
                 sys.stderr.write(f"[DEBUG] _record_step failed: {e}\n")
