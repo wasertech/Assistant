@@ -140,6 +140,12 @@ DEFAULT_CONFIG = {
         "sliding_window_first": 2,
         "sliding_window_last": 8,
         "use_summarization": True,
+        "summ_model": None,
+        "compaction_layers": {
+            "full": 3,
+            "compressed": 4,
+            "skeleton": 5,
+        },
         "max_tool_output_in_context": 20000,
         "env_index_enabled": True,
         "env_summary_ttl": 5.0,

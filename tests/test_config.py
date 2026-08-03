@@ -288,6 +288,52 @@ class TestConfig:
         cfg = Config(path=temp_config_file)
         assert cfg.use_summarization is False
 
+    def test_summ_model_property(self, temp_config_file):
+        """Test summ_model property returns the dedicated model id or None."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write('  summ_model = "qwen"\n')
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.summ_model == "qwen"
+
+    def test_summ_model_defaults_to_none(self, empty_config_file):
+        """An unset summ_model falls back to the orchestrator model (Phase 5)."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.summ_model is None
+
+    def test_compaction_layers_defaults(self, empty_config_file):
+        """compaction_layers returns the merged default dict on an empty config."""
+        cfg = Config(path=empty_config_file)
+        layers = cfg.compaction_layers
+        assert layers == {"full": 3, "compressed": 4, "skeleton": 5}
+
+    def test_compaction_layers_merges_and_clamps(self, temp_config_file):
+        """compaction_layers merges raw values and clamps them to ints >= 0."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  [context.compaction_layers]\n")
+            f.write('    full = "10"\n')
+            f.write("    compressed = -2\n")
+        cfg = Config(path=temp_config_file)
+        layers = cfg.compaction_layers
+        assert layers["full"] == 10
+        assert layers["compressed"] == 0
+        assert layers["skeleton"] == 5
+
+    def test_compaction_layer_accessors(self, temp_config_file):
+        """Defensive int accessors for each layer count."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  [context.compaction_layers]\n")
+            f.write("    full = 2\n")
+            f.write("    compressed = 3\n")
+            f.write("    skeleton = 4\n")
+        cfg = Config(path=temp_config_file)
+        assert cfg.compaction_layer_full == 2
+        assert cfg.compaction_layer_compressed == 3
+        assert cfg.compaction_layer_skeleton == 4
+
     def test_searxng_url_property(self, temp_config_file):
         """Test searxng_url property."""
         with open(temp_config_file, "w") as f:

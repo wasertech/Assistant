@@ -133,6 +133,13 @@ class Orchestrator:
         self._last_user_time = None  # Time of last user message
         self._msg_count = 0  # Total messages exchanged
 
+        # Density-layer compaction (Phase 5): rolling summary + dedicated LLM.
+        self._rolling_summary = ""  # Couche 3 rolling summary (system block)
+        self._summ_client = None  # Lazily built dedicated summarization client
+        self._summ_provider = None
+        self._summ_model_id = None  # Resolved dedicated model id
+        self._active_agent = None  # Agent of the current chat turn
+
         self._ensure_config()
 
         # Session setup: trace recording (Phase 1). Controlled by config
@@ -629,6 +636,7 @@ class Orchestrator:
             agent = self.agents.get(active_agent_id)
             if not agent:
                 raise ValueError(f"Agent {active_agent_id} not found")
+            self._active_agent = agent
 
             # Get fresh env info
             _e_t0 = time.perf_counter()
@@ -705,10 +713,12 @@ class Orchestrator:
                     f"[DEBUG] Context management took {time.perf_counter() - _ctx_t0:.4f}s\n"
                 )
 
-            # Clean messages for API: remove internal _tokens field that some providers reject
+            # Clean messages for API: remove internal context-only fields
+            # (_tokens, _full_output, _full_reasoning, _compressed, ...) that
+            # some providers reject. Only public API fields are sent.
             api_messages = []
             for msg in run_messages:
-                clean_msg = {k: v for k, v in msg.items() if k != "_tokens"}
+                clean_msg = {k: v for k, v in msg.items() if not k.startswith("_")}
                 api_messages.append(clean_msg)
 
             # Call API with streaming
@@ -1068,6 +1078,52 @@ class Orchestrator:
 
         return visible, think_text, tool_calls, is_streamed, response_meta
 
+    def _get_summ_agent(self):
+        """Resolve the LLM used by density-layer compaction (couches 1-3).
+
+        Returns ``(client, model, provider)``. When ``context.summ_model`` is
+        not configured, falls back to the active orchestrator agent (Phase 5
+        decision: out-of-the-box before the Phase 7 wizard). A dedicated model
+        builds a lazy, cached client via the same provider resolution path as
+        ``Agent.__init__`` / ``traces.cmd`` regen. ``None`` client/model means
+        "no LLM available": compressors fall back to their deterministic paths.
+        """
+        summ_model = getattr(self._cfg, "summ_model", None)
+        if not summ_model:
+            agent = self._active_agent
+            if agent is None:
+                agent = self.agents.get("orchestrator")
+            if agent is None:
+                return None, None, None
+            if self._is_debug():
+                sys.stderr.write(
+                    "[DEBUG] summ_model not configured, using orchestrator agent\n"
+                )
+            return agent.client, agent.model_name, agent.provider
+        if self._summ_client is None:
+            try:
+                model_cfg = dict(self._cfg.get_model_config(summ_model))
+                model_cfg.setdefault("id", summ_model)
+                model_cfg.setdefault("provider", "ollama")
+                self._summ_model_id = model_cfg["id"]
+                provider = get_provider(model_cfg["provider"])
+                provider_cfg = self._cfg.get_provider_config(model_cfg["provider"])
+                self._summ_client = provider.create_client(
+                    provider_cfg.get("endpoint", "http://localhost:11434/v1"),
+                    provider_cfg.get("credential", "ollama"),
+                )
+                self._summ_provider = provider
+            except Exception as e:
+                if self._is_debug():
+                    sys.stderr.write(f"[DEBUG] _get_summ_agent failed: {e}\n")
+                # Fall back to the orchestrator agent for this request only.
+                return self._summ_client, getattr(self, "_summ_model_id", None), None
+        return (
+            self._summ_client,
+            getattr(self, "_summ_model_id", None),
+            self._summ_provider,
+        )
+
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
         threshold = float(self._cfg.compaction_threshold or 0.8)
@@ -1088,11 +1144,31 @@ class Orchestrator:
                 window_first,
                 window_last,
             )
-            # Rebuild run_messages
-            orig_system = run_messages[0]
+            # Rebuild run_messages (compaction shaped context_messages in place).
+            # Preserve *all* lead system messages: the first is the system
+            # prompt, and later ones include the dynamic_env block appended by
+            # chat() after context_messages was built (so it is absent from
+            # context_messages and must be kept from run_messages here).
+            system_msgs = [m for m in run_messages if m.get("role") == "system"]
             run_messages.clear()
-            run_messages.append(orig_system)
+            run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+        # Couche 3 rolling summary: injected as a trailing system block (the
+        # lead system prompt is never mutated, keeping the KV-cache warm). It
+        # lives outside the compaction branch so a summary produced earlier is
+        # re-injected on every subsequent turn that does not trigger compaction.
+        if self._rolling_summary:
+            summary_block = {
+                "role": "system",
+                "content": "--- Conversation summary (older turns) ---\n"
+                + self._rolling_summary,
+            }
+            summary_block["_tokens"] = count_message_tokens(summary_block)
+            run_messages.append(summary_block)
+        # Re-token-count after compaction + summary injection.
+        for m in run_messages:
+            if "_tokens" not in m:
+                m["_tokens"] = count_message_tokens(m)
 
     def _process_tool_calls(self, tool_calls, context_messages):
         handoff_target = None
@@ -1174,7 +1250,7 @@ class Orchestrator:
                     )
                 except KeyboardInterrupt as ke:
                     # Re-raise KeyboardInterrupt so parent loop can handle cleanup
-                    raise
+                    raise ke
 
                 # Check for abort after tool execution
                 if self._abort_event.is_set():
@@ -1282,6 +1358,8 @@ class Orchestrator:
         m = dict(m)
         if m.get("_full_output") is not None:
             m["content"] = m.pop("_full_output")
+        if m.get("_full_reasoning") is not None:
+            m["reasoning"] = m.pop("_full_reasoning")
         m.pop("_compressed", None)
         m.pop("_tokens", None)
         return m
@@ -1361,7 +1439,6 @@ class Orchestrator:
             if self._is_debug():
                 sys.stderr.write(f"[DEBUG] _record_step failed: {e}\n")
 
-    # TODO(compaction): density layers by age, recent rounds full precision, middle caveman think + rtk-like tool output via dedicated LLM (never orchestrator), oldest drop reasoning + tool outputs (skeleton: user intent + conclusion + key facts), last resort rolling LLM summary of oldest turns rendered in system prompt (dynamic_env pattern); wire use_summarization (plan Phase 5)
     def _compact_context(
         self,
         context_messages: List[Dict[str, Any]],
@@ -1369,8 +1446,16 @@ class Orchestrator:
         window_first: int,
         window_last: int,
     ) -> dict:
-        """Compact context using sliding window strategy."""
-        # Defensive: ensure window params are valid integers
+        """Compress context by density layers (0=full, 1=compressed, 2=skeleton, 3=rolling).
+
+        Phase 5: recent rounds stay at full precision, middle rounds get
+        thinking/tool compression, older rounds collapse to skeletons, and the
+        oldest rounds feed a rolling LLM summary (stored on
+        ``self._rolling_summary`` and injected as a trailing system block by
+        ``_manage_context``). Only ``context_messages`` is shaped here; the
+        trace snapshot in ``chat`` is never mutated.
+        """
+        # Defensive: ensure window params are valid integers (compat fallback)
         try:
             window_first = int(window_first) if window_first is not None else 0
         except (TypeError, ValueError):
@@ -1384,10 +1469,210 @@ class Orchestrator:
         try:
             window_sum = window_first + window_last
         except TypeError:
-            window_sum = 10  # Default fallback
+            window_sum = 10
         if total_messages <= window_sum:
             return {"dropped": 0, "message": "Not enough messages to compact"}
 
+        # 1. Keep the first system message as the anchor; the compressible work
+        # only ever happens on the non-system slice (system is never mutated).
+        system_msgs = [m for m in context_messages if m.get("role") == "system"]
+        non_system = [m for m in context_messages if m.get("role") != "system"]
+        anchor = system_msgs[0] if system_msgs else None
+
+        # 2. Group by assistant rounds. Each span contains exactly one assistant
+        #    message (plus its leading user + trailing tool/user messages).
+        assistant_idx = [
+            i for i, m in enumerate(non_system) if m.get("role") == "assistant"
+        ]
+        if not assistant_idx:
+            return {"dropped": 0, "message": "No assistant rounds to compact"}
+
+        spans = []
+        prev = 0
+        # Each round ends just before the next assistant message so it includes
+        # its trailing tool results (plan: un round = assistant + tool results
+        # qui suivent, jusqu'au prochain message assistant).
+        next_starts = assistant_idx[1:]
+        for aidx in next_starts:
+            spans.append((prev, aidx))
+            prev = aidx
+        # Final round spans from the last assistant to the end (tools included).
+        spans.append((prev, len(non_system)))
+
+        # 3. Layer assignment counts (N full / M compressed / P skeleton).
+        # Read the raw config first so an explicit ``{}`` or 0/0/0 is recognized
+        # as invalid (legacy sliding-window fallback), while an absent key still
+        # resolves to the defaults via the Config property.
+        raw_ctx = getattr(self._cfg, "raw", None)
+        if isinstance(raw_ctx, dict):
+            layers_raw = (raw_ctx.get("context") or {}).get("compaction_layers")
+        else:
+            layers_raw = None
+        if layers_raw is None:
+            layers_raw = getattr(self._cfg, "compaction_layers", None)
+        if not isinstance(layers_raw, dict) or not layers_raw:
+            layers_raw = {}
+        try:
+            n_full = max(0, int(layers_raw.get("full", 3) or 0))
+        except (TypeError, ValueError):
+            n_full = 3
+        try:
+            m_comp = max(0, int(layers_raw.get("compressed", 4) or 0))
+        except (TypeError, ValueError):
+            m_comp = 4
+        try:
+            p_skel = max(0, int(layers_raw.get("skeleton", 5) or 0))
+        except (TypeError, ValueError):
+            p_skel = 5
+
+        # Invalid/empty config -> old sliding window behavior (retro-compat).
+        if n_full == 0 and m_comp == 0 and p_skel == 0:
+            return self._sliding_window_compact(
+                context_messages, window_first, window_last
+            )
+
+        k = len(spans)
+        layer_of = [3] * k
+        for i in range(k - n_full, k):
+            if 0 <= i < k:
+                layer_of[i] = 0
+        for i in range(k - n_full - m_comp, k - n_full):
+            if 0 <= i < k:
+                layer_of[i] = 1
+        for i in range(k - n_full - m_comp - p_skel, k - n_full - m_comp):
+            if 0 <= i < k:
+                layer_of[i] = 2
+
+        use_summ = bool(getattr(self._cfg, "use_summarization", True))
+        summ_client, summ_model, _ = self._get_summ_agent()
+        # Validate the tool-output budget once here, so _compact_layer1_round can
+        # use it directly (a bogus config value disables compression cleanly).
+        tool_bound = getattr(self._cfg, "max_tool_output_in_context", None)
+        try:
+            tool_bound = int(tool_bound) if tool_bound else 0
+        except (TypeError, ValueError):
+            if self._is_debug():
+                sys.stderr.write(
+                    "[DEBUG] invalid max_tool_output_in_context, disabling\n"
+                )
+            tool_bound = 0
+
+        out_segments = []
+        layer_counts = {0: 0, 1: 0, 2: 0, 3: 0}
+        dropped_total = 0
+        llm_unreachable_emitted = False
+
+        for si, (start, end) in enumerate(spans):
+            seg = non_system[start:end]
+            layer = layer_of[si]
+            layer_counts[layer] += 1
+            if layer == 0:
+                out_segments.append([dict(m) for m in seg])
+            elif layer == 1:
+                out_segments.append(
+                    self._compact_layer1_round(seg, summ_client, summ_model, tool_bound)
+                )
+            elif layer == 2:
+                out_segments.append(self._skeleton_round(seg, summ_client, summ_model))
+            # layer 3 rounds are collected separately below.
+
+        # 4. Couche 3: the oldest rounds -> rolling summary or naive window.
+        prologue = [anchor] + [m for seg in out_segments for m in seg]
+        prologue_tokens = count_messages_tokens([m for m in prologue if m])
+        summary = False
+        layer3_msg_count = sum(
+            end - start for si, (start, end) in enumerate(spans) if layer_of[si] == 3
+        )
+
+        if layer3_msg_count > 0:
+            oldest = [
+                non_system[start:end]
+                for si, (start, end) in enumerate(spans)
+                if layer_of[si] == 3
+            ]
+            if not use_summ:
+                # Naive sliding-window fallback on the oldest remaining rounds.
+                flattened = [m for seg in oldest for m in seg]
+                out_segments.append(self._naive_window_segment(flattened))
+                dropped_total += layer3_msg_count
+            elif prologue_tokens > context_limit:
+                new_summary = None
+                degradation_status = {
+                    "type": "status",
+                    "text": "Compaction LLM unreachable, using heuristic",
+                }
+                reported = {"sent": llm_unreachable_emitted}
+
+                def _report_llm_failure():
+                    if not reported["sent"]:
+                        self._emit(degradation_status)
+                        reported["sent"] = True
+
+                try:
+                    from assistant.compress import summarize_oldest
+
+                    new_summary = summarize_oldest(
+                        oldest,
+                        self._rolling_summary,
+                        llm_client=summ_client,
+                        model=summ_model,
+                        on_llm_failure=_report_llm_failure,
+                    )
+                except Exception as e:
+                    if self._is_debug():
+                        sys.stderr.write(f"[DEBUG] summarize_oldest failed: {e}\n")
+                    new_summary = None
+                if not summ_client:
+                    # No summary client at all: the deterministic fallback
+                    # stands. Surface the degradation (single emission).
+                    _report_llm_failure()
+                if new_summary and new_summary != self._rolling_summary:
+                    self._rolling_summary = new_summary
+                summary = True
+                dropped_total += layer3_msg_count
+            else:
+                # Budget is fine after layers 0-2: keep the oldest rounds intact.
+                for seg in oldest:
+                    out_segments.append([dict(m) for m in seg])
+
+        # Phase 5 (F3): when a compaction run leaves nothing for layer 3
+        # (layer3_msg_count == 0), every older round was absorbed into layers
+        # 0-2, so any prior rolling summary is obsolete — purge it. This only
+        # ever fires when a compaction has actually been performed.
+        if layer3_msg_count == 0:
+            self._rolling_summary = ""
+
+        # 8. Rebuild context_messages: anchor + ordered segments.
+        new_context = []
+        if anchor is not None:
+            new_context.append(anchor)
+        new_context.extend(m for seg in out_segments for m in seg)
+        context_messages.clear()
+        context_messages.extend(new_context)
+
+        self._emit(
+            {
+                "type": "status",
+                "text": f"Compacted {dropped_total} messages (density layers)",
+            }
+        )
+        return {
+            "dropped": dropped_total,
+            "layers": layer_counts,
+            "summary": summary,
+        }
+
+    def _sliding_window_compact(
+        self,
+        context_messages: List[Dict[str, Any]],
+        window_first: int,
+        window_last: int,
+    ) -> dict:
+        """Legacy naive sliding-window fallback (retro-compatible)."""
+        total_messages = len(context_messages)
+        window_sum = window_first + window_last
+        if total_messages <= window_sum:
+            return {"dropped": 0, "message": "Not enough messages to compact"}
         first_part = context_messages[:window_first]
         middle_part = (
             context_messages[window_first:-window_last]
@@ -1395,23 +1680,101 @@ class Orchestrator:
             else context_messages[window_first:]
         )
         last_part = context_messages[-window_last:] if window_last > 0 else []
-
         middle_content = ""
-        dropped_count = len(middle_part)
         for msg in middle_part:
             role = msg.get("role", "unknown")
             content = msg.get("content", "")
             if content:
                 middle_content += f"[{role}]: {content[:100]}... "
-
-        summarize_msg = f"[Compacted {dropped_count} previous message(s). Topics covered: {middle_content[:200] if middle_content else 'general conversation'}]"
+        summarize_msg = (
+            f"[Compacted {len(middle_part)} previous message(s). Topics covered: "
+            f"{middle_content[:200] if middle_content else 'general conversation'}]"
+        )
         new_context = (
             first_part + [{"role": "system", "content": summarize_msg}] + last_part
         )
         context_messages.clear()
         context_messages.extend(new_context)
-        self._emit({"type": "status", "text": f"Compacted {dropped_count} messages"})
-        return {"dropped": dropped_count}
+        return {"dropped": len(middle_part)}
+
+    def _compact_layer1_round(
+        self,
+        seg: List[Dict[str, Any]],
+        summ_client,
+        summ_model,
+        tool_bound,
+    ) -> list:
+        """Couche 1: compress thinking + oversized tool outputs for one round."""
+        from assistant.compress import (
+            compress_think,
+            compress_tool_output,
+            heuristic_think,
+        )
+
+        out = []
+        for m in seg:
+            m = dict(m)
+            role = m.get("role")
+            if role == "assistant":
+                reasoning = m.get("reasoning")
+                if reasoning:
+                    m["_full_reasoning"] = reasoning
+                    try:
+                        m["reasoning"] = compress_think(
+                            reasoning, llm_client=summ_client, model=summ_model
+                        )
+                    except Exception:
+                        m["reasoning"] = heuristic_think(reasoning)
+            elif role == "tool" and m.get("content") and tool_bound:
+                content = m.get("content")
+                if len(content) > tool_bound:
+                    try:
+                        name = m.get("name") or ""
+                        m["content"] = compress_tool_output(
+                            content, command=name, limit=tool_bound
+                        )
+                        m["_compressed"] = True
+                    except Exception:
+                        pass
+            out.append(m)
+        return out
+
+    def _skeleton_round(self, seg: list, layer_client, summ_model) -> list:
+        """Couche 2: collapse a round to user intent + assistant skeleton."""
+        from assistant.compress import compress_skeleton_round
+
+        user_msg = next((m for m in seg if m.get("role") == "user"), None)
+        assistant_msg = next((m for m in seg if m.get("role") == "assistant"), None)
+        tool_results = [m for m in seg if m.get("role") == "tool"]
+        try:
+            skeleton = compress_skeleton_round(
+                user_msg,
+                assistant_msg,
+                tool_results,
+                layer_client,
+                summ_model,
+            )
+        except Exception:
+            skeleton = {"content": "Conclusion: no explicit conclusion"}
+        out = []
+        if user_msg is not None:
+            out.append(dict(user_msg))
+        out.append({"role": "assistant", "content": skeleton["content"]})
+        return out
+
+    def _naive_window_segment(self, msgs: list) -> list:
+        """Collapse a batch of messages into one system 'topics' message."""
+        middle_content = ""
+        for msg in msgs:
+            role = msg.get("role", "unknown")
+            content = msg.get("content", "")
+            if content:
+                middle_content += f"[{role}]: {content[:100]}... "
+        summarize_msg = (
+            f"[Compacted {len(msgs)} previous message(s). Topics covered: "
+            f"{middle_content[:200] if middle_content else 'general conversation'}]"
+        )
+        return [{"role": "system", "content": summarize_msg}]
 
 
 def query_agent(user_input: str, user_id: str) -> str:

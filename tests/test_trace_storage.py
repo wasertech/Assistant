@@ -56,15 +56,26 @@ class TestSourceRegressions:
         step_src = inspect.getsource(Orchestrator._record_step)
         assert "_clean_message_for_storage" in step_src
 
+    def test_trace_snapshot_before_context_compaction(self):
+        from assistant.agent import Orchestrator
+
+        source = inspect.getsource(Orchestrator.chat)
+        # The trace snapshot must happen before _manage_context so compaction
+        # shapes only the prompt, never the stored trace (Phase 5 contract).
+        assert source.index("trace_messages = [dict(m) for m in run_messages]") < (
+            source.index("self._manage_context(")
+        )
+
     def test_config_exposes_context_soft_bound(self):
         from assistant import DEFAULT_CONFIG
         from assistant.config import Config
 
         assert DEFAULT_CONFIG["context"]["max_tool_output_in_context"] > 0
         cfg = Config(path="/nonexistent/path/config.toml")
-        assert cfg.max_tool_output_in_context == DEFAULT_CONFIG["context"][
-            "max_tool_output_in_context"
-        ]
+        assert (
+            cfg.max_tool_output_in_context
+            == DEFAULT_CONFIG["context"]["max_tool_output_in_context"]
+        )
 
     def test_config_exposes_traces_enabled(self):
         from assistant import DEFAULT_CONFIG

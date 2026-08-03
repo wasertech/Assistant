@@ -13,6 +13,7 @@ what command ran, so rules can be specific. No LLM call, no dependency.
 from __future__ import annotations
 
 import json
+import re
 
 # Commands whose useful content concentrates in the tail (status lines,
 # summaries, last entries): keep a smaller head and a larger tail.
@@ -106,3 +107,284 @@ def compress_tool_output(
     head_len = max(1, int(avail * head_ratio))
     tail_len = max(1, avail - head_len)
     return output[:head_len] + marker + output[-tail_len:]
+
+
+# Regex possessive-free sentence splitter (no nltk dependency).
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+# Light noun/verb keyword detector: alphabetic words of length >= 4.
+_KEYWORD_RE = re.compile(r"[A-Za-zÀ-ÿ]{4,}")
+_STOPWORDS = {
+    "this",
+    "that",
+    "these",
+    "those",
+    "with",
+    "from",
+    "into",
+    "over",
+    "than",
+    "then",
+    "have",
+    "been",
+    "were",
+    "will",
+    "would",
+    "could",
+    "should",
+    "what",
+    "when",
+    "where",
+    "which",
+    "there",
+    "their",
+    "about",
+    "after",
+    "before",
+    "being",
+    "while",
+    "other",
+    "every",
+    "first",
+    "second",
+    "third",
+    "still",
+    "your",
+    "some",
+    "more",
+    "most",
+    "them",
+    "they",
+    "also",
+    "each",
+    "such",
+}
+
+
+def _split_sentences(text: str) -> list:
+    parts = _SENTENCE_SPLIT_RE.split(text.strip())
+    return [p for p in parts if p]
+
+
+def _keywords(text: str, limit: int = 8) -> list:
+    """Extract up to ``limit`` candidate noun/verb keywords from free text."""
+    words = _KEYWORD_RE.findall(text)
+    out = []
+    for w in words:
+        low = w.lower()
+        if low in _STOPWORDS:
+            continue
+        if low not in (o.lower() for o in out):
+            out.append(w)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _llm_summarize(client, model, system, user, timeout: int = 30) -> str | None:
+    """Run a single non-streaming completion and return its text content.
+
+    Any failure (timeout, provider error, empty response, missing client)
+    returns ``None`` so callers can fall back to the deterministic path.
+    ``extract_thinking`` is deliberately ignored: we only read ``content``.
+    """
+    if client is None or not model:
+        return None
+    try:
+        kwargs = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0.0,
+            "n": 1,
+        }
+        # ``client`` exposes OpenAI-style ``chat.completions.create(**kwargs)``
+        # (the Ollama HTTPChatClient proxies this) or ``completions.create``.
+        target = getattr(client, "chat", None)
+        if target is None:
+            target = client
+        completions = getattr(target, "completions", None)
+        if completions is None:
+            return None
+        response = completions.create(**kwargs, stream=False)
+        if not getattr(response, "choices", None):
+            return None
+        message = getattr(response.choices[0], "message", None)
+        if message is None:
+            return None
+        content = getattr(message, "content", None)
+        return content if content else None
+    except Exception:
+        return None
+
+
+def _truncate(text: str, budget: int) -> str:
+    if len(text) <= budget:
+        return text
+    return text[: budget - 3].rstrip() + "..."
+
+
+def compress_think(text: str, llm_client=None, model=None) -> str:
+    """Couche 1 caveman compression of a thinking/reasoning block.
+
+    Deterministic by default (first + last sentence + keywords); when
+    ``llm_client``/``model`` are provided, a dedicated "caveman telegram"
+    prompt is attempted first and the heuristic is the fallback. Never raises.
+    """
+    if not text:
+        return ""
+    original = len(text)
+    if original <= 60:
+        return text
+
+    if llm_client is not None and model:
+        prompt = (
+            "Reduce the following reasoning to a caveman telegram: key words, "
+            "verbs and nouns only, no articles, keep the essential conclusion. "
+            "Max 40 words.\n\n" + text
+        )
+        result = _llm_summarize(
+            llm_client, model, "You produce terse caveman-style summaries.", prompt
+        )
+        if result:
+            summed = result.strip()
+            compressed = f"{_truncate(summed, 200)}\n[think compressed: {original}->{len(summed)}]"
+            return compressed
+    return heuristic_think(text, original)
+
+
+def heuristic_think(text: str, original: int = 0) -> str:
+    """Deterministic caveman compression shared as the no-LLM fallback."""
+    original = original or len(text)
+    sentences = _split_sentences(text)
+    first = sentences[0].strip() if sentences else text[:60]
+    last = sentences[-1].strip() if sentences else ""
+    words = _keywords(text)
+    key_part = " (" + ", ".join(words) + ")" if words else ""
+    body = first + key_part
+    if last and last != first:
+        body += " ... " + last
+    compressed = f"{body}\n[think compressed: {original}->{len(body)}]"
+    return compressed
+
+
+def compress_skeleton_round(
+    user_msg,
+    assistant_msg,
+    tool_results,
+    llm_client=None,
+    model=None,
+) -> dict:
+    """Couche 2 skeleton: intent + conclusion, drop reasoning and tool noise.
+
+    Deterministic first; an optional LLM pass tries to refine a single line of
+    key facts, otherwise the deterministic version stands. Returns a dict ready
+    to become an assistant message ({'content': ...}).
+    """
+    user_intent = ""
+    if isinstance(user_msg, dict):
+        user_intent = user_msg.get("content", "")
+    user_intent = str(user_intent or "").strip()
+
+    assistant_content = ""
+    if isinstance(assistant_msg, dict):
+        assistant_content = str(assistant_msg.get("content", "") or "").strip()
+    assistant_reasoning = ""
+    if isinstance(assistant_msg, dict):
+        assistant_reasoning = str(assistant_msg.get("reasoning", "") or "").strip()
+
+    tool_count = len(tool_results) if tool_results else 0
+    tool_marker = f" ({tool_count} tool results dropped)" if tool_count else ""
+
+    lines = [ln.strip() for ln in assistant_content.splitlines() if ln.strip()]
+    conclusion = ""
+    if lines:
+        conclusion = lines[0]
+        if len(lines) > 1:
+            conclusion += " ... " + lines[-1]
+        conclusion = _truncate(conclusion, 300)
+
+    if user_intent:
+        content = f"Intent: {user_intent}\nConclusion: {conclusion or 'no explicit conclusion'}{tool_marker}"
+    else:
+        content = f"Conclusion: {conclusion or 'no explicit conclusion'}{tool_marker}"
+
+    if llm_client is not None and model:
+        prompt = (
+            "Extract the key facts (single line) and a refined one-line "
+            "conclusion from this exchange.\n\n"
+            f"USER: {user_intent}\nASSISTANT: {assistant_content}\n"
+            f"REASONING: {assistant_reasoning}"
+        )
+        result = _llm_summarize(
+            llm_client,
+            model,
+            "You extract key facts and conclusions from conversations.",
+            prompt,
+        )
+        if result:
+            facts = _truncate(result.strip(), 300)
+            content = f"Intent: {user_intent}\nKey facts: {facts}{tool_marker}"
+    return {"content": content}
+
+
+def summarize_oldest(
+    rounds,
+    prev_summary="",
+    llm_client=None,
+    model=None,
+    budget: int = 1000,
+    on_llm_failure=None,
+) -> str:
+    """Couche 3 rolling summary over the oldest rounds.
+
+    Incremental merge: each round is reduced to a skeleton (deterministic or
+    LLM-refined), then concatenated with the previous rolling summary and
+    truncated to ``budget`` chars. Never raises and never omits the summary.
+
+    ``on_llm_failure`` is an optional callable invoked when an LLM client is
+    requested but the completion yields no usable text (mid-flight failure); it
+    lets callers surface the degradation while still returning the
+    deterministic fallback.
+    """
+    skeleton_text = []
+    for round_msgs in rounds or []:
+        user_msg = None
+        assistant_msg = None
+        tool_results: list = []
+        for m in round_msgs:
+            role = m.get("role") if isinstance(m, dict) else None
+            if role == "user" and user_msg is None:
+                user_msg = m
+            elif role == "assistant" and assistant_msg is None:
+                assistant_msg = m
+            elif role == "tool":
+                tool_results.append(m)
+        if assistant_msg is not None:
+            skel = compress_skeleton_round(user_msg, assistant_msg, tool_results)
+            skeleton_text.append(skel["content"])
+
+    deterministic = _truncate(
+        (prev_summary + "\n" + " | ".join(skeleton_text)).strip(), budget
+    )
+    if llm_client is not None and model:
+        prompt = (
+            "Merge these per-turn skeletons into ONE concise rolling summary of "
+            "what happened so far. Keep key decisions, actions and open items. "
+            f"Max {budget} chars.\n\n" + deterministic
+        )
+        result = _llm_summarize(
+            llm_client,
+            model,
+            "You produce concise rolling conversation summaries.",
+            prompt,
+        )
+        if result:
+            return _truncate(result.strip(), budget)
+        if on_llm_failure is not None:
+            try:
+                on_llm_failure()
+            except Exception:
+                pass
+    return deterministic

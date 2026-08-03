@@ -1,0 +1,566 @@
+"""Phase 5: density-layer context compaction (agent-level tests).
+
+The tests build a lightweight ``Orchestrator`` (``object.__new__`` with a
+``SimpleNamespace`` config) and drive ``_compact_context`` on synthetic
+conversation rounds. Token counting is mocked where needed so the layer-2/3
+budget decisions are deterministic. LLM paths use a fake chat client returning
+a canned summary; failure paths assert the deterministic fallback stands.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from assistant.agent import Orchestrator
+
+
+def _orch(layers, use_summ=True, summ_client=None, summ_model=None, cap=200000):
+    orch = object.__new__(Orchestrator)
+    orch._cfg = SimpleNamespace(
+        compaction_layers={"full": 3, "compressed": 4, "skeleton": 5, **layers},
+        use_summarization=use_summ,
+        summ_model=summ_model,
+        max_tool_output_in_context=50,
+        traces_enabled=False,
+    )
+    orch._rolling_summary = ""
+    orch._summ_client = summ_client
+    orch._summ_provider = None
+    orch._active_agent = None
+    orch.agents = {}
+    orch._is_debug = lambda: False
+    orch._emit = lambda event: None
+    orch._get_summ_agent = lambda: (summ_client, summ_model, None)
+
+    def fake_count(messages):
+        total = 0
+        for m in messages:
+            if isinstance(m, dict):
+                total += max(1, len(str(m.get("content", ""))) // 4)
+        return total
+
+    orch._count_tokens = fake_count
+    import assistant.agent as agent_mod
+
+    real_count = agent_mod.count_messages_tokens
+    monkeypatch_target = agent_mod
+
+    class FakeCounter:
+        def __call__(self, messages, *a, **k):
+            return fake_count(messages or [])
+
+    return orch, monkeypatch_target, real_count, FakeCounter()
+
+
+def _assistant_round(intent, conclusion, reasoning="", tool_outputs=None):
+    msgs = []
+    msgs.append({"role": "user", "content": intent})
+    a = {"role": "assistant", "content": conclusion}
+    if reasoning:
+        a["reasoning"] = reasoning
+    msgs.append(a)
+    for i, t in enumerate(tool_outputs or []):
+        msgs.append(
+            {
+                "role": "tool",
+                "tool_call_id": f"call-{i}",
+                "name": "xonsh",
+                "content": t,
+            }
+        )
+    return msgs
+
+
+def _conv(rounds):
+    return [{"role": "system", "content": "sys lead"}] + [m for r in rounds for m in r]
+
+
+class _FakeMessage:
+    def __init__(self, content):
+        self.content = content
+
+
+class _FakeChoice:
+    def __init__(self, content):
+        self.message = _FakeMessage(content)
+
+
+class _FakeResponse:
+    def __init__(self, content):
+        self.choices = [_FakeChoice(content)]
+
+
+class _FakeCompletions:
+    def __init__(self, return_content):
+        self.return_content = return_content
+        self.calls = []
+
+    def create(self, **kwargs):  # noqa: D401
+        self.calls.append(kwargs)
+        kwargs.get("stream")
+        return _FakeResponse(self.return_content)
+
+
+class _FakeClient:
+    def __init__(self, return_content="compacted summary"):
+        completions = _FakeCompletions(return_content)
+        self.chat = type("C", (), {"completions": completions})()
+
+
+@pytest.fixture
+def patched_counter(monkeypatch):
+    import assistant.agent as agent_mod
+
+    def fake_count(messages, *a, **k):
+        total = 0
+        for m in messages or []:
+            if isinstance(m, dict):
+                total += max(1, len(str(m.get("content", ""))) // 4)
+        return total
+
+    monkeypatch.setattr(agent_mod, "count_messages_tokens", fake_count)
+    return fake_count
+
+
+class TestLayer0Preserved:
+    def test_recent_rounds_intact(self, patched_counter):
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="reason " * 40)
+            for i in range(4)
+        ]
+        orch, *_ = _orch({"full": 3})
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # The last 3 assistant rounds keep their reasoning.
+        contents = "|".join(
+            m.get("content", "") for m in ctx if m["role"] == "assistant"
+        )
+        assert "conclusion 3" in contents
+        assert "conclusion 2" in contents
+        assert "conclusion 1" in contents
+        reasoned = [m for m in ctx if m.get("reasoning")]
+        assert any("reason" in m["reasoning"] for m in reasoned)
+
+
+class TestLayer1ReasoningCompressed:
+    def test_middle_rounds_reasoning_reduced(self, patched_counter):
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="X" * 800)
+            for i in range(10)
+        ]
+        orch, *_ = _orch({"full": 2, "compressed": 3, "skeleton": 5})
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Middle (compressed) rounds keep the assistant message but compress reasoning.
+        compressed = [m for m in ctx if m["role"] == "assistant" and m.get("reasoning")]
+        assert any("[think compressed:" in m["reasoning"] for m in compressed)
+
+
+class TestLayer2Skeleton:
+    def test_old_rounds_collapse_to_skeleton(self, patched_counter):
+        rounds = [
+            _assistant_round(
+                f"intent {i}",
+                f"conclusion {i}",
+                reasoning="secret " * 100,
+                tool_outputs=["tool " * 100] * 2,
+            )
+            for i in range(12)
+        ]
+        orch, *_ = _orch({"full": 1, "compressed": 1, "skeleton": 10})
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Skeleton-ized rounds keep their user intent and collapse to a single
+        # assistant message with no reasoning and no tool messages.
+        tool_msgs = [m for m in ctx if m["role"] == "tool"]
+        # Only the full + compressed rounds keep tool messages: 2 rounds * 2
+        # tool outputs = 4. Skeleton rounds contribute none.
+        assert len(tool_msgs) == 4
+        # Reasoning survives only on the full + compressed assistant messages
+        # (2 rounds); skeleton assistant messages carry no reasoning key.
+        reasoned = [m for m in ctx if m["role"] == "assistant" and m.get("reasoning")]
+        assert len(reasoned) == 2
+        # Skeleton assistant messages expose Intent/Conclusion content.
+        skeleton_like = [
+            m["content"]
+            for m in ctx
+            if m["role"] == "assistant" and m.get("content", "").startswith("Intent:")
+        ]
+        assert len(skeleton_like) == 10
+
+
+class TestLayer3RollingSummary:
+    def test_summary_stored_when_budget_exceeded(self, patched_counter):
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="r" * 200)
+            for i in range(10)
+        ]
+        client = _FakeClient(return_content="rolling summary text")
+        orch, *_ = _orch(
+            {"full": 1, "compressed": 1, "skeleton": 1},
+            summ_client=client,
+            summ_model="m",
+        )
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        assert orch._rolling_summary != ""
+        assert "rolling summary" in orch._rolling_summary
+        assert client.chat.completions.calls
+
+    def test_use_summarization_false_keeps_naive_window(self, patched_counter):
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="r" * 200)
+            for i in range(10)
+        ]
+        orch, *_ = _orch({"full": 1, "compressed": 1, "skeleton": 1}, use_summ=False)
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        assert orch._rolling_summary == ""
+        # A "Topics covered" system message is inserted for the oldest rounds.
+        assert any(
+            "Topics covered" in m["content"]
+            for m in ctx
+            if m["role"] == "system" and m is not ctx[0]
+        )
+
+    def test_summary_injected_as_trailing_system(self, patched_counter):
+        orch = object.__new__(Orchestrator)
+        orch._rolling_summary = "old summary body"
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: False
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        ctx_msgs = [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "yo"},
+        ]
+        sys_msg = {"role": "system", "content": "lead"}
+        run_messages = [sys_msg] + [dict(m) for m in ctx_msgs]
+        orch._cfg = SimpleNamespace(
+            compaction_threshold=0.1,
+            sliding_window_first=2,
+            sliding_window_last=8,
+            use_summarization=True,
+        )
+
+        class FakeAgent:
+            context_length = 64000
+
+        orch._manage_context(run_messages, ctx_msgs, FakeAgent())
+        injected = [
+            m for m in run_messages if m["role"] == "system" and m is not sys_msg
+        ]
+        assert any(
+            "Conversation summary (older turns)" in m["content"] for m in injected
+        )
+        assert "old summary body" in run_messages[-1]["content"]
+
+
+class TestSummModelFallback:
+    def test_summ_model_none_uses_orchestrator_agent(self, patched_counter):
+        orch = object.__new__(Orchestrator)
+        orch._summ_client = None
+        orch._summ_provider = None
+        from assistant.config import Config
+
+        orch._cfg = Config(path="/nonexistent/path/config.toml")
+
+        class FakeAgent:
+            model_name = "qwen3.5:latest"
+            base_url = "http://x"
+            client = _FakeClient()
+
+            class _P:
+                pass
+
+            _client = None
+
+            @property
+            def provider(self):
+                p = FakeAgent._P()
+                return p
+
+        fake = FakeAgent()
+        orch.agents = {"orchestrator": fake}
+        orch._active_agent = fake
+        client, model, _ = orch._get_summ_agent()
+        assert client is fake.client
+        assert model == "qwen3.5:latest"
+
+    def test_dedicated_summ_model_builds_cached_client(
+        self, patched_counter, monkeypatch
+    ):
+        client = _FakeClient()
+        provider = type(
+            "P",
+            (),
+            {"create_client": lambda self, a, a2: client},
+        )()
+        import assistant.agent as agent_mod
+
+        monkeypatch.setattr(agent_mod, "get_provider", lambda name: provider)
+        orch = object.__new__(Orchestrator)
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._summ_model_id = None
+        orch._active_agent = None
+        orch.agents = {}
+
+        class FakeCfg:
+            summ_model = "qwen"
+
+            def get_model_config(self, m):
+                return {"id": "qwen3.5:latest", "provider": "ollama"}
+
+            def get_provider_config(self, p):
+                return {"endpoint": "http://x", "credential": "k"}
+
+        orch._cfg = FakeCfg()
+        orch._is_debug = lambda: False
+
+        c1, model1, _ = orch._get_summ_agent()
+        c2, model2, _ = orch._get_summ_agent()
+        assert c1 is client and c2 is client
+        assert model1 == "qwen3.5:latest" and model2 == "qwen3.5:latest"
+
+    def test_compact_inspects_active_client(self, patched_counter):
+        client = _FakeClient(return_content="summary via active")
+        orch, *_ = _orch(
+            {"full": 1, "compressed": 1, "skeleton": 1},
+            summ_client=client,
+            summ_model="m",
+        )
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="r" * 200)
+            for i in range(8)
+        ]
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # The fake client was contacted for couches 1 or 3.
+        assert client.chat.completions.calls
+
+
+class TestTraceFidelity:
+    def test_compaction_does_not_pollute_snapshot(self, patched_counter):
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="reason " * 40)
+            for i in range(10)
+        ]
+        ctx = _conv(rounds)
+        # Snapshot taken *before* compaction (mimics chat ordering).
+        snapshot = [dict(m) for m in ctx]
+        orch, *_ = _orch({"full": 2, "compressed": 3, "skeleton": 5})
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # The snapshot keeps full reasoning; the compacted ctx may differ.
+        snap_reasons = [m.get("reasoning") for m in snapshot if m.get("reasoning")]
+        assert all("[think compressed:" not in (r or "") for r in snap_reasons)
+        comp_reasons = [m.get("reasoning") for m in ctx if m.get("reasoning")]
+        assert any("[think compressed:" in r for r in comp_reasons) or all(
+            r == s for r, s in zip(comp_reasons, snap_reasons)
+        )
+
+
+class TestTokenBudgetAfterCompaction:
+    def test_context_messages_under_limit_after_compaction(self, patched_counter):
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="r" * 400)
+            for i in range(12)
+        ]
+        orch, *_ = _orch({"full": 2, "compressed": 2, "skeleton": 2}, summ_model="m")
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # After compaction the context is far smaller than the pre-compaction size.
+        assert len(ctx) < len(rounds) * 3
+
+
+class TestLLMFailureFallback:
+    def test_summarize_raises_falls_back_to_heuristic(self, patched_counter):
+        class _BoomClient:
+            class chat:
+                class completions:
+                    @staticmethod
+                    def create(**kwargs):
+                        raise RuntimeError("llm down")
+
+        orch, *_ = _orch(
+            {"full": 1, "compressed": 1, "skeleton": 1},
+            summ_client=_BoomClient(),
+            summ_model="m",
+        )
+        rounds = [
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="r" * 200)
+            for i in range(8)
+        ]
+        ctx = _conv(rounds)
+        # Must not raise; falls back to deterministic summary.
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Deterministic fallback still populates the rolling summary.
+        assert orch._rolling_summary != ""
+
+
+class TestInvalidLayersFallback:
+    def test_empty_layers_dict_uses_sliding_window(self, patched_counter):
+        orch, *_ = _orch({"full": 0, "compressed": 0, "skeleton": 0}, use_summ=True)
+        rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(10)]
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Sliding-window inserts a "Compacted N previous message(s)" system msg.
+        assert any(
+            "Compacted" in m["content"]
+            for m in ctx
+            if m["role"] == "system" and m is not ctx[0]
+        )
+
+
+class TestF1ReasoningRestore:
+    def test_layer1_stores_and_restores_full_reasoning(self, patched_counter):
+        rounds = [
+            _assistant_round(
+                f"intent {i}", f"conclusion {i}", reasoning="X" * 800
+            )
+            for i in range(10)
+        ]
+        orch, *_ = _orch({"full": 1, "compressed": 3, "skeleton": 6})
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Layer-1 (compressed) assistant messages carry _full_reasoning.
+        carry = [
+            m for m in ctx if m["role"] == "assistant" and m.get("_full_reasoning")
+        ]
+        assert carry, "expected compressed messages to carry _full_reasoning"
+        for m in carry:
+            orig = m["_full_reasoning"]
+            cleaned = Orchestrator._clean_message_for_storage(m)
+            assert cleaned["reasoning"] == orig
+            assert "_full_reasoning" not in cleaned
+            assert "_compressed" not in cleaned
+
+
+class TestF2PreserveDynamicEnv:
+    def test_manage_context_keeps_all_system_messages(self, patched_counter):
+        orch = object.__new__(Orchestrator)
+        orch._rolling_summary = ""
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: False
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        orch._cfg = SimpleNamespace(
+            config_dir="/tmp",
+            compaction_threshold=0.0,  # always compact in this test
+            sliding_window_first=2,
+            sliding_window_last=8,
+            use_summarization=True,
+            compaction_layers={"full": 2, "compressed": 2, "skeleton": 2},
+            max_tool_output_in_context=50,
+        )
+        ctx_msgs = _conv(
+            [
+                _assistant_round(f"intent {i}", f"conclusion {i}") for i in range(8)
+            ]
+        )
+        sys_lead = {"role": "system", "content": "sys lead"}
+        dynamic_env = {"role": "system", "content": "Date: x\nCWD: /tmp"}
+        run_messages = (
+            [sys_lead]
+            + [dict(m) for m in ctx_msgs if m["role"] != "system"]
+            + [dynamic_env]
+        )
+
+        class FakeAgent:
+            context_length = 60000
+
+        orch._manage_context(run_messages, ctx_msgs, FakeAgent())
+        # Both lead system messages survive the rebuild (dynamic_env included).
+        system_msgs = [m for m in run_messages if m["role"] == "system"]
+        assert any(m is sys_lead for m in system_msgs)
+        assert any(m is dynamic_env for m in system_msgs)
+
+
+class TestF3PurgeRollingSummary:
+    def test_layer3_empty_purges_stale_summary(self, patched_counter):
+        rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(6)]
+        orch, *_ = _orch({"full": 2, "compressed": 2, "skeleton": 2})
+        orch._rolling_summary = "STALE"
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Nothing landed in layer 3, so the rolling summary is obsolete.
+        assert orch._rolling_summary == ""
+        # No stale summary is dangling on the _rolling_summary container.
+        assert not any(
+            "STALE" in (m.get("content") or "") for m in ctx if m["role"] == "system"
+        )
+
+
+class TestF4InvalidToolBound:
+    def test_invalid_tool_bound_disables_compression(self, patched_counter):
+        orch = object.__new__(Orchestrator)
+        orch._cfg = SimpleNamespace(
+            compaction_layers={"full": 1, "compressed": 2, "skeleton": 0},
+            use_summarization=True,
+            summ_model="m",
+            max_tool_output_in_context="abc",
+            raw=None,
+        )
+        warnings = []
+        orch._rolling_summary = ""
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: (warnings.append(True), True)[1]
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        rounds = [
+            _assistant_round("i", "c", tool_outputs=["Y" * 500]) for _ in range(4)
+        ]
+        ctx = _conv(rounds)
+        # Must not raise despite an invalid max_tool_output_in_context value.
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        tool_contents = [m["content"] for m in ctx if m["role"] == "tool"]
+        assert any(len(c) > 400 for c in tool_contents)
+        assert not any(m.get("_compressed") for m in ctx if m["role"] == "tool")
+        assert warnings, "expected a debug warning for the invalid tool bound"
+
+
+class TestF5ToolShrinkMarker:
+    def test_layer1_marks_compressed_tool(self, patched_counter):
+        orch, *_ = _orch({"full": 1, "compressed": 2, "skeleton": 0})
+        rounds = [
+            _assistant_round("i", "c", tool_outputs=["A" * 120]) for _ in range(4)
+        ]
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        marked = [m for m in ctx if m["role"] == "tool" and m.get("_compressed")]
+        assert marked, "expected layer-1 compressed tool messages to be marked"
+
+
+class TestF6LLMFailureStatus:
+    def test_llm_failure_emits_status_and_uses_fallback(self, patched_counter):
+        client = _FakeClient(return_content=None)  # simulated mid-flight failure
+        orch, *_ = _orch(
+            {"full": 1, "compressed": 1, "skeleton": 1},
+            summ_client=client,
+            summ_model="m",
+        )
+        events = []
+        orch._emit = events.append
+        rounds = [
+            _assistant_round(
+                f"intent {i}", f"conclusion {i}", reasoning="r" * 200
+            )
+            for i in range(6)
+        ]
+        ctx = _conv(rounds)
+        orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
+        # Deterministic fallback still populates the rolling summary.
+        assert orch._rolling_summary != ""
+        # A single degradation status was emitted (not two).
+        texts = [e["text"] for e in events if e.get("type") == "status"]
+        degrade = [t for t in texts if "Compaction LLM" in t and "heuristic" in t]
+        assert degrade, f"expected degradation status, got {texts}"

@@ -267,6 +267,56 @@ class Config:
         )
 
     @property
+    def summ_model(self) -> Optional[str]:
+        """Dedicated model id for conversation summarization (couche 3).
+
+        ``None`` means "fallback to the active orchestrator agent". The
+        dedicated model is a hard requirement only when one is actually
+        configured (Phase 5 decision: the fallback guarantees the density
+        layers work out-of-the-box before the Phase 7 wizard).
+        """
+        return self.raw.get("context", {}).get(
+            "summ_model", DEFAULT_CONFIG["context"]["summ_model"]
+        )
+
+    @property
+    def compaction_layers(self) -> dict:
+        """Density layer counts for context compaction.
+
+        Returns the merged dict {full, compressed, skeleton} with validated
+        non-negative ints; defaults come from DEFAULT_CONFIG. ``full`` rounds
+        stay at full precision (layer 0), ``compressed`` get thinking + tool
+        compression (layer 1), ``skeleton`` collapse to intent+conclusion
+        (layer 2), and everything older is the rolling-summary layer 3.
+        """
+        default = DEFAULT_CONFIG["context"]["compaction_layers"]
+        raw_layers = self.raw.get("context", {}).get("compaction_layers", {})
+        layers = {}
+        for key, fallback in (("full", 3), ("compressed", 4), ("skeleton", 5)):
+            try:
+                value = int(raw_layers.get(key, default.get(key, fallback)))
+            except (TypeError, ValueError):
+                value = fallback
+            layers[key] = max(0, value)
+        return {
+            "full": layers.get("full", 3),
+            "compressed": layers.get("compressed", 4),
+            "skeleton": layers.get("skeleton", 5),
+        }
+
+    @property
+    def compaction_layer_full(self) -> int:
+        return self.compaction_layers["full"]
+
+    @property
+    def compaction_layer_compressed(self) -> int:
+        return self.compaction_layers["compressed"]
+
+    @property
+    def compaction_layer_skeleton(self) -> int:
+        return self.compaction_layers["skeleton"]
+
+    @property
     def env_index_enabled(self) -> bool:
         return self.raw.get("context", {}).get(
             "env_index_enabled", DEFAULT_CONFIG["context"]["env_index_enabled"]

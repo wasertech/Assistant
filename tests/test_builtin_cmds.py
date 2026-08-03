@@ -50,15 +50,21 @@ class TestScopeParsing:
         assert memory_fn(["--scope", "bogus", "count"]) == 1
         assert "Usage: memory --scope" in "\n".join(captured)
 
-    def test_equals_form_accepted(self, shell, fake_shell, isolated_memory):
+    def test_equals_form_accepted(
+        self, shell, fake_shell, isolated_memory, tmp_path, monkeypatch
+    ):
         from assistant.builtin_cmds import memory_fn
 
+        monkeypatch.chdir(tmp_path)
         assert memory_fn(["--scope=project", "count"]) == 0
         assert "0" in "\n".join(fake_shell[1])
 
-    def test_bare_scope_token_form(self, shell, fake_shell, isolated_memory):
+    def test_bare_scope_token_form(
+        self, shell, fake_shell, isolated_memory, tmp_path, monkeypatch
+    ):
         from assistant.builtin_cmds import memory_fn
 
+        monkeypatch.chdir(tmp_path)
         assert memory_fn(["scope", "project", "count"]) == 0
         assert "0" in "\n".join(fake_shell[1])
 
