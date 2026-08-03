@@ -307,7 +307,7 @@ class AssistantShell(PromptToolkitShell):
             if fn is not None:
                 XSH.aliases[name] = fn
 
-    # TODO(project-file): project memory metadata (source/status) + smart cap (plan Phase 4)
+    # Memory v2 (Phase 4): global memory is SQLite-backed (smart read cap, rowid delete).
     def default(self, line, raw_line=None):
         """Implements code execution."""
         line = line if line.endswith("\n") else line + "\n"
@@ -1413,7 +1413,7 @@ class AssistantShell(PromptToolkitShell):
         elif tool_name == "web_search":
             title_text = "🔍 Web Search"
             style = "blue"
-        elif tool_name in ("memory_search", "memory_add"):
+        elif tool_name in ("memory_search", "memory_add", "memory_delete"):
             title_text = "🧠 Memory"
             style = "magenta"
         elif tool_name.startswith("transfer_to_"):

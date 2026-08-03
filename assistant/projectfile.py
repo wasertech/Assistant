@@ -53,6 +53,10 @@ def read(cwd: str | None = None) -> Dict[str, Any]:
 def write(cwd: str | None, data: Dict[str, Any]) -> None:
     """Write ``data`` to the project file, creating it if needed (binary mode).
 
+    The write is atomic: ``data`` is dumped to a sibling ``.Assistant.toml.tmp``
+    file, then ``os.replace`` swaps it into place on the same filesystem. A
+    crash mid-write therefore leaves the previous file intact.
+
     Other top-level sections are preserved when called via
     :func:`set_project_memories`, which reads, updates the memories key, and
     writes back.
@@ -63,9 +67,15 @@ def write(cwd: str | None, data: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not isinstance(data, dict):
         data = {}
-    # TODO(atomic-write): write-to-temp + os.replace to survive crashes (plan Phase 4)
-    with open(path, "wb") as f:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as f:
         tomli_w.dump(data, f)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    os.replace(tmp, path)
 
 
 def project_memories(cwd: str | None = None) -> List[str]:

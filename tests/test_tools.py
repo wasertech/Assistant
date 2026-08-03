@@ -6,25 +6,27 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from assistant.tools import (
-    TOOL_REGISTRY,
-    XONSH_TOOL,
-    MEMORY_SEARCH_TOOL,
-    MEMORY_ADD_TOOL,
     CMD_SEARCH_TOOL,
-    WEB_SEARCH_TOOL,
-    READ_WEBPAGE_TOOL,
-    READ_FILE_TOOL,
     EDIT_FILE_TOOL,
+    MEMORY_ADD_TOOL,
+    MEMORY_DELETE_TOOL,
+    MEMORY_SEARCH_TOOL,
+    READ_FILE_TOOL,
+    READ_WEBPAGE_TOOL,
+    TOOL_REGISTRY,
+    WEB_SEARCH_TOOL,
     WRITE_FILE_TOOL,
-    execute_xonsh,
-    execute_memory_search,
-    execute_memory_add,
+    XONSH_TOOL,
     execute_cmd_search,
-    execute_web_search,
-    execute_read_webpage,
-    execute_read_file,
     execute_edit_file,
+    execute_memory_add,
+    execute_memory_delete,
+    execute_memory_search,
+    execute_read_file,
+    execute_read_webpage,
+    execute_web_search,
     execute_write_file,
+    execute_xonsh,
 )
 
 
@@ -46,6 +48,24 @@ class TestToolSpecs:
         assert MEMORY_SEARCH_TOOL["function"]["name"] == "memory_search"
         assert "query" in MEMORY_SEARCH_TOOL["function"]["parameters"]["properties"]
         assert "query" in MEMORY_SEARCH_TOOL["function"]["parameters"]["required"]
+
+    def test_memory_search_tool_optional_params(self):
+        """Phase 4: memory_search accepts optional limit; no fake status filter."""
+        props = MEMORY_SEARCH_TOOL["function"]["parameters"]["properties"]
+        assert "limit" in props
+        assert props["limit"]["type"] == "integer"
+        # Memory has only active/deleted today; a status filter would lie to the
+        # model, so the spec must not advertise one.
+        assert "status" not in props
+
+    def test_memory_delete_tool_spec_structure(self):
+        """Phase 4: MEMORY_DELETE_TOOL exists with required rowid."""
+        assert MEMORY_DELETE_TOOL["function"]["name"] == "memory_delete"
+        props = MEMORY_DELETE_TOOL["function"]["parameters"]["properties"]
+        assert "rowid" in props
+        required = MEMORY_DELETE_TOOL["function"]["parameters"]["required"]
+        assert "rowid" in required
+        assert "scope" in props
 
     def test_memory_add_tool_spec_structure(self):
         """Test MEMORY_ADD_TOOL has correct structure."""
@@ -110,6 +130,7 @@ class TestToolRegistry:
             "xonsh",
             "memory_search",
             "memory_add",
+            "memory_delete",
             "cmd_search",
             "web_search",
             "read_webpage",
@@ -134,6 +155,7 @@ class TestToolRegistry:
             "xonsh": XONSH_TOOL,
             "memory_search": MEMORY_SEARCH_TOOL,
             "memory_add": MEMORY_ADD_TOOL,
+            "memory_delete": MEMORY_DELETE_TOOL,
             "cmd_search": CMD_SEARCH_TOOL,
             "web_search": WEB_SEARCH_TOOL,
             "read_webpage": READ_WEBPAGE_TOOL,
@@ -430,6 +452,7 @@ cat tests/test_tools.py | head -n 1
         This is a regression test for potential corruption of subproc_captured_hiddenobject.
         """
         import threading
+
         from xonsh.built_ins import XSH
 
         errors = []
@@ -768,6 +791,56 @@ class TestExecuteMemoryScope:
         calls = self._fake_memory(monkeypatch)
         execute_memory_add({"text": "t"})
         assert calls["add"][0][1] == "global"
+
+
+class TestExecuteMemoryDelete:
+    """Phase 4: execute_memory_delete tool passthrough."""
+
+    def _fake_memory(self, monkeypatch, deleted=True):
+        from assistant.memory import SimpleJSONMemory
+
+        calls = {"delete": []}
+
+        class FakeMemory:
+            def delete(self, rowid, scope="global"):
+                calls["delete"].append((rowid, scope))
+                return deleted
+
+        monkeypatch.setattr("assistant.memory.memory", FakeMemory())
+        return calls
+
+    def test_execute_memory_delete_success(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch, deleted=True)
+        result = execute_memory_delete({"rowid": 42})
+        assert result["is_error"] is False
+        assert "deleted" in result["content"].lower()
+        assert calls["delete"][0] == (42, "global")
+
+    def test_execute_memory_delete_not_found(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch, deleted=False)
+        result = execute_memory_delete({"rowid": 999})
+        assert result["is_error"] is True
+        assert "not found" in result["content"].lower()
+        assert calls["delete"][0] == (999, "global")
+
+    def test_execute_memory_delete_missing_rowid(self):
+        result = execute_memory_delete({})
+        assert result["is_error"] is True
+        assert "rowid" in result["content"]
+
+    def test_execute_memory_delete_passes_scope(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        execute_memory_delete({"rowid": 7, "scope": "global"})
+        assert calls["delete"][0] == (7, "global")
+
+    def test_execute_memory_delete_rejects_project_scope(self, monkeypatch):
+        """Phase 4: delete only supports the global scope."""
+        calls = self._fake_memory(monkeypatch)
+        result = execute_memory_delete({"rowid": 7, "scope": "project"})
+        assert result["is_error"] is True
+        assert "global" in result["content"]
+        # The store's delete must never be called for the project scope.
+        assert calls["delete"] == []
 
 
 class TestExecuteCmdSearch:

@@ -182,11 +182,15 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 10. Tests + commit.
 **Review `phase3.md` traitée** : (Bug 1) `memory add` single message stocké verbatim sans préfixe `role:` (shell et tool LLM identiques) ; (Bug 2) doc XONSH_INTRO alignée sur le schéma réel `memories = [...]` + test round-trip tomllib ; (Bug 13) `tomli_w` manquant → erreur remontée (plus de silence) ; (S7) TTL et budget statique configurables via `context.env_summary_ttl` / `env_summary_static_budget` ; (S5) guard `memory_enabled` dupliqué retiré ; (S11) `memory add` affiche le total ; (S12) TODO atomic write Phase 4 ; (S4/S9) budget `render_entries` documenté + tests overshoot.
 
-### Phase 4 : Mémoire v2
+### Phase 4 : Mémoire v2 (FAIT)
 1. `memory.py` : index réel dans la **même DB SQLite** : table `memory` (id, scope, content, source, timestamp, status, embedding BLOB) + **FTS5** pour la recherche mots-clés, embeddings optionnels (modèle léger local), cap intelligent au lieu de "100 derniers".
+   - **RDV dûres assumées (review)** : le cap intelligent reste à l'application et pas à l'insertion — `memory_add` ne force pas de plafond (la DB croît), le cap (`max_entries`, défaut 100) s'applique à la **lecture** (`memory_get_all`/`rows`) ; `memory count` affiche le total réel non-purger. `memory_embed_model` est un **placeholder Phase 7** déclaré (colonne `embedding` jamais remplie aujourd'hui ; `embed_model` par défaut `None` dans DEFAULT_CONFIG).
 2. Outils `memory_search`/`memory_add` enrichis (limite, filtres, suppression par id).
-3. Intégration prompt : `memory_str` construit avec les vrais résultats (le fix Phase 0 le rend fonctionnel) + **petite phrase expliquant l'interaction mémoire** : outils dédiés (`memory_search`/`memory_add`) **et accès direct via l'outil `xonsh`** (lire/écrire `~/.assistant/memory.json`, `.Assistant.toml` avec `json`/`tomllib`) ; l'agent choisit le chemin le plus adapté (outil pour chercher/ajouter, xonsh pour inspecter/éditer les fichiers bruts).
-4. Tests + commit.
+   - **Review M1** : le champ `status` du spec `memory_search` retiré (il mentait au modèle : lu puis ignoré — pas de statut `archived` réel).
+   - **Review M2** : `memory_delete` restreint à `scope='global'` (spec enum + garde exécuteur) ; projet n'a pas de rowid stable.
+3. Intégration prompt : `memory_str` construit avec les vrais résultats + phrase d'explication de l'interaction mémoire (outils dédiés + accès direct via `xonsh`).
+4. **Review C2/C3** : la façade `rows()` expose le `rowid` SQLite et est ordonnée plus-récent-premier ; `memory list` affiche `#id` et le total réel (`count()`), `memory search` affiche l'id quand dispo. `memory delete` devient utilisable.
+5. Tests + commit. **Review traitée** : C1 (patch `ASSISTANT_PATH` du test de migration), C2 (tri + `memory list`), C3 (rowids exposés), M1 (status retiré), M2 (delete global only), M3 (`@property` + clé `embed_model`), M4 (`or 100` retiré : `max_entries=0` = pas de cap), M5 (doc FTS mot-entier vs substring). `black`, suite complète verte (519 passed).
 
 ### Phase 5 : Compression adaptée à Assistant (couches de densité)
 

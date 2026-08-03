@@ -77,6 +77,7 @@ DEFAULT_CONFIG = {
                 "web_search",
                 "memory_search",
                 "memory_add",
+                "memory_delete",
                 "cmd_search",
             ],
             # "handoffs": ["system", "web", "memory"],
@@ -101,8 +102,8 @@ DEFAULT_CONFIG = {
             "name": "Memory",
             "model": "qwen",
             "description": "Memory management agent. Use to store and retrieve persistent information from the memory database.",
-            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Help the user recall past conversations, facts, or preferences\n\nAlways be helpful in finding or storing information that the user might want to recall later.",
-            "tools": ["memory_search", "memory_add"],
+            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Delete obsolete or incorrect entries using memory_delete\n4. Help the user recall past conversations, facts, or preferences\n\nAlways be helpful in finding, storing, or removing information that the user might want to recall later.",
+            "tools": ["memory_search", "memory_add", "memory_delete"],
             "handoffs": [],
         },
         "completer": {
@@ -126,7 +127,12 @@ DEFAULT_CONFIG = {
         "max_command_output_length": 10000,
         "command_timeout": 180,
     },
-    "memory": {"enabled": False, "max_entries": 100},
+    "memory": {
+        "enabled": False,
+        "max_entries": 100,
+        # Phase 7 placeholder: optional local embedding model for memory rows.
+        "embed_model": None,
+    },
     "private_data_gathering": {"enabled": False},
     "traces": {"enabled": True},
     "context": {

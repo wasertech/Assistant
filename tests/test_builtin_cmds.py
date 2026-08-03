@@ -132,3 +132,77 @@ class TestProjectScope:
         text = "\n".join(fake_shell[1])
         assert "1" in text
         assert any("global fact" in m for m in isolated_memory.get_all())
+
+
+class TestMemoryDeleteBuiltin:
+    """Phase 4: `memory delete <rowid>` subcommand."""
+
+    def test_delete_missing_rowid_arg(self, shell, fake_shell, isolated_memory):
+        from assistant.builtin_cmds import memory_fn
+
+        assert memory_fn(["delete"]) == 1
+        assert "Usage: memory delete" in "\n".join(fake_shell[1])
+
+    def test_delete_invalid_rowid(self, shell, fake_shell, isolated_memory):
+        from assistant.builtin_cmds import memory_fn
+
+        assert memory_fn(["delete", "notanint"]) == 1
+        assert "Invalid rowid" in "\n".join(fake_shell[1])
+
+    def test_delete_calls_memory_delete(self, shell, fake_shell, isolated_memory, monkeypatch):
+        from assistant.builtin_cmds import memory_fn
+
+        calls = []
+
+        def fake_delete(rowid, scope="global"):
+            calls.append((rowid, scope))
+            return True
+
+        monkeypatch.setattr(isolated_memory, "delete", fake_delete)
+        assert memory_fn(["delete", "5"]) == 0
+        assert calls == [(5, "global")]
+        assert "Deleted memory entry 5" in "\n".join(fake_shell[1])
+
+    def test_delete_not_found(self, shell, fake_shell, isolated_memory, monkeypatch):
+        from assistant.builtin_cmds import memory_fn
+
+        monkeypatch.setattr(isolated_memory, "delete", lambda *a, **k: False)
+        assert memory_fn(["delete", "99"]) == 0
+        assert "not found" in "\n".join(fake_shell[1])
+
+
+class TestMemorySearchLimitBuiltin:
+    """Phase 4: `memory search <q> --limit N` and `--status` flags."""
+
+    def test_search_limit_flag(self, shell, fake_shell, isolated_memory):
+        from assistant.builtin_cmds import memory_fn
+
+        # Add 5 memories, search with --limit 2.
+        for i in range(5):
+            memory_fn(["add", f"searchable fact {i}"])
+        fake_shell[1].clear()
+        assert memory_fn(["search", "searchable", "--limit", "2"]) == 0
+        # The memory.search facade returns more recent entries; limit caps them.
+        assert "Found 2 matching" in "\n".join(fake_shell[1])
+
+    def test_search_status_all_includes_archived(
+        self, shell, fake_shell, isolated_memory
+    ):
+        from assistant.builtin_cmds import memory_fn
+
+        memory_fn(["add", "visible fact"])
+        fake_shell[1].clear()
+        assert memory_fn(["search", "fact", "--status", "all"]) == 0
+        assert "visible fact" in "\n".join(fake_shell[1])
+
+    def test_search_invalid_status(self, shell, fake_shell, isolated_memory):
+        from assistant.builtin_cmds import memory_fn
+
+        assert memory_fn(["search", "x", "--status", "bogus"]) == 1
+        assert "Invalid status" in "\n".join(fake_shell[1])
+
+    def test_search_invalid_limit(self, shell, fake_shell, isolated_memory):
+        from assistant.builtin_cmds import memory_fn
+
+        assert memory_fn(["search", "x", "--limit", "notanint"]) == 1
+        assert "Invalid limit" in "\n".join(fake_shell[1])

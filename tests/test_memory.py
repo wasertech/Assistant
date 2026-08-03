@@ -292,3 +292,104 @@ class TestProjectScope:
             "global fact"
             in proj_memory.search(query="global", limit=5)["results"][0]["content"]
         )
+
+
+class TestSQLiteDatabase:
+    """Phase 4: the singleton uses the SQLite backend for global scope.
+
+    ``SimpleJSONMemory(filepath=DEFAULT_MEMORY_PATH)`` resolves to the shared
+    ``TraceStore``. ``ASSISTANT_PATH`` is patched to ``tmp_path`` so the real
+    ``~/.assistant/assistant.db`` is never touched; the singleton store is
+    closed before each test so the fresh path takes effect.
+    """
+
+    @pytest.fixture()
+    def db_memory(self, monkeypatch, tmp_path):
+        from assistant import ASSISTANT_PATH
+
+        monkeypatch.setattr("assistant.ASSISTANT_PATH", str(tmp_path))
+        from assistant.traces.store import store as _store
+
+        _store.close()
+        from assistant.memory import DEFAULT_MEMORY_PATH, SimpleJSONMemory
+
+        return SimpleJSONMemory(filepath=DEFAULT_MEMORY_PATH)
+
+    def test_uses_sqlite_backend(self, db_memory):
+        assert db_memory._use_sqlite is True
+
+    def test_add_count_roundtrip(self, db_memory):
+        _add_exchange(db_memory, "sqlite fact")
+        assert db_memory.count() == 1
+        results = db_memory.search(query="sqlite")
+        assert len(results["results"]) == 1
+        assert "sqlite fact" in results["results"][0]["content"]
+
+    def test_get_all_returns_contents(self, db_memory):
+        _add_exchange(db_memory, "entry one")
+        _add_exchange(db_memory, "entry two")
+        all_mem = db_memory.get_all()
+        assert len(all_mem) == 2
+        assert "entry two" in all_mem[0]
+
+    def test_delete_removes_entry(self, db_memory):
+        _add_exchange(db_memory, "doomed fact")
+        assert db_memory.count() == 1
+        store = db_memory.search(query="doomed")
+        rid = None
+        # The facade search returns only content; find the row via the store.
+        from assistant.traces.store import get_store
+
+        rows = get_store().memory_search("doomed")
+        assert len(rows) == 1
+        rid = rows[0]["id"]
+        assert db_memory.delete(rid) is True
+        assert db_memory.count() == 0
+
+    def test_delete_missing_returns_false(self, db_memory):
+        assert db_memory.delete(99999) is False
+
+    def test_clear_empties(self, db_memory):
+        _add_exchange(db_memory, "to clear")
+        db_memory.clear()
+        assert db_memory.count() == 0
+
+    def test_migration_imports_legacy_json(self, tmp_path, monkeypatch):
+        """Legacy memory.json at ASSISTANT_PATH is imported on first open."""
+        from assistant import ASSISTANT_PATH
+
+        monkeypatch.setattr("assistant.ASSISTANT_PATH", str(tmp_path))
+        from assistant.traces.store import store as _store
+
+        _store.close()
+
+        legacy = tmp_path / "memory.json"
+        legacy.write_text('["legacy one", "legacy two"]')
+
+        from assistant.memory import DEFAULT_MEMORY_PATH, SimpleJSONMemory
+
+        mem = SimpleJSONMemory(filepath=DEFAULT_MEMORY_PATH)
+        assert mem.count() == 2
+        assert any("legacy one" in m for m in mem.get_all())
+
+    def test_degraded_search_falls_back_to_json(self, tmp_path, monkeypatch):
+        """If the SQLite store raises, search reads the legacy JSON backup."""
+        from assistant import ASSISTANT_PATH
+
+        monkeypatch.setattr("assistant.ASSISTANT_PATH", str(tmp_path))
+        from assistant.traces.store import store as _store
+
+        _store.close()
+
+        legacy = tmp_path / "memory.json"
+        legacy.write_text('["backup fact"]')
+
+        from assistant.memory import DEFAULT_MEMORY_PATH, SimpleJSONMemory
+        from assistant.traces.store import TraceStore
+
+        monkeypatch.setattr(
+            TraceStore, "memory_search", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down"))
+        )
+        mem = SimpleJSONMemory(filepath=DEFAULT_MEMORY_PATH)
+        results = mem.search(query="backup")
+        assert "backup fact" in results["results"][0]["content"]

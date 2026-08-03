@@ -116,8 +116,9 @@ print(p_path.exists())  # Output: True
 
 Assistant remembers things in two places:
 
-- The **global memory** (`memory_search` / `memory_add` with the default scope, or the `memory` shell command)
-  for facts that travel across sessions and directories.
+- The **global memory** (`memory_search` / `memory_add` / `memory_delete` with the default scope, or the `memory` shell command)
+  for facts that travel across sessions and directories. It is stored in the SQLite database
+  (`~/.assistant/assistant.db`, same store as the conversation traces) and searched with FTS5.
 - A **per-directory project memory**: a free-form `.Assistant.toml` file at the root of the current directory.
   Its structure is *yours to decide* (notes, decisions, conventions, useful commands…).
   It is **created only when useful and absent** - reading it never creates it.
@@ -128,6 +129,13 @@ To work with the project memory:
   of the `.Assistant.toml` of the current directory; the `memory --scope project` shell command does the same.
 - For anything richer (other sections of the file), inspect it with `xonsh` using `tomllib`
   (`import tomllib`) and edit it with `xonsh` (Python/TOML) or `read_file`/`edit_file`.
+
+To work with the global memory from the shell:
+- `memory list` / `memory search <query> [--limit N] [--status active|all]` to read,
+  `memory add <text>` to store, `memory delete <rowid>` to remove a specific entry,
+  `memory count` and `memory clear` to manage the store.
+- Prefer the tools (`memory_search` / `memory_add` / `memory_delete`) when the agent needs memory;
+  use the `memory` command when *you* want to inspect or edit it directly.
 
 To discover the real commands available in *this* environment instead of guessing, use the **`cmd_search`**
 tool (PATH binaries, xonsh aliases and helpers, with their category and a short description).

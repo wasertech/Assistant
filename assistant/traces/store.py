@@ -14,6 +14,7 @@ import json
 import os
 import random
 import sqlite3
+import sys
 import threading
 from typing import Any, Dict, List, Optional
 
@@ -51,7 +52,64 @@ CREATE VIRTUAL TABLE IF NOT EXISTS steps_fts USING fts5(
     content='steps',
     content_rowid='id'
 );
+
+-- Phase 4: persistent memory table sharing the same DB/lock/WAL as the
+-- traces. ``content`` is the stored text, ``scope`` separates global/project
+-- memories (project still lives in .Assistant.toml, this column is reserved
+-- for global-only rows here), ``source`` records who stored it, ``status``
+-- supports soft-delete (active/archived/deleted), ``embedding`` is a nullable
+-- BLOB staged for Phase 6 semantic search.
+CREATE TABLE IF NOT EXISTS memory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL DEFAULT 'global',
+    content TEXT NOT NULL,
+    source TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    ts TEXT NOT NULL,
+    embedding BLOB
+);
+
+CREATE INDEX IF NOT EXISTS idx_memory_scope_ts ON memory(scope, ts);
+CREATE INDEX IF NOT EXISTS idx_memory_status ON memory(status);
+
+-- External-content FTS5 mirror of memory.content. Soft-deleted rows
+-- (status='deleted') are kept out of the index by the triggers below.
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    content,
+    content='memory',
+    content_rowid='id',
+    tokenize='unicode61'
+);
+
+-- Keep memory_fts in sync with memory. Inserts index non-deleted rows;
+-- updates delete then re-insert (so content edits re-rank and soft-deletes
+-- drop from the index); deletes remove the entry. Using the 'delete' control
+-- row keeps the FTS postings accurate for external-content tables.
+CREATE TRIGGER IF NOT EXISTS memory_ai AFTER INSERT ON memory BEGIN
+    INSERT INTO memory_fts(rowid, content)
+    SELECT new.id, new.content WHERE new.status != 'deleted';
+END;
+CREATE TRIGGER IF NOT EXISTS memory_ad AFTER DELETE ON memory BEGIN
+    INSERT INTO memory_fts(memory_fts, rowid, content)
+    VALUES ('delete', old.id, old.content);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_au AFTER UPDATE ON memory BEGIN
+    INSERT INTO memory_fts(memory_fts, rowid, content)
+    VALUES ('delete', old.id, old.content);
+    INSERT INTO memory_fts(rowid, content)
+    SELECT new.id, new.content WHERE new.status != 'deleted';
+END;
 """
+
+
+def _is_debug() -> bool:
+    return os.environ.get("DEBUG", "false").lower() == "true"
+
+
+def _debug(msg: str) -> None:
+    if _is_debug():
+        sys.stderr.write(f"[DEBUG] {msg}\n")
+
 
 # conversations SELECT with the step count computed on read (kept accurate as
 # steps are appended, including regen rows).
@@ -64,9 +122,7 @@ FROM conversations c
 
 def _new_conv_id() -> str:
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    random_suffix = "".join(
-        random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
-    )
+    random_suffix = "".join(random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6))
     return f"conv_{timestamp}_{random_suffix}"
 
 
@@ -93,6 +149,10 @@ class TraceStore:
         self._conn: Optional[sqlite3.Connection] = None
         self._lock = threading.Lock()
         self._open_lock = threading.Lock()
+        # FTS5 availability, probed at open time. Defaults to True so a store
+        # whose connection is never opened still answers optimistically.
+        self._fts5_ok = True
+        self._migrated = False
 
     # -- connection management ------------------------------------------------
 
@@ -114,6 +174,15 @@ class TraceStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
             self._conn = conn
+            try:
+                conn.execute("SELECT fts5(NULL)").fetchone()
+                self._fts5_ok = True
+            except sqlite3.Error:
+                self._fts5_ok = False
+            # Lazy one-shot import of the legacy JSON memory file into the
+            # ``memory`` table. The connection is set before the migration so
+            # ``_migrate_json_memory`` can use ``self._conn``.
+            self._migrate_json_memory()
 
     def close(self) -> None:
         """Close the underlying connection (used by tests/cleanup)."""
@@ -124,6 +193,205 @@ class TraceStore:
                 except sqlite3.Error:
                     pass
                 self._conn = None
+            # Reopening (possibly at another path, e.g. tests) must re-attempt
+            # the one-shot JSON migration; the COUNT guard keeps it idempotent.
+            self._migrated = False
+
+    # -- memory (Phase 4) ------------------------------------------------------
+    #
+    # The legacy global memory JSON (~/.assistant/memory.json) is now backed by
+    # the ``memory`` table of the shared store. Methods are prefixed with
+    # ``memory_`` so they cannot collide with the conversations/steps API.
+
+    def memory_add(
+        self,
+        content: str,
+        scope: str = "global",
+        source: str = "user",
+        status: str = "active",
+        embedding: Optional[bytes] = None,
+    ) -> int:
+        """Insert one memory row and return its rowid. No hard cap here."""
+        self._ensure_open()
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO memory (scope, content, source, status, ts, embedding)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (scope, content, source, status, _now_iso(), embedding),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def memory_search(
+        self,
+        query: str,
+        scope: str = "global",
+        limit: int = 5,
+        include_deleted: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """FTS5 keyword search over ``memory``.
+
+        Returns ``[{"id": ..., "content": ..., "ts": ...}]`` ordered by
+        relevance then recency. An empty query returns the most recent rows of
+        the scope (preserves the historical ``data[-limit:]`` behavior). The
+        query is escaped as an FTS5 phrase; if the FTS index is unavailable or
+        the MATCH expression is rejected, a ``LIKE`` scan over ``memory`` is
+        used as a degraded fallback (never raises for a bad query).
+
+        Note (M5): the FTS5 path matches whole words/tokens only (``unicode61``
+        default, no prefix matching: ``"answ"`` will not match ``"answer"``),
+        while the LIKE fallback and the project scope match substrings. This is
+        a documented behavioral difference; it is permissive on purpose for the
+        degraded paths.
+        """
+        self._ensure_open()
+        if not query or not query.strip():
+            return self.memory_recent(scope=scope, limit=limit)
+        deleted_filter = "" if include_deleted else "AND m.status != 'deleted'"
+        if self._fts5_ok:
+            try:
+                with self._lock:
+                    rows = self._conn.execute(
+                        "SELECT m.id, m.content, m.ts FROM memory_fts f"
+                        " JOIN memory m ON m.id = f.rowid"
+                        f" WHERE m.scope = ? {deleted_filter} AND memory_fts MATCH ?"
+                        " ORDER BY rank, m.ts DESC, m.id DESC LIMIT ?",
+                        (scope, self._fts5_escape(query), int(limit)),
+                    ).fetchall()
+                return [dict(r) for r in rows]
+            except sqlite3.Error:
+                pass  # fall through to LIKE
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, content, ts FROM memory"
+                f" WHERE scope = ? AND content LIKE ? {deleted_filter}"
+                " ORDER BY ts DESC, id DESC LIMIT ?",
+                (scope, f"%{query}%", int(limit)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def memory_recent(
+        self, scope: str = "global", limit: int = 5
+    ) -> List[Dict[str, Any]]:
+        """Most recent non-deleted rows of a scope (newest first)."""
+        self._ensure_open()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, content, ts FROM memory"
+                " WHERE scope = ? AND status != 'deleted'"
+                " ORDER BY ts DESC, id DESC LIMIT ?",
+                (scope, int(limit)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def memory_get_all(
+        self,
+        scope: str = "global",
+        limit: Optional[int] = None,
+        include_deleted: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Rows of a scope, newest first, capped by ``limit``.
+
+        By default only non-deleted rows are returned. Pass ``include_deleted=True``
+        to include soft-deleted rows (status='deleted').
+        """
+        self._ensure_open()
+        if limit is None:
+            limit = 100
+        deleted_filter = "" if include_deleted else "AND status != 'deleted'"
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT id, content, ts FROM memory"
+                f" WHERE scope = ? {deleted_filter}"
+                " ORDER BY ts DESC, id DESC LIMIT ?",
+                (scope, int(limit)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def memory_count(self, scope: str = "global") -> int:
+        """Total non-deleted rows of a scope (exact, ignores any soft cap)."""
+        self._ensure_open()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM memory"
+                " WHERE scope = ? AND status != 'deleted'",
+                (scope,),
+            ).fetchone()
+        return int(row["c"])
+
+    def memory_clear(self, scope: str = "global") -> None:
+        """Soft-delete every non-deleted row of a scope (history preserved)."""
+        self._ensure_open()
+        with self._lock:
+            self._conn.execute(
+                "UPDATE memory SET status = 'deleted'"
+                " WHERE scope = ? AND status != 'deleted'",
+                (scope,),
+            )
+            self._conn.commit()
+
+    def memory_delete(self, rowid: int) -> bool:
+        """Soft-delete one memory row by id; True if a live row was removed."""
+        self._ensure_open()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE memory SET status = 'deleted'"
+                " WHERE id = ? AND status != 'deleted'",
+                (int(rowid),),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    @staticmethod
+    def _fts5_escape(query: str) -> str:
+        """Escape a user query into an FTS5 quoted phrase (no MATCH injection).
+
+        The whole string becomes a phrase, embedded double quotes doubled.
+        """
+        return '"' + query.replace('"', '""') + '"'
+
+    def _migrate_json_memory(self) -> None:
+        """One-shot import of the legacy ``~/.assistant/memory.json`` file.
+
+        Runs once per empty ``memory`` table (idempotent via the COUNT guard).
+        The JSON file is kept untouched as a read-only backup afterwards.
+        """
+        if self._migrated:
+            return
+        from assistant import ASSISTANT_PATH
+
+        self._migrated = True
+        legacy = os.path.join(ASSISTANT_PATH, "memory.json")
+        if not os.path.exists(legacy):
+            return
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM memory WHERE scope = 'global'"
+            ).fetchone()
+            if row["c"] > 0:
+                return
+            try:
+                with open(legacy, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError) as e:
+                _debug(f"memory.json migration skipped (unreadable): {e}")
+                return
+            if not isinstance(data, list):
+                return
+            ts = _now_iso()
+            inserted = 0
+            for item in data:
+                if not isinstance(item, str) or not item.strip():
+                    continue
+                self._conn.execute(
+                    "INSERT INTO memory (scope, content, source, status, ts)"
+                    " VALUES ('global', ?, 'migrated', 'active', ?)",
+                    (item, ts),
+                )
+                inserted += 1
+            self._conn.commit()
+            if inserted:
+                _debug(f"migrated {inserted} entries from {legacy}")
 
     # -- conversations ----------------------------------------------------------
 

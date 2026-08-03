@@ -56,6 +56,17 @@ MEMORY_SCOPE_PROP = {
     }
 }
 
+# memory_delete only supports the global (SQLite) store; the project scope
+# (.Assistant.toml) has no stable rowid, so the LLM spec must not advertise it.
+MEMORY_DELETE_SCOPE_PROP = {
+    "scope": {
+        "type": "string",
+        "description": "Which store to delete from. Only 'global' is supported.",
+        "enum": ["global"],
+        "default": "global",
+    }
+}
+
 MEMORY_SEARCH_TOOL = {
     "type": "function",
     "function": {
@@ -69,6 +80,11 @@ MEMORY_SEARCH_TOOL = {
                     "description": "The search query to look for in memory.",
                 },
                 **MEMORY_SCOPE_PROP,
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return. Defaults to 5.",
+                    "default": 5,
+                },
             },
             "required": ["query"],
         },
@@ -90,6 +106,25 @@ MEMORY_ADD_TOOL = {
                 **MEMORY_SCOPE_PROP,
             },
             "required": ["text"],
+        },
+    },
+}
+
+MEMORY_DELETE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "memory_delete",
+        "description": "Delete a memory entry by its row ID.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "rowid": {
+                    "type": "integer",
+                    "description": "The row ID of the memory entry to delete.",
+                },
+                **MEMORY_DELETE_SCOPE_PROP,
+            },
+            "required": ["rowid"],
         },
     },
 }
@@ -280,9 +315,9 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         args: Arguments dict containing 'code' key and optional 'capture' boolean
         sigint_pipe_r: File descriptor for SIGINT signal pipe (for interrupting blocking ops)
     """
-    import os
     import io as _io
-    from contextlib import redirect_stdout, redirect_stderr
+    import os
+    from contextlib import redirect_stderr, redirect_stdout
 
     code = args.get("code", "")
     if not code:
@@ -521,10 +556,11 @@ def execute_memory_search(args: dict) -> dict:
         if args.get("scope") in ("global", "project")
         else "global"
     )
+    limit = int(args.get("limit", 5))
     from assistant.memory import memory
 
     try:
-        results = memory.search(query=query, limit=5, scope=scope)
+        results = memory.search(query=query, limit=limit, scope=scope)
         entries = results.get("results", [])
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
@@ -551,6 +587,28 @@ def execute_memory_add(args: dict) -> dict:
         return {"content": f"Memory add error: {e}", "is_error": True}
 
 
+def execute_memory_delete(args: dict) -> dict:
+    rowid = args.get("rowid")
+    scope = args.get("scope", "global")
+    # Only the global store supports rowid delete (project has no stable id).
+    if scope != "global":
+        return {
+            "content": "Memory delete only supports scope 'global'.",
+            "is_error": True,
+        }
+    from assistant.memory import memory
+
+    try:
+        if rowid is None:
+            return {"content": "rowid is required.", "is_error": True}
+        success = memory.delete(int(rowid), scope=scope)
+        if success:
+            return {"content": "Memory entry deleted.", "is_error": False}
+        return {"content": "Memory entry not found.", "is_error": True}
+    except Exception as e:
+        return {"content": f"Memory delete error: {e}", "is_error": True}
+
+
 def execute_cmd_search(args: dict) -> dict:
     """Resolve helpers from the environment index (PATH, aliases, ctx)."""
     from assistant.envindex import env_index, render_entries
@@ -569,9 +627,9 @@ def execute_cmd_search(args: dict) -> dict:
 
 
 def execute_web_search(args: dict) -> dict:
+    import json
     import urllib.parse
     import urllib.request
-    import json
 
     from assistant.config import get_config
 
@@ -917,6 +975,7 @@ TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
+    "memory_delete": {"spec": MEMORY_DELETE_TOOL, "fn": execute_memory_delete},
     "cmd_search": {"spec": CMD_SEARCH_TOOL, "fn": execute_cmd_search},
     "web_search": {"spec": WEB_SEARCH_TOOL, "fn": execute_web_search},
     "read_webpage": {"spec": READ_WEBPAGE_TOOL, "fn": execute_read_webpage},

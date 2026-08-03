@@ -2,6 +2,8 @@
 
 import tomllib
 
+import pytest
+
 from assistant import projectfile
 
 
@@ -98,3 +100,43 @@ class TestMemories:
         # And the schema doc the model sees matches: no [[memories]] table.
         assert "[[memories]]" not in raw
         assert projectfile.project_memories() == ["alpha", "beta"]
+
+
+class TestAtomicWrite:
+    """Phase 4: write() must be atomic (temp + os.replace)."""
+
+    def test_successful_write_replaces_file(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        projectfile.write(None, {"memories": ["alpha"]})
+        assert projectfile.read() == {"memories": ["alpha"]}
+        # No leftover temp file.
+        assert not (tmp_path / ".Assistant.toml.tmp").exists()
+
+    def test_crash_before_replace_keeps_original(self, tmp_path, monkeypatch):
+        """A crash before os.replace leaves the old file intact."""
+        monkeypatch.chdir(tmp_path)
+        projectfile.write(None, {"memories": ["original"]})
+
+        import os as _os
+
+        real_replace = _os.replace
+
+        def boom(src, dst):
+            raise OSError("simulated crash before replace")
+
+        monkeypatch.setattr(_os, "replace", boom)
+        with pytest.raises(OSError):
+            projectfile.write(None, {"memories": ["new"]})
+        # Original content is preserved.
+        assert projectfile.read() == {"memories": ["original"]}
+        # A temp file may be left behind, but the main file is untouched.
+        monkeypatch.setattr(_os, "replace", real_replace)
+
+    def test_replace_completes_after_full_write(self, tmp_path, monkeypatch):
+        """After a full atomic write the new content is visible."""
+        monkeypatch.chdir(tmp_path)
+        projectfile.write(None, {"memories": ["a"], "notes": {"x": "y"}})
+        projectfile.write(None, {"memories": ["a", "b"], "notes": {"x": "z"}})
+        data = projectfile.read()
+        assert data["memories"] == ["a", "b"]
+        assert data["notes"] == {"x": "z"}

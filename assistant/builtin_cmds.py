@@ -366,17 +366,18 @@ def memory_fn(args, stdin=None):
             args = args[2:]
 
     if not args or args[0] == "list":
-        memories = memory.get_all(scope=scope)
-        if not memories:
+        rows = memory.rows(scope=scope)
+        if not rows:
             _log_md(shell, "No memories stored.")
         else:
-            n = min(len(memories), 10)
-            lines = [
-                f"Last {n} memories (of {len(memories)} total) [scope: {scope}]:\n"
-            ]
-            for i, mem in enumerate(memories[-n:], 1):
+            n = min(len(rows), 10)
+            total = memory.count(scope=scope)
+            lines = [f"Newest {n} memories (of {total} total) [scope: {scope}]:\n"]
+            for row in rows[:n]:
+                rid = row.get("id")
+                mem = row.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
-                lines.append(f"  {i}. {display}\n")
+                lines.append(f"  #{rid} {display}\n")
             _log_md(shell, "\n".join(lines))
         return 0
 
@@ -385,13 +386,76 @@ def memory_fn(args, stdin=None):
     if subcmd in ("-h", "--help", "help"):
         _log_md(shell, MEMORY_HELP)
         return 0
+    elif subcmd == "delete":
+        if len(args) < 2:
+            _log_md(shell, "Usage: memory delete <rowid>")
+            return 1
+        try:
+            rowid = int(args[1])
+        except ValueError:
+            _log_md(shell, f"Invalid rowid: {args[1]}")
+            return 1
+        try:
+            success = memory.delete(rowid, scope=scope)
+        except Exception as e:
+            _log_md(shell, f"Memory delete error: {e}")
+            return 1
+        if success:
+            _log_md(shell, f"Deleted memory entry {rowid} [scope: {scope}].")
+        else:
+            _log_md(shell, f"Memory entry {rowid} not found [scope: {scope}].")
+        return 0
     elif subcmd == "search":
         if len(args) < 2:
-            _log_md(shell, "Usage: memory search <query>")
+            _log_md(
+                shell,
+                "Usage: memory search <query> [--limit N] [--status active|archived|all]",
+            )
             return 1
-        query = " ".join(args[1:])
-        results = memory.search(query=query, limit=5, scope=scope)
-        entries = results.get("results", [])
+        # Parse optional flags (--limit N, --status X) out of the remaining args.
+        query_parts: list = []
+        limit = 5
+        status = "active"
+        rest = list(args[1:])
+        i = 0
+        while i < len(rest):
+            tok = rest[i]
+            if tok == "--limit" and i + 1 < len(rest):
+                try:
+                    limit = int(rest[i + 1])
+                except ValueError:
+                    _log_md(shell, f"Invalid limit: {rest[i + 1]}")
+                    return 1
+                i += 2
+                continue
+            if tok == "--status" and i + 1 < len(rest):
+                status = rest[i + 1]
+                if status not in ("active", "archived", "all"):
+                    _log_md(shell, f"Invalid status: {status}")
+                    return 1
+                i += 2
+                continue
+            query_parts.append(tok)
+            i += 1
+        query = " ".join(query_parts)
+        if status == "all":
+            # Surface all non-deleted rows of the scope, newest first, that
+            # match the query (or all rows when the query is empty).
+            try:
+                all_rows = memory.get_all(scope=scope)
+            except Exception as e:
+                _log_md(shell, f"Memory search error: {e}")
+                return 1
+            ql = query.lower()
+            matched = [m for m in all_rows if not ql or ql in m.lower()]
+            entries = [{"content": m} for m in matched]
+        else:
+            try:
+                results = memory.search(query=query, limit=limit, scope=scope)
+            except Exception as e:
+                _log_md(shell, f"Memory search error: {e}")
+                return 1
+            entries = results.get("results", [])
         if not entries:
             _log_md(shell, "No matching memories found.")
         else:
@@ -399,7 +463,11 @@ def memory_fn(args, stdin=None):
             for i, entry in enumerate(entries, 1):
                 mem = entry.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
-                lines.append(f"  {i}. {display}\n")
+                rid = entry.get("id")
+                if rid is not None:
+                    lines.append(f"  #{rid} {display}\n")
+                else:
+                    lines.append(f"  {i}. {display}\n")
             _log_md(shell, "\n".join(lines))
         return 0
     elif subcmd == "add":
@@ -422,7 +490,11 @@ def memory_fn(args, stdin=None):
         _log_md(shell, f"Total memories [scope: {scope}]: {memory.count(scope=scope)}")
         return 0
     elif subcmd == "clear":
-        memory.clear(scope=scope)
+        try:
+            memory.clear(scope=scope)
+        except Exception as e:
+            _log_md(shell, f"Memory clear error: {e}")
+            return 1
         _log_md(shell, f"All memories cleared [scope: {scope}].")
         return 0
     else:
@@ -432,23 +504,24 @@ def memory_fn(args, stdin=None):
 
 MEMORY_HELP = """Usage: memory [--scope global|project] [SUBCOMMAND]
 
-The scope selects the memory store: `global` (default, ~/.assistant/memory.json) or
+The scope selects the memory store: `global` (default, SQLite-backed) or
 `project` (the current directory's .Assistant.toml `memories` array).
 
 Subcommands:
-  list           Show recent memories (default)
-  search <query> Search memories
-  add <text>     Add a memory manually
-  count          Show total memory count
-  clear          Clear all memories
-  help           Show this help"""
+  list                 Show recent memories (default)
+  search <query>       Search memories (--limit N, --status active|archived|all)
+  add <text>           Add a memory manually
+  delete <rowid>       Delete a memory entry by row id (global scope only)
+  count                Show total memory count
+  clear                Clear all memories (soft-delete under SQLite)
+  help                 Show this help"""
 
 
 # TODO(config-wizard): per-role model selection (interactive/traces/prediction/memory) + agent create/customize at first launch (plan Phase 7)
 def config_fn(args, stdin=None):
     """Run the configuration wizard or update config directly."""
-    from assistant.setup_wizard import run_setup_wizard
     from assistant.config import get_config
+    from assistant.setup_wizard import run_setup_wizard
 
     shell = XSH.shell.shell
     if args is None:

@@ -1,11 +1,11 @@
 import os
-from pathlib import Path
-from typing import Any, Optional
 
 # For reading TOML in Python 3.11+
 import tomllib
+from pathlib import Path
+from typing import Any, Optional
 
-from assistant import DEFAULT_CONFIG_PATH, DEFAULT_CONFIG
+from assistant import DEFAULT_CONFIG, DEFAULT_CONFIG_PATH
 
 # For writing TOML, we'll install and use tomli_w
 # (imported in save() method when needed)
@@ -187,6 +187,32 @@ class Config:
     def memory_enabled(self) -> bool:
         return self.raw.get("memory", {}).get(
             "enabled", DEFAULT_CONFIG["memory"]["enabled"]
+        )
+
+    @property
+    def memory_max_entries(self) -> int:
+        """Hard per-scope cap on the number of memory rows kept by the facade.
+
+        ``0`` means "no cap" (the store reads with no limit). The default is
+        resolved purely by ``get(key, default)`` so an explicit ``0`` is never
+        silently replaced by the default.
+        """
+        return int(
+            self.raw.get("memory", {}).get(
+                "max_entries", DEFAULT_CONFIG["memory"]["max_entries"]
+            )
+        )
+
+    @property
+    def memory_embed_model(self) -> Optional[str]:
+        """Optional per-role embedding model (Phase 7 placeholder).
+
+        Not wired to any embedding generation today; the memory table has an
+        ``embedding`` BLOB column that is populated only when a caller passes
+        ``embedding=`` to ``memory_add``.
+        """
+        return self.raw.get("memory", {}).get(
+            "embed_model", DEFAULT_CONFIG["memory"]["embed_model"]
         )
 
     @property
