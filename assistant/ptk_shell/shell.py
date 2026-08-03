@@ -973,7 +973,8 @@ class AssistantShell(PromptToolkitShell):
             # Build query with optional error context for better NLP interpretation
             query = raw_line.strip()
             if error:
-                query = f"{'\n@ '.join(query.split('\n')).strip('\n')}\n\nXonsh: Error: {error}"
+                joined = "\n@ ".join(query.split("\n")).strip("\n")
+                query = f"{joined}\n\nXonsh: Error: {error}"
 
             # Execution loop
             response = self.kernel_interface.assistant(
