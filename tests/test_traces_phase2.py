@@ -783,3 +783,82 @@ class TestRecordStepResponseMeta:
         assert "content" not in step.response_meta
         assert "reasoning" not in step.response_meta
         assert "tool_calls" not in step.response_meta
+
+
+class TestResolveRegenModel:
+    """Phase 7: model cascade for ``traces regen`` (pure, no network)."""
+
+    def _cfg(self, models=None, traces_model=None):
+        """Stub config exposing get_model_config + traces_model."""
+        from types import SimpleNamespace
+
+        models = models or {}
+
+        def get_model_config(model_id):
+            return dict(models.get(model_id, {}))
+
+        return SimpleNamespace(
+            traces_model=traces_model, get_model_config=get_model_config
+        )
+
+    def _resolve(self, model_id, cfg, step_model="step-old"):
+        import assistant.traces.cmd as tcmd
+
+        return tcmd._resolve_regen_model(model_id, cfg, step_model)
+
+    def test_explicit_model_wins(self):
+        cfg = self._cfg(
+            models={
+                "explicit": {"id": "e", "provider": "openai"},
+                "traces-role": {"id": "t", "provider": "ollama"},
+            },
+            traces_model="traces-role",
+        )
+        result = self._resolve("explicit", cfg)
+        assert result["id"] == "e"
+        assert result["provider"] == "openai"
+
+    def test_traces_role_model_used_when_no_explicit(self):
+        cfg = self._cfg(
+            traces_model="traces-role",
+            models={"traces-role": {"id": "t", "provider": "ollama"}},
+        )
+        result = self._resolve(None, cfg)
+        assert result["id"] == "t"
+        assert result["provider"] == "ollama"
+
+    def test_traces_role_unknown_raises(self):
+        cfg = self._cfg(traces_model="ghost", models={})
+        with pytest.raises(ValueError, match="Unknown model"):
+            self._resolve(None, cfg)
+
+    def test_explicit_unknown_raises(self):
+        cfg = self._cfg(models={})
+        with pytest.raises(ValueError, match="Unknown model"):
+            self._resolve("ghost", cfg)
+
+    def test_falls_back_to_step_model(self):
+        cfg = self._cfg(models={"step-old": {"id": "s", "provider": "ollama"}})
+        result = self._resolve(None, cfg)
+        assert result["id"] == "s"
+        assert result["provider"] == "ollama"
+
+
+class TestAgentToolChoices:
+    """Phase 7: agent tool checkbox derives from TOOL_REGISTRY."""
+
+    def test_agent_tool_choices_full_registry(self):
+        from assistant.setup_wizard import _agent_tool_choices
+
+        assert set(_agent_tool_choices()) == {
+            "xonsh",
+            "cmd_search",
+            "memory_search",
+            "memory_add",
+            "memory_delete",
+            "web_search",
+            "read_webpage",
+            "read_file",
+            "edit_file",
+            "write_file",
+        }

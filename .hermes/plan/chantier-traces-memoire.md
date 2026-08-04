@@ -61,11 +61,20 @@ Le wizard demande à l'utilisateur quel modèle utiliser pour **chaque rôle**. 
 | Usage | Rôle dans la config | Type recommandé | Exemple local |
 |---|---|---|---|
 | Chat interactif | `agent.orchestrator.model` | MoE rapide et efficient | qwen3.6-27b-mtp (26 tps) |
-| Génération / régénération de traces | `agent.traces.model` (nouveau) | Grand modèle (dense / raisonnement) | grm dense Q5, DeepSeek V4 |
+| Génération / régénération de traces | `traces.model` (nouveau) | Grand modèle (dense / raisonnement) | grm dense Q5, DeepSeek V4 |
 | Prédiction / complétion | `agent.completer.model` | Petit, latence faible | ornith |
-| Mémoire / embeddings | `memory.embed_model` (nouveau) | Léger local | gemma-4-26b-a4b |
+| Mémoire / embeddings | `memory.embed_model` (placeholder existant, config.py:206) | Léger local | gemma-4-26b-a4b |
 
 C'est **l'utilisateur** qui décide : le wizard pose la question pour chaque rôle, avec des defaults proposés mais modifiables (Phase 7).
+
+> **Décision structurelle (Phase 7, implémentée)** : le rôle traces s'écrit dans
+> `traces.model` (section top-level sœur de `traces.enabled`), **pas**
+> `agent.traces.model`. Raison : `agent.py:196-200` instancie un `Agent` pour
+> chaque entrée de `cfg.raw["agent"]` — un agent fantôme `traces` serait construit
+> comme vrai agent, listé dans `manage_agents`, proposé dans les checkboxes
+> handoffs et polluerait `self.agents`. `memory.embed_model` existait déjà comme
+> placeholder (config.py:206) ; le wizard le pose (config-only, aucun embedding
+> généré aujourd'hui).
 
 ---
 
@@ -217,12 +226,30 @@ conventions = ["commit+push sur feat/trace-tool après chaque doc"]
 3. Rendre les suggestions plus utiles : filtrer par type (commande/fichier/var), scorer par fréquence d'usage.
 4. Tests + commit.
 
-### Phase 7 : Wizard config enrichi
-1. `manage_agents` : choisir un **modèle différent par agent** (déjà possible via `_select_model_with_add_option` : l'exposer mieux), créer/customiser des agents **sans devoir tout créer**.
-2. `create_agent` : checkbox outils complète (memory_search, memory_add, cmd_search, …), modèle dédié optionnel par agent, agent `completer` configurable.
-3. Écran **« Modèles par usage »** : pose la question pour chaque rôle (interactif, traces, prédiction, mémoire) avec les defaults proposés : décision utilisateur.
-4. `run_initial_setup` (premier lancement) : proposer les mêmes options (pas seulement le provider).
-5. Tests manuels via `config` + commit.
+### Phase 7 : Wizard config enrichi (FAIT)
+1. `manage_agents` : modèle exposé plus lisible (`Edit: <id> (<model>|default)` et
+   `Edit Model (<model>)` dans `edit_agent`).
+2. `create_agent` : checkbox outils **complète** dérivée de `TOOL_REGISTRY`
+   (`_agent_tool_choices`, inclut `cmd_search` absent avant) ; **modèle
+   optionnel** (défaut = modèle de l'orchestrator — plus d'obligation de créer un
+   modèle pour créer un agent).
+3. Écran **« Models by Usage »** (`manage_role_models`, entrée du menu principal
+   entre Agent Management et Web Search) : un modèle par rôle — interactif
+   (`agent.orchestrator.model`), traces (`traces.model`), prédiction
+   (`agent.completer.model`, warning provider latence), mémoire
+   (`memory.embed_model`, placeholder config-only).
+4. `traces regen` : cascade `_resolve_regen_model` — `--model` explicite >
+   `traces.model` configuré > modèle d'origine du step ; rôle traces configuré
+   mais invalide → `ValueError` clair (pas de fallback silencieux).
+5. `run_initial_setup` (premier lancement) : prompt « Assign different models per
+   role? » après le choix du modèle par défaut (traces/prediction/memory ;
+   interactif reste le défaut choisi). Fix préexistant : `DEFAULT_CONFIG.copy()`
+   → `copy.deepcopy` (les mutations `traces.model`, `memory.embed_model` et
+   `model = "default"` ne corrompent plus la constante module).
+6. Warning provider Ollama/LM Studio factorisé dans `_warn_if_latency_provider`
+   (partagé par `manage_completion`, rôle prédiction, initial setup).
+7. Tests (`traces_model` property, cascade `_resolve_regen_model`,
+   `_agent_tool_choices`) + vérification interactive via `config` + commit.
 
 ---
 

@@ -361,6 +361,20 @@ class TestConfig:
         cfg = Config(path=temp_config_file)
         assert cfg.completion_enabled is False
 
+    def test_traces_model_defaults_to_none(self, empty_config_file):
+        """Test traces_model defaults to None when the key is absent."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.traces_model is None
+
+    def test_traces_model_reflects_raw(self, temp_config_file):
+        """Test traces_model reflects the traces.model key."""
+        with open(temp_config_file, "w") as f:
+            f.write("[traces]\n")
+            f.write('  model = "traces-role"\n')
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.traces_model == "traces-role"
+
 
 class TestGetConfig:
     """Tests for the get_config() function."""

@@ -366,6 +366,17 @@ class Config:
         )
 
     @property
+    def traces_model(self) -> Optional[str]:
+        """Per-role model id for trace (re)generation (Phase 7).
+
+        ``None`` means "not configured": regeneration falls back to the
+        step's original model.
+        """
+        return self.raw.get("traces", {}).get(
+            "model", DEFAULT_CONFIG["traces"]["model"]
+        )
+
+    @property
     def searxng_url(self) -> str:
         return self.raw.get("web_search", {}).get(
             "searxng_url", DEFAULT_CONFIG["web_search"]["searxng_url"]

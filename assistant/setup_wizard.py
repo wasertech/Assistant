@@ -1,12 +1,15 @@
+import copy
 import os
-import questionary
 import sys
 from pathlib import Path
-from rich.console import Console
 from typing import Any, Optional
 
-from assistant.config import get_config, DEFAULT_CONFIG, Config
-from assistant import SYSTEM_PERSONA, SYSTEM_ROLE, DEFAULT_MODELS_BY_PROVIDER
+import questionary
+from rich.console import Console
+
+from assistant import DEFAULT_MODELS_BY_PROVIDER, SYSTEM_PERSONA, SYSTEM_ROLE
+from assistant.config import DEFAULT_CONFIG, Config, get_config
+from assistant.tools import TOOL_REGISTRY
 
 console = Console()
 
@@ -100,6 +103,7 @@ def run_main_menu() -> bool:
             "Provider Settings",
             "Model Management",
             "Agent Management",
+            "Models by Usage",
             "Web Search Settings",
             "Completion Settings",
             "Execution Settings",
@@ -120,6 +124,8 @@ def run_main_menu() -> bool:
             manage_models(cfg)
         elif choice == "Agent Management":
             manage_agents(cfg)
+        elif choice == "Models by Usage":
+            manage_role_models(cfg)
         elif choice == "Web Search Settings":
             manage_web_search(cfg)
         elif choice == "Completion Settings":
@@ -511,7 +517,7 @@ def manage_agents(cfg) -> None:
         choices = ["Back", "Create New Agent"]
 
         for a_id, a in agents.items():  # type: ignore
-            choices.append(f"Edit: {a_id}")
+            choices.append(f"Edit: {a_id} ({a.get('model') or 'default'})")
 
         choice = questionary.select("Agent Management", choices=choices).ask()
 
@@ -520,8 +526,43 @@ def manage_agents(cfg) -> None:
         elif choice == "Back" or choice is None:
             break
         elif choice and choice.startswith("Edit: "):
-            a_id = choice.replace("Edit: ", "")
+            a_id = choice[len("Edit: ") :].rsplit(" (", 1)[0]
             edit_agent(cfg, a_id)
+
+
+def manage_role_models(cfg) -> None:
+    """Configure a different model per role (Phase 7).
+
+    Roles: interactive chat, trace generation/regen, prediction (completer)
+    and memory (embeddings). Writes land directly in ``cfg.raw`` and are
+    persisted by "Save & Exit" (same pattern as the other management
+    screens).
+    """
+    roles = [
+        ("Interactive chat", ("agent", "orchestrator", "model"), None),
+        ("Trace generation / regen", ("traces", "model"), None),
+        ("Prediction (completer)", ("agent", "completer", "model"), "latency"),
+        ("Memory (embeddings)", ("memory", "embed_model"), "placeholder"),
+    ]
+
+    for title, path, flag in roles:
+        node = cfg.raw
+        for key in path[:-1]:
+            node = node.get(key, {})
+        current = node.get(path[-1])
+        console.print(f"\n[bold cyan]{title}[/bold cyan]")
+        console.print(f"[dim]Current: {current or 'not set'}[/dim]")
+        if flag == "placeholder":
+            console.print(
+                "[dim]Placeholder Phase 7: no embeddings are generated today (config-only).[/dim]"
+            )
+        model_id = _select_model_with_add_option(cfg, current)
+        if not model_id:
+            continue
+        node[path[-1]] = model_id
+        if flag == "latency":
+            provider = cfg.raw.get("model", {}).get(model_id, {}).get("provider", "")
+            _warn_if_latency_provider(provider)
 
 
 def _select_model_with_add_option(
@@ -573,6 +614,11 @@ def _select_model_with_add_option(
             return choice.strip()
 
 
+def _agent_tool_choices() -> list:
+    """Full tool registry as the canonical checkbox choices."""
+    return sorted(TOOL_REGISTRY)
+
+
 def create_agent(cfg) -> None:
     """Create a new agent."""
     agent_id = questionary.text("Agent ID (unique identifier):").ask()
@@ -587,28 +633,25 @@ def create_agent(cfg) -> None:
     if not description:
         return
 
-    model = _select_model_with_add_option(cfg)
+    model = None
+    model_choice = questionary.select(
+        "Model for this agent?",
+        choices=["Use default (orchestrator's model)", "Choose a different model..."],
+    ).ask()
+    if model_choice == "Choose a different model...":
+        model = _select_model_with_add_option(cfg)
     if not model:
-        return
+        model = (
+            cfg.raw.get("agent", {}).get("orchestrator", {}).get("model") or "default"
+        )
 
     instructions = questionary.text(
         "Instructions:", default=f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}"
     ).ask()
 
-    all_tools = [
-        "xonsh",
-        "web_search",
-        "read_webpage",
-        "read_file",
-        "write_file",
-        "edit_file",
-        "memory_search",
-        "memory_add",
-        "memory_delete",
-    ]
     tools = questionary.checkbox(
         "Select Tools:",
-        choices=all_tools,
+        choices=_agent_tool_choices(),
     ).ask()
 
     all_agents = list(cfg.raw.get("agent", {}).keys())
@@ -640,7 +683,7 @@ def edit_agent(cfg, agent_id: str) -> None:
         "Back",
         "Remove Agent",
         "Edit Name",
-        "Edit Model",
+        f"Edit Model ({current.get('model') or 'default'})",
         "Edit Description",
         "Edit Instructions",
         "Edit Tools",
@@ -653,7 +696,7 @@ def edit_agent(cfg, agent_id: str) -> None:
         if new_name:
             cfg.raw["agent"][agent_id]["name"] = new_name
 
-    elif choice == "Edit Model":
+    elif choice.startswith("Edit Model"):
         current_model = current.get("model")
         new_model = _select_model_with_add_option(cfg, current_model)
         if new_model:
@@ -674,20 +717,9 @@ def edit_agent(cfg, agent_id: str) -> None:
             cfg.raw["agent"][agent_id]["instructions"] = new_inst
 
     elif choice == "Edit Tools":
-        all_tools = [
-            "xonsh",
-            "web_search",
-            "read_webpage",
-            "read_file",
-            "write_file",
-            "edit_file",
-            "memory_search",
-            "memory_add",
-            "memory_delete",
-        ]
         tools = questionary.checkbox(
             "Select Tools:",
-            choices=all_tools,
+            choices=_agent_tool_choices(),
         ).ask()
         if tools is not None:
             cfg.raw["agent"][agent_id]["tools"] = tools
@@ -768,6 +800,28 @@ def manage_execution(cfg) -> None:
         pass
 
 
+def _warn_if_latency_provider(provider_type: str) -> None:
+    """Warn when a provider is ill-suited to low-latency completion calls.
+
+    Phase 7: shared by manage_completion, the "Models by Usage" prediction
+    role and the initial setup flow (text copied verbatim).
+    """
+    if provider_type == "ollama":
+        console.print(
+            "\n[yellow]⚠ Warning: Ollama is not recommended for the completion model.[/yellow]"
+        )
+        console.print(
+            "[dim]Ollama does not support request abortion, which can cause latency issues[/dim]\n"
+        )
+    if provider_type == "lmstudio":
+        console.print(
+            "\n[yellow]⚠ Warning: LM Studio has limited multi-token completion support.[/yellow]"
+        )
+        console.print(
+            "[dim]LM Studio does not support multi-token completions (e.g. 3 examples of 1 token)[/dim]\n"
+        )
+
+
 def manage_completion(cfg) -> None:
     """Manage completion settings."""
     comp_cfg = cfg.raw.setdefault("completion", {})
@@ -801,20 +855,7 @@ def manage_completion(cfg) -> None:
             if model_choice and model_choice in models:
                 m = models[model_choice]
                 provider = m.get("provider", "")
-                if provider == "ollama":
-                    console.print(
-                        "\n[yellow]⚠ Warning: Ollama is not recommended for the completion model.[/yellow]"
-                    )
-                    console.print(
-                        "[dim]Ollama does not support request abortion, which can cause latency issues[/dim]\n"
-                    )
-                if provider == "lmstudio":
-                    console.print(
-                        "\n[yellow]⚠ Warning: LM Studio has limited multi-token completion support.[/yellow]"
-                    )
-                    console.print(
-                        "[dim]LM Studio does not support multi-token completions (e.g. 3 examples of 1 token)[/dim]\n"
-                    )
+                _warn_if_latency_provider(provider)
 
                 cfg.raw["agent"]["completer"]["model"] = model_choice
                 max_tok = questionary.text(
@@ -1065,7 +1106,7 @@ def run_initial_setup() -> bool:
 
     cfg = _get_config_instance()
 
-    cfg.raw = DEFAULT_CONFIG.copy()
+    cfg.raw = copy.deepcopy(DEFAULT_CONFIG)
 
     cfg.raw["provider"] = {provider_type: {"endpoint": base_url, "credential": api_key}}
 
@@ -1088,6 +1129,32 @@ def run_initial_setup() -> bool:
 
     for a_id in cfg.raw.get("agent", {}):
         cfg.raw["agent"][a_id]["model"] = "default"
+
+    role_models = questionary.confirm(
+        "Assign different models per role? (trace generation, prediction, memory)",
+        default=False,
+    ).ask()
+
+    if role_models:
+        for title, path, current in [
+            ("Trace generation / regen", ("traces", "model"), None),
+            ("Prediction (completer)", ("agent", "completer", "model"), "default"),
+            ("Memory (embeddings)", ("memory", "embed_model"), None),
+        ]:
+            console.print(f"\n[bold cyan]{title}[/bold cyan]")
+            console.print(f"[dim]Current: {current or 'not set'}[/dim]")
+            model_id = _select_model_with_add_option(cfg, current)
+            if not model_id:
+                continue
+            node = cfg.raw
+            for key in path[:-1]:
+                node = node.get(key, {})
+            node[path[-1]] = model_id
+            if path == ("agent", "completer", "model"):
+                provider = (
+                    cfg.raw.get("model", {}).get(model_id, {}).get("provider", "")
+                )
+                _warn_if_latency_provider(provider)
 
     cfg.raw["web_search"] = {"enabled": web_search_enabled, "searxng_url": searxng_url}
 

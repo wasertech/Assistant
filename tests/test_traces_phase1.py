@@ -613,6 +613,7 @@ class TestTracesCmd:
         monkeypatch.setattr(providers_mod, "get_provider", lambda pid: FakeProvider())
         cfg = SimpleNamespace(
             temperature=0.1,
+            traces_model=None,
             get_model_config=lambda mid: {
                 "id": "qwen3.5:latest",
                 "provider": "ollama",
@@ -638,6 +639,7 @@ class TestTracesCmd:
         conv_id = self._seed(store)
         monkeypatch.setattr(tcmd, "store", store)
         cfg = SimpleNamespace(
+            traces_model=None,
             get_model_config=lambda mid: {"max_token": 4096},  # unknown: no "id"
         )
 
@@ -658,6 +660,7 @@ class TestTracesCmd:
             "assistant.config.get_config",
             lambda: SimpleNamespace(
                 temperature=0.1,
+                traces_model=None,
                 get_model_config=lambda mid: {"max_token": 4096},
                 get_provider_config=lambda pid: {
                     "endpoint": "http://x",

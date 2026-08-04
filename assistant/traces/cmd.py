@@ -94,7 +94,9 @@ def _render_step(step: Step) -> str:
         parts.append(f"\n**Assistant:**\n\n{content}")
     reasoning = assistant.get("reasoning") or ""
     if reasoning:
-        parts.append(f"\n<details><summary>Reasoning</summary>\n\n{reasoning}\n\n</details>")
+        parts.append(
+            f"\n<details><summary>Reasoning</summary>\n\n{reasoning}\n\n</details>"
+        )
     tool_calls = assistant.get("tool_calls") or []
     if tool_calls:
         parts.append("\n**Tool calls:**")
@@ -348,6 +350,37 @@ def traces_fn(args: Optional[List[str]], stdin=None) -> int:
         return 1
 
 
+def _resolve_regen_model(model_id: Optional[str], cfg: Any, step_model: str) -> dict:
+    """Resolve the model for a regen call (Phase 7).
+
+    Cascade: an explicit ``model_id`` wins, otherwise the configured traces
+    role model (``traces.model``), otherwise the step's original model. An
+    explicit or configured-but-unknown model id raises ``ValueError`` instead
+    of silently falling back.
+    """
+    if model_id:
+        model_cfg = cfg.get_model_config(model_id)
+        if "id" not in model_cfg:
+            raise ValueError(
+                f"Unknown model: {model_id}. Use a model id from DEFAULT_MODELS_BY_PROVIDER "
+                "or the config model.<id> section."
+            )
+    elif cfg.traces_model is not None:
+        traces_model = cfg.traces_model
+        model_cfg = cfg.get_model_config(traces_model)
+        if "id" not in model_cfg:
+            raise ValueError(
+                f"Unknown model: {traces_model}. Use a model id from DEFAULT_MODELS_BY_PROVIDER "
+                "or the config model.<id> section."
+            )
+    else:
+        model_cfg = cfg.get_model_config(step_model)
+    model_cfg = dict(model_cfg)
+    model_cfg.setdefault("id", step_model)
+    model_cfg.setdefault("provider", "ollama")
+    return model_cfg
+
+
 def regenerate_step(
     conv_id: str,
     step_idx: int,
@@ -360,6 +393,10 @@ def regenerate_step(
     Replays the step's stored ``messages`` (run_messages) through the resolved
     provider/client. The previous version is kept in the new step's ``edits``
     (regen never mutates existing rows or the live conversation context).
+
+    Model resolution cascade (Phase 7): an explicit ``model_id`` wins,
+    otherwise the configured ``traces.model`` role model, otherwise the
+    step's original model.
     """
     from assistant.config import get_config
     from assistant.nlp.providers import get_provider
@@ -373,19 +410,7 @@ def regenerate_step(
     if not messages:
         raise ValueError(f"Step {step_idx} has no stored messages to regenerate from")
 
-    # Resolve the model: explicit model_id wins, otherwise the step's original.
-    if model_id:
-        model_cfg = cfg.get_model_config(model_id)
-        if "id" not in model_cfg:
-            raise ValueError(
-                f"Unknown model: {model_id}. Use a model id from DEFAULT_MODELS_BY_PROVIDER "
-                "or the config model.<id> section."
-            )
-    else:
-        model_cfg = cfg.get_model_config(old_step.model)
-    model_cfg = dict(model_cfg)
-    model_cfg.setdefault("id", old_step.model)
-    model_cfg.setdefault("provider", "ollama")
+    model_cfg = _resolve_regen_model(model_id, cfg, old_step.model)
 
     provider = get_provider(model_cfg["provider"])
     provider_cfg = cfg.get_provider_config(model_cfg["provider"])
