@@ -28,6 +28,22 @@ _TTL = 60.0
 # the caller asks for.
 _STATIC_BUDGET = 1200
 
+# Default char budget for the "Suggested completions" block (item 3, plan Phase
+# 6). Rendered via :func:`render_suggestions` -> :func:`render_entries` so the
+# first line is always kept and later lines are dropped once it's exceeded.
+_SUGGESTION_BUDGET = 800
+
+# How much one occurrence in history weighs when boosting a suggestion's score
+# (item 2, plan Phase 6). A value of 25 lets a frequent command overtake a
+# less-relevant-but-better-matching one in the weighted ranking without
+# swamping exact-name matches that ``search`` ranks first.
+_FREQ_WEIGHT = 25
+
+# TTL for the module-level history-frequency cache (item 2). Short on purpose:
+# the user can run commands between turns and we want freshness, but we avoid
+# re-reading the whole history every call within a burst.
+_FREQ_TTL = 30.0
+
 # Curated, human-readable descriptions for ~40 common commands. Anything not
 # listed here gets ``description=""`` and the ``help`` flag (use --help/man).
 _COMMAND_DESCRIPTIONS: Dict[str, str] = {
@@ -148,6 +164,67 @@ def _get_xsh() -> Optional[Any]:
     return XSH
 
 
+# Module-level cache for :func:`history_frequency`. Holds the resolved
+# frequency dict and its monotonic timestamp; refreshed at most every
+# ``_FREQ_TTL`` seconds so consecutive turns in a burst do not re-scan the
+# whole history.
+_freq_cache: Dict[str, Any] = {}
+
+
+def history_frequency(xsh: Any = None, limit: int = 50) -> Dict[str, int]:
+    """Count how often each leading command token appears in xonsh history.
+
+    Reads ``XSH.history.items()`` best-effort, counts the first token of each
+    ``inp`` line, and keeps the ``limit`` most frequent. **Never raises**: when
+    xonsh is absent/uninitialised or history is empty it returns ``{}``.
+
+    A short module-level TTL (``_FREQ_TTL``) avoids re-reading the whole history
+    on every call within the same burst of turns (item 2, plan Phase 6).
+    """
+    now = time.monotonic()
+    cached_at = _freq_cache.get("_at")
+    if cached_at is not None and now - cached_at < _FREQ_TTL:
+        cached = _freq_cache.get("data")
+        return dict(cached) if cached is not None else {}
+
+    data: Dict[str, int] = {}
+    try:
+        if xsh is None:
+            xsh = _get_xsh()
+        if xsh is None:
+            return {}
+        history = getattr(xsh, "history", None)
+        if history is None:
+            return {}
+        items = history.items()
+        raw = list(items) if hasattr(items, "__iter__") else []
+    except Exception:
+        return {}
+
+    for entry in raw:
+        try:
+            if not isinstance(entry, dict):
+                continue
+            inp = entry.get("inp")
+            if not isinstance(inp, str):
+                continue
+            parts = inp.strip().split()
+            if not parts:
+                continue
+            token = parts[0]
+            data[token] = data.get(token, 0) + 1
+        except Exception:
+            continue
+
+    if not data:
+        return {}
+
+    data = dict(sorted(data.items(), key=lambda kv: kv[1], reverse=True)[:limit])
+    _freq_cache["_at"] = now
+    _freq_cache["data"] = data
+    return data
+
+
 class EnvIndex:
     """Lazy, TTL-cached index of the environment commands and helpers.
 
@@ -201,6 +278,57 @@ class EnvIndex:
         scored.sort(key=lambda x: (-x[0], x[1]["category"], x[1]["name"]))
         return {"results": [e for _, e in scored[:limit]]}
 
+    def suggest(self, query: str, limit: int = 6) -> Dict[str, Any]:
+        """Suggestions for ``query``, filtered by type and scored by frequency.
+
+        Reuses :meth:`search` for query relevance, then boosts each entry by how
+        often its name appears in xonsh history (:func:`history_frequency`).
+        Commands (``bin``/``alias``) and ctx helpers (``ctx-fn``/``ctx-var``)
+        are kept in separate buckets so a single suggestion never mixes the two;
+        the final ``results`` interleave both buckets in weighted order.
+
+        Best-effort: never raises, never blocks on history. Returns
+        ``{"results": [], "commands": [], "ctx": []}`` for empty queries.
+        """
+        empty: Dict[str, List[Dict[str, Any]]] = {
+            "results": [],
+            "commands": [],
+            "ctx": [],
+        }
+        if not query or not query.strip():
+            return empty
+        results = self.search(query, limit=100)["results"]
+        if not results:
+            return empty
+
+        try:
+            freq = history_frequency()
+        except Exception:
+            freq = {}
+
+        def score(pos: int, e: Dict[str, Any]) -> float:
+            return -pos + freq.get(e["name"], 0) * _FREQ_WEIGHT
+
+        entries = sorted(
+            results,
+            key=lambda x: (-score(results.index(x), x), x["category"], x["name"]),
+        )
+        commands = [e for e in entries if e["category"] in ("bin", "alias")]
+        ctx = [e for e in entries if e["category"] in ("ctx-fn", "ctx-var")]
+
+        merged: List[Dict[str, Any]] = []
+        for bucket in (commands, ctx):
+            merged.extend(bucket)
+        return {
+            "results": merged[:limit],
+            "commands": commands[:limit],
+            "ctx": ctx[:limit],
+        }
+
+    # Alias matching the name used in the prompt injection snippet of the plan
+    # (``env_index.suggestions(...)``).
+    suggestions = suggest
+
     # -- internals -----------------------------------------------------------
     def _ensure(self) -> List[Dict[str, Any]]:
         now = time.monotonic()
@@ -216,9 +344,17 @@ class EnvIndex:
 
     def _collect(self) -> List[Dict[str, Any]]:
         # Keyed by name: later sources override earlier ones (aliases win over
-        # PATH binaries and ctx helpers, matching xonsh lookup precedence).
+        # PATH binaries and ctx helpers, matching xonsh lookup precedence). The
+        # completer source comes first: it only enriches, and the concrete
+        # sources below it override on name collisions.
         index: Dict[str, Dict[str, Any]] = {}
-        for source in (self._scan_path, self._collect_ctx, self._collect_aliases):
+        sources = (
+            self._collect_completers,
+            self._scan_path,
+            self._collect_ctx,
+            self._collect_aliases,
+        )
+        for source in sources:
             try:
                 for e in source():
                     index[e["name"]] = e
@@ -227,6 +363,50 @@ class EnvIndex:
         return list(index.values())
 
     # -- sources -------------------------------------------------------------
+    def _collect_completers(self) -> Iterable[Dict[str, Any]]:
+        """Command names from the live xonsh ``CommandsCache`` (best-effort).
+
+        When xonsh is importable **and** its commands cache is initialised,
+        yields the names in ``cache.all_commands`` (a property returning a dict
+        of command name -> executable paths) with category ``bin``. The typed
+        ``man``/``dirs``/``python`` completers xonsh offers are not enumerable
+        without invoking its completer machinery, so only the command cache is
+        sourced here; ``_scan_path`` later enriches matched names with
+        descriptions. Never blocks the collection loop: any failure, missing
+        xonsh, or an uninitialised cache yields nothing without raising.
+        """
+        xsh = _get_xsh()
+        if xsh is None:
+            return
+        try:
+            cache = getattr(xsh, "commands_cache", None)
+            if cache is None:
+                return
+            all_commands = getattr(cache, "all_commands", None)
+            if all_commands is None:
+                return
+            # 0.22.x: ``all_commands`` is a property returning a dict of
+            # name -> paths. Guard against other shapes (e.g. a callable).
+            if not isinstance(all_commands, dict):
+                all_commands = dict(all_commands())
+            seen: set = set()
+            for name in all_commands:
+                if not isinstance(name, str):
+                    continue
+                if not name.strip():
+                    continue
+                if name.startswith("_") or name in seen:
+                    continue
+                seen.add(name)
+                yield {
+                    "name": name,
+                    "category": "bin",
+                    "description": "",
+                    "help": True,
+                }
+        except Exception:
+            return
+
     def _scan_path(self) -> Iterable[Dict[str, Any]]:
         path = os.environ.get("PATH", "")
         seen_dirs: set = set()
@@ -356,6 +536,21 @@ def render_entries(entries: List[Dict[str, Any]], budget: Optional[int] = None) 
         lines.append(line)
         total += len(line)
     return "\n".join(lines)
+
+
+def render_suggestions(
+    entries: List[Dict[str, Any]], budget: Optional[int] = None
+) -> str:
+    """Render suggested completions compactly, bounded by ``budget`` chars.
+
+    Thin wrapper over :func:`render_entries`: one entry per line (so a command
+    and a ctx helper never share a line), first line always kept even when it
+    alone exceeds the budget, subsequent lines dropped at the budget. Defaults
+    to :data:`_SUGGESTION_BUDGET` when ``budget`` is None.
+    """
+    return render_entries(
+        entries, budget=budget if budget is not None else _SUGGESTION_BUDGET
+    )
 
 
 def _format_entry(entry: Dict[str, Any]) -> str:

@@ -1,16 +1,23 @@
 """Prompt Toolkit completer for Assistant with intelligent debouncing."""
 
 import os
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Dict, List
+
 from prompt_toolkit.completion import Completion
+
+
+def _is_debug() -> bool:
+    return os.environ.get("DEBUG", "false").lower() == "true"
+
 
 class AssistantCompleter:
     """
     Completer wrapper that avoids spamming the provider while keeping UI responsive.
-    
+
     Strategy:
     1. Use PTK's built-in `complete_in_thread=True` for non-blocking behavior
     2. Implement local debouncing at the completer level to coalesce rapid requests
@@ -20,7 +27,7 @@ class AssistantCompleter:
     def __init__(self):
         self._cache: Dict[str, List[str]] = {}
         self._cache_ttl = 30  # seconds
-        
+
         # Debouncing mechanism - prevents spamming provider with rapid calls
         self._debounce_lock = threading.Lock()
         self._pending_request_key: str = None
@@ -47,9 +54,46 @@ class AssistantCompleter:
                 model_cfg = cfg.get_model_config(model_id)
                 self._max_token = model_cfg.get("max_token", 1)
 
+                # Phase 6 guard: prediction must never silently run on the
+                # orchestrator's model. When the completer's configured model
+                # equals the orchestrator's (e.g. misconfigured config), fall
+                # back to the first alternate model key in the config. The
+                # fallback is applied to the _agent model at build time (via
+                # ``model_override``), not just to max_token. Never raise: a
+                # bad config must not break the completer, it simply logs and
+                # continues with the fallback (or the configured model when no
+                # alternate exists).
+                model_override = None
+                try:
+                    orch_id = cfg.get_agent_config("orchestrator").get("model", "qwen")
+                    if model_id == orch_id:
+                        other = next(
+                            (
+                                mid
+                                for mid in cfg.raw.get("model", {})
+                                if mid not in (None, "", model_id)
+                            ),
+                            model_id,
+                        )
+                        if other != model_id:
+                            model_override = other
+                            model_cfg = cfg.get_model_config(other)
+                            self._max_token = model_cfg.get("max_token", 1)
+                            if _is_debug():
+                                try:
+                                    sys.stderr.write(
+                                        f"[DEBUG] completer model resolves to "
+                                        f"orchestrator model id "
+                                        f"({model_id}=={orch_id}); "
+                                        f"falling back to {other}\n"
+                                    )
+                                except Exception:
+                                    pass
+                except Exception:
+                    pass
                 from assistant.agent import Agent
 
-                self._agent = Agent("completer", cfg)
+                self._agent = Agent("completer", cfg, model_override=model_override)
             except Exception as e:
                 print(f"[DEBUG] _init_agent FAILED: {e}")
 
@@ -126,25 +170,31 @@ class AssistantCompleter:
         with self._debounce_lock:
             last_time = self._last_request_time.get(text, 0)
             now = time.time()
-            
+
             # Debounce window - coalesce rapid requests (200ms is fast but effective)
             if now - last_time < 0.2:
                 return True
-            
+
             # Update timestamp for this text
             self._last_request_time[text] = now
-        
+
         return False
 
-    # TODO(prediction): use xonsh completion suggestions (CommandsCache/completers) to guide model; dedicated model per role via wizard, never orchestrator (plan Phase 6)
+    # Phase 6 (done): xonsh completion suggestions now guide the orchestrator
+    # model via ``assistant.envindex._collect_completers`` (CommandsCache/xonsh
+    # completers) and a contextual "Suggested completions" block injected at
+    # the end of the system prompt (see ``agent._dynamic_env_blocks``). The
+    # completer agent here keeps its own dedicated model, never the
+    # orchestrator's (see the guard in ``_init_agent``). The per-role wizard
+    # exposure is deferred to Phase 7.
     def _get_completions(self, text: str) -> List[str]:
         """Get completions with proper debouncing to avoid provider spam."""
-        
+
         if not self._completion_enabled or not self.agent:
             return self._get_local_completions(text)
 
         key = self._get_cache_key(text)
-        
+
         # Check cache first - fastest path
         if self._is_cache_valid(key):
             return list(self._cache.get(key, []))
@@ -161,7 +211,7 @@ class AssistantCompleter:
                 # Request already pending, wait for it to complete
                 while not self._pending_result:  # Wait until we have a result
                     time.sleep(0.1)
-                
+
                 return list(self._pending_result)
 
             # Mark this request as pending and start worker thread
@@ -171,10 +221,10 @@ class AssistantCompleter:
             def worker():
                 try:
                     result = self._fetch_completions(text)
-                    
+
                     with self._debounce_lock:
                         self._pending_result = result
-                        
+
                         # Cache the results for future use
                         if not self._completion_enabled or not self.agent:
                             pass  # Don't cache if settings changed during request
@@ -183,6 +233,7 @@ class AssistantCompleter:
                             self._cache_timestamp[key] = time.time()
                 except Exception as e:
                     import traceback
+
                     print(f"[DEBUG] _fetch_completions error: {e}")
 
             thread = threading.Thread(target=worker, daemon=True)
@@ -197,6 +248,7 @@ class AssistantCompleter:
 
         try:
             import json as _json
+
             import requests as _requests
 
             base_url = self.agent.base_url.rstrip("/")
@@ -247,13 +299,13 @@ class AssistantCompleter:
     def get_completions(self, document, complete_event):
         """
         Prompt Toolkit completion interface.
-        
+
         This is called by PTK's prompt loop and runs in a thread-safe manner.
         The actual heavy lifting (network calls) happens asynchronously via worker threads.
         """
         try:
             text_before_cursor = document.text_before_cursor
-            
+
             if not text_before_cursor or not text_before_cursor.strip():
                 return
 
@@ -261,27 +313,31 @@ class AssistantCompleter:
             preds = self._get_completions(text_before_cursor)
 
             word_before_cursor = document.get_word_before_cursor() or ""
-            
+
             seen = set()
             for pred in preds:
                 if not pred:
                     continue
-                
+
                 # Get first word only (avoid multi-word completions confusing the UI)
                 pred_clean = pred.split()[0] if pred.split() else pred
-                
+
                 if not pred_clean or pred_clean in seen:
                     continue
                 seen.add(pred_clean)
 
-                combined_word = word_before_cursor + " " + pred_clean if word_before_cursor else pred_clean
+                combined_word = (
+                    word_before_cursor + " " + pred_clean
+                    if word_before_cursor
+                    else pred_clean
+                )
                 meta = "✨" if self._completion_enabled and self.agent else "📋"
-                
+
                 yield from (
                     Completion(
-                        combined_word, 
-                        start_position=-len(word_before_cursor), 
-                        display_meta=meta
+                        combined_word,
+                        start_position=-len(word_before_cursor),
+                        display_meta=meta,
                     )
                     for _ in [None]  # Generator wrapper to ensure we yield
                 )
@@ -299,4 +355,5 @@ Completer = AssistantCompleter
 
 class Completion(Completion):
     """Backward compatibility - use prompt_toolkit.completion.Completion directly."""
+
     pass

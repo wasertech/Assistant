@@ -1,23 +1,23 @@
-import re
-import json
+import builtins
 import datetime
+import inspect
+import json
 import os
 import random
-import builtins
+import re
 import sys
 import time
-import inspect
 import types
-from typing import List, Dict, Any, Callable
+from typing import Any, Callable, Dict, List, Optional
 
-from assistant.config import get_config, DEFAULT_CONFIG_PATH
+from assistant.config import DEFAULT_CONFIG_PATH, get_config
+from assistant.main import get_random_thinking_sentence
 from assistant.memory import memory
-from assistant.tools import TOOL_REGISTRY
-from assistant.utils import count_messages_tokens, count_message_tokens
 from assistant.nlp.providers import get_provider
 from assistant.nlp.xonsh import XONSH_INTRO
-from assistant.main import get_random_thinking_sentence
+from assistant.tools import TOOL_REGISTRY
 from assistant.traces.store import store as trace_store
+from assistant.utils import count_message_tokens, count_messages_tokens
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -27,7 +27,7 @@ class AgentHandoff(Exception):
 
 
 class Agent:
-    def __init__(self, agent_id: str, cfg):
+    def __init__(self, agent_id: str, cfg, model_override: Optional[str] = None):
         self.id = agent_id
         config = cfg.get_agent_config(agent_id)
 
@@ -35,7 +35,11 @@ class Agent:
         self.instructions = config.get("instructions", "")
 
         # Resolve Model
-        model_id = config.get("model", "default")
+        model_id = (
+            model_override
+            if model_override is not None
+            else config.get("model", "default")
+        )
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
         self.context_length = model_cfg.get("context_length", 256000)
@@ -423,6 +427,22 @@ class Orchestrator:
                         blocks.append(
                             "--- Relevant commands for this request ---\n" + body
                         )
+            except Exception:
+                pass
+
+        # Suggested completions (Phase 6): typed, frequency-scored suggestions
+        # from envindex, separate from "Relevant commands" (focus type+usage).
+        if query and env_index_on and getattr(cfg, "suggestions_enabled", True):
+            try:
+                from assistant.envindex import env_index, render_suggestions
+
+                budget = int(getattr(cfg, "suggestions_budget", 800) or 800)
+                suggestion = env_index.suggestions(query=query, limit=6)
+                entries = suggestion.get("results", [])
+                if entries:
+                    body = render_suggestions(entries, budget=budget)
+                    if body:
+                        blocks.append("--- Suggested completions ---\n" + body)
             except Exception:
                 pass
 

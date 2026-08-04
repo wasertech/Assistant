@@ -150,6 +150,11 @@ DEFAULT_CONFIG = {
         "env_index_enabled": True,
         "env_summary_ttl": 5.0,
         "env_summary_static_budget": 1200,
+        # Phase 6: contextual suggestions derived from envindex (typed
+        # commands/vars scored by xonsh-history frequency). Injected at the
+        # end of the system prompt, after the "Relevant commands" block.
+        "suggestions_enabled": True,
+        "suggestions_budget": 800,
     },
     "voice": {
         "tts_enabled": True,

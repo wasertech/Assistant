@@ -135,7 +135,15 @@ class TestSearch:
     def _index(self, tmp_path, monkeypatch):
         bin_dir = _make_bin(tmp_path, ["git", "gittool", "python3", "pigz"])
         monkeypatch.setenv("PATH", str(bin_dir))
-        return EnvIndex()
+        idx = EnvIndex()
+        # Isolate the PATH scan: since Phase 6, the live xonsh session feeds
+        # its own real command cache through _collect_completers (system git-*
+        # helpers etc.), which would swamp this fixed fixture set. The ranking
+        # rules under test only depend on the scan_path entries.
+        monkeypatch.setattr(idx, "_collect_completers", lambda: iter(()))
+        monkeypatch.setattr(idx, "_collect_ctx", lambda: iter(()))
+        monkeypatch.setattr(idx, "_collect_aliases", lambda: iter(()))
+        return idx
 
     def test_prefix_priority_over_description(self, tmp_path, monkeypatch):
         idx = self._index(tmp_path, monkeypatch)

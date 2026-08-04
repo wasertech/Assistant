@@ -342,6 +342,23 @@ class Config:
         )
 
     @property
+    def suggestions_enabled(self) -> bool:
+        """Toggle for the Phase 6 "Suggested completions" block."""
+        return self.raw.get("context", {}).get(
+            "suggestions_enabled", DEFAULT_CONFIG["context"]["suggestions_enabled"]
+        )
+
+    @property
+    def suggestions_budget(self) -> int:
+        """Char budget for the "Suggested completions" block (Phase 6)."""
+        return int(
+            self.raw.get("context", {}).get(
+                "suggestions_budget",
+                DEFAULT_CONFIG["context"]["suggestions_budget"],
+            )
+        )
+
+    @property
     def traces_enabled(self) -> bool:
         """Trace recording switch (Phase 1: on by default, explicit opt-out)."""
         return self.raw.get("traces", {}).get(
