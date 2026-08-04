@@ -548,7 +548,7 @@ def manage_role_models(cfg) -> None:
     for title, path, flag in roles:
         node = cfg.raw
         for key in path[:-1]:
-            node = node.get(key, {})
+            node = node.setdefault(key, {})
         current = node.get(path[-1])
         console.print(f"\n[bold cyan]{title}[/bold cyan]")
         console.print(f"[dim]Current: {current or 'not set'}[/dim]")
@@ -1148,7 +1148,7 @@ def run_initial_setup() -> bool:
                 continue
             node = cfg.raw
             for key in path[:-1]:
-                node = node.get(key, {})
+                node = node.setdefault(key, {})
             node[path[-1]] = model_id
             if path == ("agent", "completer", "model"):
                 provider = (
