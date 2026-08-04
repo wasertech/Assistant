@@ -70,7 +70,7 @@ class AssistantCompleter:
                         other = next(
                             (
                                 mid
-                                for mid in cfg.raw.get("model", {})
+                                for mid in cfg.merged.get("model", {})
                                 if mid not in (None, "", model_id)
                             ),
                             model_id,

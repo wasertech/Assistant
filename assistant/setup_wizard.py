@@ -1,4 +1,3 @@
-import copy
 import os
 import sys
 from pathlib import Path
@@ -8,7 +7,12 @@ import questionary
 from rich.console import Console
 
 from assistant import DEFAULT_MODELS_BY_PROVIDER, SYSTEM_PERSONA, SYSTEM_ROLE
-from assistant.config import DEFAULT_CONFIG, Config, get_config
+from assistant.config import (
+    DEFAULT_CONFIG,
+    Config,
+    build_gated_defaults,
+    get_config,
+)
 from assistant.tools import TOOL_REGISTRY
 
 console = Console()
@@ -105,6 +109,7 @@ def run_main_menu() -> bool:
             "Agent Management",
             "Models by Usage",
             "Web Search Settings",
+            "Memory Settings",
             "Completion Settings",
             "Execution Settings",
             "Voice Settings",
@@ -128,6 +133,8 @@ def run_main_menu() -> bool:
             manage_role_models(cfg)
         elif choice == "Web Search Settings":
             manage_web_search(cfg)
+        elif choice == "Memory Settings":
+            manage_memory(cfg)
         elif choice == "Completion Settings":
             manage_completion(cfg)
         elif choice == "Execution Settings":
@@ -619,6 +626,108 @@ def _agent_tool_choices() -> list:
     return sorted(TOOL_REGISTRY)
 
 
+# Agents and tools tied to optional features. ``build_gated_defaults`` scopes
+# the runtime agents/tools to the enabled features; these helpers materialize
+# the same configuration explicitly when the user toggles a feature on/off in
+# the wizard (so it becomes visible and editable in the TOML).
+_FEATURE_AGENTS = {
+    "web_search": {
+        "agent_id": "web",
+        "label": "Web Researcher",
+        "tools": ["web_search", "read_webpage"],
+        "handoff": "web",
+    },
+    "memory": {
+        "agent_id": "memory",
+        "label": "Memory",
+        "tools": ["memory_search", "memory_add", "memory_delete"],
+        "handoff": "memory",
+    },
+}
+
+
+def _offer_feature_agent(cfg, feature: str) -> None:
+    """Ask to materialize the agent for a just-enabled feature and wire its tools.
+
+    Writes explicit ``[agent.*]`` config: the feature's agent (defaulting to
+    the orchestrator's model) plus its tools appended to an explicit
+    orchestrator entry. When the user has no explicit ``[agent]`` section, the
+    merged defaults already provide the gated agents/tools at runtime, so
+    nothing is forced into the file.
+    """
+    spec = _FEATURE_AGENTS[feature]
+    agents = cfg.raw.setdefault("agent", {})
+    agent_id = spec["agent_id"]
+
+    if agent_id not in agents:
+        create = questionary.confirm(
+            f"Create the '{spec['label']}' agent and add its tools to the "
+            f"orchestrator?",
+            default=True,
+        ).ask()
+        if not create:
+            return
+        default_model = agents.get("orchestrator", {}).get("model")
+        model = None
+        model_choice = questionary.select(
+            "Model for this agent?",
+            choices=[
+                "Use the orchestrator's model",
+                "Choose a different model...",
+            ],
+        ).ask()
+        if model_choice == "Choose a different model...":
+            model = _select_model_with_add_option(cfg)
+        if not model:
+            model = default_model or "default"
+        default_agent = DEFAULT_CONFIG["agent"][agent_id]
+        agents[agent_id] = {
+            "name": default_agent.get("name", agent_id.title()),
+            "model": model,
+            "description": default_agent.get("description", ""),
+            "instructions": default_agent.get("instructions", ""),
+            "tools": list(default_agent.get("tools", [])),
+            "handoffs": [],
+        }
+        console.print(f"[green]Agent '{agent_id}' created[/green]")
+    else:
+        console.print(f"[dim]Agent '{agent_id}' already configured[/dim]")
+
+    # Wire the feature's tools into an explicit orchestrator entry. The merged
+    # defaults already cover the no-explicit-orchestrator case.
+    orch = agents.get("orchestrator")
+    if orch is not None:
+        cur = list(orch.get("tools") or [])
+        added = [t for t in spec["tools"] if t not in cur]
+        if added:
+            orch["tools"] = cur + added
+            console.print(f"[dim]Added tools to orchestrator: {', '.join(added)}[/dim]")
+
+
+def _prune_feature_agent(cfg, feature: str) -> None:
+    """Ask to remove the agent/tools of a just-disabled feature."""
+    spec = _FEATURE_AGENTS[feature]
+    agents = cfg.raw.get("agent", {})
+    agent_id = spec["agent_id"]
+    orch = agents.get("orchestrator", {})
+    orch_tools = orch.get("tools") or []
+    if agent_id not in agents and not any(t in orch_tools for t in spec["tools"]):
+        return
+    remove = questionary.confirm(
+        f"Remove the '{spec['label']}' agent and its tools from the "
+        f"orchestrator?",
+        default=False,
+    ).ask()
+    if not remove:
+        return
+    agents.pop(agent_id, None)
+    if agent_id in orch.get("handoffs", []):
+        orch["handoffs"] = [h for h in orch.get("handoffs", []) if h != agent_id]
+    if "tools" in orch:
+        orch["tools"] = [t for t in orch_tools if t not in spec["tools"]]
+    console.print(f"[dim]Removed agent '{agent_id}' and its tools[/dim]")
+
+
 def create_agent(cfg) -> None:
     """Create a new agent."""
     agent_id = questionary.text("Agent ID (unique identifier):").ask()
@@ -759,6 +868,26 @@ def manage_web_search(cfg) -> None:
         new_url = questionary.text("SearXNG URL:", default=searxng_url).ask()
         if new_url:
             cfg.raw["web_search"]["searxng_url"] = new_url
+        if not enabled:
+            _offer_feature_agent(cfg, "web_search")
+    elif enabled:
+        _prune_feature_agent(cfg, "web_search")
+
+
+def manage_memory(cfg) -> None:
+    """Manage memory settings."""
+    memory_cfg = cfg.raw.setdefault("memory", {})
+    enabled = memory_cfg.get("enabled", DEFAULT_CONFIG["memory"]["enabled"])
+
+    new_enabled = questionary.confirm(
+        "Enable persistent memory?", default=enabled
+    ).ask()
+    memory_cfg["enabled"] = new_enabled
+
+    if new_enabled and not enabled:
+        _offer_feature_agent(cfg, "memory")
+    elif not new_enabled and enabled:
+        _prune_feature_agent(cfg, "memory")
 
 
 def manage_execution(cfg) -> None:
@@ -1106,7 +1235,11 @@ def run_initial_setup() -> bool:
 
     cfg = _get_config_instance()
 
-    cfg.raw = copy.deepcopy(DEFAULT_CONFIG)
+    # Feature-gated defaults: only agents/tools for enabled features are created.
+    # Memory is not asked about during initial setup, so it stays off (default).
+    cfg.raw = build_gated_defaults(
+        {"web_search": {"enabled": web_search_enabled}, "memory": {"enabled": False}}
+    )
 
     cfg.raw["provider"] = {provider_type: {"endpoint": base_url, "credential": api_key}}
 
@@ -1159,18 +1292,6 @@ def run_initial_setup() -> bool:
     cfg.raw["web_search"] = {"enabled": web_search_enabled, "searxng_url": searxng_url}
 
     cfg.raw["completion"] = {"enabled": completion_enabled}
-
-    if not web_search_enabled:
-        cfg.raw["agent"].pop("web", None)
-        orchestrator = cfg.raw["agent"].get("orchestrator", {})
-        if "web" in orchestrator.get("handoffs", []):
-            orchestrator["handoffs"] = [
-                h for h in orchestrator.get("handoffs", []) if h != "web"
-            ]
-        web_tools = {"web_search", "read_webpage"}
-        orchestrator["tools"] = [
-            t for t in orchestrator.get("tools", []) if t not in web_tools
-        ]
 
     console.print("\n[dim]Initializing multi-agent structure...[/dim]")
     cfg.save()

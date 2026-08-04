@@ -1,3 +1,4 @@
+import copy
 import os
 
 # For reading TOML in Python 3.11+
@@ -11,16 +12,76 @@ from assistant import DEFAULT_CONFIG, DEFAULT_CONFIG_PATH
 # (imported in save() method when needed)
 
 
+def _feature_enabled(user_raw: dict, section: str) -> bool:
+    """Resolve an ``enabled`` feature flag: user value wins, else the default."""
+    return bool(
+        user_raw.get(section, {}).get(
+            "enabled", DEFAULT_CONFIG[section]["enabled"]
+        )
+    )
+
+
+def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
+    """Deep copy of ``DEFAULT_CONFIG`` with agents/tools scoped to enabled features.
+
+    Agents and tools that depend on a disabled feature (``memory``, ``web_search``)
+    are dropped so the runtime only carries what the user actually enabled. The
+    ``orchestrator`` keeps its base tools (``xonsh``, ``cmd_search``) plus the
+    tools of every enabled feature.
+    """
+    user_raw = user_raw or {}
+    web_on = _feature_enabled(user_raw, "web_search")
+    mem_on = _feature_enabled(user_raw, "memory")
+
+    defaults = copy.deepcopy(DEFAULT_CONFIG)
+    agents = defaults["agent"]
+
+    orch_tools = ["xonsh", "cmd_search"]
+    if web_on:
+        orch_tools.append("web_search")
+    else:
+        agents.pop("web", None)
+    if mem_on:
+        orch_tools += ["memory_search", "memory_add", "memory_delete"]
+    else:
+        agents.pop("memory", None)
+    agents["orchestrator"]["tools"] = orch_tools
+    return defaults
+
+
+def deep_merge(base: dict, overlay: dict) -> dict:
+    """Recursively merge ``overlay`` onto a copy of ``base``.
+
+    Dicts merge key-by-key; every other value (lists, scalars) is replaced by
+    the overlay's value, so an explicit user ``tools = [...]`` list replaces the
+    default list rather than appending to it.
+    """
+    out = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
 class Config:
     def __init__(self, path: str = DEFAULT_CONFIG_PATH):
         self.path = Path(path)
         self.raw = {}
+        self.merged = {}
         self.load()
 
     def exists(self) -> bool:
         return self.path.exists()
 
     def load(self):
+        """Load the user's TOML into ``self.raw`` and build the effective view.
+
+        ``raw`` stays the user's file content (what ``save()`` persists), and
+        ``merged`` is the feature-gated deep merge of ``DEFAULT_CONFIG`` with
+        ``raw`` so consumers always see defaults for anything the file omits.
+        """
         if self.path.exists():
             try:
                 with open(self.path, "rb") as f:
@@ -30,6 +91,7 @@ class Config:
                 self.raw = {}
         else:
             self.raw = {}
+        self.merged = deep_merge(build_gated_defaults(self.raw), self.raw)
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,7 +179,7 @@ class Config:
 
     # Helpers
     def get_agent_config(self, agent_id: str) -> dict:
-        return self.raw.get("agent", {}).get(agent_id, {})
+        return self.merged.get("agent", {}).get(agent_id, {})
 
     def set_value(self, path_list: list[str], value: Any):
         """Update a value in the config using a list of keys."""
@@ -149,7 +211,7 @@ class Config:
         get_config(force_reload=True)
 
     def get_model_config(self, model_id: str) -> dict:
-        model_cfg = self.raw.get("model", {}).get(model_id, {})
+        model_cfg = self.merged.get("model", {}).get(model_id, {})
         if "think" in model_cfg:
             model_cfg = model_cfg.copy()
             model_cfg["think"] = model_cfg.get("think", False)
@@ -159,7 +221,7 @@ class Config:
         return model_cfg
 
     def get_provider_config(self, provider_id: str) -> dict:
-        cfg = self.raw.get("provider", {}).get(provider_id, {})
+        cfg = self.merged.get("provider", {}).get(provider_id, {})
         if "credential" in cfg:
             cfg = cfg.copy()
             cfg["credential"] = self.get_credential(provider_id)

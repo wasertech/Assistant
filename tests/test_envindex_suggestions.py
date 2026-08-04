@@ -515,6 +515,7 @@ class TestCompleterGuard:
                 "request_timeout": (10, 300),
             },
         }
+        cfg.merged = cfg.raw
 
         comp = cm.AssistantCompleter()
         comp._agent = None
@@ -569,6 +570,7 @@ class TestCompleterGuard:
                 "request_timeout": (10, 300),
             },
         }
+        cfg.merged = cfg.raw
 
         comp = cm.AssistantCompleter()
         comp._agent = None

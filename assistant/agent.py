@@ -194,7 +194,7 @@ class Orchestrator:
             self._cfg_mtime = mtime
             # Reload agents but KEEP clients if parameters are identical
             new_agents = {}
-            agents_dict = self._cfg.raw.get("agent", {})
+            agents_dict = self._cfg.merged.get("agent", {})
             for a_id in agents_dict:
                 new_agent = Agent(a_id, self._cfg)
                 # If we had this agent before and it's compatible, keep the client
