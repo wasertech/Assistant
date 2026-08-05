@@ -576,6 +576,259 @@ class TestThinkingPanelVisibility:
         assert any("Thinking" in t for t in titles), f"thinking panel lost in {titles}"
         assert resp_ctx.get("response_logged") is True
 
+    def test_tool_command_does_not_redisplay_pre_tool_text(self):
+        """INTEGRATION TEST: at tool_command the pre-tool markdown must be
+        dropped from the persisted Live frame (the static log_response print
+        is the only copy), and post-tool response_stream must display only
+        the post-tool text, not the previously streamed pre-tool content."""
+        from rich.markdown import Markdown as RichMarkdown
+
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Je réfléchis"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {"type": "response_stream", "text": "Je vérifie la date"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {"type": "response_stream", "text": " du jour."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        pre_tool_live = think_ctx["live"]
+        assert pre_tool_live is not None
+        assert any(
+            isinstance(c, RichMarkdown) for c in pre_tool_live.updates[-1].renderables
+        ), "pre-tool markdown should be streamed before the tool"
+
+        shell._handle_nlp_event(
+            {"type": "tool_command", "tool": "xonsh", "command": "date"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        assert pre_tool_live.stopped
+        frame = pre_tool_live.updates[-1]
+        assert not any(
+            isinstance(c, RichMarkdown) for c in frame.renderables
+        ), "pre-tool markdown must be dropped from the persisted frame"
+        assert resp_ctx.get("pre_tool_logged") is True
+        assert resp_ctx.get("post_tool_start") == len("Je vérifie la date du jour.")
+
+        # Post-tool streaming must show ONLY the post-tool text.
+        shell._handle_nlp_event(
+            {"type": "response_stream", "text": "La date est "},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {"type": "response_stream", "text": "le 5 août."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        post_tool_live = think_ctx["live"]
+        assert post_tool_live is not None
+        assert post_tool_live is not pre_tool_live, "a fresh Live should be created"
+        markdowns = [
+            c
+            for c in post_tool_live.updates[-1].renderables
+            if isinstance(c, RichMarkdown)
+        ]
+        assert len(markdowns) == 1
+        rendered = str(getattr(markdowns[0], "markup", ""))
+        assert "Je vérifie" not in rendered, "pre-tool text must not be re-displayed"
+        assert "La date est le 5 août." in rendered
+
+
+class TestToolCallStreamVisibility:
+    """Tool-call generation must be streamed to the display: the agent builds
+    the call token by token and the user should see it live instead of a bare
+    spinner. The live panel is replaced on each update and dropped when the
+    static Shell/Command panel is printed at tool_command."""
+
+    def _make_test_shell(self):
+        return TestThinkingPanelVisibility()._make_test_shell()
+
+    def _make_ctx(self):
+        return TestThinkingPanelVisibility()._make_ctx()
+
+    def test_tool_call_stream_shows_live_panel(self):
+        """INTEGRATION TEST: tool_call_stream events must display a single
+        Tool call panel whose arguments grow with each event."""
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Je dois vérifier la date."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {
+                "type": "tool_call_stream",
+                "name": "xonsh",
+                "arguments": '{"code": "git a',
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {
+                "type": "tool_call_stream",
+                "name": "xonsh",
+                "arguments": '{"code": "git add fichier.txt && git status"}',
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        live = think_ctx["live"]
+        assert isinstance(live, TestThinkingPanelVisibility.FakeLive)
+        assert live.updates, "live.update() was never called — panel stays invisible"
+        last_group = live.updates[-1]
+        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
+        assert (
+            sum("Tool call" in t for t in titles) == 1
+        ), f"exactly one tool-call panel expected, got {titles}"
+        assert (
+            sum("Thinking" in t for t in titles) == 1
+        ), f"thinking panel must stay visible, got {titles}"
+        # The latest event's arguments must be displayed.
+        rendered = "".join(
+            str(c.renderable) if hasattr(c, "renderable") else ""
+            for c in last_group.renderables
+        )
+        assert "git add fichier.txt && git status" in rendered
+
+    def test_status_during_thinking_skips_spinner(self):
+        """INTEGRATION TEST: a status event arriving while the persistent
+        Live is active (e.g. "Receiving stream..." at the first chunk) must
+        NOT start a second Live on the same console — two overlapping Lives
+        corrupt Rich's live bookkeeping and the terminal accumulates stale
+        streamed frames (duplicates + flicker)."""
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+        spinner_ctx = {}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Première partie du raisonnement"},
+            think_ctx,
+            resp_ctx,
+            {},
+            spinner_ctx,
+        )
+        # Status mid-thinking: the persistent Live is active.
+        shell._handle_nlp_event(
+            {"type": "status", "text": "Receiving stream..."},
+            think_ctx,
+            resp_ctx,
+            {},
+            spinner_ctx,
+        )
+        # Reasoning continues after the status.
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": ", seconde partie"},
+            think_ctx,
+            resp_ctx,
+            {},
+            spinner_ctx,
+        )
+
+        assert (
+            spinner_ctx.get("live") is None
+        ), "spinner Live must not start while the persistent Live is active"
+        live = think_ctx["live"]
+        assert live.stopped is False, "persistent Live must keep streaming"
+        last_group = live.updates[-1]
+        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
+        assert sum("Thinking" in t for t in titles) == 1, titles
+        rendered = "".join(
+            str(c.renderable) if hasattr(c, "renderable") else ""
+            for c in last_group.renderables
+        )
+        # The reasoning accumulated across the status must all be displayed.
+        assert "Première partie du raisonnement" in rendered
+        assert "seconde partie" in rendered
+
+    def test_tool_command_drops_tool_call_panel(self):
+        """INTEGRATION TEST: tool_command must remove the live Tool call panel
+        (the static Shell panel replaces it) while keeping the thinking panel."""
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Je dois vérifier la date."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {
+                "type": "tool_call_stream",
+                "name": "xonsh",
+                "arguments": '{"code": "git status"}',
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {
+                "type": "tool_command",
+                "tool": "xonsh",
+                "command": "git status",
+                "args": {"code": "git status"},
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        # The persistent Live was stopped at tool_command; its last frame must
+        # no longer contain the tool-call panel.
+        live = think_ctx["live"]
+        assert live is None, "persistent Live must be stopped at tool_command"
+        titles = [str(getattr(c, "title", "")) for c in think_ctx["group"].renderables]
+        assert "Tool call" not in " ".join(
+            titles
+        ), f"tool-call panel must be dropped, got {titles}"
+        assert (
+            sum("Thinking" in t for t in titles) == 1
+        ), f"thinking panel must stay, got {titles}"
+
 
 # ---------------------------------------------------------------------------
 # Real integration test: TTS queue mechanism with real queue

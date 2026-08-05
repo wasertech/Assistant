@@ -743,7 +743,9 @@ class Orchestrator:
             # Call API with streaming
             try:
                 # Intro mode: no tools, no reasoning — generate fast.
-                use_tools = None if self._is_intro else (agent.tools if agent.tools else None)
+                use_tools = (
+                    None if self._is_intro else (agent.tools if agent.tools else None)
+                )
                 use_think = False if self._is_intro else agent.think
 
                 kwargs = agent.provider.build_chat_kwargs(
@@ -1049,12 +1051,25 @@ class Orchestrator:
                     if getattr(tc_delta, "id", None):
                         tool_calls[idx].id = tc_delta.id
                     if getattr(tc_delta, "function", None):
+                        changed = False
                         if getattr(tc_delta.function, "name", None):
                             tool_calls[idx].function.name += tc_delta.function.name
+                            changed = True
                         if getattr(tc_delta.function, "arguments", None):
                             tool_calls[
                                 idx
                             ].function.arguments += tc_delta.function.arguments
+                            changed = True
+                        # Stream the assembled tool call so the UI can show the
+                        # agent generating it live instead of a bare spinner.
+                        if changed:
+                            self._emit(
+                                {
+                                    "type": "tool_call_stream",
+                                    "name": tool_calls[idx].function.name,
+                                    "arguments": tool_calls[idx].function.arguments,
+                                }
+                            )
 
         # Final pass to ensure clean split if tags were half-generated or weirdly chunked
         # Safety Fallback: If we finished and have no visible content but had full_content, try to re-parse.
