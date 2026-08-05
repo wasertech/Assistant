@@ -713,12 +713,11 @@ class Orchestrator:
             run_messages = [sys_msg]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
-            # Append dynamic context (time, cwd) as a SYSTEM message only.
-            # Previously we appended it to the last user/tool message content, which
-            # caused the model to echo these metadata lines into visible output.
-            # By using a dedicated system message, they stay internal and invisible.
+            # Merge dynamic context (time, cwd) into the first system message
+            # instead of appending a second system message. Qwen3's chat template
+            # requires system messages to be at the beginning only.
             if dynamic_env:
-                run_messages.append({"role": "system", "content": dynamic_env})
+                sys_msg["content"] += "\n" + dynamic_env
 
             # Trace fidelity: snapshot the real conversation before
             # _manage_context mutates run_messages in place (compaction must
@@ -743,12 +742,16 @@ class Orchestrator:
 
             # Call API with streaming
             try:
+                # Intro mode: no tools, no reasoning — generate fast.
+                use_tools = None if self._is_intro else (agent.tools if agent.tools else None)
+                use_think = False if self._is_intro else agent.think
+
                 kwargs = agent.provider.build_chat_kwargs(
                     model=agent.model_name,
                     messages=api_messages,
                     temperature=self._cfg.temperature,
-                    think=agent.think,
-                    tools=agent.tools if agent.tools else None,
+                    think=use_think,
+                    tools=use_tools,
                 )
                 if _is_debug:
                     sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
@@ -1196,6 +1199,23 @@ class Orchestrator:
             fn_name = t.function.name
             if fn_name.startswith("transfer_to_"):
                 target = fn_name.replace("transfer_to_", "")
+                if target not in self.agents:
+                    # Model asked to hand off to an agent that does not exist
+                    # (hallucinated or stale transfer_to_* tool). Answer with a
+                    # tool error so the model self-corrects instead of crashing
+                    # the whole turn with ValueError.
+                    error_msg = {
+                        "role": "tool",
+                        "tool_call_id": t.id,
+                        "name": fn_name,
+                        "content": (
+                            f"Error: Agent {target!r} not found. "
+                            f"Available agents: {', '.join(sorted(self.agents))}."
+                        ),
+                    }
+                    error_msg["_tokens"] = count_message_tokens(error_msg)
+                    context_messages.append(error_msg)
+                    continue
                 self._emit({"type": "status", "text": f"Handing off to {target}..."})
                 self._active_handoff_call_id = t.id
                 self._handoff_context_len = len(context_messages)
@@ -1246,28 +1266,36 @@ class Orchestrator:
                         }
                     )
 
-                    # Get signal pipe FDs for interrupting blocking operations (Python 3.14+)
-                    sigint_pipe_r = -1
-                    sigint_pipe_w = None
-                    try:
-                        from assistant.ptk_shell import shell as _shell_mod
+                    fn = TOOL_REGISTRY[fn_name]["fn"]
+                    # Only tools that declare them (xonsh) receive the SIGINT
+                    # pipe FDs; passing them blindly breaks every other tool
+                    # with a TypeError.
+                    extra_kwargs = {}
+                    _params = inspect.signature(fn).parameters
+                    if "sigint_pipe_r" in _params or "sigint_pipe_w" in _params:
+                        # Get signal pipe FDs for interrupting blocking operations (Python 3.14+)
+                        sigint_pipe_r = -1
+                        sigint_pipe_w = None
+                        try:
+                            from assistant.ptk_shell import shell as _shell_mod
 
-                        if (
-                            hasattr(_shell_mod, "_sigint_pipe_r")
-                            and _shell_mod._sigint_pipe_r >= 0
-                        ):
-                            sigint_pipe_r = _shell_mod._sigint_pipe_r
-                        if (
-                            hasattr(_shell_mod, "_sigint_pipe_w")
-                            and _shell_mod._sigint_pipe_w >= 0
-                        ):
-                            sigint_pipe_w = _shell_mod._sigint_pipe_w
-                    except Exception:
-                        pass
+                            if (
+                                hasattr(_shell_mod, "_sigint_pipe_r")
+                                and _shell_mod._sigint_pipe_r >= 0
+                            ):
+                                sigint_pipe_r = _shell_mod._sigint_pipe_r
+                            if (
+                                hasattr(_shell_mod, "_sigint_pipe_w")
+                                and _shell_mod._sigint_pipe_w >= 0
+                            ):
+                                sigint_pipe_w = _shell_mod._sigint_pipe_w
+                        except Exception:
+                            pass
+                        extra_kwargs["sigint_pipe_r"] = sigint_pipe_r
+                        if "sigint_pipe_w" in _params:
+                            extra_kwargs["sigint_pipe_w"] = sigint_pipe_w
 
-                    res = TOOL_REGISTRY[fn_name]["fn"](
-                        args, sigint_pipe_r=sigint_pipe_r, sigint_pipe_w=sigint_pipe_w
-                    )
+                    res = fn(args, **extra_kwargs)
                 except KeyboardInterrupt as ke:
                     # Re-raise KeyboardInterrupt so parent loop can handle cleanup
                     raise ke

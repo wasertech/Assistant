@@ -449,7 +449,10 @@ class TestGatedMerge:
 
         out = deep_merge(
             {"execution": {"max_turns": 50}, "agent": {"orch": {"tools": ["xonsh"]}}},
-            {"execution": {"max_turns": 5}, "agent": {"orch": {"tools": ["cmd_search"]}}},
+            {
+                "execution": {"max_turns": 5},
+                "agent": {"orch": {"tools": ["cmd_search"]}},
+            },
         )
         assert out["execution"]["max_turns"] == 5
         assert out["agent"]["orch"]["tools"] == ["cmd_search"]
@@ -460,7 +463,7 @@ class TestGatedMerge:
         self._write(
             temp_config_file,
             "[agent]\n"
-            '  [agent.orchestrator]\n'
+            "  [agent.orchestrator]\n"
             '    name = "Orchestrator"\n'
             '    model = "my-model"\n'
             '    tools = ["xonsh"]\n'
@@ -496,9 +499,29 @@ class TestGatedMerge:
         """An explicit tools list replaces the gated default list (no append)."""
         self._write(
             temp_config_file,
-            "[agent]\n"
-            '  [agent.orchestrator]\n'
-            '    tools = ["xonsh"]\n',
+            "[agent]\n" "  [agent.orchestrator]\n" '    tools = ["xonsh"]\n',
         )
         cfg = Config(path=temp_config_file)
         assert cfg.get_agent_config("orchestrator").get("tools") == ["xonsh"]
+
+
+class TestProviderResolution:
+    """get_provider() must resolve the provider ids written by setup_wizard."""
+
+    def test_llama_cpp_dot_py_resolves_to_llama_cpp_provider(self):
+        from assistant.nlp.providers import get_provider
+        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+
+        assert isinstance(get_provider("llama.cpp"), LlamaCppProvider)
+
+    def test_llama_cpp_alias_still_resolves(self):
+        from assistant.nlp.providers import get_provider
+        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+
+        assert isinstance(get_provider("llama_cpp"), LlamaCppProvider)
+
+    def test_unknown_provider_falls_back_to_ollama(self):
+        from assistant.nlp.providers import get_provider
+        from assistant.nlp.providers.ollama import OllamaProvider
+
+        assert isinstance(get_provider("bogus_provider"), OllamaProvider)

@@ -47,7 +47,6 @@ from xonsh.tools import print_exception
 
 from prompt_toolkit.completion import merge_completers
 
-
 # from prompt_toolkit.key_binding import KeyBindings
 # from prompt_toolkit.keys import Keys
 
@@ -87,7 +86,10 @@ from assistant import ASSISTANT_PATH, I18N
 # AssistantInterface is imported lazily inside kernel_interface property to keep startup < 1s.
 
 from assistant.ptk_shell.completer import AssistantCompleter
-from assistant.ptk_shell.bindings import load_assistant_bindings, load_assistant_emacs_bindings
+from assistant.ptk_shell.bindings import (
+    load_assistant_bindings,
+    load_assistant_emacs_bindings,
+)
 
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
@@ -103,44 +105,49 @@ from assistant.builtin_cmds import BUILTIN_COMMANDS
 def _get_rich_markdown():
     """Lazy import of rich.markdown.Markdown to keep startup fast."""
     from rich.markdown import Markdown as RichMarkdown
+
     return RichMarkdown
 
 
 def _strip_markdown(text: str) -> str:
     """Strip markdown formatting from text for TTS playback."""
     # Remove code blocks (``` ... ```)
-    text = re.sub(r'```[\s\S]*?```', '', text)
+    text = re.sub(r"```[\s\S]*?```", "", text)
     # Remove inline code (` ... `)
-    text = re.sub(r'`([^`]+)`', r'\1', text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
     # Remove image links ![alt](url) → just alt text
-    text = re.sub(r'!\[([^\]]*)\]\([^)]+\)', r'\1', text)
+    text = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", text)
     # Remove links [text](url) → just text
-    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     # Remove HTML tags
-    text = re.sub(r'<[^>]+>', '', text)
+    text = re.sub(r"<[^>]+>", "", text)
     # Remove header markers
-    text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
     # Remove bold/italic markers
-    text = re.sub(r'\*\*\*(.+?)\*\*\*', r'\1', text)
-    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
-    text = re.sub(r'\*(.+?)\*', r'\1', text)
-    text = re.sub(r'___(.+?)___', r'\1', text)
-    text = re.sub(r'__(.+?)__', r'\1', text)
-    text = re.sub(r'_(.+?)_', r'\1', text)
+    text = re.sub(r"\*\*\*(.+?)\*\*\*", r"\1", text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"\*(.+?)\*", r"\1", text)
+    text = re.sub(r"___(.+?)___", r"\1", text)
+    text = re.sub(r"__(.+?)__", r"\1", text)
+    text = re.sub(r"_(.+?)_", r"\1", text)
     # Remove strikethrough
-    text = re.sub(r'~~(.+?)~~', r'\1', text)
+    text = re.sub(r"~~(.+?)~~", r"\1", text)
     # Remove blockquote markers
-    text = re.sub(r'^>\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r"^>\s+", "", text, flags=re.MULTILINE)
     # Remove list markers
-    text = re.sub(r'^[-*+]\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r"^[-*+]\s+", "", text, flags=re.MULTILINE)
     # Remove horizontal rules
-    text = re.sub(r'^[-*_]{3,}\s*$', '', text, flags=re.MULTILINE)
+    text = re.sub(r"^[-*_]{3,}\s*$", "", text, flags=re.MULTILINE)
     # Remove emojis (covers all emoji ranges including symbols, supplemental, and variation selectors)
-    text = re.sub(r'[\u2600-\u26FF\u2700-\u27BF\u2300-\u23FF\u2B50\u2763\u2764\u200D\U0001F000-\U0001F9FF\U0001FA00-\U0001FAFF\U0001FB00-\U0001FBFF]', '', text)
+    text = re.sub(
+        r"[\u2600-\u26FF\u2700-\u27BF\u2300-\u23FF\u2B50\u2763\u2764\u200D\U0001F000-\U0001F9FF\U0001FA00-\U0001FAFF\U0001FB00-\U0001FBFF]",
+        "",
+        text,
+    )
     # Remove line breaks (replace multiple newlines with single space)
-    text = re.sub(r'\n{2,}', ' ', text)
+    text = re.sub(r"\n{2,}", " ", text)
     # Clean up whitespace
-    text = re.sub(r'\s+', ' ', text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
     return text
 
 
@@ -227,15 +234,17 @@ class AssistantShell(PromptToolkitShell):
         self.is_listening = False
         self.is_speaking = False
         self._tts_stop_event = threading.Event()
-        self._listen_stop_event = threading.Event()  # Dedicated stop event for listen — NOT cleared by singleline()
+        self._listen_stop_event = (
+            threading.Event()
+        )  # Dedicated stop event for listen — NOT cleared by singleline()
         self.asr_stop_event = threading.Event()
         self._tts_thread = None
         self._tts_queue = queue.Queue()
         self._tts_worker_started = False
-        
+
         # Lazy init: defer AssistantInterface creation to avoid ~4s warmup on startup
-        object.__setattr__(self, '_kernel_interface', None)
-        
+        object.__setattr__(self, "_kernel_interface", None)
+
         self.is_debug = bool(
             XSH.env.get(
                 "DEBUG",
@@ -246,15 +255,15 @@ class AssistantShell(PromptToolkitShell):
     @property
     def kernel_interface(self):
         """Lazy-loaded property for AssistantInterface to avoid warmup on startup."""
-        if not hasattr(self, '_kernel_interface') or self._kernel_interface is None:
+        if not hasattr(self, "_kernel_interface") or self._kernel_interface is None:
             from assistant.nlp.interface import AssistantInterface
-            
+
             callbacks = []
             self._kernel_interface = AssistantInterface(
                 verbose=self.is_debug, callbacks=callbacks
             )
             self._kernel_interface._shell = self  # Allow operators to access shell ctx
-        
+
         return self._kernel_interface
 
     @property
@@ -263,13 +272,13 @@ class AssistantShell(PromptToolkitShell):
         ki = self.kernel_interface
         return hasattr(ki) and ki is not None and ki.is_asr
 
-
     def _ensure_kernel_interface_listening_setup(self):
         """Setup kernel interface related handlers when first accessed."""
         from xonsh.events import events
-        
+
         # Handler for command suggestions in prompt (only add once)
-        if not hasattr(self, '_suggestion_handler_added'):
+        if not hasattr(self, "_suggestion_handler_added"):
+
             @events.on_prompt_rendered
             def handler_before_render(app, **kwargs):
                 if not app.current_buffer.text and (
@@ -279,8 +288,8 @@ class AssistantShell(PromptToolkitShell):
                     XSH.env["XONSH_PROMPT_NEXT_CMD_SUGGESTION"] = ""
 
             self.prompter.app.before_render.add_handler(handler_before_render)
-            object.__setattr__(self, '_suggestion_handler_added', True)
-        
+            object.__setattr__(self, "_suggestion_handler_added", True)
+
         # Register command not found handler for LLM routing
         @events.on_command_not_found
         def _on_command_not_found(cmd, **kwargs):
@@ -423,9 +432,9 @@ class AssistantShell(PromptToolkitShell):
             else False
         )
 
-    def _handle_nlp_event(self, event, think_ctx, resp_ctx, live_ctx,
-                          spinner_ctx,
-                          is_intro=False):
+    def _handle_nlp_event(
+        self, event, think_ctx, resp_ctx, live_ctx, spinner_ctx, is_intro=False
+    ):
         """Handle a single NLP event from the Orchestrator.
 
         Unified event handler reused by _route_to_nlp and other flows.
@@ -501,8 +510,12 @@ class AssistantShell(PromptToolkitShell):
             RichGroup = think_ctx["_RichGroup"]
 
             # Remove existing thinking panels (keep only latest)
-            new_children = [c for c in think_ctx["group"].renderables
-                           if not isinstance(c, RichPanel) or "Thinking" not in str(getattr(c.title, "", ""))]
+            new_children = [
+                c
+                for c in think_ctx["group"].renderables
+                if not isinstance(c, RichPanel)
+                or "Thinking" not in str(getattr(c, "title", ""))
+            ]
             panel = RichPanel(
                 RichText(text, style="dim italic"),
                 title=RichText("🧠 Thinking", style="dim italic"),
@@ -511,6 +524,11 @@ class AssistantShell(PromptToolkitShell):
             )
             new_children.append(panel)
             think_ctx["group"] = RichGroup(*new_children)
+            # The Live was constructed with the original Group object; swapping
+            # think_ctx["group"] alone never reaches it, so the panel stayed
+            # invisible. Push the new Group explicitly.
+            if think_ctx.get("live") is not None:
+                think_ctx["live"].update(think_ctx["group"])
 
         def _add_response_markdown(text):
             """Add/update response markdown in the Group.
@@ -527,10 +545,34 @@ class AssistantShell(PromptToolkitShell):
             RichGroup = think_ctx["_RichGroup"]
 
             # Remove existing Markdown elements (keep only latest)
-            new_children = [c for c in think_ctx["group"].renderables
-                           if not isinstance(c, RichMarkdown)]
+            new_children = [
+                c
+                for c in think_ctx["group"].renderables
+                if not isinstance(c, RichMarkdown)
+            ]
             new_children.append(RichMarkdown(text))
             think_ctx["group"] = RichGroup(*new_children)
+            if think_ctx.get("live") is not None:
+                think_ctx["live"].update(think_ctx["group"])
+
+        def _drop_response_markdown():
+            """Remove the streamed response markdown from the Group, keeping
+            thinking panels: the Live frame persists after stop
+            (transient=False), so keeping the markdown there would duplicate
+            the final log_response() print."""
+            if "_RichMarkdown" not in think_ctx or "_RichGroup" not in think_ctx:
+                return
+            RichMarkdown = think_ctx["_RichMarkdown"]
+            RichGroup = think_ctx["_RichGroup"]
+            new_children = [
+                c
+                for c in think_ctx["group"].renderables
+                if not isinstance(c, RichMarkdown)
+            ]
+            if len(new_children) != len(think_ctx["group"].renderables):
+                think_ctx["group"] = RichGroup(*new_children)
+                if think_ctx.get("live") is not None:
+                    think_ctx["live"].update(think_ctx["group"])
 
         def _finalize_thinking():
             """Finalize thinking: add static panel to Group."""
@@ -539,6 +581,15 @@ class AssistantShell(PromptToolkitShell):
                 return
             _add_thinking_panel(text)
             think_ctx["chunks"] = []
+
+        def _finalize_thinking_done():
+            """response_done variant: drop the streamed markdown so the
+            persisted Live frame keeps only thinking panels, then stop."""
+            _drop_response_markdown()
+            live = think_ctx.get("live")
+            if live is not None:
+                live.stop()
+                think_ctx["live"] = None
 
         def _finalize_response():
             """Finalize response: add static markdown to Group."""
@@ -574,8 +625,16 @@ class AssistantShell(PromptToolkitShell):
         def _stop_all():
             """Stop all live contexts (used by tool_command to avoid leftover spinners)."""
             _stop_spinner()
-            _finalize_thinking() if think_ctx.get("current_phase") == "thinking" else None
-            _finalize_response() if think_ctx.get("current_phase") == "response" else None
+            (
+                _finalize_thinking()
+                if think_ctx.get("current_phase") == "thinking"
+                else None
+            )
+            (
+                _finalize_response()
+                if think_ctx.get("current_phase") == "response"
+                else None
+            )
             think_ctx["current_phase"] = None
             if think_ctx.get("live") is not None:
                 think_ctx["live"].stop()
@@ -588,11 +647,13 @@ class AssistantShell(PromptToolkitShell):
             Enqueues sentences to a worker thread for sequential playback.
             Tracks spoken_text (cleaned) to avoid duplicate playback.
             """
-            if getattr(self, 'is_debug', False):
-                sys.stderr.write(f"[TTS _try_streaming_tts] ENTERED, is_tts={self.kernel_interface.is_tts}\n")
+            if getattr(self, "is_debug", False):
+                sys.stderr.write(
+                    f"[TTS _try_streaming_tts] ENTERED, is_tts={self.kernel_interface.is_tts}\n"
+                )
                 sys.stderr.flush()
             if not self.kernel_interface.is_tts:
-                if getattr(self, 'is_debug', False):
+                if getattr(self, "is_debug", False):
                     sys.stderr.write(f"[TTS _try_streaming_tts] SKIP: is_tts=False\n")
                     sys.stderr.flush()
                 return
@@ -605,13 +666,19 @@ class AssistantShell(PromptToolkitShell):
                     target=self._tts_worker, daemon=True
                 )
                 self._tts_thread.start()
-                if getattr(self, 'is_debug', False):
-                    sys.stderr.write("[DEBUG _try_streaming_tts] New worker thread started, alive=" + str(self._tts_thread.is_alive()) + "\n")
+                if getattr(self, "is_debug", False):
+                    sys.stderr.write(
+                        "[DEBUG _try_streaming_tts] New worker thread started, alive="
+                        + str(self._tts_thread.is_alive())
+                        + "\n"
+                    )
                     sys.stderr.flush()
             elif self._tts_thread and not self._tts_thread.is_alive():
                 # Dead thread — restart it
-                if getattr(self, 'is_debug', False):
-                    sys.stderr.write("[DEBUG _try_streaming_tts] Old worker thread dead, restarting\n")
+                if getattr(self, "is_debug", False):
+                    sys.stderr.write(
+                        "[DEBUG _try_streaming_tts] Old worker thread dead, restarting\n"
+                    )
                     sys.stderr.flush()
                 self._tts_thread = threading.Thread(
                     target=self._tts_worker, daemon=True
@@ -622,8 +689,12 @@ class AssistantShell(PromptToolkitShell):
             # Track spoken_text as cleaned text so it matches what we queue
             spoken_clean = resp_ctx.get("spoken_clean", "")
             accumulated_clean = _strip_markdown(accumulated)
-            unsaid_clean = accumulated_clean[len(spoken_clean):] if spoken_clean else accumulated_clean
-            
+            unsaid_clean = (
+                accumulated_clean[len(spoken_clean) :]
+                if spoken_clean
+                else accumulated_clean
+            )
+
             if not unsaid_clean:
                 return
             # Find complete sentences in the unsaid portion
@@ -636,28 +707,32 @@ class AssistantShell(PromptToolkitShell):
             # so each sentence is queued as soon as it's complete
             sentence_end = -1
             for i, ch in enumerate(stripped):
-                if ch in '.!?':
+                if ch in ".!?":
                     sentence_end = i
                     break  # Stop at first boundary, not last
             if sentence_end >= 0:
                 # sentence_end is relative to stripped; convert to absolute position
                 abs_end = strip_len + sentence_end
-                clean_sentence = stripped[:abs_end + 1].strip()
+                clean_sentence = stripped[: abs_end + 1].strip()
                 if clean_sentence and len(clean_sentence) >= 3:
                     # spoken_clean advances past the sentence
-                    new_spoken = spoken_clean + unsaid_clean[:abs_end + 1]
+                    new_spoken = spoken_clean + unsaid_clean[: abs_end + 1]
                     resp_ctx["spoken_clean"] = new_spoken
-                    if getattr(self, 'is_debug', False):
-                        sys.stderr.write(f"[TTS QUEUED] clean={repr(clean_sentence[:50])}, new_spoken_len={len(new_spoken)}, queue_size={self._tts_queue.qsize()}\n")
+                    if getattr(self, "is_debug", False):
+                        sys.stderr.write(
+                            f"[TTS QUEUED] clean={repr(clean_sentence[:50])}, new_spoken_len={len(new_spoken)}, queue_size={self._tts_queue.qsize()}\n"
+                        )
                         sys.stderr.flush()
                     self._tts_stop_event.clear()
                     try:
                         self._tts_queue.put(clean_sentence)
-                        if getattr(self, 'is_debug', False):
-                            sys.stderr.write(f"[TTS QUEUED] put OK, queue_size={self._tts_queue.qsize()}\n")
+                        if getattr(self, "is_debug", False):
+                            sys.stderr.write(
+                                f"[TTS QUEUED] put OK, queue_size={self._tts_queue.qsize()}\n"
+                            )
                             sys.stderr.flush()
                     except Exception as e:
-                        if getattr(self, 'is_debug', False):
+                        if getattr(self, "is_debug", False):
                             sys.stderr.write(f"[TTS QUEUED] put FAILED: {e}\n")
                             sys.stderr.flush()
                         pass
@@ -730,7 +805,7 @@ class AssistantShell(PromptToolkitShell):
 
             delta = current_len - resp_ctx["last_update_len"]
             should_refresh = (
-                delta > 60          # significant chunk
+                delta > 60  # significant chunk
                 or current_len < 300  # early phase: more responsive
             )
 
@@ -744,16 +819,17 @@ class AssistantShell(PromptToolkitShell):
         elif etype == "response_done":
             joined = resp_ctx.get("full_response", "")
 
-            # Finalize: stop the persistent Live cleanly.
-            live = think_ctx.get("live")
-            if live is not None:
-                live.stop()
-                think_ctx["live"] = None
+            # Finalize: drop the streamed markdown (keeps thinking panels in
+            # the persisted frame), then stop the persistent Live cleanly so
+            # log_response() below prints the answer exactly once.
+            _finalize_thinking_done()
 
             # If tool_command already logged pre-tool text, log only the post-tool final answer.
             if resp_ctx.get("pre_tool_logged"):
                 post_tool_start = resp_ctx.get("post_tool_start", 0)
-                post_tool_text = joined[post_tool_start:] if post_tool_start > 0 else joined
+                post_tool_text = (
+                    joined[post_tool_start:] if post_tool_start > 0 else joined
+                )
                 if post_tool_text and post_tool_text.strip():
                     self.log_response(_get_rich_markdown()(post_tool_text.strip()))
                     resp_ctx["response_logged"] = True
@@ -762,10 +838,22 @@ class AssistantShell(PromptToolkitShell):
                     if not self._tts_stop_event.is_set():
                         post_tool_clean = _strip_markdown(post_tool_text.strip())
                         spoken_clean = resp_ctx.get("spoken_clean", "")
-                        pre_tool_spoken = spoken_clean[:post_tool_start] if post_tool_start and len(spoken_clean) >= post_tool_start else spoken_clean
-                        post_tool_spoken = spoken_clean[post_tool_start:] if post_tool_start and len(spoken_clean) > post_tool_start else ""
+                        pre_tool_spoken = (
+                            spoken_clean[:post_tool_start]
+                            if post_tool_start and len(spoken_clean) >= post_tool_start
+                            else spoken_clean
+                        )
+                        post_tool_spoken = (
+                            spoken_clean[post_tool_start:]
+                            if post_tool_start and len(spoken_clean) > post_tool_start
+                            else ""
+                        )
                         post_tool_clean_full = _strip_markdown(joined)
-                        unsaid_in_post = post_tool_clean_full[len(spoken_clean):] if spoken_clean else post_tool_clean_full
+                        unsaid_in_post = (
+                            post_tool_clean_full[len(spoken_clean) :]
+                            if spoken_clean
+                            else post_tool_clean_full
+                        )
                         if unsaid_in_post and len(unsaid_in_post) >= 2:
                             self._tts_stop_event.clear()
                             try:
@@ -782,8 +870,14 @@ class AssistantShell(PromptToolkitShell):
             if not resp_ctx.get("pre_tool_logged"):
                 spoken_clean = resp_ctx.get("spoken_clean", "")
                 joined_clean = _strip_markdown(joined)
-                unsaid_clean = joined_clean[len(spoken_clean):] if spoken_clean else joined_clean
-                if unsaid_clean and unsaid_clean.strip() and not self._tts_stop_event.is_set():
+                unsaid_clean = (
+                    joined_clean[len(spoken_clean) :] if spoken_clean else joined_clean
+                )
+                if (
+                    unsaid_clean
+                    and unsaid_clean.strip()
+                    and not self._tts_stop_event.is_set()
+                ):
                     if len(unsaid_clean) >= 2:
                         self._tts_stop_event.clear()
                         try:
@@ -810,7 +904,9 @@ class AssistantShell(PromptToolkitShell):
             # If there was a pre-tool response, mark it logged.
             if resp_ctx.get("full_response"):
                 if not resp_ctx.get("response_logged"):
-                    self.log_response(_get_rich_markdown()(resp_ctx["full_response"].strip()))
+                    self.log_response(
+                        _get_rich_markdown()(resp_ctx["full_response"].strip())
+                    )
                     resp_ctx["response_logged"] = True
                 resp_ctx["pre_tool_logged"] = True
                 resp_ctx["post_tool_start"] = len(resp_ctx["full_response"])
@@ -824,12 +920,14 @@ class AssistantShell(PromptToolkitShell):
                     break
 
             tool_name = event.get("tool", "unknown") or "unknown"
-            command_text = (event.get("command") or "").strip().splitlines()[0].strip()[:120]
-            status_msg = f"Running {tool_name}..." + (" " + command_text if command_text else "")
-
-            self.log_tool_command(
-                tool_name, event["command"], event.get("args")
+            command_text = (
+                (event.get("command") or "").strip().splitlines()[0].strip()[:120]
             )
+            status_msg = f"Running {tool_name}..." + (
+                " " + command_text if command_text else ""
+            )
+
+            self.log_tool_command(tool_name, event["command"], event.get("args"))
 
             # Show a spinner while waiting for the next phase so it never looks frozen.
             from rich.live import Live as RichLive
@@ -954,7 +1052,10 @@ class AssistantShell(PromptToolkitShell):
                     file=sys.stderr,
                 )
             self._handle_nlp_event(
-                event, think_ctx, resp_ctx, live_ctx,
+                event,
+                think_ctx,
+                resp_ctx,
+                live_ctx,
                 spinner_ctx,
             )
 
@@ -995,6 +1096,7 @@ class AssistantShell(PromptToolkitShell):
                     self._tts_queue.task_done()
                 except Exception:
                     break
+
             # Reset playback engine in a background thread so it doesn't block
             # the interrupt path.
             def _reset_playback_bg():
@@ -1004,12 +1106,16 @@ class AssistantShell(PromptToolkitShell):
                         and self.kernel_interface
                         and hasattr(self.kernel_interface, "say_interface")
                         and hasattr(self.kernel_interface.say_interface, "engine")
-                        and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                        and hasattr(
+                            self.kernel_interface.say_interface.engine,
+                            "playback_engine",
+                        )
                     ):
                         self.kernel_interface.say_interface.engine.playback_engine.stop()
                         self.kernel_interface.say_interface.engine.playback_engine.restart()
                 except Exception:
                     pass
+
             threading.Thread(target=_reset_playback_bg, daemon=True).start()
             _stop_all()
             # Abort any ongoing API request
@@ -1031,10 +1137,16 @@ class AssistantShell(PromptToolkitShell):
         # Check if there's unsaid text that wasn't spoken during streaming
         # (because response_done fired before all chunks arrived).
         # Only queue if response_done didn't already handle it.
-        if not self._tts_stop_event.is_set() and response and not resp_ctx.get("handled"):
+        if (
+            not self._tts_stop_event.is_set()
+            and response
+            and not resp_ctx.get("handled")
+        ):
             spoken_clean = resp_ctx.get("spoken_clean", "")
             response_clean = _strip_markdown(response)
-            unsaid_clean = response_clean[len(spoken_clean):] if spoken_clean else response_clean
+            unsaid_clean = (
+                response_clean[len(spoken_clean) :] if spoken_clean else response_clean
+            )
             if unsaid_clean and unsaid_clean.strip() and len(unsaid_clean.strip()) >= 2:
                 self._tts_stop_event.clear()
                 try:
@@ -1053,7 +1165,7 @@ class AssistantShell(PromptToolkitShell):
         stripped = line.strip()
         if not stripped:
             return False
-        m = re.match(r'^(\S+)\s*(.*)', stripped, re.DOTALL)
+        m = re.match(r"^(\S+)\s*(.*)", stripped, re.DOTALL)
         if not m:
             return False
         cmd_name = m.group(1).lower()
@@ -1204,6 +1316,7 @@ class AssistantShell(PromptToolkitShell):
                                 self._tts_queue.task_done()
                             except Exception:
                                 break
+
                         # Reset playback engine in a background thread so it doesn't
                         # block the prompt cycle. The stop() + restart() can involve
                         # pyaudio operations that take time.
@@ -1213,19 +1326,27 @@ class AssistantShell(PromptToolkitShell):
                                     hasattr(self, "kernel_interface")
                                     and self.kernel_interface
                                     and hasattr(self.kernel_interface, "say_interface")
-                                    and hasattr(self.kernel_interface.say_interface, "engine")
-                                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                                    and hasattr(
+                                        self.kernel_interface.say_interface, "engine"
+                                    )
+                                    and hasattr(
+                                        self.kernel_interface.say_interface.engine,
+                                        "playback_engine",
+                                    )
                                 ):
                                     self.kernel_interface.say_interface.engine.playback_engine.stop()
                                     self.kernel_interface.say_interface.engine.playback_engine.restart()
                             except Exception:
                                 pass
+
                         threading.Thread(target=_reset_playback_bg, daemon=True).start()
                         self._tts_stop_event.clear()
                         self._tts_worker_started = False
                         self.is_speaking = False
-                        if getattr(self, 'is_debug', False):
-                            sys.stderr.write("[DEBUG Ctrl+C] TTS reset: stop_event=cleared, worker_started=False\n")
+                        if getattr(self, "is_debug", False):
+                            sys.stderr.write(
+                                "[DEBUG Ctrl+C] TTS reset: stop_event=cleared, worker_started=False\n"
+                            )
                             sys.stderr.flush()
                         self.console.print()
                         continue
@@ -1274,6 +1395,7 @@ class AssistantShell(PromptToolkitShell):
             self.reset_buffer()
             if self.is_debug:
                 import sys
+
                 print(f"[DEBUG _push] Exception: {e}, routing to NLP", file=sys.stderr)
             if hasattr(self, "kernel_interface") and self.kernel_interface is not None:
                 self._route_to_nlp(
@@ -1370,7 +1492,7 @@ class AssistantShell(PromptToolkitShell):
 
     def log_query(self, query, query_title=None):
         if not query_title:
-            query_title = os.environ.get('USERNAME', 'user').capitalize()
+            query_title = os.environ.get("USERNAME", "user").capitalize()
         self._print_separator(query_title, "green")
         from rich.text import Text
 
@@ -1571,28 +1693,39 @@ class AssistantShell(PromptToolkitShell):
                         return
                     _debug_log(f"_play_chunks_with_karaoke: updating display for i={i}")
                     karaoke_live.update(_build_display(i))
-                    _debug_log(f"_play_chunks_with_karaoke: i={i}, done_event={chunks[i].get('done_event') is not None}")
+                    _debug_log(
+                        f"_play_chunks_with_karaoke: i={i}, done_event={chunks[i].get('done_event') is not None}"
+                    )
 
                     if i < len(chunks) - 1:
                         chunk = chunks[i]
                         if chunk.get("done_event") is not None:
-                            _debug_log(f"_play_chunks_with_karaoke: waiting for done_event at i={i}")
+                            _debug_log(
+                                f"_play_chunks_with_karaoke: waiting for done_event at i={i}"
+                            )
                             # Wait for this chunk to finish playing before
                             # advancing to the next one. Use a short timeout
                             # so Ctrl+C can interrupt.
                             while not chunk["done_event"].is_set():
                                 if _aborted.is_set():
-                                    _debug_log(f"_play_chunks_with_karaoke: aborted while waiting at i={i}")
+                                    _debug_log(
+                                        f"_play_chunks_with_karaoke: aborted while waiting at i={i}"
+                                    )
                                     return
                                 # In Python 3.14, Event.wait() does NOT deliver SIGINT.
                                 # Use time.sleep with periodic _aborted checks instead.
                                 time.sleep(0.05)
-                            _debug_log(f"_play_chunks_with_karaoke: done_event set at i={i}")
+                            _debug_log(
+                                f"_play_chunks_with_karaoke: done_event set at i={i}"
+                            )
                 _debug_log("_play_chunks_with_karaoke: completed all chunks")
             except Exception as e:
                 _debug_log(f"_play_chunks_with_karaoke: exception: {e}")
                 import traceback
-                _debug_log(f"_play_chunks_with_karaoke: traceback: {traceback.format_exc()}")
+
+                _debug_log(
+                    f"_play_chunks_with_karaoke: traceback: {traceback.format_exc()}"
+                )
                 pass
 
         from rich.live import Live as RichLive
@@ -1650,10 +1783,13 @@ class AssistantShell(PromptToolkitShell):
                 except KeyboardInterrupt:
                     _debug_log("main thread: KeyboardInterrupt raised")
                     _aborted.set()
-                    if os.environ.get('DEBUG', '').lower() in ('1', 'true', 'yes'):
+                    if os.environ.get("DEBUG", "").lower() in ("1", "true", "yes"):
                         import traceback
+
                         with open("/tmp/assistant_tts_debug.log", "a") as f:
-                            f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt from time.sleep:\n{traceback.format_stack()}\n")
+                            f.write(
+                                f"_start_streaming_tts_with_live: KeyboardInterrupt from time.sleep:\n{traceback.format_stack()}\n"
+                            )
                     raise
                 except Exception as e:
                     _debug_log(f"main thread: exception in loop: {e}")
@@ -1673,11 +1809,15 @@ class AssistantShell(PromptToolkitShell):
             _debug_log("main thread: final display updated")
         except (KeyboardInterrupt, SystemExit):
             _debug_log("main thread: KeyboardInterrupt/SystemExit caught")
-            if os.environ.get('DEBUG', '').lower() in ('1', 'true', 'yes'):
+            if os.environ.get("DEBUG", "").lower() in ("1", "true", "yes"):
                 import traceback
+
                 with open("/tmp/assistant_tts_debug.log", "a") as f:
-                    f.write(f"_start_streaming_tts_with_live: KeyboardInterrupt/SystemExit:\n{traceback.format_stack()}\n")
+                    f.write(
+                        f"_start_streaming_tts_with_live: KeyboardInterrupt/SystemExit:\n{traceback.format_stack()}\n"
+                    )
             _aborted.set()
+
             # Reset playback engine in a background thread so it doesn't block.
             def _reset_playback_bg():
                 try:
@@ -1685,6 +1825,7 @@ class AssistantShell(PromptToolkitShell):
                     tts_engine.playback_engine.restart()
                 except Exception:
                     pass
+
             threading.Thread(target=_reset_playback_bg, daemon=True).start()
             raise
         except Exception:
@@ -1753,9 +1894,7 @@ class AssistantShell(PromptToolkitShell):
             return False
         # Clear stop event and start background thread
         self.asr_stop_event.clear()
-        self.bg_listen_thread = threading.Thread(
-            target=self._listen_loop, daemon=True
-        )
+        self.bg_listen_thread = threading.Thread(target=self._listen_loop, daemon=True)
         self.is_listening = True
         self.bg_listen_thread.start()
         self.kernel_interface.spinner.info("Started listening in background.")
@@ -1801,12 +1940,16 @@ class AssistantShell(PromptToolkitShell):
 
     def _tts_worker(self):
         """Sequential TTS worker thread — processes sentences from queue in order.
-        
+
         Each sentence is spoken synchronously before moving to the next,
         ensuring correct ordering and no overlap.
         """
-        if getattr(self, 'is_debug', False):
-            sys.stderr.write("[TTS WORKER] Thread started, stop_event=" + str(self._tts_stop_event.is_set()) + "\n")
+        if getattr(self, "is_debug", False):
+            sys.stderr.write(
+                "[TTS WORKER] Thread started, stop_event="
+                + str(self._tts_stop_event.is_set())
+                + "\n"
+            )
             sys.stderr.flush()
         iteration = 0
         while not self._tts_stop_event.is_set():
@@ -1818,17 +1961,25 @@ class AssistantShell(PromptToolkitShell):
                 self._tts_stop_event.set()
                 break
             except Exception:
-                if getattr(self, 'is_debug', False) and iteration % 20 == 0:
-                    sys.stderr.write("[TTS WORKER] Empty queue #" + str(iteration) + ", qsize=" + str(qsize_before) + ", stop=" + str(self._tts_stop_event.is_set()) + "\n")
+                if getattr(self, "is_debug", False) and iteration % 20 == 0:
+                    sys.stderr.write(
+                        "[TTS WORKER] Empty queue #"
+                        + str(iteration)
+                        + ", qsize="
+                        + str(qsize_before)
+                        + ", stop="
+                        + str(self._tts_stop_event.is_set())
+                        + "\n"
+                    )
                     sys.stderr.flush()
                 continue
             if self._tts_stop_event.is_set():
                 self._tts_queue.task_done()
                 break
-            if getattr(self, 'is_debug', False):
+            if getattr(self, "is_debug", False):
                 sys.stderr.write(f"[TTS WORKER] Got text: {repr(text[:50])}\n")
                 sys.stderr.flush()
-            if getattr(self, 'is_debug', False):
+            if getattr(self, "is_debug", False):
                 sys.stderr.write(f"[TTS WORKER] Got text: {repr(text[:50])}\n")
                 sys.stderr.flush()
             self.is_speaking = True
@@ -1845,7 +1996,7 @@ class AssistantShell(PromptToolkitShell):
 
     def _synthesize_and_queue(self, text):
         """Synthesize a sentence and queue it to the playback engine.
-        
+
         Does NOT block waiting for playback — the playback engine handles
         sequencing asynchronously.
         """
@@ -1859,10 +2010,13 @@ class AssistantShell(PromptToolkitShell):
             for _text in _t:
                 if self._tts_stop_event.is_set():
                     return
+
                 # Fire synthesis in its own thread — don't block the worker
                 def _do_tts(text=_text):
-                    if getattr(self, 'is_debug', False):
-                        sys.stderr.write(f"[TTS _do_tts] Starting for: {repr(text[:50])}\n")
+                    if getattr(self, "is_debug", False):
+                        sys.stderr.write(
+                            f"[TTS _do_tts] Starting for: {repr(text[:50])}\n"
+                        )
                         sys.stderr.flush()
                     try:
                         done_event = asyncio.run(
@@ -1873,27 +2027,36 @@ class AssistantShell(PromptToolkitShell):
                                         "EN" if I18N.lower() == "en" else I18N.upper()
                                     ),
                                     speaker=(
-                                        "af_heart" if I18N.lower() == "en" else "ff_siwis"
+                                        "af_heart"
+                                        if I18N.lower() == "en"
+                                        else "ff_siwis"
                                     ),
                                     style_wav=f"{tts_engine.config['tts']['speaker_wav']}",
                                     save_output=False,
                                 ),
-                                timeout=30
+                                timeout=30,
                             )
                         )
-                        if getattr(self, 'is_debug', False):
-                            sys.stderr.write(f"[TTS _do_tts] Done, done_event={done_event is not None}\n")
+                        if getattr(self, "is_debug", False):
+                            sys.stderr.write(
+                                f"[TTS _do_tts] Done, done_event={done_event is not None}\n"
+                            )
                             sys.stderr.flush()
                     except asyncio.TimeoutError:
-                        if getattr(self, 'is_debug', False):
-                            sys.stderr.write(f"[TTS _do_tts] Timeout for: {repr(text[:50])}\n")
+                        if getattr(self, "is_debug", False):
+                            sys.stderr.write(
+                                f"[TTS _do_tts] Timeout for: {repr(text[:50])}\n"
+                            )
                             sys.stderr.flush()
                         pass
                     except Exception as e:
-                        if getattr(self, 'is_debug', False):
-                            sys.stderr.write(f"[TTS _do_tts] Error for {repr(text[:50])}: {e}\n")
+                        if getattr(self, "is_debug", False):
+                            sys.stderr.write(
+                                f"[TTS _do_tts] Error for {repr(text[:50])}: {e}\n"
+                            )
                             sys.stderr.flush()
                         pass
+
                 threading.Thread(target=_do_tts, daemon=True).start()
 
     def _say_sync(self, text):
@@ -1912,7 +2075,7 @@ class AssistantShell(PromptToolkitShell):
                 continue
             if self._tts_stop_event.is_set():
                 return
-            if getattr(self, 'is_debug', False):
+            if getattr(self, "is_debug", False):
                 sys.stderr.write(f"[TTS _say_sync] Starting for: {repr(t[:50])}\n")
                 sys.stderr.flush()
             # Run TTS synthesis in a separate thread so Ctrl+C can interrupt
@@ -1923,7 +2086,7 @@ class AssistantShell(PromptToolkitShell):
 
             def _do_synthesis(sentence=t):
                 try:
-                    if getattr(self, 'is_debug', False):
+                    if getattr(self, "is_debug", False):
                         sys.stderr.write(
                             f"[TTS _do_synthesis] Starting for: {repr(sentence[:50])}\n"
                         )
@@ -1941,22 +2104,22 @@ class AssistantShell(PromptToolkitShell):
                                 style_wav=f"{tts_engine.config['tts']['speaker_wav']}",
                                 save_output=False,
                             ),
-                            timeout=30
+                            timeout=30,
                         )
                     )
-                    if getattr(self, 'is_debug', False):
+                    if getattr(self, "is_debug", False):
                         sys.stderr.write(
                             f"[TTS _do_synthesis] Done, done_event={synthesis_result[0] is not None}\n"
                         )
                         sys.stderr.flush()
                 except asyncio.TimeoutError:
-                    if getattr(self, 'is_debug', False):
+                    if getattr(self, "is_debug", False):
                         sys.stderr.write(
                             f"[TTS _do_synthesis] Timeout for: {repr(sentence[:50])}\n"
                         )
                         sys.stderr.flush()
                 except Exception as e:
-                    if getattr(self, 'is_debug', False):
+                    if getattr(self, "is_debug", False):
                         sys.stderr.write(
                             f"[TTS _do_synthesis] Error for {repr(sentence[:50])}: {e}\n"
                         )
@@ -1999,7 +2162,9 @@ class AssistantShell(PromptToolkitShell):
                                     hasattr(self, "kernel_interface")
                                     and self.kernel_interface
                                     and hasattr(self.kernel_interface, "say_interface")
-                                    and hasattr(self.kernel_interface.say_interface, "engine")
+                                    and hasattr(
+                                        self.kernel_interface.say_interface, "engine"
+                                    )
                                     and hasattr(
                                         self.kernel_interface.say_interface.engine,
                                         "playback_engine",
@@ -2014,10 +2179,12 @@ class AssistantShell(PromptToolkitShell):
                         pass
                 else:
                     time.sleep(0.05)
-            
+
             done_event = synthesis_result[0]
-            if getattr(self, 'is_debug', False):
-                sys.stderr.write(f"[TTS _say_sync] Done, done_event={done_event is not None}\n")
+            if getattr(self, "is_debug", False):
+                sys.stderr.write(
+                    f"[TTS _say_sync] Done, done_event={done_event is not None}\n"
+                )
                 sys.stderr.flush()
             # Wait for playback to complete, but check _tts_stop_event
             # periodically so Ctrl+C can interrupt. In Python 3.14,
@@ -2031,7 +2198,9 @@ class AssistantShell(PromptToolkitShell):
                                 hasattr(self, "kernel_interface")
                                 and self.kernel_interface
                                 and hasattr(self.kernel_interface, "say_interface")
-                                and hasattr(self.kernel_interface.say_interface, "engine")
+                                and hasattr(
+                                    self.kernel_interface.say_interface, "engine"
+                                )
                                 and hasattr(
                                     self.kernel_interface.say_interface.engine,
                                     "playback_engine",
@@ -2055,8 +2224,13 @@ class AssistantShell(PromptToolkitShell):
                                     if (
                                         hasattr(self, "kernel_interface")
                                         and self.kernel_interface
-                                        and hasattr(self.kernel_interface, "say_interface")
-                                        and hasattr(self.kernel_interface.say_interface, "engine")
+                                        and hasattr(
+                                            self.kernel_interface, "say_interface"
+                                        )
+                                        and hasattr(
+                                            self.kernel_interface.say_interface,
+                                            "engine",
+                                        )
                                         and hasattr(
                                             self.kernel_interface.say_interface.engine,
                                             "playback_engine",
@@ -2078,7 +2252,9 @@ class AssistantShell(PromptToolkitShell):
                                     hasattr(self, "kernel_interface")
                                     and self.kernel_interface
                                     and hasattr(self.kernel_interface, "say_interface")
-                                    and hasattr(self.kernel_interface.say_interface, "engine")
+                                    and hasattr(
+                                        self.kernel_interface.say_interface, "engine"
+                                    )
                                     and hasattr(
                                         self.kernel_interface.say_interface.engine,
                                         "playback_engine",
@@ -2102,6 +2278,7 @@ class AssistantShell(PromptToolkitShell):
     def stop_speaking(self):
         """Stop TTS playback immediately."""
         self._tts_stop_event.set()
+
         # TTS playback stops immediately when _tts_stop_event is set.
         # The TTS worker thread is daemon — no need to join; it exits on
         # its own when the queue is empty.
@@ -2113,12 +2290,15 @@ class AssistantShell(PromptToolkitShell):
                     and self.kernel_interface
                     and hasattr(self.kernel_interface, "say_interface")
                     and hasattr(self.kernel_interface.say_interface, "engine")
-                    and hasattr(self.kernel_interface.say_interface.engine, "playback_engine")
+                    and hasattr(
+                        self.kernel_interface.say_interface.engine, "playback_engine"
+                    )
                 ):
                     self.kernel_interface.say_interface.engine.playback_engine.stop()
                     self.kernel_interface.say_interface.engine.playback_engine.restart()
             except Exception:
                 pass
+
         threading.Thread(target=_reset_playback_bg, daemon=True).start()
         # Drain queue and reset state so next response can start TTS fresh
         while not self._tts_queue.empty():

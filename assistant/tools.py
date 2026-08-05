@@ -308,6 +308,55 @@ WRITE_FILE_TOOL = {
 _xonsh_capture_lock = threading.Lock()
 
 
+class _CapturedResult(str):
+    """Captured stdout whose truthiness follows the exit code, not the output
+    length. ``cmd1 && cmd2`` compiles to a Python ``and`` over the captured
+    results; with a plain str an empty-output command (``git add``, ``touch``)
+    is falsy and short-circuits the chain, silently skipping ``cmd2``. A real
+    shell short-circuits on the return code instead, so we carry it here."""
+
+    def __new__(cls, output: str, returncode: int) -> "_CapturedResult":
+        obj = str.__new__(cls, output)
+        obj.returncode = returncode
+        return obj
+
+    def __bool__(self) -> bool:
+        return self.returncode == 0
+
+
+def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
+    """Capture subprocess output like ``subproc_captured_stdout`` while keeping
+    shell ``&&``/``||`` semantics: chain operands must be truthy on the exit
+    code (empty stdout is still a success), and their repr must carry the
+    captured output so the single-mode displayhook prints it.
+
+    xonsh 0.22 compiles ``cmd1 && cmd2`` to a plain Python ``and`` over the
+    hiddenobject results; 0.23 passes ``in_boolop=True`` to the last operand
+    only. Wrapping every str result covers both, and keeps the exit code
+    available for chain short-circuiting and ``subproc_check_boolop``'s
+    lastcmd fallback.
+
+    ``run_subproc`` is called directly (not via ``subproc_captured_stdout``):
+    that helper additionally raises on a non-zero exit when
+    ``$XONSH_SUBPROC_RAISE_ERROR`` is set, which would break the *first*
+    operand of ``cmd || fallback`` (it is compiled without ``in_boolop`` and
+    legitimately exits non-zero). The statement-level raise is still handled
+    by xonsh's ``subproc_check_boolop`` AST wrapper via the lastcmd fallback.
+    """
+    from xonsh.built_ins import XSH
+    from xonsh.procs.specs import run_subproc
+
+    try:
+        output = run_subproc(cmds, captured="stdout", envs=envs, in_boolop=in_boolop)
+    except TypeError:
+        # xonsh < 0.23: run_subproc has no in_boolop kwarg.
+        output = run_subproc(cmds, captured="stdout", envs=envs)
+    if isinstance(output, str):
+        rc = getattr(XSH.lastcmd, "returncode", None)
+        return _CapturedResult(output, rc if rc is not None else 0)
+    return output
+
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -352,16 +401,19 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         ctx = dict(XSH.ctx)
 
         if capture:
-            # Monkey-patch subproc_captured_hiddenobject to use subproc_captured_stdout.
+            # Monkey-patch subproc_captured_hiddenobject to capture output.
             # xonsh compiles shell commands (cat, ls, grep, etc.) as calls to
             # subproc_captured_hiddenobject, but that function doesn't actually
             # capture the output for threadable commands (they write to the real
-            # terminal). subproc_captured_stdout properly captures subprocess output
-            # at the OS fd level. This fix ensures commands like cat are captured
-            # instead of returning "(no output)".
+            # terminal). subproc_captured_stdout properly captures subprocess
+            # output at the OS fd level. _capturing_hiddenobject adds the missing
+            # half: ``cmd1 && cmd2`` chains must short-circuit on the exit code
+            # (git add prints nothing, yet ``git add … && git status`` must run
+            # git status), which plain captured strings get wrong (empty output
+            # is falsy).
             with _xonsh_capture_lock:
                 old_hiddenobject = XSH.subproc_captured_hiddenobject
-                XSH.subproc_captured_hiddenobject = XSH.subproc_captured_stdout
+                XSH.subproc_captured_hiddenobject = _capturing_hiddenobject
 
             # Disable colorization temporarily - LLM doesn't need ANSI tokens
             # When xonsh is in interactive mode, output gets tokenized with pygments

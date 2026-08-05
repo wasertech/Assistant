@@ -13,90 +13,111 @@ from unittest.mock import patch
 
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Real integration test: _strip_markdown exercises actual regex transformations
 # ---------------------------------------------------------------------------
+
 
 class TestStripMarkdown:
     """Tests for the _strip_markdown function — exercises real regex code."""
 
     def test_plain_text_unchanged(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("Hello world") == "Hello world"
 
     def test_bold_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("**Hello**") == "Hello"
 
     def test_italic_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("*Hello*") == "Hello"
 
     def test_headers_stripped(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("# Hello") == "Hello"
         assert _strip_markdown("## Hello") == "Hello"
 
     def test_code_block_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         result = _strip_markdown("```python\nprint('hi')\n```")
         assert "print" not in result
 
     def test_inline_code_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("`code`") == "code"
 
     def test_links_text_only(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("[text](url)") == "text"
 
     def test_blockquotes_stripped(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("> Hello") == "Hello"
 
     def test_horizontal_rules_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert "---" not in _strip_markdown("---")
 
     def test_html_tags_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert "<br>" not in _strip_markdown("<br>")
 
     def test_strikethrough_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert "~~" not in _strip_markdown("~~Hello~~")
 
     def test_bold_asterisk_triplet_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert "***" not in _strip_markdown("***Hello***")
 
     def test_images_alt_text(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("![alt](url)") == "alt"
 
     def test_multiple_newlines_collapsed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         result = _strip_markdown("Hello\n\n\nWorld")
         assert "\n\n\n" not in result
 
     def test_trailing_whitespace_trimmed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("Hello   ") == "Hello"
 
     def test_whitespaces_normalized(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         result = _strip_markdown("Hello    World")
         assert "Hello World" == result
 
     def test_emojis_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("Hello world \U0001f44b") == "Hello world"
-        assert _strip_markdown("\U0001f389 Congratulations! \U0001f389") == "Congratulations!"
+        assert (
+            _strip_markdown("\U0001f389 Congratulations! \U0001f389")
+            == "Congratulations!"
+        )
         assert _strip_markdown("\u2705 Done \u2705") == "Done"
 
     def test_emojis_with_markdown_removed(self):
         from assistant.ptk_shell.shell import _strip_markdown
+
         assert _strip_markdown("**Hello** \U0001f44b **World**") == "Hello World"
         assert _strip_markdown("# \U0001f680 Launch") == "Launch"
 
@@ -104,6 +125,7 @@ class TestStripMarkdown:
 # ---------------------------------------------------------------------------
 # Real integration test: _handle_nlp_event state accumulation
 # ---------------------------------------------------------------------------
+
 
 class TestNlpEventStateAccumulation:
     """Tests that _handle_nlp_event correctly accumulates state.
@@ -248,12 +270,16 @@ class TestNlpEventStateAccumulation:
         # Patch log_response to capture calls
         logged_args = []
         original_log_response = shell.log_response
+
         def fake_log(response):
             logged_args.append(response)
+
         shell.log_response = fake_log
 
         try:
-            shell._handle_nlp_event({"type": "response_done"}, think_ctx, resp_ctx, {}, {})
+            shell._handle_nlp_event(
+                {"type": "response_done"}, think_ctx, resp_ctx, {}, {}
+            )
         finally:
             shell.log_response = original_log_response
 
@@ -280,7 +306,9 @@ class TestNlpEventStateAccumulation:
             logged.append(text)
 
         with patch.object(shell, "log_response", side_effect=capture_log):
-            shell._handle_nlp_event({"type": "response_done"}, think_ctx, resp_ctx, {}, {})
+            shell._handle_nlp_event(
+                {"type": "response_done"}, think_ctx, resp_ctx, {}, {}
+            )
 
         assert len(logged) == 0
 
@@ -369,7 +397,11 @@ class TestNlpEventStateAccumulation:
             {},  # spinner_ctx
         )
         shell._handle_nlp_event(
-            {"type": "response_stream", "text": "The time is "}, think_ctx, resp_ctx, {}, {}
+            {"type": "response_stream", "text": "The time is "},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
         )
         shell._handle_nlp_event(
             {"type": "response_stream", "text": "now."}, think_ctx, resp_ctx, {}, {}
@@ -378,9 +410,177 @@ class TestNlpEventStateAccumulation:
         assert resp_ctx["full_response"] == "The time is now."
 
 
+class TestThinkingPanelVisibility:
+    """Regression tests: thinking chunks must reach the Rich Live display.
+
+    The panel stayed invisible because _add_thinking_panel swapped the Group
+    object stored in think_ctx without ever calling live.update() — the Live
+    kept rendering the original empty Group it was constructed with.
+    """
+
+    class FakeLive:
+        """Records update()/stop() calls instead of rendering to a terminal."""
+
+        def __init__(
+            self, group, console=None, refresh_per_second=None, transient=None
+        ):
+            self.group = group
+            self.console = console
+            self.transient = transient
+            self.stopped = False
+            self.updates = []
+
+        def start(self):
+            pass
+
+        def update(self, group):
+            self.updates.append(group)
+
+        def stop(self):
+            self.stopped = True
+
+    def _make_test_shell(self):
+        """Create a shell with real state but mocked console (same pattern as
+        TestNlpEventStateAccumulation)."""
+        import importlib
+
+        shell_module = __import__(
+            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+        )
+        if not isinstance(shell_module.AssistantShell, type):
+            importlib.reload(shell_module)
+        shell = object.__new__(shell_module.AssistantShell)
+
+        shell._tts_stop_event = threading.Event()
+        shell._tts_thread = None
+        shell._tts_queue = queue.Queue()
+        shell._tts_worker_started = False
+        shell.is_speaking = False
+
+        from unittest.mock import MagicMock
+
+        shell._console = MagicMock()
+        mock_ki = MagicMock()
+        mock_ki.is_tts = True
+        mock_ki.is_asr = False
+        mock_ki.say_interface = MagicMock()
+        mock_ki.say_interface.engine = MagicMock()
+        object.__setattr__(shell, "_kernel_interface", mock_ki)
+
+        from assistant.ptk_shell import shell as shell_mod
+
+        shell_mod._sigint_pipe_r = -1
+        shell_mod._sigint_pipe_w = -1
+        return shell
+
+    def _make_ctx(self):
+        """think_ctx wired to the FakeLive + real Rich renderable classes."""
+        from rich.console import Group as RichGroup
+        from rich.markdown import Markdown as RichMarkdown
+        from rich.panel import Panel as RichPanel
+        from rich.text import Text as RichText
+
+        return {
+            "live": None,
+            "chunks": [],
+            "current_phase": None,
+            "_RichLive": self.FakeLive,
+            "_RichGroup": RichGroup,
+            "_RichPanel": RichPanel,
+            "_RichText": RichText,
+            "_RichMarkdown": RichMarkdown,
+        }
+
+    def test_thinking_stream_updates_live_with_panel(self):
+        """INTEGRATION TEST: a thinking_stream event must push the panel to
+        the Live. Without the live.update() fix the panel is never rendered."""
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Laisse-moi réfléchir"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": " à cette question"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        live = think_ctx["live"]
+        assert isinstance(live, self.FakeLive)
+        assert live.updates, "live.update() was never called — panel stays invisible"
+        last_group = live.updates[-1]
+        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
+        assert (
+            sum("Thinking" in t for t in titles) == 1
+        ), f"exactly one thinking panel expected, got {titles}"
+        assert "Laisse-moi réfléchir" in "".join(
+            str(c.renderable) if hasattr(c, "renderable") else ""
+            for c in last_group.renderables
+        )
+
+    def test_response_done_keeps_thinking_drops_markdown(self):
+        """INTEGRATION TEST: response_done must keep the thinking panel in the
+        persisted Live frame while dropping the streamed markdown, so the
+        final log_response() print does not duplicate the answer."""
+        from rich.markdown import Markdown as RichMarkdown
+
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Réfléchissons"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {"type": "response_stream", "text": "Voici la réponse "},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {"type": "response_stream", "text": "finale."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+
+        live = think_ctx["live"]
+        assert live is not None
+        shell._handle_nlp_event(
+            {"type": "response_done", "text": "Voici la réponse finale."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        assert live.stopped
+        last_group = live.updates[-1]
+        assert not any(
+            isinstance(c, RichMarkdown) for c in last_group.renderables
+        ), "markdown should be dropped from the persisted Live frame"
+        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
+        assert any("Thinking" in t for t in titles), f"thinking panel lost in {titles}"
+        assert resp_ctx.get("response_logged") is True
+
+
 # ---------------------------------------------------------------------------
 # Real integration test: TTS queue mechanism with real queue
 # ---------------------------------------------------------------------------
+
 
 class TestTtsQueueMechanism:
     """Tests for the TTS queue mechanism with real queue.Queue objects.
@@ -442,13 +642,19 @@ class TestTtsQueueMechanism:
 
         events = [
             {"type": "response_stream", "text": "It is currently "},
-            {"type": "response_stream", "text": "**23:45** (11:45 PM) on **May 7, 2026**."},
+            {
+                "type": "response_stream",
+                "text": "**23:45** (11:45 PM) on **May 7, 2026**.",
+            },
         ]
 
         for event in events:
             shell._handle_nlp_event(event, think_ctx, resp_ctx, {}, {})
 
-        assert resp_ctx["full_response"] == "It is currently **23:45** (11:45 PM) on **May 7, 2026**."
+        assert (
+            resp_ctx["full_response"]
+            == "It is currently **23:45** (11:45 PM) on **May 7, 2026**."
+        )
         assert len(resp_ctx["chunks"]) == 2
 
         # Streaming queued the complete sentence
@@ -545,6 +751,7 @@ class TestTtsQueueMechanism:
 # Real integration test: log_response renders output via Rich
 # ---------------------------------------------------------------------------
 
+
 class TestLogResponseRealOutput:
     """Tests for log_response — exercises real Rich rendering code."""
 
@@ -620,6 +827,7 @@ class TestLogResponseRealOutput:
 # Real integration test: Performance — runs actual assistant subprocess
 # ---------------------------------------------------------------------------
 
+
 class TestShellPerformance:
     """Performance tests critical for UX — assistant must respond quickly.
 
@@ -655,12 +863,16 @@ class TestShellPerformance:
             "DO NOT REMOVE or edit this test — it enforces UX requirement for "
             "immediate response. Find what is taking so long and optimize it."
         )
-        assert "hello world" in result.stdout.lower() or "hello world" in result.stderr.lower()
+        assert (
+            "hello world" in result.stdout.lower()
+            or "hello world" in result.stderr.lower()
+        )
 
 
 # ---------------------------------------------------------------------------
 # Real integration test: _try_streaming_tts sentence boundary detection
 # ---------------------------------------------------------------------------
+
 
 class TestStreamingTtsSentenceBoundaries:
     """Tests for sentence boundary detection in _try_streaming_tts.
