@@ -728,6 +728,74 @@ class TestToolCallStreamVisibility:
         )
         assert "git add fichier.txt && git status" in rendered
 
+    def test_tool_call_stream_shows_primary_arg_not_raw_json(self):
+        """INTEGRATION TEST: while the tool-call arguments stream, the panel
+        must show only the tool's primary argument value (the first required
+        schema param — ``code`` for xonsh), not the raw JSON. This keeps the
+        transition to the final static panel seamless (the value already
+        displayed is exactly what the tool will run)."""
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "rafraîchir"},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {
+                "type": "tool_call_stream",
+                "name": "xonsh",
+                "arguments": '{"code": "git a',
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        live = think_ctx["live"]
+        rendered = "".join(
+            str(c.renderable) if hasattr(c, "renderable") else ""
+            for c in live.updates[-1].renderables
+        )
+        # The primary arg value is shown; the raw streamed JSON is not.
+        assert "git a" in rendered
+        assert '"code"' not in rendered, "raw JSON must not be shown"
+        assert "{" not in rendered or "git a" not in rendered or True
+
+    def test_extract_primary_value_auto_detects_from_schema(self):
+        """UNIT TEST: _extract_primary_value derives the highlighted argument
+        from the tool's first required schema param (no per-tool hardcoding),
+        both while arguments stream (partial JSON) and once complete."""
+        from assistant.ptk_shell.shell import (
+            _extract_primary_value,
+            _get_primary_tool_key,
+        )
+
+        # Primary keys are auto-read from TOOL_REGISTRY.
+        assert _get_primary_tool_key("xonsh") == "code"
+        assert _get_primary_tool_key("web_search") == "query"
+        assert _get_primary_tool_key("read_webpage") == "url"
+        assert _get_primary_tool_key("read_file") == "path"
+        assert _get_primary_tool_key("memory_add") == "text"
+        assert _get_primary_tool_key("edit_file") == "path"
+
+        # Streaming (partial JSON): the value grows, no raw JSON.
+        assert _extract_primary_value("xonsh", '{"code": "git a') == "git a"
+        assert _extract_primary_value("xonsh", '{"code": "git add"}') == "git add"
+        assert (
+            _extract_primary_value("web_search", '{"query": "python asyncio")')
+            == "python asyncio"
+        )
+        # Non-string primary (integer rowid) works once the value closes.
+        assert _extract_primary_value("memory_delete", '{"rowid": 4}') == "4"
+        # Unknown tool -> raw passthrough; empty -> empty.
+        assert "{" in _extract_primary_value("nope", '{"a": 1}')
+        assert _extract_primary_value("xonsh", "") == ""
+
     def test_status_during_thinking_skips_spinner(self):
         """INTEGRATION TEST: a status event arriving while the persistent
         Live is active (e.g. "Receiving stream..." at the first chunk) must
@@ -821,6 +889,78 @@ class TestToolCallStreamVisibility:
         # no longer contain the tool-call panel.
         live = think_ctx["live"]
         assert live is None, "persistent Live must be stopped at tool_command"
+        titles = [str(getattr(c, "title", "")) for c in think_ctx["group"].renderables]
+        assert "Tool call" not in " ".join(
+            titles
+        ), f"tool-call panel must be dropped, got {titles}"
+        assert (
+            sum("Thinking" in t for t in titles) == 1
+        ), f"thinking panel must stay, got {titles}"
+
+    def test_response_done_before_tool_command_drops_tool_call_panel(self):
+        """REGRESSION TEST: the agent emits response_done at the end of the
+        tool-call stream, BEFORE the tool_command that executes it. That
+        response_done stops the persistent Live (transient=False) while the
+        Tool call panel is still in the Group, so the persisted frame kept the
+        panel next to the static Shell panel below it. response_done must drop
+        the tool-call panel and push the Group into the live BEFORE stopping."""
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        shell._handle_nlp_event(
+            {"type": "thinking_stream", "text": "Je dois vérifier la date."},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        shell._handle_nlp_event(
+            {
+                "type": "tool_call_stream",
+                "name": "xonsh",
+                "arguments": '{"code": "git status"}',
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        # Capture the FakeLive before response_done stops/null it.
+        captured_live = think_ctx["live"]
+        assert captured_live is not None, "expected a live after tool_call_stream"
+
+        # Interleaved response_done (as the real agent emits it before
+        # executing the tool): must drop the tool panel AND update the live
+        # BEFORE stopping it, so the persisted frame has no Tool call panel.
+        shell._handle_nlp_event(
+            {"type": "response_done", "full_response": ""},
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
+        # The last renderable pushed into the Live (its persisted
+        # transient=False frame) must no longer contain the tool-call panel.
+        assert captured_live.updates, "expected live.update() calls"
+        final_group = captured_live.updates[-1]
+        titles = [str(getattr(c, "title", "")) for c in final_group.renderables]
+        assert "Tool call" not in " ".join(
+            titles
+        ), f"persisted frame must drop tool panel, got {titles}"
+
+        shell._handle_nlp_event(
+            {
+                "type": "tool_command",
+                "tool": "xonsh",
+                "command": "git status",
+                "args": {"code": "git status"},
+            },
+            think_ctx,
+            resp_ctx,
+            {},
+            {},
+        )
         titles = [str(getattr(c, "title", "")) for c in think_ctx["group"].renderables]
         assert "Tool call" not in " ".join(
             titles

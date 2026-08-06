@@ -102,6 +102,80 @@ from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS
 
 
+def _get_primary_tool_key(name):
+    """Return the 'primary' argument to highlight for a tool call being
+    streamed: the first required parameter in its schema.
+
+    Reads the annotation from ``assistant.tools.TOOL_REGISTRY`` so any newly
+    added tool with a ``required`` list is handled automatically — no
+    per-tool hardcoding. Returns "" if the tool is unknown or has no required
+    params (callers then fall back to showing the raw/whatever).
+    """
+    try:
+        from assistant.tools import TOOL_REGISTRY
+
+        spec = TOOL_REGISTRY[name]["spec"]
+        params = spec["function"]["parameters"]
+        required = params.get("required") or []
+    except (KeyError, TypeError, ImportError):
+        return ""
+    return str(required[0]) if required else ""
+
+
+def _extract_primary_value(name, arguments):
+    """Best-effort human display of the primary argument of a tool call.
+
+    Works both while the arguments are still streaming (partial JSON) and
+    once they form complete JSON: it isolates just the value of the tool's
+    primary key (xonsh ``code``, web_search/memory ``query``, read_file
+    ``path``, edit_file ``path``, write_file ``path``/``content``, ...).
+
+    - Complete JSON  -> decoded value of the key.
+    - Partial JSON   -> the value as it has streamed so far (extracted by
+      regex so mid-string completions keep appending, matching the JSON
+      value at which the tool will eventually run).
+    - Nothing usable -> empty string (panel then just shows the tool name).
+    """
+    args_text = (arguments or "").strip()
+    if not args_text:
+        return ""
+
+    key = _get_primary_tool_key(name)
+
+    # Fast path: full JSON parses -> read the key straight from the dict.
+    try:
+        import json
+
+        parsed = json.loads(args_text)
+        if isinstance(parsed, dict) and key and key in parsed:
+            return str(parsed[key])
+        if isinstance(parsed, dict) and key and not parsed.get(key):
+            # Required key present but empty stream so far.
+            return ""
+        # Unknown/empty dict — keep whatever raw text we have so far.
+        return args_text if args_text else ""
+    except (ValueError, TypeError):
+        pass
+
+    # Partial JSON still streaming: pull the growing value of ``key``.
+    if key:
+        import re as _re
+
+        m = _re.search(
+            r'"%s"\s*:\s*("[^"\\]*(?:\\.[^"\\]*)*"?|[^,\s}\]]+)' % _re.escape(key),
+            args_text,
+        )
+        if m:
+            val = m.group(1)
+            if val.startswith('"'):
+                val = val[1:-1] if val.endswith('"') else val[1:]
+            return val
+        # Key not seen yet (may still be `{"`), or value is a non-string that
+        # hasn't closed. Fall through to raw text so feedback stays live.
+
+    return args_text
+
+
 def _get_rich_markdown():
     """Lazy import of rich.markdown.Markdown to keep startup fast."""
     from rich.markdown import Markdown as RichMarkdown
@@ -574,6 +648,13 @@ class AssistantShell(PromptToolkitShell):
                 if think_ctx.get("live") is not None:
                     think_ctx["live"].update(think_ctx["group"])
 
+        def _format_tool_call_args(name, arguments):
+            """Display the primary argument of the tool call being generated
+            (first required schema param). Works during streaming (partial
+            JSON) and once the call completes — same value either way, so the
+            panel content does not jump when the JSON closes."""
+            return _extract_primary_value(name, arguments)
+
         def _add_tool_call_panel(name, arguments):
             """Add/update the live tool-call generation panel in the Group.
 
@@ -588,19 +669,28 @@ class AssistantShell(PromptToolkitShell):
             ):
                 return
             RichPanel = think_ctx["_RichPanel"]
-            RichText = think_ctx["_RichText"]
             RichGroup = think_ctx["_RichGroup"]
-
-            # Remove existing tool-call panels (keep only latest)
-            new_children = [
-                c
-                for c in think_ctx["group"].renderables
-                if not isinstance(c, RichPanel)
-                or "Tool call" not in str(getattr(c, "title", ""))
-            ]
-            body = RichText(name or "…", style="bold")
-            if arguments:
-                body.append("\n" + arguments, style="dim")
+            RichText = think_ctx["_RichText"]
+            new_children = []
+            for c in think_ctx["group"].renderables:
+                if not isinstance(c, RichPanel) or "Tool call" not in str(
+                    getattr(c, "title", "")
+                ):
+                    new_children.append(c)
+            display = _format_tool_call_args(name, arguments)
+            if display and display != (arguments or "").strip():
+                # Primary argument extracted (streaming or complete) — show
+                # only that value, so the panel never flashes raw JSON and
+                # the transition to the final static panel is seamless.
+                body = RichText(display, style="bold")
+            elif display:
+                # Still streaming but no extractable value yet — raw text.
+                body = RichText(name or "…", style="bold")
+                if arguments:
+                    body.append("\n" + arguments, style="dim")
+            else:
+                # Nothing yet — just the tool name.
+                body = RichText(name or "…", style="bold")
             panel = RichPanel(
                 body,
                 title=RichText("⚙ Tool call", style="bold yellow"),
@@ -925,11 +1015,21 @@ class AssistantShell(PromptToolkitShell):
             _try_streaming_tts()
 
         elif etype == "response_done":
+            # A response_done can arrive while a tool-call panel is still in
+            # the live Group (the agent emits response_done at the end of the
+            # tool-call stream, BEFORE the tool_command that executes it).
+            # Drop the panel and push the updated Group into the live NOW,
+            # while the live is still active, so the persisted frame
+            # (transient=False) does not keep the tool-call panel once the
+            # static Shell panel is printed below it.
+            _drop_tool_call_panel()
             joined = resp_ctx.get("full_response", "")
 
             # Finalize: drop the streamed markdown (keeps thinking panels in
             # the persisted frame), then stop the persistent Live cleanly so
-            # log_response() below prints the answer exactly once.
+            # log_response() below prints the answer exactly once. The
+            # tool-call drop above ran first (while the Live is still active)
+            # so its persisted transient=False frame keeps no tool panel.
             _finalize_thinking_done()
 
             # If tool_command already logged pre-tool text, log only the post-tool final answer.
@@ -1008,21 +1108,23 @@ class AssistantShell(PromptToolkitShell):
             elif current == "response":
                 _finalize_response()
             think_ctx["current_phase"] = None
-            # The static Shell/Command panel below replaces the live
-            # tool-call panel, so drop it before stopping the Live.
+
+            # Drop the live tool-call panel and the streamed pre-tool markdown
+            # from the Group, THEN stop the persistent Live — the persisted
+            # frame (transient=False) keeps only the finalized panels. The
+            # stop must happen BEFORE any static print: while the Live is
+            # still active, console.print() renders at the wrong position and
+            # the live panels stay on screen next to the static ones
+            # (duplicates).
+            _drop_response_markdown()
             _drop_tool_call_panel()
+            pre_tool_live = think_ctx.get("live")
+            if pre_tool_live is not None:
+                pre_tool_live.stop()
+                think_ctx["live"] = None
 
             # If there was a pre-tool response, mark it logged.
             if resp_ctx.get("full_response"):
-                # The streamed pre-tool text is currently rendered inside the
-                # persistent Live frame; drop it from the frame (the thinking
-                # panel stays) and stop the Live, so the static log_response
-                # print below is the ONLY copy on screen.
-                _drop_response_markdown()
-                pre_tool_live = think_ctx.get("live")
-                if pre_tool_live is not None:
-                    pre_tool_live.stop()
-                    think_ctx["live"] = None
                 if not resp_ctx.get("response_logged"):
                     self.log_response(
                         _get_rich_markdown()(resp_ctx["full_response"].strip())
