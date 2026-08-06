@@ -261,6 +261,19 @@ print("error message", file=sys.stderr)
             '"""Tests for assistant.tools module."""' in result["content"]
         ), f"Expected file content in output, got: {result['content']!r}"
 
+    def test_execute_xonsh_subprocess_stderr_captured(self):
+        """INTEGRATION TEST: subprocess stderr is captured, not leaked.
+
+        A command writing only to stderr (git push, git clone, rsync all
+        report progress on stderr) must surface that output in the result;
+        otherwise the agent sees ``(no output)`` for e.g. ``git push``.
+        """
+        result = execute_xonsh({"code": "sh -c 'echo ERROR_MSG 1>&2'"})
+        assert result["is_error"] is False
+        assert (
+            "ERROR_MSG" in result["content"]
+        ), f"Expected stderr captured into output, got: {result['content']!r}"
+
     def test_execute_xonsh_ls_subprocess_capture(self):
         """INTEGRATION TEST: execute_xonsh must capture subprocess output (ls).
 
@@ -325,6 +338,40 @@ print("error message", file=sys.stderr)
         assert callable(
             XSH.subproc_captured_hiddenobject
         ), "subproc_captured_hiddenobject should remain callable after calls"
+
+    def test_execute_xonsh_regular_multiline_python_block(self):
+        """A classic Python block (if/for) spanning lines must still run.
+
+        The block is grouped by statement-completion then executed whole in
+        exec mode, so its body must not be dropped as a bare ``-`` command.
+        """
+        code = (
+            "xs = [1, 2, 3]\n"
+            "total = 0\n"
+            "for x in xs:\n"
+            "    total += x\n"
+            'print(f"total is {total}")'
+        )
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False, result["content"]
+        assert (
+            "total is 6" in result["content"]
+        ), f"Expected 'total is 6' in output, got: {result['content']!r}"
+
+    def test_execute_xonsh_quoted_multiline_command_does_not_raise(self):
+        """A quoted string spanning physical lines is a valid single command.
+
+        Regressions: line-by-line compilation dropped the opening (unterminated)
+        quote line, then ran the ``-`` continuation lines as commands.
+        """
+        # Single quoted string spanning two physical lines inside a command.
+        result = execute_xonsh({"code": 'echo "hello\nworld"'})
+        assert result["is_error"] is False, result["content"]
+        # The value must reach the subprocess with a real newline preserved.
+        assert "hello" in result["content"] and "world" in result["content"], (
+            f"Expected both parts of the multi-line value in output, "
+            f"got: {result['content']!r}"
+        )
 
     def test_execute_xonsh_colors_disabled_during_capture(self):
         """Test that COLOR_RESULTS/COLOR_INPUT are disabled during capture=True.

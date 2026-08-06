@@ -790,11 +790,20 @@ class TestToolCallStreamVisibility:
             _extract_primary_value("web_search", '{"query": "python asyncio")')
             == "python asyncio"
         )
+        # Embedded newlines stream as JSON ``\\n`` escapes but must display as
+        # real newlines (same value the completed-JSON path would produce), so
+        # the live panel matches the finished panel during the transition.
+        assert (
+            _extract_primary_value("xonsh", '{"code": "echo a\\nb"}') == "echo a\nb"
+        ), "JSON \\n escape must decode to a real newline while streaming"
+        assert (
+            _extract_primary_value("xonsh", '{"code": "echo a\\nb') == "echo a\nb"
+        ), "partial stream must also decode \\n so it grows cleanly"
         # Non-string primary (integer rowid) works once the value closes.
         assert _extract_primary_value("memory_delete", '{"rowid": 4}') == "4"
         # Unknown tool -> raw passthrough; empty -> empty.
         assert "{" in _extract_primary_value("nope", '{"a": 1}')
-        assert _extract_primary_value("xonsh", "") == ""
+        assert _extract_primary_value("", "") == ""
 
     def test_status_during_thinking_skips_spinner(self):
         """INTEGRATION TEST: a status event arriving while the persistent

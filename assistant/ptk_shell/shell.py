@@ -169,11 +169,75 @@ def _extract_primary_value(name, arguments):
             val = m.group(1)
             if val.startswith('"'):
                 val = val[1:-1] if val.endswith('"') else val[1:]
-            return val
+            return _decode_json_escapes(val)
         # Key not seen yet (may still be `{"`), or value is a non-string that
         # hasn't closed. Fall through to raw text so feedback stays live.
 
-    return args_text
+    return _decode_json_escapes(args_text)
+
+
+def _decode_json_escapes(val):
+    """Decode JSON escape sequences in a (possibly partial) JSON string value.
+
+    The streamed panel shows the raw JSON text of the tool arguments, where a
+    real newline is encoded as the two characters ``\\n``. The completed-JSON
+    path decodes via json.loads; this helper gives the streaming path the same
+    decoded value so the panel never shows a literal ``\\n`` and the
+    transition to the finished panel is seamless. Tolerates unterminated
+    strings (still streaming): incomplete ``\\uXXXX`` escapes and a dangling
+    trailing backslash are left untouched so the value keeps growing cleanly.
+    """
+    if "\\" not in val:
+        return val
+    out = []
+    i = 0
+    n = len(val)
+    while i < n:
+        c = val[i]
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        if i + 1 >= n:
+            # Dangling backslash (stream not finished) — keep as-is.
+            out.append("\\")
+            break
+        e = val[i + 1]
+        if e == "n":
+            out.append("\n")
+        elif e == "r":
+            out.append("\r")
+        elif e == "t":
+            out.append("\t")
+        elif e == "b":
+            out.append("\b")
+        elif e == "f":
+            out.append("\f")
+        elif e == "/":
+            out.append("/")
+        elif e == '"':
+            out.append('"')
+        elif e == "\\":
+            out.append("\\")
+        elif e == "u":
+            hexpart = val[i + 2 : i + 6]
+            if len(hexpart) == 4:
+                try:
+                    out.append(chr(int(hexpart, 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    out.append("\\")
+                    i += 1
+                    continue
+            out.append("\\")
+            i += 1
+            continue
+        else:
+            # Unknown escape — keep verbatim.
+            out.append("\\" + e)
+        i += 2
+    return "".join(out)
 
 
 def _get_rich_markdown():

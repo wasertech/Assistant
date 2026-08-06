@@ -9,8 +9,108 @@ import urllib
 
 from assistant.nlp.xonsh import XONSH_HINT
 
+from xonsh.built_ins import XSH
+
 # Regex to strip ANSI escape sequences from terminal output
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _escape_string_newlines(code):
+    """Escape physical newlines inside (non-triple-)quoted string literals.
+
+    xonsh, like Python, rejects a real newline inside a ``"..."`` or ``'...'``
+    literal, yet the LLM writing shell code naturally emits multi-line double-
+    quoted arguments (e.g. a ``git commit -m "feat: x\\n\\n- item"`` message).
+    Rewriting the embedded newlines as the two-char ``\\n`` escape makes the
+    string valid, while the value the subprocess later receives is unchanged
+    (xonsh decodes ``\\n`` back to a real newline). Triple-quoted strings
+    already support multi-line, so they are left untouched.
+    """
+    out = []
+    i = 0
+    n = len(code)
+    while i < n:
+        ch = code[i]
+        if ch not in ('"', "'"):
+            out.append(ch)
+            i += 1
+            continue
+        if code.startswith(ch * 3, i):
+            # triple-quoted string: keep physical newlines
+            triple_quote = ch * 3
+            end = code.find(triple_quote, i + 3)
+            if end == -1:
+                out.append(code[i:])
+                break
+            out.append(code[i : end + 3])
+            i = end + 3
+            continue
+        # single/double-quoted literal: escape embedded newlines up to the
+        # closing quote, honouring backslash escapes and nested quotes.
+        start = i
+        i += 1
+        while i < n:
+            c = code[i]
+            if c == "\\":
+                i += 2
+                continue
+            if c == ch:
+                i += 1
+                break
+            if c == "\n":
+                out.append(code[start:i])
+                out.append("\\n")
+                start = i + 1
+                i += 1
+                continue
+            i += 1
+        else:
+            # unterminated quote to end of input
+            out.append(code[start:].replace("\n", "\\n"))
+            break
+        if start < i:
+            out.append(code[start : i - 1].replace("\n", "\\n"))
+            out.append(code[i - 1])
+    return "".join(out)
+
+
+def _split_xonsh_statements(code):
+    """Split *code* into complete, executable xonsh statements.
+
+    Uses the same completion test as xonsh's own interactive REPL: a statement
+    is finished when it (after transform_command + deindent) compiles with
+    mode="single". While it is not complete (SyntaxError: line continuation,
+    unterminated string, open block) more lines are accumulated, and the whole
+    statement is then executed as a single unit. This replaces the previous
+    naive line-by-line split, which dropped the first line of an unterminated
+    quoted command and then ran the dangling lines as separate commands (e.g.
+    a multi-line ``git commit -m "..."`` whose ``-`` mention lines were
+    mis-read as the ``cd -`` alias).
+    """
+    from xonsh.shell import deindent, transform_command
+
+    def _complete(src):
+        src = src if src.endswith("\n") else src + "\n"
+        try:
+            src = transform_command(src, show_diff=False)
+            src = deindent(src)
+            XSH.execer.compile(src, mode="single", glbs=XSH.ctx, locs=XSH.ctx)
+            return True
+        except SyntaxError:
+            return False
+        except Exception:
+            return True
+
+    statements = []
+    buf = []
+    for line in code.split("\n"):
+        buf.append(line)
+        if _complete("\n".join(buf)):
+            statements.append("\n".join(buf))
+            buf = []
+    if buf:
+        statements.append("\n".join(buf))
+    return statements
 
 
 XONSH_TOOL = {
@@ -342,19 +442,29 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     operand of ``cmd || fallback`` (it is compiled without ``in_boolop`` and
     legitimately exits non-zero). The statement-level raise is still handled
     by xonsh's ``subproc_check_boolop`` AST wrapper via the lastcmd fallback.
+
+    Capture uses ``captured="object"`` so both stdout and stderr are piped.
+    Many tools (``git push``, ``git clone``, ``rsync``…) write all their
+    progress to stderr; ``captured="stdout"`` would drop it, leaking it to
+    the real terminal while the agent sees ``(no output)``. The two streams
+    are concatenated so progress surfaces in the tool result.
     """
     from xonsh.built_ins import XSH
     from xonsh.procs.specs import run_subproc
 
     try:
-        output = run_subproc(cmds, captured="stdout", envs=envs, in_boolop=in_boolop)
+        cp = run_subproc(cmds, captured="object", envs=envs, in_boolop=in_boolop)
     except TypeError:
         # xonsh < 0.23: run_subproc has no in_boolop kwarg.
-        output = run_subproc(cmds, captured="stdout", envs=envs)
-    if isinstance(output, str):
+        cp = run_subproc(cmds, captured="object", envs=envs)
+    if isinstance(cp, str) or not hasattr(cp, "out"):
+        # Non-pipeline return (defensive) — fall back to a plain wrapped str.
         rc = getattr(XSH.lastcmd, "returncode", None)
-        return _CapturedResult(output, rc if rc is not None else 0)
-    return output
+        return _CapturedResult(str(cp), rc if rc is not None else 0)
+    out = (cp.out or "").rstrip("\n")
+    err = (cp.err or "").rstrip("\n")
+    combined = out if not err else (out + "\n" + err if out else err)
+    return _CapturedResult(combined, cp.returncode)
 
 
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
@@ -447,18 +557,26 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
 
         try:
-            # Compile and execute code line by line using xonsh's normal path.
-            # The LLM generates multi-line code with multiple statements, but
-            # xonsh's mode="single" only accepts one statement at a time.
-            # We split the code into lines and compile/execute each line
-            # individually, accumulating output and errors.
-            lines = code.split("\n")
+            # The LLM writes shell code, which can be multi-line: quoted
+            # arguments spanning physical lines (e.g. a ``git commit -m``
+            # message), backslash continuations, if/for blocks. Splitting on
+            # "\n" and compiling each line alone drops the opening line of an
+            # unterminated quoted command (SyntaxError without the
+            # "no further code" marker) and then runs the dangling lines as
+            # separate commands. Instead, group the code into complete
+            # statements using xonsh's own completion test, escape physical
+            # newlines inside quoted literals (xonsh rejects those outright),
+            # then compile and execute each whole statement as one unit.
+            code = _escape_string_newlines(code)
+            statements = _split_xonsh_statements(code)
             exc_info = (None, None, None)
             first_error_line = None
+            statement_start = 1
 
-            for i, line in enumerate(lines):
-                stripped = line.strip()
+            for block in statements:
+                stripped = block.strip()
                 if not stripped or stripped.startswith("#"):
+                    statement_start += block.count("\n") + 1
                     continue  # skip empty lines and comments
 
                 try:
@@ -467,49 +585,51 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     )
                 except (SyntaxError, TypeError) as compile_err:
                     msg = str(compile_err)
-                    # "no further code" means this line has multiple statements
-                    # or xonsh-specific syntax. Try compiling the whole remaining
-                    # block as exec mode.
+                    # "no further code" means the statement is multi-line
+                    # Python/xonsh syntax (if/for block, continuation) that
+                    # only compiles as a whole in exec mode.
                     if "no further code" in msg or "expected Module" in msg:
-                        remaining = "\n".join(lines[i:])
                         try:
                             block_obj = XSH.execer.compile(
-                                remaining, mode="exec", glbs=ctx, locs=ctx
+                                stripped, mode="exec", glbs=ctx, locs=ctx
                             )
-                            with redirect_stdout(stdout_capture), redirect_stderr(
-                                stderr_capture
-                            ):
-                                run_compiled_code(block_obj, ctx, ctx, "exec")
-                            output = stdout_capture.getvalue()
-                            errors = stderr_capture.getvalue()
-                            combined = ""
-                            if errors:
-                                combined = errors
-                            if output:
-                                combined = (
-                                    output.strip()
-                                    if not combined
-                                    else combined + "\n" + output.strip()
-                                )
-                            return {"content": combined, "is_error": False}
                         except Exception as block_err:
                             import traceback
 
-                            tb = "".join(traceback.format_exception(*exc_info)).strip()
-                            if tb:
-                                tb += "\n"
-                            tb += f"Error compiling block at line {i + 1}: {block_err}"
+                            tb = "".join(
+                                traceback.format_exception(
+                                    type(block_err), block_err, block_err.__traceback__
+                                )
+                            ).strip()
+                            tb += (
+                                f"\nError compiling block at line "
+                                f"{statement_start}: {block_err}"
+                            )
                             return {"content": tb, "is_error": True}
-                    else:
-                        # Syntax error in this line - skip it (xonsh-specific syntax)
+                        with redirect_stdout(stdout_capture), redirect_stderr(
+                            stderr_capture
+                        ):
+                            run_compiled_code(block_obj, ctx, ctx, "exec")
+                        statement_start += block.count("\n") + 1
                         continue
+                    else:
+                        # Genuine syntax error - report it instead of silently
+                        # dropping the line (which hid multi-line commands).
+                        import traceback
+
+                        tb = (
+                            f"Error compiling statement at line "
+                            f"{statement_start}: {compile_err}"
+                        )
+                        return {"content": tb, "is_error": True}
 
                 with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
                     line_exc = run_compiled_code(line_obj, ctx, ctx, "single")
                     if line_exc != (None, None, None):
                         exc_info = line_exc
-                        first_error_line = i + 1
+                        first_error_line = statement_start
                         break  # stop on first runtime error
+                statement_start += block.count("\n") + 1
 
             output = stdout_capture.getvalue()
             errors = stderr_capture.getvalue()
