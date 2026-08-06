@@ -23,6 +23,7 @@ Covers:
 
 import time
 import types
+from types import SimpleNamespace
 
 import pytest
 
@@ -473,6 +474,176 @@ class TestDynamicEnvSuggestionBlock:
         )
         orch._dynamic_env_blocks("git")
         assert seen["budget"] == 123
+
+
+
+class TestEnvSummary:
+    def test_env_summary_includes_previous_conversations(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+        from assistant.traces.store import TraceStore
+
+        store = TraceStore(db_path=str(tmp_path / "assistant.db"))
+        conv_id = store.init_conversation(subject="earlier subject")
+        monkeypatch.setattr("assistant.agent.trace_store", store)
+
+        orch = object.__new__(Orchestrator)
+        summary, _dynamic = orch._get_env_summary()
+
+        assert "Previous conversations" in summary
+        assert conv_id in summary
+        assert "earlier subject" in summary
+
+    def test_env_summary_without_conversations_is_quiet(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+        from assistant.traces.store import TraceStore
+
+        store = TraceStore(db_path=str(tmp_path / "assistant.db"))
+        monkeypatch.setattr("assistant.agent.trace_store", store)
+
+        orch = object.__new__(Orchestrator)
+        summary, _dynamic = orch._get_env_summary()
+
+        assert "Previous conversations" not in summary
+
+    # --- Phase 3: env index (static + dynamic blocks) ---
+
+    def _fake_env_index(self, monkeypatch, entries=None, long=False):
+        """Monkeypatch the env index with a deterministic fake."""
+        entries = entries or [
+            {
+                "name": "git",
+                "category": "bin",
+                "description": "distributed version control",
+                "help": False,
+            },
+            {"name": "customtool", "category": "bin", "description": "", "help": True},
+        ]
+        if long:
+            entries = [
+                {
+                    "name": f"tool{i:03d}",
+                    "category": "bin",
+                    "description": "x" * 250,
+                    "help": False,
+                }
+                for i in range(60)
+            ]
+
+        class FakeEnvIndex:
+            def __init__(self):
+                self.scan_count = 0
+
+            def all_entries(self):
+                self.scan_count += 1
+                return list(entries)
+
+            def search(self, query, limit=5):
+                results = [e for e in entries if e["name"] == query]
+                if not results:
+                    results = entries[:limit]
+                return {"results": results[:limit]}
+
+        fake = FakeEnvIndex()
+        monkeypatch.setattr("assistant.envindex.env_index", fake)
+        return fake
+
+    def _fake_xsh_history(self, monkeypatch, commands=None):
+        """Patch the guarded xonsh import used by _recent_commands."""
+        commands = commands or ["git status", "ls -la", "", "git status"]
+
+        class FakeHistory:
+            def items(self):
+                return [{"inp": c} for c in commands]
+
+        class FakeXSH:
+            history = FakeHistory()
+
+        monkeypatch.setattr("xonsh.built_ins.XSH", FakeXSH(), raising=False)
+
+    def test_env_summary_blocks(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+        from assistant.traces.store import TraceStore
+
+        store = TraceStore(db_path=str(tmp_path / "assistant.db"))
+        store.init_conversation(subject="earlier subject")
+        monkeypatch.setattr("assistant.agent.trace_store", store)
+        self._fake_env_index(monkeypatch)
+        self._fake_xsh_history(monkeypatch)
+
+        orch = object.__new__(Orchestrator)
+        summary, _dynamic = orch._get_env_summary(query="git")
+
+        assert "Available helpers" in summary
+        assert "git" in summary
+        assert "Relevant commands for this request" in summary
+        assert "Recent commands" in summary
+        assert "Previous conversations" in summary
+        # Static block leads, dynamic blocks trail (KV-cache friendly order).
+        assert summary.index("Available helpers") < summary.index("Relevant commands")
+        assert summary.index("Relevant commands") < summary.index("Recent commands")
+        assert summary.index("Recent commands") < summary.index(
+            "Previous conversations"
+        )
+
+    def test_relevant_commands_absent_without_query(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        self._fake_env_index(monkeypatch)
+        self._fake_xsh_history(monkeypatch)
+
+        orch = object.__new__(Orchestrator)
+        summary, _dynamic = orch._get_env_summary(query="")
+
+        assert "Available helpers" in summary
+        assert "Relevant commands for this request" not in summary
+
+    def test_cache_avoids_rescanning_static_block(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        fake = self._fake_env_index(monkeypatch)
+
+        orch = object.__new__(Orchestrator)
+        first, _d = orch._get_env_summary(query="git")
+        second, _d2 = orch._get_env_summary(query="git")
+
+        assert first == second
+        # all_entries() is the static scan; it must run only once (5s TTL).
+        assert fake.scan_count == 1
+
+    def test_cap_total_length(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+        from assistant.traces.store import TraceStore
+
+        # Seed enough conversations to push the total over the 3000-char cap
+        # even though every block is individually bounded.
+        store = TraceStore(db_path=str(tmp_path / "assistant.db"))
+        for i in range(12):
+            store.init_conversation(subject=f"subject {i} with some padding text")
+        monkeypatch.setattr("assistant.agent.trace_store", store)
+
+        self._fake_env_index(monkeypatch, long=True)
+        self._fake_xsh_history(
+            monkeypatch,
+            commands=[f"echo command number {i} " + "x" * 200 for i in range(12)],
+        )
+
+        orch = object.__new__(Orchestrator)
+        summary, _dynamic = orch._get_env_summary(query="git")
+
+        assert len(summary) <= 3000
+
+    def test_env_index_disabled_uses_minimal_scan(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        self._fake_env_index(monkeypatch)
+        self._fake_xsh_history(monkeypatch)
+
+        orch = object.__new__(Orchestrator)
+        orch._cfg = SimpleNamespace(env_index_enabled=False, traces_enabled=False)
+        summary, _dynamic = orch._get_env_summary(query="git")
+
+        assert "Available helpers" not in summary
+        assert "Relevant commands for this request" not in summary
 
 
 # ---------------------------------------------------------------------------
