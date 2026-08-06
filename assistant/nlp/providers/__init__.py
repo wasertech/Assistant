@@ -50,7 +50,9 @@ def get_provider(provider_type: str) -> BaseProvider:
         from assistant.nlp.providers.google import GoogleProvider
 
         return GoogleProvider()
-    elif provider_type == "llama_cpp":
+    elif provider_type in ("llama_cpp", "llama.cpp"):
+        # setup_wizard writes "llama.cpp" (config.toml: [provider."llama.cpp"]);
+        # keep the "llama_cpp" alias for older configs.
         from assistant.nlp.providers.llama_cpp import LlamaCppProvider
 
         return LlamaCppProvider()

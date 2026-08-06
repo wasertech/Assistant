@@ -2,11 +2,20 @@
 
 PYTHON_FILES := $(shell find assistant -name '*.py')
 
+# Prefer the project virtualenv so `make test` resolves to the same
+# interpreter/deps as the project (tomli_w, etc.) regardless of the active
+# shell environment. Falls back to `python` if no venv is present.
+ifneq ($(wildcard .venv/bin/python),)
+PYTHON := .venv/bin/python
+else
+PYTHON := python
+endif
+
 test:
-	python -m pytest tests
+	$(PYTHON) -m pytest tests
 
 tests:
-	python -m pytest tests
+	$(PYTHON) -m pytest tests
 
 release:
 	@python -m build || echo "Build failed: install build tools with 'pip install build'"

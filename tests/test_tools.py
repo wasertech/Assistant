@@ -6,23 +6,27 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from assistant.tools import (
-    TOOL_REGISTRY,
-    XONSH_TOOL,
-    MEMORY_SEARCH_TOOL,
-    MEMORY_ADD_TOOL,
-    WEB_SEARCH_TOOL,
-    READ_WEBPAGE_TOOL,
-    READ_FILE_TOOL,
+    CMD_SEARCH_TOOL,
     EDIT_FILE_TOOL,
+    MEMORY_ADD_TOOL,
+    MEMORY_DELETE_TOOL,
+    MEMORY_SEARCH_TOOL,
+    READ_FILE_TOOL,
+    READ_WEBPAGE_TOOL,
+    TOOL_REGISTRY,
+    WEB_SEARCH_TOOL,
     WRITE_FILE_TOOL,
-    execute_xonsh,
-    execute_memory_search,
-    execute_memory_add,
-    execute_web_search,
-    execute_read_webpage,
-    execute_read_file,
+    XONSH_TOOL,
+    execute_cmd_search,
     execute_edit_file,
+    execute_memory_add,
+    execute_memory_delete,
+    execute_memory_search,
+    execute_read_file,
+    execute_read_webpage,
+    execute_web_search,
     execute_write_file,
+    execute_xonsh,
 )
 
 
@@ -45,11 +49,43 @@ class TestToolSpecs:
         assert "query" in MEMORY_SEARCH_TOOL["function"]["parameters"]["properties"]
         assert "query" in MEMORY_SEARCH_TOOL["function"]["parameters"]["required"]
 
+    def test_memory_search_tool_optional_params(self):
+        """Phase 4: memory_search accepts optional limit; no fake status filter."""
+        props = MEMORY_SEARCH_TOOL["function"]["parameters"]["properties"]
+        assert "limit" in props
+        assert props["limit"]["type"] == "integer"
+        # Memory has only active/deleted today; a status filter would lie to the
+        # model, so the spec must not advertise one.
+        assert "status" not in props
+
+    def test_memory_delete_tool_spec_structure(self):
+        """Phase 4: MEMORY_DELETE_TOOL exists with required rowid."""
+        assert MEMORY_DELETE_TOOL["function"]["name"] == "memory_delete"
+        props = MEMORY_DELETE_TOOL["function"]["parameters"]["properties"]
+        assert "rowid" in props
+        required = MEMORY_DELETE_TOOL["function"]["parameters"]["required"]
+        assert "rowid" in required
+        assert "scope" in props
+
     def test_memory_add_tool_spec_structure(self):
         """Test MEMORY_ADD_TOOL has correct structure."""
         assert MEMORY_ADD_TOOL["function"]["name"] == "memory_add"
         assert "text" in MEMORY_ADD_TOOL["function"]["parameters"]["properties"]
         assert "text" in MEMORY_ADD_TOOL["function"]["parameters"]["required"]
+
+    def test_memory_tools_accept_scope(self):
+        """Memory tools expose the optional scope parameter (additive)."""
+        assert "scope" in MEMORY_SEARCH_TOOL["function"]["parameters"]["properties"]
+        assert "scope" in MEMORY_ADD_TOOL["function"]["parameters"]["properties"]
+        assert "scope" not in MEMORY_SEARCH_TOOL["function"]["parameters"]["required"]
+        assert "scope" not in MEMORY_ADD_TOOL["function"]["parameters"]["required"]
+
+    def test_cmd_search_tool_spec_structure(self):
+        """Test CMD_SEARCH_TOOL has correct structure."""
+        assert CMD_SEARCH_TOOL["function"]["name"] == "cmd_search"
+        params = CMD_SEARCH_TOOL["function"]["parameters"]
+        assert "query" in params["properties"]
+        assert "query" in params["required"]
 
     def test_web_search_tool_spec_structure(self):
         """Test WEB_SEARCH_TOOL has correct structure."""
@@ -94,6 +130,8 @@ class TestToolRegistry:
             "xonsh",
             "memory_search",
             "memory_add",
+            "memory_delete",
+            "cmd_search",
             "web_search",
             "read_webpage",
             "read_file",
@@ -117,6 +155,8 @@ class TestToolRegistry:
             "xonsh": XONSH_TOOL,
             "memory_search": MEMORY_SEARCH_TOOL,
             "memory_add": MEMORY_ADD_TOOL,
+            "memory_delete": MEMORY_DELETE_TOOL,
+            "cmd_search": CMD_SEARCH_TOOL,
             "web_search": WEB_SEARCH_TOOL,
             "read_webpage": READ_WEBPAGE_TOOL,
             "read_file": READ_FILE_TOOL,
@@ -150,8 +190,9 @@ class TestExecuteXonsh:
         """
         result = execute_xonsh({"code": "print('hello world')"})
         assert result["is_error"] is False
-        assert "hello world" in result["content"], \
-            f"Expected 'hello world' in output, got: {result['content']!r}"
+        assert (
+            "hello world" in result["content"]
+        ), f"Expected 'hello world' in output, got: {result['content']!r}"
 
     def test_execute_xonsh_multiline_output_real_execution(self):
         """INTEGRATION TEST: execute_xonsh must capture output from multi-line code.
@@ -166,8 +207,9 @@ print(f"result is {x}")
 """
         result = execute_xonsh({"code": code})
         assert result["is_error"] is False
-        assert "result is 3" in result["content"], \
-            f"Expected 'result is 3' in output, got: {result['content']!r}"
+        assert (
+            "result is 3" in result["content"]
+        ), f"Expected 'result is 3' in output, got: {result['content']!r}"
 
     def test_execute_xonsh_exception_real_execution(self):
         """INTEGRATION TEST: execute_xonsh must return error content for failing code.
@@ -176,8 +218,11 @@ print(f"result is {x}")
         """
         result = execute_xonsh({"code": "import nonexistent_module_12345_xyz"})
         assert result["is_error"] is True
-        assert "no such" in result["content"].lower() or "ModuleNotFoundError" in result["content"] or "ImportError" in result["content"], \
-            f"Expected import error in output, got: {result['content']!r}"
+        assert (
+            "no such" in result["content"].lower()
+            or "ModuleNotFoundError" in result["content"]
+            or "ImportError" in result["content"]
+        ), f"Expected import error in output, got: {result['content']!r}"
 
     def test_execute_xonsh_stderr_capture_real_execution(self):
         """INTEGRATION TEST: execute_xonsh must capture stderr output.
@@ -185,14 +230,16 @@ print(f"result is {x}")
         This test does NOT mock run_compiled_code — it exercises the real code path.
         """
         import sys
+
         code = """
 import sys
 print("error message", file=sys.stderr)
 """
         result = execute_xonsh({"code": code})
         assert result["is_error"] is False
-        assert "error message" in result["content"], \
-            f"Expected 'error message' in output, got: {result['content']!r}"
+        assert (
+            "error message" in result["content"]
+        ), f"Expected 'error message' in output, got: {result['content']!r}"
 
     def test_execute_xonsh_cat_subprocess_capture(self):
         """INTEGRATION TEST: execute_xonsh must capture subprocess output (cat).
@@ -207,10 +254,25 @@ print("error message", file=sys.stderr)
         """
         result = execute_xonsh({"code": "cat tests/test_tools.py"})
         assert result["is_error"] is False
-        assert len(result["content"]) > 100, \
-            f"Expected substantial output from cat, got: {result['content']!r}"
-        assert '"""Tests for assistant.tools module."""' in result["content"], \
-            f"Expected file content in output, got: {result['content']!r}"
+        assert (
+            len(result["content"]) > 100
+        ), f"Expected substantial output from cat, got: {result['content']!r}"
+        assert (
+            '"""Tests for assistant.tools module."""' in result["content"]
+        ), f"Expected file content in output, got: {result['content']!r}"
+
+    def test_execute_xonsh_subprocess_stderr_captured(self):
+        """INTEGRATION TEST: subprocess stderr is captured, not leaked.
+
+        A command writing only to stderr (git push, git clone, rsync all
+        report progress on stderr) must surface that output in the result;
+        otherwise the agent sees ``(no output)`` for e.g. ``git push``.
+        """
+        result = execute_xonsh({"code": "sh -c 'echo ERROR_MSG 1>&2'"})
+        assert result["is_error"] is False
+        assert (
+            "ERROR_MSG" in result["content"]
+        ), f"Expected stderr captured into output, got: {result['content']!r}"
 
     def test_execute_xonsh_ls_subprocess_capture(self):
         """INTEGRATION TEST: execute_xonsh must capture subprocess output (ls).
@@ -220,8 +282,9 @@ print("error message", file=sys.stderr)
         """
         result = execute_xonsh({"code": "ls tests/"})
         assert result["is_error"] is False
-        assert "test_tools.py" in result["content"], \
-            f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
+        assert (
+            "test_tools.py" in result["content"]
+        ), f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
 
     def test_execute_xonsh_capture_false_no_capture(self):
         """Test execute_xonsh with capture=False does not capture subprocess output.
@@ -233,8 +296,9 @@ print("error message", file=sys.stderr)
         result = execute_xonsh({"code": "cat /dev/null", "capture": False})
         assert result["is_error"] is False
         # With capture=False, subprocess output goes to real terminal
-        assert result["content"] == "", \
-            f"Expected empty output with capture=False, got: {result['content']!r}"
+        assert (
+            result["content"] == ""
+        ), f"Expected empty output with capture=False, got: {result['content']!r}"
 
     def test_execute_xonsh_ansi_stripped(self):
         """Test that ANSI escape codes are stripped from captured output.
@@ -245,11 +309,13 @@ print("error message", file=sys.stderr)
         code = "print('\\x1b[31mred_text\\x1b[0m')"
         result = execute_xonsh({"code": code})
         assert result["is_error"] is False
-        assert "red_text" in result["content"], \
-            f"Expected 'red_text' without ANSI codes, got: {result['content']!r}"
+        assert (
+            "red_text" in result["content"]
+        ), f"Expected 'red_text' without ANSI codes, got: {result['content']!r}"
         # Ensure no escape sequences remain
-        assert "\x1b[" not in result["content"], \
-            f"ANSI escapes should be stripped, but found in output: {result['content']!r}"
+        assert (
+            "\x1b[" not in result["content"]
+        ), f"ANSI escapes should be stripped, but found in output: {result['content']!r}"
 
     def test_execute_xonsh_no_state_leak_between_calls(self):
         """Test that monkey-patch and env changes don't leak between calls.
@@ -269,8 +335,43 @@ print("error message", file=sys.stderr)
         # After both, hiddenobject should be restored to original behavior
         # and not stuck as subproc_captured_stdout.
         # We verify by checking that it's callable (sanity) and no crash occurs.
-        assert callable(XSH.subproc_captured_hiddenobject), \
-            "subproc_captured_hiddenobject should remain callable after calls"
+        assert callable(
+            XSH.subproc_captured_hiddenobject
+        ), "subproc_captured_hiddenobject should remain callable after calls"
+
+    def test_execute_xonsh_regular_multiline_python_block(self):
+        """A classic Python block (if/for) spanning lines must still run.
+
+        The block is grouped by statement-completion then executed whole in
+        exec mode, so its body must not be dropped as a bare ``-`` command.
+        """
+        code = (
+            "xs = [1, 2, 3]\n"
+            "total = 0\n"
+            "for x in xs:\n"
+            "    total += x\n"
+            'print(f"total is {total}")'
+        )
+        result = execute_xonsh({"code": code})
+        assert result["is_error"] is False, result["content"]
+        assert (
+            "total is 6" in result["content"]
+        ), f"Expected 'total is 6' in output, got: {result['content']!r}"
+
+    def test_execute_xonsh_quoted_multiline_command_does_not_raise(self):
+        """A quoted string spanning physical lines is a valid single command.
+
+        Regressions: line-by-line compilation dropped the opening (unterminated)
+        quote line, then ran the ``-`` continuation lines as commands.
+        """
+        # Single quoted string spanning two physical lines inside a command.
+        result = execute_xonsh({"code": 'echo "hello\nworld"'})
+        assert result["is_error"] is False, result["content"]
+        # The value must reach the subprocess with a real newline preserved.
+        assert "hello" in result["content"] and "world" in result["content"], (
+            f"Expected both parts of the multi-line value in output, "
+            f"got: {result['content']!r}"
+        )
 
     def test_execute_xonsh_colors_disabled_during_capture(self):
         """Test that COLOR_RESULTS/COLOR_INPUT are disabled during capture=True.
@@ -281,8 +382,9 @@ print("error message", file=sys.stderr)
         result = execute_xonsh({"code": "ls tests/"})
         assert result["is_error"] is False
         # Should contain filenames as plain text, no weird token reprs
-        assert "test_tools.py" in result["content"], \
-            f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
+        assert (
+            "test_tools.py" in result["content"]
+        ), f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
 
     def test_execute_xonsh_large_file_capture(self):
         """Test that large file content is fully captured via cat.
@@ -292,8 +394,9 @@ print("error message", file=sys.stderr)
         # Use setup.py which is reasonably sized
         result = execute_xonsh({"code": "cat setup.py"})
         assert result["is_error"] is False
-        assert len(result["content"]) > 500, \
-            f"Expected large output from cat setup.py, got length: {len(result['content'])}"
+        assert (
+            len(result["content"]) > 500
+        ), f"Expected large output from cat setup.py, got length: {len(result['content'])}"
 
     def test_execute_xonsh_mixed_python_and_shell(self):
         """Test mixed Python and shell commands in same execution.
@@ -307,10 +410,12 @@ cat tests/test_tools.py | head -n 1
         result = execute_xonsh({"code": code})
         assert result["is_error"] is False
         # Both Python print and cat output should be present
-        assert "python_line" in result["content"], \
-            f"Expected 'python_line', got: {result['content']!r}"
-        assert '"""Tests for assistant.tools module."""' in result["content"], \
-            f"Expected first line from cat, got: {result['content']!r}"
+        assert (
+            "python_line" in result["content"]
+        ), f"Expected 'python_line', got: {result['content']!r}"
+        assert (
+            '"""Tests for assistant.tools module."""' in result["content"]
+        ), f"Expected first line from cat, got: {result['content']!r}"
 
     def test_execute_xonsh_newlines_decoded(self):
         """Test that escaped newlines (\\n) are decoded into real newlines.
@@ -323,20 +428,25 @@ cat tests/test_tools.py | head -n 1
         assert result["is_error"] is False
         # Ensure actual newline characters are present, not literal \n
         lines = result["content"].split("\n")
-        assert any("line1" in l for l in lines), \
-            f"Expected 'line1' on its own line, got: {result['content']!r}"
-        assert any("line2" in l for l in lines), \
-            f"Expected 'line2' on its own line, got: {result['content']!r}"
+        assert any(
+            "line1" in l for l in lines
+        ), f"Expected 'line1' on its own line, got: {result['content']!r}"
+        assert any(
+            "line2" in l for l in lines
+        ), f"Expected 'line2' on its own line, got: {result['content']!r}"
 
     def test_execute_xonsh_grep_subprocess_capture(self):
         """Test that grep output is captured correctly via subprocess.
 
         Ensures piping and filtering commands work with our capture fix.
         """
-        result = execute_xonsh({"code": "grep 'execute_xonsh' tests/test_tools.py | head -n 3"})
+        result = execute_xonsh(
+            {"code": "grep 'execute_xonsh' tests/test_tools.py | head -n 3"}
+        )
         assert result["is_error"] is False
-        assert len(result["content"]) > 20, \
-            f"Expected grep output, got: {result['content']!r}"
+        assert (
+            len(result["content"]) > 20
+        ), f"Expected grep output, got: {result['content']!r}"
 
     def test_execute_xonsh_nonzero_exit_still_captures_output(self):
         """Test that commands with non-zero exit still capture their output.
@@ -345,7 +455,11 @@ cat tests/test_tools.py | head -n 1
         still get whatever they printed, without marking it as an internal error.
         """
         # grep for something unlikely to match -> exit 1, but no crash
-        result = execute_xonsh({"code": "grep 'THIS_UNIQUE_STRING_DOES_NOT_EXIST_XYZ' tests/test_tools.py || true"})
+        result = execute_xonsh(
+            {
+                "code": "grep 'THIS_UNIQUE_STRING_DOES_NOT_EXIST_XYZ' tests/test_tools.py || true"
+            }
+        )
         assert result["is_error"] is False
 
     def test_execute_xonsh_defensive_reinit_if_needed(self):
@@ -366,8 +480,9 @@ cat tests/test_tools.py | head -n 1
             # Should not raise; should reinitialize internally
             result = execute_xonsh({"code": "print('recovered')"})
             assert result["is_error"] is False
-            assert "recovered" in result["content"], \
-                f"Expected 'recovered', got: {result['content']!r}"
+            assert (
+                "recovered" in result["content"]
+            ), f"Expected 'recovered', got: {result['content']!r}"
 
         finally:
             # Restore original values (if they existed)
@@ -384,6 +499,7 @@ cat tests/test_tools.py | head -n 1
         This is a regression test for potential corruption of subproc_captured_hiddenobject.
         """
         import threading
+
         from xonsh.built_ins import XSH
 
         errors = []
@@ -419,12 +535,12 @@ cat tests/test_tools.py | head -n 1
 
         # All results should be non-error and contain expected output (2)
         for label, r in results:
-            assert r["is_error"] is False, \
-                f"{label} returned error: {r['content']!r}"
+            assert r["is_error"] is False, f"{label} returned error: {r['content']!r}"
 
         # subproc_captured_hiddenobject must still be callable after concurrency
-        assert callable(XSH.subproc_captured_hiddenobject), \
-            "subproc_captured_hiddenobject should remain callable after concurrent calls"
+        assert callable(
+            XSH.subproc_captured_hiddenobject
+        ), "subproc_captured_hiddenobject should remain callable after concurrent calls"
 
 
 class TestExecuteReadFile:
@@ -675,6 +791,157 @@ class TestExecuteMemoryAdd:
         result = execute_memory_add({"text": ""})
         # Should not error, just won't add anything meaningful
         assert isinstance(result["content"], str)
+
+
+class TestExecuteMemoryScope:
+    """scope passthrough of the memory tools."""
+
+    def _fake_memory(self, monkeypatch):
+        from assistant.memory import SimpleJSONMemory
+
+        calls = {"search": [], "add": []}
+
+        class FakeMemory:
+            def search(self, query, user_id="anonymous", limit=5, scope="global"):
+                calls["search"].append((query, scope))
+                return {"results": [{"content": "mem"}]}
+
+            def add(self, messages, user_id="anonymous", scope="global"):
+                calls["add"].append((messages, scope))
+
+        monkeypatch.setattr("assistant.memory.memory", FakeMemory())
+        return calls
+
+    def test_execute_memory_search_passes_scope(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        result = execute_memory_search({"query": "q", "scope": "project"})
+        assert result["is_error"] is False
+        assert calls["search"][0][1] == "project"
+
+    def test_execute_memory_search_default_scope_global(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        execute_memory_search({"query": "q"})
+        assert calls["search"][0][1] == "global"
+
+    def test_execute_memory_search_invalid_scope_falls_back(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        execute_memory_search({"query": "q", "scope": "bogus"})
+        assert calls["search"][0][1] == "global"
+
+    def test_execute_memory_add_passes_scope(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        result = execute_memory_add({"text": "t", "scope": "project"})
+        assert result["is_error"] is False
+        assert calls["add"][0][1] == "project"
+
+    def test_execute_memory_add_default_scope_global(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        execute_memory_add({"text": "t"})
+        assert calls["add"][0][1] == "global"
+
+
+class TestExecuteMemoryDelete:
+    """Phase 4: execute_memory_delete tool passthrough."""
+
+    def _fake_memory(self, monkeypatch, deleted=True):
+        from assistant.memory import SimpleJSONMemory
+
+        calls = {"delete": []}
+
+        class FakeMemory:
+            def delete(self, rowid, scope="global"):
+                calls["delete"].append((rowid, scope))
+                return deleted
+
+        monkeypatch.setattr("assistant.memory.memory", FakeMemory())
+        return calls
+
+    def test_execute_memory_delete_success(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch, deleted=True)
+        result = execute_memory_delete({"rowid": 42})
+        assert result["is_error"] is False
+        assert "deleted" in result["content"].lower()
+        assert calls["delete"][0] == (42, "global")
+
+    def test_execute_memory_delete_not_found(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch, deleted=False)
+        result = execute_memory_delete({"rowid": 999})
+        assert result["is_error"] is True
+        assert "not found" in result["content"].lower()
+        assert calls["delete"][0] == (999, "global")
+
+    def test_execute_memory_delete_missing_rowid(self):
+        result = execute_memory_delete({})
+        assert result["is_error"] is True
+        assert "rowid" in result["content"]
+
+    def test_execute_memory_delete_passes_scope(self, monkeypatch):
+        calls = self._fake_memory(monkeypatch)
+        execute_memory_delete({"rowid": 7, "scope": "global"})
+        assert calls["delete"][0] == (7, "global")
+
+    def test_execute_memory_delete_rejects_project_scope(self, monkeypatch):
+        """Phase 4: delete only supports the global scope."""
+        calls = self._fake_memory(monkeypatch)
+        result = execute_memory_delete({"rowid": 7, "scope": "project"})
+        assert result["is_error"] is True
+        assert "global" in result["content"]
+        # The store's delete must never be called for the project scope.
+        assert calls["delete"] == []
+
+
+class TestExecuteCmdSearch:
+    """Tests for execute_cmd_search (env index passthrough)."""
+
+    def _fake_index(self, monkeypatch, entries=None):
+        entries = entries if entries is not None else []
+
+        class FakeIndex:
+            def search(self, query, limit=10):
+                return {"results": entries}
+
+        monkeypatch.setattr("assistant.envindex.env_index", FakeIndex())
+        return entries
+
+    def test_execute_cmd_search_empty_query(self):
+        result = execute_cmd_search({})
+        assert result["is_error"] is True
+        assert "Empty search query" in result["content"]
+
+    def test_execute_cmd_search_no_results(self, monkeypatch):
+        self._fake_index(monkeypatch, entries=[])
+        result = execute_cmd_search({"query": "zzz"})
+        assert result["is_error"] is False
+        assert "No commands found" in result["content"]
+
+    def test_execute_cmd_search_renders_markdown(self, monkeypatch):
+        self._fake_index(
+            monkeypatch,
+            entries=[
+                {
+                    "name": "git",
+                    "category": "bin",
+                    "description": "distributed version control",
+                    "help": False,
+                },
+                {"name": "weird", "category": "alias", "description": "", "help": True},
+            ],
+        )
+        result = execute_cmd_search({"query": "git"})
+        assert result["is_error"] is False
+        assert "git" in result["content"]
+        assert "distributed version control" in result["content"]
+        assert "use `weird --help`" in result["content"]
+
+    def test_execute_cmd_search_degraded_on_exception(self, monkeypatch):
+        class Boom:
+            def search(self, query, limit=10):
+                raise RuntimeError("boom")
+
+        monkeypatch.setattr("assistant.envindex.env_index", Boom())
+        result = execute_cmd_search({"query": "git"})
+        assert result["is_error"] is True
+        assert "Command search error" in result["content"]
 
 
 class TestExecuteWebSearch:

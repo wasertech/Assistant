@@ -9,8 +9,108 @@ import urllib
 
 from assistant.nlp.xonsh import XONSH_HINT
 
+from xonsh.built_ins import XSH
+
 # Regex to strip ANSI escape sequences from terminal output
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _escape_string_newlines(code):
+    """Escape physical newlines inside (non-triple-)quoted string literals.
+
+    xonsh, like Python, rejects a real newline inside a ``"..."`` or ``'...'``
+    literal, yet the LLM writing shell code naturally emits multi-line double-
+    quoted arguments (e.g. a ``git commit -m "feat: x\\n\\n- item"`` message).
+    Rewriting the embedded newlines as the two-char ``\\n`` escape makes the
+    string valid, while the value the subprocess later receives is unchanged
+    (xonsh decodes ``\\n`` back to a real newline). Triple-quoted strings
+    already support multi-line, so they are left untouched.
+    """
+    out = []
+    i = 0
+    n = len(code)
+    while i < n:
+        ch = code[i]
+        if ch not in ('"', "'"):
+            out.append(ch)
+            i += 1
+            continue
+        if code.startswith(ch * 3, i):
+            # triple-quoted string: keep physical newlines
+            triple_quote = ch * 3
+            end = code.find(triple_quote, i + 3)
+            if end == -1:
+                out.append(code[i:])
+                break
+            out.append(code[i : end + 3])
+            i = end + 3
+            continue
+        # single/double-quoted literal: escape embedded newlines up to the
+        # closing quote, honouring backslash escapes and nested quotes.
+        start = i
+        i += 1
+        while i < n:
+            c = code[i]
+            if c == "\\":
+                i += 2
+                continue
+            if c == ch:
+                i += 1
+                break
+            if c == "\n":
+                out.append(code[start:i])
+                out.append("\\n")
+                start = i + 1
+                i += 1
+                continue
+            i += 1
+        else:
+            # unterminated quote to end of input
+            out.append(code[start:].replace("\n", "\\n"))
+            break
+        if start < i:
+            out.append(code[start : i - 1].replace("\n", "\\n"))
+            out.append(code[i - 1])
+    return "".join(out)
+
+
+def _split_xonsh_statements(code):
+    """Split *code* into complete, executable xonsh statements.
+
+    Uses the same completion test as xonsh's own interactive REPL: a statement
+    is finished when it (after transform_command + deindent) compiles with
+    mode="single". While it is not complete (SyntaxError: line continuation,
+    unterminated string, open block) more lines are accumulated, and the whole
+    statement is then executed as a single unit. This replaces the previous
+    naive line-by-line split, which dropped the first line of an unterminated
+    quoted command and then ran the dangling lines as separate commands (e.g.
+    a multi-line ``git commit -m "..."`` whose ``-`` mention lines were
+    mis-read as the ``cd -`` alias).
+    """
+    from xonsh.shell import deindent, transform_command
+
+    def _complete(src):
+        src = src if src.endswith("\n") else src + "\n"
+        try:
+            src = transform_command(src, show_diff=False)
+            src = deindent(src)
+            XSH.execer.compile(src, mode="single", glbs=XSH.ctx, locs=XSH.ctx)
+            return True
+        except SyntaxError:
+            return False
+        except Exception:
+            return True
+
+    statements = []
+    buf = []
+    for line in code.split("\n"):
+        buf.append(line)
+        if _complete("\n".join(buf)):
+            statements.append("\n".join(buf))
+            buf = []
+    if buf:
+        statements.append("\n".join(buf))
+    return statements
 
 
 XONSH_TOOL = {
@@ -21,7 +121,7 @@ XONSH_TOOL = {
             "Execute Python code or shell commands in the shared xonsh REPL environment - a Python 3++ interpreter where you mix Python and terminal commands seamlessly.\n"
             "- State persists across calls: variables, imports, cwd survive between executions.\n"
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
-            "- Write plain shell syntax (ls -la, grep, cat file) — xonsh handles it natively, no subprocess module needed.\n"
+            "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
@@ -38,11 +138,33 @@ XONSH_TOOL = {
                 "capture": {
                     "type": "boolean",
                     "description": "Whether to capture subprocess output. True by default for normal commands. Set to False only for interactive tools that need direct terminal access (e.g., vim, nvim, copilot).",
-                }
+                },
             },
             "required": ["code"],
         },
     },
+}
+
+MEMORY_SCOPE_PROP = {
+    "scope": {
+        "type": "string",
+        "description": (
+            "Memory scope: 'global' (persistent store across sessions) or "
+            "'project' (the current directory's .Assistant.toml). Defaults to 'global'."
+        ),
+        "enum": ["global", "project"],
+    }
+}
+
+# memory_delete only supports the global (SQLite) store; the project scope
+# (.Assistant.toml) has no stable rowid, so the LLM spec must not advertise it.
+MEMORY_DELETE_SCOPE_PROP = {
+    "scope": {
+        "type": "string",
+        "description": "Which store to delete from. Only 'global' is supported.",
+        "enum": ["global"],
+        "default": "global",
+    }
 }
 
 MEMORY_SEARCH_TOOL = {
@@ -56,7 +178,13 @@ MEMORY_SEARCH_TOOL = {
                 "query": {
                     "type": "string",
                     "description": "The search query to look for in memory.",
-                }
+                },
+                **MEMORY_SCOPE_PROP,
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of results to return. Defaults to 5.",
+                    "default": 5,
+                },
             },
             "required": ["query"],
         },
@@ -74,9 +202,54 @@ MEMORY_ADD_TOOL = {
                 "text": {
                     "type": "string",
                     "description": "The text to store in memory.",
-                }
+                },
+                **MEMORY_SCOPE_PROP,
             },
             "required": ["text"],
+        },
+    },
+}
+
+MEMORY_DELETE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "memory_delete",
+        "description": "Delete a memory entry by its row ID.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "rowid": {
+                    "type": "integer",
+                    "description": "The row ID of the memory entry to delete.",
+                },
+                **MEMORY_DELETE_SCOPE_PROP,
+            },
+            "required": ["rowid"],
+        },
+    },
+}
+
+CMD_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "cmd_search",
+        "description": (
+            "Search available commands/binaries from the PATH, xonsh aliases and "
+            "session helpers (with their category, a short description, and a "
+            "--help/man hint). Use it to discover real commands instead of guessing."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "The command or helper name (or keyword, e.g. 'grep', "
+                        "'python', 'compress') to search for."
+                    ),
+                },
+            },
+            "required": ["query"],
         },
     },
 }
@@ -235,6 +408,65 @@ WRITE_FILE_TOOL = {
 _xonsh_capture_lock = threading.Lock()
 
 
+class _CapturedResult(str):
+    """Captured stdout whose truthiness follows the exit code, not the output
+    length. ``cmd1 && cmd2`` compiles to a Python ``and`` over the captured
+    results; with a plain str an empty-output command (``git add``, ``touch``)
+    is falsy and short-circuits the chain, silently skipping ``cmd2``. A real
+    shell short-circuits on the return code instead, so we carry it here."""
+
+    def __new__(cls, output: str, returncode: int) -> "_CapturedResult":
+        obj = str.__new__(cls, output)
+        obj.returncode = returncode
+        return obj
+
+    def __bool__(self) -> bool:
+        return self.returncode == 0
+
+
+def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
+    """Capture subprocess output like ``subproc_captured_stdout`` while keeping
+    shell ``&&``/``||`` semantics: chain operands must be truthy on the exit
+    code (empty stdout is still a success), and their repr must carry the
+    captured output so the single-mode displayhook prints it.
+
+    xonsh 0.22 compiles ``cmd1 && cmd2`` to a plain Python ``and`` over the
+    hiddenobject results; 0.23 passes ``in_boolop=True`` to the last operand
+    only. Wrapping every str result covers both, and keeps the exit code
+    available for chain short-circuiting and ``subproc_check_boolop``'s
+    lastcmd fallback.
+
+    ``run_subproc`` is called directly (not via ``subproc_captured_stdout``):
+    that helper additionally raises on a non-zero exit when
+    ``$XONSH_SUBPROC_RAISE_ERROR`` is set, which would break the *first*
+    operand of ``cmd || fallback`` (it is compiled without ``in_boolop`` and
+    legitimately exits non-zero). The statement-level raise is still handled
+    by xonsh's ``subproc_check_boolop`` AST wrapper via the lastcmd fallback.
+
+    Capture uses ``captured="object"`` so both stdout and stderr are piped.
+    Many tools (``git push``, ``git clone``, ``rsync``…) write all their
+    progress to stderr; ``captured="stdout"`` would drop it, leaking it to
+    the real terminal while the agent sees ``(no output)``. The two streams
+    are concatenated so progress surfaces in the tool result.
+    """
+    from xonsh.built_ins import XSH
+    from xonsh.procs.specs import run_subproc
+
+    try:
+        cp = run_subproc(cmds, captured="object", envs=envs, in_boolop=in_boolop)
+    except TypeError:
+        # xonsh < 0.23: run_subproc has no in_boolop kwarg.
+        cp = run_subproc(cmds, captured="object", envs=envs)
+    if isinstance(cp, str) or not hasattr(cp, "out"):
+        # Non-pipeline return (defensive) — fall back to a plain wrapped str.
+        rc = getattr(XSH.lastcmd, "returncode", None)
+        return _CapturedResult(str(cp), rc if rc is not None else 0)
+    out = (cp.out or "").rstrip("\n")
+    err = (cp.err or "").rstrip("\n")
+    combined = out if not err else (out + "\n" + err if out else err)
+    return _CapturedResult(combined, cp.returncode)
+
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -242,9 +474,9 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         args: Arguments dict containing 'code' key and optional 'capture' boolean
         sigint_pipe_r: File descriptor for SIGINT signal pipe (for interrupting blocking ops)
     """
-    import os
     import io as _io
-    from contextlib import redirect_stdout, redirect_stderr
+    import os
+    from contextlib import redirect_stderr, redirect_stdout
 
     code = args.get("code", "")
     if not code:
@@ -270,6 +502,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             XSH.shell = None
         if XSH.env is None:
             from xonsh.environ import Env
+
             XSH.env = Env()
 
         stdout_capture = _io.StringIO()
@@ -278,18 +511,21 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         ctx = dict(XSH.ctx)
 
         if capture:
-            # Monkey-patch subproc_captured_hiddenobject to use subproc_captured_stdout.
+            # Monkey-patch subproc_captured_hiddenobject to capture output.
             # xonsh compiles shell commands (cat, ls, grep, etc.) as calls to
             # subproc_captured_hiddenobject, but that function doesn't actually
             # capture the output for threadable commands (they write to the real
-            # terminal). subproc_captured_stdout properly captures subprocess output
-            # at the OS fd level. This fix ensures commands like cat are captured
-            # instead of returning "(no output)".
+            # terminal). subproc_captured_stdout properly captures subprocess
+            # output at the OS fd level. _capturing_hiddenobject adds the missing
+            # half: ``cmd1 && cmd2`` chains must short-circuit on the exit code
+            # (git add prints nothing, yet ``git add … && git status`` must run
+            # git status), which plain captured strings get wrong (empty output
+            # is falsy).
             with _xonsh_capture_lock:
                 old_hiddenobject = XSH.subproc_captured_hiddenobject
-                XSH.subproc_captured_hiddenobject = XSH.subproc_captured_stdout
+                XSH.subproc_captured_hiddenobject = _capturing_hiddenobject
 
-            # Disable colorization temporarily — LLM doesn't need ANSI tokens
+            # Disable colorization temporarily - LLM doesn't need ANSI tokens
             # When xonsh is in interactive mode, output gets tokenized with pygments
             # which breaks plain text capture (tokens like Token.Literal.String.Single)
             old_color_style = XSH.env.get("COLOR_RESULTS", True)
@@ -308,7 +544,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 # Write to pipe so other select.select() loops can detect it
                 if sigint_pipe_w is not None:
                     try:
-                        os.write(sigint_pipe_w, b'\x01')
+                        os.write(sigint_pipe_w, b"\x01")
                     except OSError:
                         pass
                 try:
@@ -321,18 +557,26 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
 
         try:
-            # Compile and execute code line by line using xonsh's normal path.
-            # The LLM generates multi-line code with multiple statements, but
-            # xonsh's mode="single" only accepts one statement at a time.
-            # We split the code into lines and compile/execute each line
-            # individually, accumulating output and errors.
-            lines = code.split("\n")
+            # The LLM writes shell code, which can be multi-line: quoted
+            # arguments spanning physical lines (e.g. a ``git commit -m``
+            # message), backslash continuations, if/for blocks. Splitting on
+            # "\n" and compiling each line alone drops the opening line of an
+            # unterminated quoted command (SyntaxError without the
+            # "no further code" marker) and then runs the dangling lines as
+            # separate commands. Instead, group the code into complete
+            # statements using xonsh's own completion test, escape physical
+            # newlines inside quoted literals (xonsh rejects those outright),
+            # then compile and execute each whole statement as one unit.
+            code = _escape_string_newlines(code)
+            statements = _split_xonsh_statements(code)
             exc_info = (None, None, None)
             first_error_line = None
+            statement_start = 1
 
-            for i, line in enumerate(lines):
-                stripped = line.strip()
+            for block in statements:
+                stripped = block.strip()
                 if not stripped or stripped.startswith("#"):
+                    statement_start += block.count("\n") + 1
                     continue  # skip empty lines and comments
 
                 try:
@@ -341,51 +585,51 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     )
                 except (SyntaxError, TypeError) as compile_err:
                     msg = str(compile_err)
-                    # "no further code" means this line has multiple statements
-                    # or xonsh-specific syntax. Try compiling the whole remaining
-                    # block as exec mode.
+                    # "no further code" means the statement is multi-line
+                    # Python/xonsh syntax (if/for block, continuation) that
+                    # only compiles as a whole in exec mode.
                     if "no further code" in msg or "expected Module" in msg:
-                        remaining = "\n".join(lines[i:])
                         try:
                             block_obj = XSH.execer.compile(
-                                remaining, mode="exec", glbs=ctx, locs=ctx
+                                stripped, mode="exec", glbs=ctx, locs=ctx
                             )
-                            with redirect_stdout(stdout_capture), redirect_stderr(
-                                stderr_capture
-                            ):
-                                run_compiled_code(block_obj, ctx, ctx, "exec")
-                            output = stdout_capture.getvalue()
-                            errors = stderr_capture.getvalue()
-                            combined = ""
-                            if errors:
-                                combined = errors
-                            if output:
-                                combined = (
-                                    output.strip()
-                                    if not combined
-                                    else combined + "\n" + output.strip()
-                                )
-                            return {"content": combined, "is_error": False}
                         except Exception as block_err:
                             import traceback
 
                             tb = "".join(
-                                traceback.format_exception(*exc_info)
+                                traceback.format_exception(
+                                    type(block_err), block_err, block_err.__traceback__
+                                )
                             ).strip()
-                            if tb:
-                                tb += "\n"
-                            tb += f"Error compiling block at line {i + 1}: {block_err}"
+                            tb += (
+                                f"\nError compiling block at line "
+                                f"{statement_start}: {block_err}"
+                            )
                             return {"content": tb, "is_error": True}
-                    else:
-                        # Syntax error in this line — skip it (xonsh-specific syntax)
+                        with redirect_stdout(stdout_capture), redirect_stderr(
+                            stderr_capture
+                        ):
+                            run_compiled_code(block_obj, ctx, ctx, "exec")
+                        statement_start += block.count("\n") + 1
                         continue
+                    else:
+                        # Genuine syntax error - report it instead of silently
+                        # dropping the line (which hid multi-line commands).
+                        import traceback
+
+                        tb = (
+                            f"Error compiling statement at line "
+                            f"{statement_start}: {compile_err}"
+                        )
+                        return {"content": tb, "is_error": True}
 
                 with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
                     line_exc = run_compiled_code(line_obj, ctx, ctx, "single")
                     if line_exc != (None, None, None):
                         exc_info = line_exc
-                        first_error_line = i + 1
+                        first_error_line = statement_start
                         break  # stop on first runtime error
+                statement_start += block.count("\n") + 1
 
             output = stdout_capture.getvalue()
             errors = stderr_capture.getvalue()
@@ -414,7 +658,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             if not combined:
                 combined = ""
 
-            # Strip ANSI escape sequences — LLM doesn't need terminal colors
+            # Strip ANSI escape sequences - LLM doesn't need terminal colors
             combined = _ANSI_RE.sub("", combined)
 
             # run_compiled_code in "single" mode uses repr() to print return values,
@@ -430,13 +674,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # codec is ASCII-only and corrupts non-ASCII UTF-8 (e.g. "é" bytes
             # 0xC3 0xA9 decode as "Ã©"). Preserve literal backslashes first with a
             # sentinel so "\\\\n" (repr'd backslash+n) stays backslash+n, not a newline.
-            _REPR_BS = "\x00BS\x00"  # sentinel — NUL never appears in command output
+            _REPR_BS = "\x00BS\x00"  # sentinel - NUL never appears in command output
             combined = combined.replace("\\\\", _REPR_BS)
             combined = combined.replace("\\n", "\n")
             combined = combined.replace("\\r", "\r")
             combined = combined.replace("\\t", "\t")
             # repr() escapes non-printable and non-ASCII-BMP characters as \xHH, \uHHHH,
-            # \UHHHHHHHH — decode them back so the LLM sees real UTF-8 characters.
+            # \UHHHHHHHH - decode them back so the LLM sees real UTF-8 characters.
             combined = re.sub(
                 r"\\U([0-9a-fA-F]{8})|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})",
                 lambda m: chr(int(m.group(1) or m.group(2) or m.group(3), 16)),
@@ -479,10 +723,16 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
 
 def execute_memory_search(args: dict) -> dict:
     query = args.get("query", "")
+    scope = (
+        args.get("scope", "global")
+        if args.get("scope") in ("global", "project")
+        else "global"
+    )
+    limit = int(args.get("limit", 5))
     from assistant.memory import memory
 
     try:
-        results = memory.search(query=query, limit=5)
+        results = memory.search(query=query, limit=limit, scope=scope)
         entries = results.get("results", [])
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
@@ -494,20 +744,64 @@ def execute_memory_search(args: dict) -> dict:
 
 def execute_memory_add(args: dict) -> dict:
     text = args.get("text", "")
+    scope = (
+        args.get("scope", "global")
+        if args.get("scope") in ("global", "project")
+        else "global"
+    )
     from assistant.memory import memory
 
     try:
         msg = [{"role": "assistant", "content": text}]
-        memory.add(msg)
+        memory.add(msg, scope=scope)
         return {"content": "Successfully added to memory.", "is_error": False}
     except Exception as e:
         return {"content": f"Memory add error: {e}", "is_error": True}
 
 
+def execute_memory_delete(args: dict) -> dict:
+    rowid = args.get("rowid")
+    scope = args.get("scope", "global")
+    # Only the global store supports rowid delete (project has no stable id).
+    if scope != "global":
+        return {
+            "content": "Memory delete only supports scope 'global'.",
+            "is_error": True,
+        }
+    from assistant.memory import memory
+
+    try:
+        if rowid is None:
+            return {"content": "rowid is required.", "is_error": True}
+        success = memory.delete(int(rowid), scope=scope)
+        if success:
+            return {"content": "Memory entry deleted.", "is_error": False}
+        return {"content": "Memory entry not found.", "is_error": True}
+    except Exception as e:
+        return {"content": f"Memory delete error: {e}", "is_error": True}
+
+
+def execute_cmd_search(args: dict) -> dict:
+    """Resolve helpers from the environment index (PATH, aliases, ctx)."""
+    from assistant.envindex import env_index, render_entries
+
+    query = args.get("query", "")
+    if not query or not query.strip():
+        return {"content": "Error: Empty search query.", "is_error": True}
+    try:
+        results = env_index.search(query=query, limit=10)
+        entries = results.get("results", [])
+        if not entries:
+            return {"content": f"No commands found for '{query}'.", "is_error": False}
+        return {"content": render_entries(entries), "is_error": False}
+    except Exception as e:
+        return {"content": f"Command search error: {e}", "is_error": True}
+
+
 def execute_web_search(args: dict) -> dict:
+    import json
     import urllib.parse
     import urllib.request
-    import json
 
     from assistant.config import get_config
 
@@ -853,6 +1147,8 @@ TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
+    "memory_delete": {"spec": MEMORY_DELETE_TOOL, "fn": execute_memory_delete},
+    "cmd_search": {"spec": CMD_SEARCH_TOOL, "fn": execute_cmd_search},
     "web_search": {"spec": WEB_SEARCH_TOOL, "fn": execute_web_search},
     "read_webpage": {"spec": READ_WEBPAGE_TOOL, "fn": execute_read_webpage},
     "read_file": {"spec": READ_FILE_TOOL, "fn": execute_read_file},

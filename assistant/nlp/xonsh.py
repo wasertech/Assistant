@@ -1,13 +1,11 @@
 # from xonsh.shell import XSH
 import os
-XONSH_CAPTURE_ALWAYS = bool(os.environ.get('XONSH_CAPTURE_ALWAYS', False))
-XONSH_HINT = (
-    "No captured output."
-    f"""
+
+XONSH_CAPTURE_ALWAYS = bool(os.environ.get("XONSH_CAPTURE_ALWAYS", False))
+XONSH_HINT = "No captured output." f"""
     `$XONSH_CAPTURE_ALWAYS` is set to {str(XONSH_CAPTURE_ALWAYS).capitalize()}
     Please use `result = !(command); print(result.out)` to capture the output.
     """ if not XONSH_CAPTURE_ALWAYS else ""
-)
 
 XONSH_INTRO = """
 To understand **xonsh**, you first need to change how you think about a terminal. Unlike Bash or Zsh, which are separate programs from Python, **xonsh is a Python interpreter that has been given "shell powers."**
@@ -111,4 +109,35 @@ print(p_path.exists())  # Output: True
 | **Command Capture** | `$(whoami)` | Takes the output of a command and turns it into text/variable. |
 | **Env Variables** | `$VAR = 'val'` | Sets a variable accessible to both Python and Shell. |
 | **Path Strings** | `p'/tmp/file'` | Turns a string into a powerful Path object with methods. |
+
+---
+
+### Project Memory & Environment Index
+
+Assistant remembers things in two places:
+
+- The **global memory** (`memory_search` / `memory_add` / `memory_delete` with the default scope, or the `memory` shell command)
+  for facts that travel across sessions and directories. It is stored in the SQLite database
+  (`~/.assistant/assistant.db`, same store as the conversation traces) and searched with FTS5.
+- A **per-directory project memory**: a free-form `.Assistant.toml` file at the root of the current directory.
+  Its structure is *yours to decide* (notes, decisions, conventions, useful commands…).
+  It is **created only when useful and absent** - reading it never creates it.
+  Only the `memories` array is structured by Assistant (a list of strings, same shape as global memory).
+
+To work with the project memory:
+- `memory_search` / `memory_add` with `scope: "project"` read/write the `memories` array
+  of the `.Assistant.toml` of the current directory; the `memory --scope project` shell command does the same.
+- For anything richer (other sections of the file), inspect it with `xonsh` using `tomllib`
+  (`import tomllib`) and edit it with `xonsh` (Python/TOML) or `read_file`/`edit_file`.
+
+To work with the global memory from the shell:
+- `memory list` / `memory search <query> [--limit N] [--status active|all]` to read,
+  `memory add <text>` to store, `memory delete <rowid>` to remove a specific entry,
+  `memory count` and `memory clear` to manage the store.
+- Prefer the tools (`memory_search` / `memory_add` / `memory_delete`) when the agent needs memory;
+  use the `memory` command when *you* want to inspect or edit it directly.
+
+To discover the real commands available in *this* environment instead of guessing, use the **`cmd_search`**
+tool (PATH binaries, xonsh aliases and helpers, with their category and a short description).
+For details on any command use `cmd --help`, `man cmd`, or `obj?`.
 """

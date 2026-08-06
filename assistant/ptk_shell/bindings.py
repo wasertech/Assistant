@@ -119,7 +119,7 @@ def can_compile(src):
         XSH.execer.compile(src, mode="single", glbs=None, locs=XSH.ctx)
         return True, False
     except SyntaxError:
-        # SyntaxError means the text is not valid Python/xonsh — it should
+        # SyntaxError means the text is not valid Python/xonsh - it should
         # be submitted to the shell so that _push can catch the error and
         # route it to the NLP agent for natural language processing.
         return True, True
@@ -255,7 +255,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     for binding in ptk_bindings.bindings:
         handler_name = getattr(binding.handler, "__name__", "")
         if handler_name == "multiline_carriage_return":
-            # Skip xonsh's multiline_carriage_return — we provide our own
+            # Skip xonsh's multiline_carriage_return - we provide our own
             continue
         handle(*binding.keys, filter=binding.filter)(binding.handler)
     has_selection = HasSelection()
@@ -537,7 +537,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             raise KeyboardInterrupt
         if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event:
             shell._tts_stop_event.set()
-        # Abort any ongoing listening operation — this breaks out of the
+        # Abort any ongoing listening operation - this breaks out of the
         # trigger_listen keybinding and the listen builtin cmd.
         try:
             if (
@@ -690,17 +690,17 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         ki = shell.kernel_interface
         vc = _voice_config()
         if not vc.get("stt_enabled", True):
-            shell.console.print("[bold red]STT disabled — enable it with Ctrl+Q or `config voice stt_enabled true`[/]")
+            shell.console.print("[bold red]STT disabled - enable it with Ctrl+Q or `config voice stt_enabled true`[/]")
             return
         if not hasattr(ki, "is_asr") or not ki.is_asr:
-            shell.console.print("[bold red]STT not available — install the listen module[/]")
+            shell.console.print("[bold red]STT not available - install the listen module[/]")
             return
         if not hasattr(ki, "listen_interface"):
             shell.console.print("[bold red]Listen interface not available[/]")
             return
         if not ki.listen_interface.is_asr_server_up():
             shell.console.print(
-                "[bold red]ASR server not running — start it with:\n"
+                "[bold red]ASR server not running - start it with:\n"
                 "uvicorn listen.Wav2Vec.as_service:app --port 5063[/]"
             )
             return
@@ -739,7 +739,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         # Wait for the result with interruptible polling so Ctrl+C can abort
         # listening immediately. In Python 3.14, queue.get() and time.sleep()
         # do NOT respond to SIGINT. We use three mechanisms:
-        # 1. SIGINT pipe (when available — main.py mode)
+        # 1. SIGINT pipe (when available - main.py mode)
         # 2. shell._listen_stop_event (set by interrupt_and_stop_tts key binding)
         #    — this is a dedicated event NOT cleared by singleline(), unlike
         #    _tts_stop_event which gets cleared in singleline()'s Ctrl+C handler

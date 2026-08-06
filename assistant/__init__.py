@@ -1,6 +1,7 @@
 # from xonsh.main import setup
 import os
 import warnings
+
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
 warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
@@ -46,6 +47,7 @@ DEFAULT_MODELS_BY_PROVIDER = {
 DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
 # TODO: improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly)
+# TODO(plan): trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard)
 DEFAULT_CONFIG = {
     "provider": {
         "ollama": {
@@ -73,8 +75,10 @@ DEFAULT_CONFIG = {
             "tools": [
                 "xonsh",
                 "web_search",
-                # "memory_search",
-                # "memory_add",
+                "memory_search",
+                "memory_add",
+                "memory_delete",
+                "cmd_search",
             ],
             # "handoffs": ["system", "web", "memory"],
         },
@@ -83,7 +87,7 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
-            "tools": ["xonsh"],
+            "tools": ["xonsh", "cmd_search"],
             "handoffs": [],
         },
         "web": {
@@ -98,8 +102,8 @@ DEFAULT_CONFIG = {
             "name": "Memory",
             "model": "qwen",
             "description": "Memory management agent. Use to store and retrieve persistent information from the memory database.",
-            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Help the user recall past conversations, facts, or preferences\n\nAlways be helpful in finding or storing information that the user might want to recall later.",
-            "tools": ["memory_search", "memory_add"],
+            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Delete obsolete or incorrect entries using memory_delete\n4. Help the user recall past conversations, facts, or preferences\n\nAlways be helpful in finding, storing, or removing information that the user might want to recall later.",
+            "tools": ["memory_search", "memory_add", "memory_delete"],
             "handoffs": [],
         },
         "completer": {
@@ -123,13 +127,34 @@ DEFAULT_CONFIG = {
         "max_command_output_length": 10000,
         "command_timeout": 180,
     },
-    "memory": {"enabled": False, "max_entries": 100},
+    "memory": {
+        "enabled": False,
+        "max_entries": 100,
+        # Phase 7 placeholder: optional local embedding model for memory rows.
+        "embed_model": None,
+    },
     "private_data_gathering": {"enabled": False},
+    "traces": {"enabled": True, "model": None},
     "context": {
         "compaction_threshold": 0.8,
         "sliding_window_first": 2,
         "sliding_window_last": 8,
         "use_summarization": True,
+        "summ_model": None,
+        "compaction_layers": {
+            "full": 3,
+            "compressed": 4,
+            "skeleton": 5,
+        },
+        "max_tool_output_in_context": 20000,
+        "env_index_enabled": True,
+        "env_summary_ttl": 5.0,
+        "env_summary_static_budget": 1200,
+        # Phase 6: contextual suggestions derived from envindex (typed
+        # commands/vars scored by xonsh-history frequency). Injected at the
+        # end of the system prompt, after the "Relevant commands" block.
+        "suggestions_enabled": True,
+        "suggestions_budget": 800,
     },
     "voice": {
         "tts_enabled": True,

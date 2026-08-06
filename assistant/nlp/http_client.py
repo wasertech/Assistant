@@ -1,5 +1,5 @@
 import json
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any, Generator, Optional
 
 import requests
 
@@ -9,6 +9,12 @@ class StreamChunk:
 
     def __init__(self, data: dict):
         self._data = data
+        # Metadata is captured by the trace recorder: id/model usually arrive on
+        # the first chunk, finish_reason and usage on the last one.
+        self.id = data.get("id")
+        self.model = data.get("model")
+        usage_data = data.get("usage")
+        self.usage = Usage(usage_data) if usage_data else None
         choices = data.get("choices", [{}])
         self.choices = [Choice(choice) for choice in choices]
 
@@ -19,7 +25,11 @@ class ChoiceDelta:
     def __init__(self, delta: dict):
         self._delta = delta
         self.content = delta.get("content")
-        self.reasoning_content = delta.get("reasoning_content")
+        # Some providers use ``reasoning_content`` (OpenAI-compatible), others
+        # use ``reasoning`` (OpenRouter-style). Normalize to reasoning_content.
+        self.reasoning_content = delta.get("reasoning_content") or delta.get(
+            "reasoning"
+        )
         self.tool_calls = self._parse_tool_calls(delta.get("tool_calls"))
 
         model_extra = delta.get("model_extra")
@@ -30,9 +40,12 @@ class ChoiceDelta:
         if not tool_calls:
             return None
         result = []
-        for i, tc in enumerate(tool_calls):
+        for tc in tool_calls:
             if isinstance(tc, dict):
-                result.append(MockToolCall(tc, i))
+                # Keep the server-provided ``index`` from the delta (real tool
+                # call slot), NOT this chunk's position: a chunk may carry a
+                # single delta for tool call #N while list position is always 0.
+                result.append(MockToolCall(tc))
             else:
                 result.append(tc)
         return result
@@ -45,10 +58,13 @@ class Message:
         self._data = data
         self.role = data.get("role", "assistant")
         self.content = data.get("content")
+        # Non-streaming mirror of ChoiceDelta: llama.cpp exposes reasoning via
+        # ``reasoning_content``, OpenRouter-style servers via ``reasoning``.
+        self.reasoning_content = data.get("reasoning_content") or data.get("reasoning")
         self.tool_calls = None
         tc_list = data.get("tool_calls")
         if tc_list:
-            self.tool_calls = [MockToolCall(tc, i) for i, tc in enumerate(tc_list)]
+            self.tool_calls = [MockToolCall(tc) for tc in tc_list]
 
 
 class Choice:
@@ -111,10 +127,11 @@ class MockFunction:
 class MockToolCall:
     """Mimics openai.types.choices.chat_choice_delta.ToolCall."""
 
-    def __init__(self, data: dict, index: int = 0):
+    def __init__(self, data: Optional[dict] = None, index: Optional[int] = None):
+        data = data or {}
         self.id = data.get("id", "")
         self.type = data.get("type", "function")
-        self.index = index
+        self.index = index if index is not None else data.get("index", 0)
         self.function = MockFunction(data.get("function", {}))
 
 
@@ -160,6 +177,19 @@ class HTTPChatClient:
     def completions(self) -> ChatCompletions:
         return ChatCompletions(self)
 
+    @staticmethod
+    def _finalize_payload(kwargs: dict) -> dict:
+        """Build the JSON payload: the OpenAI SDK merges ``extra_body`` into
+        the request body instead of sending it as a top-level key. Providers
+        (ollama ``think``, vllm ``thinking_token_budget``, openrouter
+        ``reasoning``, nim ``chat_template_kwargs``) rely on that semantic;
+        sending the literal key would make the server ignore it."""
+        payload = dict(kwargs)
+        extra = payload.pop("extra_body", None)
+        if extra and isinstance(extra, dict):
+            payload.update(extra)
+        return payload
+
     def _make_request(self, kwargs: dict) -> Generator[StreamChunk, None, None]:
         base = self.base_url.rstrip("/")
         if not base.endswith("/chat/completions"):
@@ -169,7 +199,7 @@ class HTTPChatClient:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        data = json.dumps(kwargs)
+        data = json.dumps(self._finalize_payload(kwargs))
 
         try:
             with self._session.post(
@@ -203,7 +233,7 @@ class HTTPChatClient:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        data = json.dumps(kwargs)
+        data = json.dumps(self._finalize_payload(kwargs))
 
         with self._session.post(
             url, data=data, headers=headers, timeout=self.timeout, stream=False
