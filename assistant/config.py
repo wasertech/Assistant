@@ -15,9 +15,7 @@ from assistant import DEFAULT_CONFIG, DEFAULT_CONFIG_PATH
 def _feature_enabled(user_raw: dict, section: str) -> bool:
     """Resolve an ``enabled`` feature flag: user value wins, else the default."""
     return bool(
-        user_raw.get(section, {}).get(
-            "enabled", DEFAULT_CONFIG[section]["enabled"]
-        )
+        user_raw.get(section, {}).get("enabled", DEFAULT_CONFIG[section]["enabled"])
     )
 
 
@@ -36,7 +34,7 @@ def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
     defaults = copy.deepcopy(DEFAULT_CONFIG)
     agents = defaults["agent"]
 
-    orch_tools = ["xonsh", "cmd_search"]
+    orch_tools = ["xonsh", "cmd_search", "search_conversation"]
     if web_on:
         orch_tools.append("web_search")
     else:

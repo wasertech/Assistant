@@ -1,4 +1,6 @@
 """Tests for the setup wizard custom agents."""
+
+
 class TestAgentToolChoices:
     """Agent tool checkbox derives from TOOL_REGISTRY."""
 
@@ -8,6 +10,7 @@ class TestAgentToolChoices:
         assert set(_agent_tool_choices()) == {
             "xonsh",
             "cmd_search",
+            "search_conversation",
             "memory_search",
             "memory_add",
             "memory_delete",

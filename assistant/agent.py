@@ -1066,6 +1066,7 @@ class Orchestrator:
                             self._emit(
                                 {
                                     "type": "tool_call_stream",
+                                    "index": idx,
                                     "name": tool_calls[idx].function.name,
                                     "arguments": tool_calls[idx].function.arguments,
                                 }
@@ -1377,6 +1378,8 @@ class Orchestrator:
             return args.get("code", "")
         if name == "web_search":
             return f'web_search("{args.get("query", "")}")'
+        if name == "memory_search":
+            return f'memory_search("{args.get("query", "")}")'
         return name
 
     def _handle_handoff_return(self, agent_name, response, context_messages, agent_id):
@@ -1632,10 +1635,24 @@ class Orchestrator:
             if layer == 0:
                 out_segments.append([dict(m) for m in seg])
             elif layer == 1:
+                # Progress status so the UI doesn't look frozen during the
+                # in-thread, non-streaming compression call.
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": f"Compacting… ({si + 1}/{len(spans)} messages: layer {layer})",
+                    }
+                )
                 out_segments.append(
                     self._compact_layer1_round(seg, summ_client, summ_model, tool_bound)
                 )
             elif layer == 2:
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": f"Compacting… ({si + 1}/{len(spans)} messages: layer {layer})",
+                    }
+                )
                 out_segments.append(self._skeleton_round(seg, summ_client, summ_model))
             # layer 3 rounds are collected separately below.
 
@@ -1671,6 +1688,9 @@ class Orchestrator:
                         self._emit(degradation_status)
                         reported["sent"] = True
 
+                self._emit(
+                    {"type": "status", "text": "Summarizing conversation history…"}
+                )
                 try:
                     from assistant.compress import summarize_oldest
 

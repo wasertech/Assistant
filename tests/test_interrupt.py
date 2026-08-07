@@ -24,6 +24,7 @@ def _has_module(name: str) -> bool:
     """Check if a module can be imported without raising ModuleNotFoundError."""
     try:
         import importlib
+
         importlib.import_module(name)
         return True
     except (ModuleNotFoundError, ImportError):
@@ -33,6 +34,7 @@ def _has_module(name: str) -> bool:
 # ---------------------------------------------------------------------------
 # Test 1: Orchestrator._abort_event is checked during stream wait loop
 # ---------------------------------------------------------------------------
+
 
 class TestOrchestratorAbortDuringStreamWait:
     """Verify that the Orchestrator checks _abort_event during the stream
@@ -89,6 +91,7 @@ class TestOrchestratorAbortDuringStreamWait:
 # Test 2: SIGINT pipe FDs are properly set in shell module
 # ---------------------------------------------------------------------------
 
+
 class TestSigintPipeSetup:
     """Verify that the SIGINT pipe FDs are correctly configured in the
     shell module for use during TTS karaoke."""
@@ -96,6 +99,7 @@ class TestSigintPipeSetup:
     def test_sigint_pipe_r_initialized(self):
         """_sigint_pipe_r must be initialized (even if -1 before main.py sets it)."""
         from assistant.ptk_shell import shell as shell_mod
+
         assert hasattr(shell_mod, "_sigint_pipe_r")
         assert hasattr(shell_mod, "_sigint_pipe_w")
 
@@ -118,6 +122,7 @@ class TestSigintPipeSetup:
     def test_sigint_pipe_r_is_negative_by_default(self):
         """Before main.py sets them, pipe FDs should be -1."""
         from assistant.ptk_shell import shell as shell_mod
+
         # Reset to default
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -129,6 +134,7 @@ class TestSigintPipeSetup:
 # Test 3: TTS _tts_stop_event mechanism
 # ---------------------------------------------------------------------------
 
+
 class TestTtsStopEventMechanism:
     """Verify that the TTS stop event mechanism works correctly."""
 
@@ -137,7 +143,9 @@ class TestTtsStopEventMechanism:
         import importlib
         import queue
 
-        shell_module = __import__("assistant.ptk_shell.shell", fromlist=["AssistantShell"])
+        shell_module = __import__(
+            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+        )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
         real_AssistantShell = shell_module.AssistantShell
@@ -156,6 +164,7 @@ class TestTtsStopEventMechanism:
         object.__setattr__(shell, "_kernel_interface", mock_ki)
         # Disable SIGINT pipe to prevent select from waking on real SIGINT
         from assistant.ptk_shell import shell as shell_mod
+
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
         return shell
@@ -169,9 +178,11 @@ class TestTtsStopEventMechanism:
             return_value=["Hello"]
         )
         mock_done = threading.Event()
+
         async def _mock_tts(*args, **kwargs):
             mock_done.set()
             return mock_done
+
         shell.kernel_interface.say_interface.engine.tts = _mock_tts
 
         shell.say("Hello")
@@ -200,6 +211,7 @@ class TestTtsStopEventMechanism:
 
         # Disable SIGINT pipe so select doesn't wake on real SIGINT
         from assistant.ptk_shell import shell as shell_mod
+
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
 
@@ -251,6 +263,7 @@ class TestTtsStopEventMechanism:
 # Test 4: Karaoke loop checks _aborted event
 # ---------------------------------------------------------------------------
 
+
 class TestKaraokeAbortLoop:
     """Verify that the karaoke playback loop checks _aborted event
     and stops when it is set."""
@@ -259,12 +272,14 @@ class TestKaraokeAbortLoop:
         """The playback loop in _start_streaming_tts_with_live must check
         _aborted.is_set() before processing each chunk."""
         import importlib
+
         shell_module = importlib.import_module("assistant.ptk_shell.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
         # Read the source to verify the abort check exists
         import inspect
+
         source = inspect.getsource(AssistantShell._start_streaming_tts_with_live)
 
         # Verify that _aborted.is_set() is checked inside the playback loop
@@ -278,11 +293,13 @@ class TestKaraokeAbortLoop:
         """The main thread loop in _start_streaming_tts_with_live must
         check _aborted and break when it is set."""
         import importlib
+
         shell_module = importlib.import_module("assistant.ptk_shell.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
         import inspect
+
         source = inspect.getsource(AssistantShell._start_streaming_tts_with_live)
 
         # Verify the main loop checks _aborted
@@ -295,11 +312,13 @@ class TestKaraokeAbortLoop:
         """When _sigint_pipe_r >= 0, the main loop must use select.select()
         on the pipe to wake up on SIGINT."""
         import importlib
+
         shell_module = importlib.import_module("assistant.ptk_shell.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
         import inspect
+
         source = inspect.getsource(AssistantShell._start_streaming_tts_with_live)
 
         # Verify select.select is used on the pipe
@@ -310,11 +329,13 @@ class TestKaraokeAbortLoop:
         """When _sigint_pipe_r < 0 (xontrib mode), the main loop must
         use time.sleep with periodic _tts_stop_event checks."""
         import importlib
+
         shell_module = importlib.import_module("assistant.ptk_shell.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
         import inspect
+
         source = inspect.getsource(AssistantShell._start_streaming_tts_with_live)
 
         # Verify time.sleep fallback exists
@@ -328,6 +349,7 @@ class TestKaraokeAbortLoop:
 # Test 5: _route_to_nlp catches KeyboardInterrupt
 # ---------------------------------------------------------------------------
 
+
 class TestRouteToNlpInterrupt:
     """Verify that _route_to_nlp properly catches and handles KeyboardInterrupt."""
 
@@ -336,7 +358,9 @@ class TestRouteToNlpInterrupt:
         import importlib
         import queue
 
-        shell_module = __import__("assistant.ptk_shell.shell", fromlist=["AssistantShell"])
+        shell_module = __import__(
+            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+        )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
         real_AssistantShell = shell_module.AssistantShell
@@ -359,6 +383,7 @@ class TestRouteToNlpInterrupt:
         object.__setattr__(shell, "_kernel_interface", mock_ki)
         # Disable SIGINT pipe to prevent select from waking on real SIGINT
         from assistant.ptk_shell import shell as shell_mod
+
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
         return shell
@@ -413,13 +438,16 @@ class TestRouteToNlpInterrupt:
 # Test 6: main.py SIGINT handler is installed and re-verified
 # ---------------------------------------------------------------------------
 
+
 class TestMainSigintHandler:
     """Verify that main.py installs and re-verifies the SIGINT handler."""
 
     def test_force_sigint_handler_writes_to_pipe(self):
         """The _force_sigint handler writes to the SIGINT pipe to wake up select."""
         # Read main.py source to verify the handler
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         assert "def _force_sigint" in content
@@ -428,7 +456,9 @@ class TestMainSigintHandler:
     def test_sigint_handler_re_verified_after_on_post_init(self):
         """After events.on_post_init.fire(), the SIGINT handler must be
         re-verified and restored if xonsh overrode it."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         assert "on_post_init.fire()" in content
@@ -437,7 +467,9 @@ class TestMainSigintHandler:
 
     def test_sigint_pipe_created_before_handler(self):
         """The SIGINT pipe must be created before the handler is installed."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         # Pipe creation must come before handler installation
@@ -447,7 +479,9 @@ class TestMainSigintHandler:
 
     def test_pipe_fds_passed_to_shell_module(self):
         """The pipe FDs must be passed to the shell module."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         assert "_shell_mod._sigint_pipe_r = _sigint_pipe_r" in content
@@ -457,6 +491,7 @@ class TestMainSigintHandler:
 # ---------------------------------------------------------------------------
 # Test 7: Orchestrator installs SIGINT handler before API call
 # ---------------------------------------------------------------------------
+
 
 class TestOrchestratorSigintHandler:
     """Verify that Orchestrator.chat() installs a SIGINT handler before
@@ -468,6 +503,7 @@ class TestOrchestratorSigintHandler:
         from assistant.agent import Orchestrator
 
         import inspect
+
         source = inspect.getsource(Orchestrator.chat)
 
         # The handler uses 'import signal as _sig' then '_sig.signal'
@@ -480,6 +516,7 @@ class TestOrchestratorSigintHandler:
         from assistant.agent import Orchestrator
 
         import inspect
+
         source = inspect.getsource(Orchestrator.chat)
 
         # The handler should call close_client on agents
@@ -491,6 +528,7 @@ class TestOrchestratorSigintHandler:
         from assistant.agent import Orchestrator
 
         import inspect
+
         source = inspect.getsource(Orchestrator.chat)
 
         assert "raise KeyboardInterrupt" in source
@@ -513,6 +551,7 @@ class TestOrchestratorSigintHandler:
 # ---------------------------------------------------------------------------
 # Test 8: Integration — simulated SIGINT during streaming
 # ---------------------------------------------------------------------------
+
 
 class TestSimulatedInterrupt:
     """Simulated interrupt tests that verify the full interrupt chain
@@ -590,7 +629,9 @@ class TestSimulatedInterrupt:
         import queue
         from assistant.ptk_shell import shell as shell_mod
 
-        shell_module = __import__("assistant.ptk_shell.shell", fromlist=["AssistantShell"])
+        shell_module = __import__(
+            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+        )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
         real_AssistantShell = shell_module.AssistantShell
@@ -614,11 +655,13 @@ class TestSimulatedInterrupt:
         async def counting_tts(*args, **kwargs):
             tts_call_count[0] += 1
             mock_done = threading.Event()
+
             # Don't set done_event immediately — simulate TTS playback time
             # so the stop event can interrupt between chunks
             def set_done():
                 time.sleep(0.08)
                 mock_done.set()
+
             threading.Thread(target=set_done, daemon=True).start()
             return mock_done
 
@@ -675,6 +718,7 @@ class TestSimulatedInterrupt:
 # Test 9: Intro flow catches KeyboardInterrupt
 # ---------------------------------------------------------------------------
 
+
 class TestIntroInterrupt:
     """Verify that the intro flow in main.py catches KeyboardInterrupt
     and handles it properly."""
@@ -682,7 +726,9 @@ class TestIntroInterrupt:
     def test_intro_keyboard_interrupt_catches_and_stops_live(self):
         """The intro flow must catch KeyboardInterrupt and stop the
         intro Live context."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         assert "except KeyboardInterrupt:" in content
@@ -691,7 +737,9 @@ class TestIntroInterrupt:
 
     def test_intro_keyboard_interrupt_clears_display(self):
         """The intro flow must clear the display after KeyboardInterrupt."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         # Verify ANSI clear screen codes are sent (as a string literal in source)
@@ -699,7 +747,9 @@ class TestIntroInterrupt:
 
     def test_intro_keyboard_interrupt_aborts_agent_client(self):
         """The intro flow must abort the agent client after KeyboardInterrupt."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         assert "agent_client.abort()" in content
@@ -707,9 +757,16 @@ class TestIntroInterrupt:
     def test_intro_say_catches_keyboard_interrupt(self):
         """The say() call for intro text must catch KeyboardInterrupt
         and stop the Live context."""
-        with open(os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")) as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
+        ) as f:
             content = f.read()
 
         # Verify the say() call is wrapped in try/except for KeyboardInterrupt
-        say_section = content[content.find("shell_obj.say(intro_text"):content.find("shell_obj.say(intro_text") + 500]
+        say_section = content[
+            content.find("shell_obj.say(intro_text") : content.find(
+                "shell_obj.say(intro_text"
+            )
+            + 500
+        ]
         assert "except (KeyboardInterrupt, SystemExit)" in say_section

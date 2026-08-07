@@ -222,7 +222,10 @@ class TestProjectScope:
         proj_memory.add(
             [{"role": "assistant", "content": "remember this"}], scope="project"
         )
-        assert proj_memory.get_all(scope="project") == ["remember this", "remember this"]
+        assert proj_memory.get_all(scope="project") == [
+            "remember this",
+            "remember this",
+        ]
 
     def test_multi_message_exchange_keeps_role_prefix(self, proj_memory):
         """A real user/assistant exchange keeps the role prefix."""
@@ -274,9 +277,7 @@ class TestProjectScope:
 
         monkeypatch.setattr(builtins, "__import__", fake_import)
         with pytest.raises(ImportError):
-            proj_memory.add(
-                [{"role": "assistant", "content": "fact"}], scope="project"
-            )
+            proj_memory.add([{"role": "assistant", "content": "fact"}], scope="project")
 
     def test_global_scope_untouched_by_project_ops(self, tmp_path, proj_memory):
         _add_exchange(proj_memory, "global fact")
@@ -388,7 +389,9 @@ class TestSQLiteDatabase:
         from assistant.traces.store import TraceStore
 
         monkeypatch.setattr(
-            TraceStore, "memory_search", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down"))
+            TraceStore,
+            "memory_search",
+            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("db down")),
         )
         mem = SimpleJSONMemory(filepath=DEFAULT_MEMORY_PATH)
         results = mem.search(query="backup")

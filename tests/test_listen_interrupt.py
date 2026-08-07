@@ -16,10 +16,10 @@ import time
 
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Test 1: builtin_cmds listen command uses thread with timeout and abort
 # ---------------------------------------------------------------------------
+
 
 class TestBuiltinListenThreaded:
     """Verify that the listen builtin command uses a thread with timeout
@@ -65,6 +65,7 @@ class TestBuiltinListenThreaded:
 # ---------------------------------------------------------------------------
 # Test 2: trigger_listen keybinding uses thread with timeout and abort
 # ---------------------------------------------------------------------------
+
 
 class TestTriggerListenKeybinding:
     """Verify that the Ctrl+Space trigger_listen keybinding uses a thread
@@ -130,6 +131,7 @@ class TestTriggerListenKeybinding:
 # Test 3: interrupt_and_stop_tts also aborts listening
 # ---------------------------------------------------------------------------
 
+
 class TestInterruptAndStopTtsAlsoAbortsListen:
     """Verify that the Ctrl+C key binding also aborts listening."""
 
@@ -163,14 +165,18 @@ class TestInterruptAndStopTtsAlsoAbortsListen:
 # Test 4: ListenInterface source code structure (read file directly)
 # ---------------------------------------------------------------------------
 
+
 class TestListenInterfaceSource:
     """Verify ListenInterface source code has the required abort mechanism."""
 
     def _read_interface_source(self):
         """Read the listen interface source file directly."""
         import os
+
         test_dir = os.path.dirname(__file__)
-        interface_path = os.path.join(test_dir, "..", "assistant", "listen", "interface.py")
+        interface_path = os.path.join(
+            test_dir, "..", "assistant", "listen", "interface.py"
+        )
         with open(interface_path) as f:
             return f.read()
 
@@ -194,6 +200,7 @@ class TestListenInterfaceSource:
 # ---------------------------------------------------------------------------
 # Test 5: Integration — simulated Ctrl+C during listening
 # ---------------------------------------------------------------------------
+
 
 class TestSimulatedListenInterrupt:
     """Simulated interrupt tests that verify the full listen interrupt

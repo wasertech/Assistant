@@ -14,6 +14,7 @@ import argparse
 import builtins
 import signal
 
+
 # Patch Execer.parse BEFORE any imports that might create Execer instances.
 # This must be imported early so that ALL Execer instances get the transformation.
 # For fast-path (non-interactive), we skip this import entirely since ?() syntax
@@ -151,6 +152,7 @@ def _build_parser():
 # Full initialization path
 # ---------------------------------------------------------------------------
 
+
 def _pprint_displayhook(value):
     """Full displayhook with syntax highlighting."""
     if value is None:
@@ -269,12 +271,14 @@ def start_services(shell_kwargs, args, pre_env=None):
     events.on_timingprobe.fire(name="post_shell_create")
     if args.mode == XonshMode.interactive:
         from assistant.ptk_shell.shell import AssistantShell
+
         events.on_timingprobe.fire(name="pre_assistant_shell_init")
         XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
         events.on_timingprobe.fire(name="post_assistant_shell_init")
     else:
         # For non-interactive modes, ensure AssistantShell is properly initialized
         from assistant.ptk_shell.shell import AssistantShell
+
         events.on_timingprobe.fire(name="pre_assistant_shell_init")
         XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
         events.on_timingprobe.fire(name="post_assistant_shell_init")
@@ -310,6 +314,7 @@ def premain(argv=None):
         parser.exit()
     if args.version:
         from assistant.version import print_version
+
         print_version()
         sys.exit(0)
 
@@ -344,6 +349,7 @@ def premain(argv=None):
 
     # Full initialization path (all modes)
     from xonsh.timings import setup_timings
+
     setup_timings(argv)
 
     setproctitle = get_setproctitle()
@@ -353,6 +359,7 @@ def premain(argv=None):
     sys.displayhook = _pprint_displayhook
 
     from assistant.config import get_config
+
     config_path = getattr(args, "config", None)
     cfg = (
         get_config(force_reload=True, path=config_path) if config_path else get_config()
@@ -387,8 +394,10 @@ def main_assistant(args):
     from assistant.codecache import run_script_with_cache, run_code_with_cache
 
     if not ON_WINDOWS:
+
         def func_sig_ttin_ttou(n, f):
             pass
+
         signal.signal(signal.SIGTTIN, func_sig_ttin_ttou)
         signal.signal(signal.SIGTTOU, func_sig_ttin_ttou)
         # Force KeyboardInterrupt on SIGINT even when Event.wait() is blocked.
@@ -403,13 +412,15 @@ def main_assistant(args):
 
         def _force_sigint(n, f):
             try:
-                os.write(_sigint_pipe_w, b'\x01')
+                os.write(_sigint_pipe_w, b"\x01")
             except OSError:
                 pass
+
         signal.signal(signal.SIGINT, _force_sigint)
 
         # Pass pipe FDs and force_sigint handler to shell module for use in TTS playback
         from assistant.ptk_shell import shell as _shell_mod
+
         _shell_mod._sigint_pipe_r = _sigint_pipe_r
         _shell_mod._sigint_pipe_w = _sigint_pipe_w
         _shell_mod._force_sigint_handler = _force_sigint
@@ -465,7 +476,9 @@ def main_assistant(args):
                     def _on_event(event):
                         etype = event.get("type", "")
                         if etype == "status":
-                            _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
+                            _stext = (
+                                f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
+                            )
                             if _stext != shell_obj.kernel_interface.spinner.text:
                                 shell_obj.kernel_interface.spinner.text = _stext
                         elif etype == "response_stream" and _first_token[0]:
@@ -482,7 +495,9 @@ def main_assistant(args):
                             if chunk:
                                 _intro_chunks.append(chunk)
                                 if _intro_live[0] is None:
-                                    _console = getattr(shell_obj, "console", None) or Console()
+                                    _console = (
+                                        getattr(shell_obj, "console", None) or Console()
+                                    )
                                     _intro_live[0] = Live(
                                         Markdown("".join(_intro_chunks)),
                                         console=_console,
@@ -495,7 +510,9 @@ def main_assistant(args):
                                         Markdown("".join(_intro_chunks))
                                     )
 
-                    intro = shell_obj.kernel_interface.get_intro(on_event=_on_event_full)
+                    intro = shell_obj.kernel_interface.get_intro(
+                        on_event=_on_event_full
+                    )
 
                 except KeyboardInterrupt:
                     _intro_aborted[0] = True
@@ -540,7 +557,9 @@ def main_assistant(args):
             if _intro_chunks and not _intro_aborted[0]:
                 intro_text = "".join(_intro_chunks)
                 if shell_obj.is_debug:
-                    sys.stderr.write(f"[DEBUG] Intro text len={len(intro_text)}, chunks={len(_intro_chunks)}\n")
+                    sys.stderr.write(
+                        f"[DEBUG] Intro text len={len(intro_text)}, chunks={len(_intro_chunks)}\n"
+                    )
                     sys.stderr.flush()
                 try:
                     if shell_obj.is_debug:
@@ -558,7 +577,9 @@ def main_assistant(args):
                     intro_text = ""
                     # Don't re-raise - just return to the prompt instead of exiting
                     if shell_obj.is_debug:
-                        sys.stderr.write("[DEBUG] Intro TTS interrupted by Ctrl+C, returning to prompt\n")
+                        sys.stderr.write(
+                            "[DEBUG] Intro TTS interrupted by Ctrl+C, returning to prompt\n"
+                        )
                         sys.stderr.flush()
                 if _intro_live[0] is not None:
                     _intro_live[0].stop()
@@ -575,6 +596,7 @@ def main_assistant(args):
         elif args.mode == XonshMode.single_command:
             try:
                 from assistant.ptk_shell.operators import _assistant_call, Message
+
                 shell.ctx["_assistant_call"] = _assistant_call
                 shell.ctx["Message"] = Message
             except Exception:
@@ -652,7 +674,9 @@ def main_assistant(args):
             )
     except KeyboardInterrupt:
         if XSH.env.get("XONSH_DEBUG", False):
-            sys.stderr.write("[DEBUG] KeyboardInterrupt caught in main_assistant outer handler\n")
+            sys.stderr.write(
+                "[DEBUG] KeyboardInterrupt caught in main_assistant outer handler\n"
+            )
             sys.stderr.flush()
         if XSH.env.get("XONSH_HISTORY_SIGINT_FLUSH", True):
             try:
@@ -665,6 +689,7 @@ def main_assistant(args):
         debug_level = env.get("XONSH_DEBUG", 0)
         if debug_level == 0:
             from xonsh.tools import display_error_message
+
             display_error_message(sys.exc_info())
         else:
             exc_info = sys.exc_info()

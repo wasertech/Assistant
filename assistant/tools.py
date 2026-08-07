@@ -15,6 +15,25 @@ from xonsh.built_ins import XSH
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
+def _to_printable(text):
+    """Neutralise unpaired UTF-16 surrogates in *text*.
+
+    When a subprocess writes binary (e.g. ``cat`` of an SQLite file) xonsh
+    decodes the raw bytes with ``surrogateescape``, producing strings that hold
+    lone surrogates. Those crash ``str.encode()`` on a strict UTF-8 stream (Rich
+    printing, JSON transport to the LLM) with ``UnicodeEncodeError: surrogates
+    not allowed`` — which is exactly what crashed the shell in the logs.
+    Re-encoding with ``errors="replace"`` turns each lone surrogate into a
+    harmless printable replacement.
+    """
+    if not isinstance(text, str) or not text:
+        return text
+    try:
+        return text.encode("utf-8", "replace").decode("utf-8")
+    except Exception:
+        return text
+
+
 def _escape_string_newlines(code):
     """Escape physical newlines inside (non-triple-)quoted string literals.
 
@@ -86,8 +105,26 @@ def _split_xonsh_statements(code):
     quoted command and then ran the dangling lines as separate commands (e.g.
     a multi-line ``git commit -m "..."`` whose ``-`` mention lines were
     mis-read as the ``cd -`` alias).
+
+    Relying solely on the compile-completeness test is NOT enough: a multi-line
+    ``with open(...) as f:`` block compiles successfully as a standalone unit
+    once its (indented) suite has at least one statement, so the naive test
+    finalizes the statement at the first suite line and orphans the rest of the
+    indented body (e.g. ``f.write(content)`` later raises "I/O operation on a
+    closed file"). To prevent that, a statement boundary is only recognized
+    when the accumulated code compiles AND the current line genuinely starts a
+    fresh top-level statement — that is, it is at column zero while no quoted
+    string / bracket group is still open, it is not a continuation header
+    (``else``/``elif``/``except``/``finally``), a blank line, or a backslash-
+    continued expression. Indented suite lines and (triple-)quoted string
+    content are never taken as boundaries, so indentation is preserved and the
+    whole block is grouped and executed as a unit.
     """
     from xonsh.shell import deindent, transform_command
+
+    # Header lines that can only continue an already-open compound statement
+    # (even though they are at column zero), so they must not split it.
+    _CONTINUE_HEAD = re.compile(r"^\s*(else\s*:|elif\b|except\b|finally\s*:)")
 
     def _complete(src):
         src = src if src.endswith("\n") else src + "\n"
@@ -103,11 +140,91 @@ def _split_xonsh_statements(code):
 
     statements = []
     buf = []
+    # Persistent scanner state so we correctly skip over (triple-)quoted
+    # strings, comment bytes, and bracketed groups that span many lines.
+    quote = None  # '"' | "'" | None
+    triple = False
+    brackets = []
+    backslash_cont = False  # previous non-blank line ended with a backslash
+
+    def _scan(line, comment):
+        """Advance the persistent scanner through ``line``."""
+        nonlocal quote, triple, brackets
+        i, n = 0, len(line)
+        while i < n:
+            c = line[i]
+            if comment:
+                break  # rest of the line is a comment
+            if triple:
+                if line.startswith(quote * 3, i):
+                    triple = False
+                    quote = None
+                    i += 3
+                    continue
+                i += 1
+                continue
+            if quote is not None:
+                if c == "\\":
+                    i += 2
+                    continue
+                if c == quote:
+                    quote = None
+                i += 1
+                continue
+            if c in ('"', "'"):
+                if line.startswith(c * 3, i):
+                    triple = True
+                    quote = c
+                    i += 3
+                else:
+                    quote = c
+                    i += 1
+                continue
+            if c == "#":
+                comment = True
+                i += 1
+                continue
+            if c in "([{":
+                brackets.append(c)
+            elif c in ")]}":
+                if brackets:
+                    # Loose balancing — enough for boundary detection.
+                    brackets.pop()
+            i += 1
+
     for line in code.split("\n"):
+        # at the *start* of this line (before it is scanned): are we still
+        # inside an open string/bracket group from the previous lines?
+        at_top = quote is None and not triple and not brackets
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" \t"))
+
+        # A statement boundary closes the buffer once the accumulated code
+        # is a complete statement and this current line clearly
+        # starts a new top-level one (column zero outside any string/bracket).
+        if (
+            buf
+            and at_top
+            and (
+                stripped == ""  # blank line
+                or (
+                    indent == 0
+                    and not backslash_cont
+                    and not _CONTINUE_HEAD.match(line)
+                )
+            )
+            and "\n".join(buf).strip()
+        ):
+            if _complete("\n".join(buf)):
+                statements.append("\n".join(buf))
+                buf = []
+
         buf.append(line)
-        if _complete("\n".join(buf)):
-            statements.append("\n".join(buf))
-            buf = []
+        # Track whether this line ends in a backslash continuation (so a
+        # following column-zero line is not mistaken for a boundary).
+        backslash_cont = bool(stripped) and line.rstrip().endswith("\\")
+        _scan(line, False)
+
     if buf:
         statements.append("\n".join(buf))
     return statements
@@ -122,6 +239,7 @@ XONSH_TOOL = {
             "- State persists across calls: variables, imports, cwd survive between executions.\n"
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
             "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
+            "- NEVER read binary files with `cat`/`head`/`tail`/`grep`. SQLite DBs (memory/traces, `~/.assistant/*.db`) are binary: `cat`-ing them dumps raw bytes and crashes. Use the dedicated tools — `memory_search`/`memory_add`, `read_file`, `cmd_search` — or a proper SQLite client (`sqlite3`) for schema/rows.\n"
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
@@ -225,6 +343,39 @@ MEMORY_DELETE_TOOL = {
                 **MEMORY_DELETE_SCOPE_PROP,
             },
             "required": ["rowid"],
+        },
+    },
+}
+
+SEARCH_CONVERSATION_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "search_conversation",
+        "description": (
+            "Full-text search over past conversation transcripts (the saved "
+            "sessions in the local trace store). Use this to recall what you "
+            "and the user discussed before — memory_search only finds curated "
+            "memory rows, not past conversations. Returns snippets of matching "
+            "exchanges (user prompt + assistant reply) with their date and "
+            "conversation id."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "Keywords to search for in past conversations "
+                        "(any of them must match)."
+                    ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of matching exchanges to return. Defaults to 8.",
+                    "default": 8,
+                },
+            },
+            "required": ["query"],
         },
     },
 }
@@ -446,7 +597,6 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     Capture uses ``captured="object"`` so both stdout and stderr are piped.
     Many tools (``git push``, ``git clone``, ``rsync``…) write all their
     progress to stderr; ``captured="stdout"`` would drop it, leaking it to
-    the real terminal while the agent sees ``(no output)``. The two streams
     are concatenated so progress surfaces in the tool result.
     """
     from xonsh.built_ins import XSH
@@ -464,6 +614,7 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     out = (cp.out or "").rstrip("\n")
     err = (cp.err or "").rstrip("\n")
     combined = out if not err else (out + "\n" + err if out else err)
+    combined = _to_printable(combined)
     return _CapturedResult(combined, cp.returncode)
 
 
@@ -687,6 +838,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 combined,
             )
             combined = combined.replace(_REPR_BS, "\\")
+            # Drop any unpaired surrogates captured from binary subprocess
+            # output (surrogateescape) so the result can be JSON-encoded, sent
+            # to the LLM, or printed to a strict UTF-8 stream without raising
+            # UnicodeEncodeError.
+            combined = _to_printable(combined)
 
             return {"content": combined, "is_error": False}
 
@@ -757,6 +913,39 @@ def execute_memory_add(args: dict) -> dict:
         return {"content": "Successfully added to memory.", "is_error": False}
     except Exception as e:
         return {"content": f"Memory add error: {e}", "is_error": True}
+
+
+def execute_search_conversation(args: dict) -> dict:
+    """Search past conversation transcripts for relevant prior exchanges."""
+    try:
+        from assistant.traces.store import get_store
+    except Exception as e:  # pragma: no cover - import-time setup
+        return {"content": f"Conversation search unavailable: {e}", "is_error": True}
+    query = args.get("query", "")
+    if not query or not query.strip():
+        return {"content": "", "is_error": False}
+    limit = int(args.get("limit", 8))
+    try:
+        results = get_store().search_conversation(query=query, limit=limit)
+    except Exception as e:
+        return {"content": f"Conversation search error: {e}", "is_error": True}
+    if not results:
+        return {
+            "content": "No past conversations match that search.",
+            "is_error": False,
+        }
+    lines = []
+    for r in results:
+        when = (r.get("created_at") or "")[:16]
+        subject_sub = f" (subject: {r.get('subject')})" if r.get("subject") else ""
+        lines.append(
+            f"{r.get('conversation_id')} {when} step {r.get('step')}{subject_sub}"
+        )
+        if r.get("user"):
+            lines.append(f"  user: {r['user']}")
+        if r.get("assistant"):
+            lines.append(f"  assistant: {r['assistant']}")
+    return {"content": "\n".join(lines), "is_error": False}
 
 
 def execute_memory_delete(args: dict) -> dict:
@@ -1147,6 +1336,10 @@ TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
+    "search_conversation": {
+        "spec": SEARCH_CONVERSATION_TOOL,
+        "fn": execute_search_conversation,
+    },
     "memory_delete": {"spec": MEMORY_DELETE_TOOL, "fn": execute_memory_delete},
     "cmd_search": {"spec": CMD_SEARCH_TOOL, "fn": execute_cmd_search},
     "web_search": {"spec": WEB_SEARCH_TOOL, "fn": execute_web_search},

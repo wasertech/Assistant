@@ -476,7 +476,6 @@ class TestDynamicEnvSuggestionBlock:
         assert seen["budget"] == 123
 
 
-
 class TestEnvSummary:
     def test_env_summary_includes_previous_conversations(self, tmp_path, monkeypatch):
         from assistant.agent import Orchestrator

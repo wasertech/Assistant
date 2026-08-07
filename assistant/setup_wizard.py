@@ -714,8 +714,7 @@ def _prune_feature_agent(cfg, feature: str) -> None:
     if agent_id not in agents and not any(t in orch_tools for t in spec["tools"]):
         return
     remove = questionary.confirm(
-        f"Remove the '{spec['label']}' agent and its tools from the "
-        f"orchestrator?",
+        f"Remove the '{spec['label']}' agent and its tools from the " f"orchestrator?",
         default=False,
     ).ask()
     if not remove:

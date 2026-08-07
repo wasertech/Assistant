@@ -418,9 +418,7 @@ class TestInvalidLayersFallback:
 class TestF1ReasoningRestore:
     def test_layer1_stores_and_restores_full_reasoning(self, patched_counter):
         rounds = [
-            _assistant_round(
-                f"intent {i}", f"conclusion {i}", reasoning="X" * 800
-            )
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="X" * 800)
             for i in range(10)
         ]
         orch, *_ = _orch({"full": 1, "compressed": 3, "skeleton": 6})
@@ -460,9 +458,7 @@ class TestF2PreserveDynamicEnv:
             max_tool_output_in_context=50,
         )
         ctx_msgs = _conv(
-            [
-                _assistant_round(f"intent {i}", f"conclusion {i}") for i in range(8)
-            ]
+            [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(8)]
         )
         sys_lead = {"role": "system", "content": "sys lead"}
         dynamic_env = {"role": "system", "content": "Date: x\nCWD: /tmp"}
@@ -551,9 +547,7 @@ class TestF6LLMFailureStatus:
         events = []
         orch._emit = events.append
         rounds = [
-            _assistant_round(
-                f"intent {i}", f"conclusion {i}", reasoning="r" * 200
-            )
+            _assistant_round(f"intent {i}", f"conclusion {i}", reasoning="r" * 200)
             for i in range(6)
         ]
         ctx = _conv(rounds)

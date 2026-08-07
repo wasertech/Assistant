@@ -20,7 +20,9 @@ from prompt_toolkit.filters import (
     has_suggestion,
 )
 from prompt_toolkit.input import ansi_escape_sequences
-from prompt_toolkit.key_binding.bindings.emacs import load_emacs_shift_selection_bindings
+from prompt_toolkit.key_binding.bindings.emacs import (
+    load_emacs_shift_selection_bindings,
+)
 from prompt_toolkit.key_binding.bindings.named_commands import get_by_name
 from prompt_toolkit.key_binding.key_bindings import KeyBindings, KeyBindingsBase
 from prompt_toolkit.key_binding.key_processor import KeyPressEvent
@@ -535,7 +537,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         shell = _get_assistant_shell()
         if shell is None:
             raise KeyboardInterrupt
-        if hasattr(shell, '_tts_stop_event') and shell._tts_stop_event:
+        if hasattr(shell, "_tts_stop_event") and shell._tts_stop_event:
             shell._tts_stop_event.set()
         # Abort any ongoing listening operation - this breaks out of the
         # trigger_listen keybinding and the listen builtin cmd.
@@ -556,12 +558,15 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                     hasattr(shell, "kernel_interface")
                     and hasattr(shell.kernel_interface, "say_interface")
                     and hasattr(shell.kernel_interface.say_interface, "engine")
-                    and hasattr(shell.kernel_interface.say_interface.engine, "playback_engine")
+                    and hasattr(
+                        shell.kernel_interface.say_interface.engine, "playback_engine"
+                    )
                 ):
                     shell.kernel_interface.say_interface.engine.playback_engine.stop()
                     shell.kernel_interface.say_interface.engine.playback_engine.restart()
             except Exception:
                 pass
+
         threading.Thread(target=_reset_playback_bg, daemon=True).start()
 
         # Drain the TTS queue so the worker thread has nothing left to process.
@@ -590,6 +595,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         """Read voice settings from config."""
         try:
             from assistant.config import get_config
+
             cfg = get_config(force_reload=False)
             return cfg.raw.get("voice", {})
         except Exception:
@@ -616,6 +622,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             vc["tts_enabled"] = False
             try:
                 from assistant.config import get_config
+
                 cfg = get_config(force_reload=False)
                 cfg.raw.setdefault("voice", {})["tts_enabled"] = False
                 cfg.save()
@@ -627,6 +634,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             vc["tts_enabled"] = True
             try:
                 from assistant.config import get_config
+
                 cfg = get_config(force_reload=False)
                 cfg.raw.setdefault("voice", {})["tts_enabled"] = True
                 cfg.save()
@@ -653,6 +661,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             vc["stt_enabled"] = False
             try:
                 from assistant.config import get_config
+
                 cfg = get_config(force_reload=False)
                 cfg.raw.setdefault("voice", {})["stt_enabled"] = False
                 cfg.save()
@@ -664,6 +673,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             vc["stt_enabled"] = True
             try:
                 from assistant.config import get_config
+
                 cfg = get_config(force_reload=False)
                 cfg.raw.setdefault("voice", {})["stt_enabled"] = True
                 cfg.save()
@@ -690,10 +700,14 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         ki = shell.kernel_interface
         vc = _voice_config()
         if not vc.get("stt_enabled", True):
-            shell.console.print("[bold red]STT disabled - enable it with Ctrl+Q or `config voice stt_enabled true`[/]")
+            shell.console.print(
+                "[bold red]STT disabled - enable it with Ctrl+Q or `config voice stt_enabled true`[/]"
+            )
             return
         if not hasattr(ki, "is_asr") or not ki.is_asr:
-            shell.console.print("[bold red]STT not available - install the listen module[/]")
+            shell.console.print(
+                "[bold red]STT not available - install the listen module[/]"
+            )
             return
         if not hasattr(ki, "listen_interface"):
             shell.console.print("[bold red]Listen interface not available[/]")
@@ -720,7 +734,9 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         from rich.live import Live
 
         spinner = RichSpinner("dots", "Listening...", speed=0.8)
-        live = Live(spinner, refresh_per_second=2, transient=True, console=shell.console)
+        live = Live(
+            spinner, refresh_per_second=2, transient=True, console=shell.console
+        )
         live.start()
 
         def _listen_worker():
@@ -744,6 +760,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         #    — this is a dedicated event NOT cleared by singleline(), unlike
         #    _tts_stop_event which gets cleared in singleline()'s Ctrl+C handler
         from assistant.ptk_shell.shell import _sigint_pipe_r
+
         _status, _data = None, None
         while _status is None:
             # Check if worker thread already finished (transcription succeeded)
@@ -768,6 +785,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                         shell._listen_stop_event.set()
                         if worker_thread and worker_thread.ident:
                             import ctypes
+
                             ctypes.pythonapi.PyThreadState_SetAsyncExc(
                                 ctypes.c_long(worker_thread.ident),
                                 ctypes.py_object(KeyboardInterrupt),
@@ -784,6 +802,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
                     _asr_stop_event.set()
                     if worker_thread and worker_thread.ident:
                         import ctypes
+
                         ctypes.pythonapi.PyThreadState_SetAsyncExc(
                             ctypes.c_long(worker_thread.ident),
                             ctypes.py_object(KeyboardInterrupt),

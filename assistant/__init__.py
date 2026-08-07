@@ -78,6 +78,7 @@ DEFAULT_CONFIG = {
                 "memory_search",
                 "memory_add",
                 "memory_delete",
+                "search_conversation",
                 "cmd_search",
             ],
             # "handoffs": ["system", "web", "memory"],
@@ -102,8 +103,13 @@ DEFAULT_CONFIG = {
             "name": "Memory",
             "model": "qwen",
             "description": "Memory management agent. Use to store and retrieve persistent information from the memory database.",
-            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Delete obsolete or incorrect entries using memory_delete\n4. Help the user recall past conversations, facts, or preferences\n\nAlways be helpful in finding, storing, or removing information that the user might want to recall later.",
-            "tools": ["memory_search", "memory_add", "memory_delete"],
+            "instructions": "You are a memory management agent. Your role is to:\n1. Store important information using memory_add\n2. Retrieve relevant information using memory_search\n3. Delete obsolete or incorrect entries using memory_delete\n4. Recall past conversations, facts, or preferences using search_conversation (past session transcripts) and memory_search (curated memories)\n\nAlways be helpful in finding, storing, or removing information that the user might want to recall later.",
+            "tools": [
+                "memory_search",
+                "memory_add",
+                "memory_delete",
+                "search_conversation",
+            ],
             "handoffs": [],
         },
         "completer": {

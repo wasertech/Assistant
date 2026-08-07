@@ -1,4 +1,6 @@
 """Tests for :mod:`assistant.traces.schema`: the Step/Conversation models, the Execution classifier, and their JSON round-trips."""
+
+
 class TestSchema:
     def test_step_roundtrip_to_dict_from_dict(self):
         from assistant.traces.schema import Step

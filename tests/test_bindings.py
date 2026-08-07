@@ -103,15 +103,18 @@ class TestIsBlank:
 
     def test_is_blank_empty_string(self):
         from assistant.ptk_shell.bindings import _is_blank
+
         assert _is_blank("") is True
 
     def test_is_blank_whitespace_only(self):
         from assistant.ptk_shell.bindings import _is_blank
+
         assert _is_blank("   ") is True
         assert _is_blank("\t") is True
 
     def test_is_blank_with_content(self):
         from assistant.ptk_shell.bindings import _is_blank
+
         assert _is_blank("hello") is False
         assert _is_blank(" hello ") is False
 
@@ -129,9 +132,9 @@ class TestLoadAssistantEmacsBindings:
         enter_bindings = list(bindings.get_bindings_for_keys(("enter",)))
         for b in enter_bindings:
             handler_name = getattr(b.handler, "__name__", "")
-            assert handler_name != "_newline", (
-                f"_newline handler should be removed but found with keys={b.keys}"
-            )
+            assert (
+                handler_name != "_newline"
+            ), f"_newline handler should be removed but found with keys={b.keys}"
 
     def test_no_newline_handler_for_control_m(self):
         """load_assistant_emacs_bindings should NOT contain _newline for ControlM."""
@@ -143,9 +146,9 @@ class TestLoadAssistantEmacsBindings:
         controlm_bindings = list(bindings.get_bindings_for_keys((Keys.ControlM,)))
         for b in controlm_bindings:
             handler_name = getattr(b.handler, "__name__", "")
-            assert handler_name != "_newline", (
-                f"_newline handler should be removed but found for ControlM"
-            )
+            assert (
+                handler_name != "_newline"
+            ), f"_newline handler should be removed but found for ControlM"
 
     def test_no_newline_handler_for_control_j(self):
         """load_assistant_emacs_bindings should NOT contain _newline for ControlJ."""
@@ -157,9 +160,9 @@ class TestLoadAssistantEmacsBindings:
         controlj_bindings = list(bindings.get_bindings_for_keys((Keys.ControlJ,)))
         for b in controlj_bindings:
             handler_name = getattr(b.handler, "__name__", "")
-            assert handler_name != "_newline", (
-                f"_newline handler should be removed but found for ControlJ"
-            )
+            assert (
+                handler_name != "_newline"
+            ), f"_newline handler should be removed but found for ControlJ"
 
     def test_shift_selection_bindings_preserved(self):
         """load_assistant_emacs_bindings should preserve shift-selection bindings."""
@@ -182,7 +185,9 @@ class TestLoadAssistantEmacsBindings:
         bindings = load_assistant_emacs_bindings()
 
         ctrl_y_bindings = list(bindings.get_bindings_for_keys((Keys.ControlY,)))
-        assert len(ctrl_y_bindings) > 0, "Ctrl-Y (shift-selection yank) binding should be preserved"
+        assert (
+            len(ctrl_y_bindings) > 0
+        ), "Ctrl-Y (shift-selection yank) binding should be preserved"
 
 
 class TestLoadAssistantBindingsEnterHandlers:
@@ -199,9 +204,9 @@ class TestLoadAssistantBindingsEnterHandlers:
 
         controlm_bindings = list(bindings.get_bindings_for_keys((Keys.ControlM,)))
         handler_names = [getattr(b.handler, "__name__", "") for b in controlm_bindings]
-        assert "multiline_carriage_return" in handler_names, (
-            "multiline_carriage_return should be registered for ControlM"
-        )
+        assert (
+            "multiline_carriage_return" in handler_names
+        ), "multiline_carriage_return should be registered for ControlM"
 
     def test_no_debug_enter_capture(self):
         """load_assistant_bindings should NOT register _debug_enter_capture (removed)."""
@@ -214,9 +219,9 @@ class TestLoadAssistantBindingsEnterHandlers:
 
         controlm_bindings = list(bindings.get_bindings_for_keys((Keys.ControlM,)))
         handler_names = [getattr(b.handler, "__name__", "") for b in controlm_bindings]
-        assert "_debug_enter_capture" not in handler_names, (
-            "_debug_enter_capture should NOT be registered"
-        )
+        assert (
+            "_debug_enter_capture" not in handler_names
+        ), "_debug_enter_capture should NOT be registered"
 
     def test_xonsh_carriage_return_not_included(self):
         """load_assistant_bindings should use assistant's multiline_carriage_return, not xonsh's."""
@@ -231,6 +236,35 @@ class TestLoadAssistantBindingsEnterHandlers:
         for b in controlm_bindings:
             handler_name = getattr(b.handler, "__name__", "")
             if handler_name == "multiline_carriage_return":
-                assert b.handler.__module__ == "assistant.ptk_shell.bindings", (
-                    "multiline_carriage_return should be from assistant module"
-                )
+                assert (
+                    b.handler.__module__ == "assistant.ptk_shell.bindings"
+                ), "multiline_carriage_return should be from assistant module"
+
+
+class TestMissingCommandName:
+    """Tests for _missing_command_name: turning command-not-found into a
+    clean one-liner so prose never dumps a Popen traceback or looks executed."""
+
+    def _import(self):
+        from assistant.ptk_shell.shell import _missing_command_name
+
+        return _missing_command_name
+
+    def test_detects_prose_as_missing_command(self):
+        """'no I mean …' parsed as the command 'no' surfaces as FileNotFoundError
+        carrying the executable name — prose input must be recognised as an
+        unknown command (and routed to NLP), not dumped as a full traceback."""
+        fn = self._import()
+        exc = FileNotFoundError(2, "No such file or directory", "no")
+        assert fn((FileNotFoundError, exc, None)) == "no"
+
+    def test_filename_via_args_fallback(self):
+        fn = self._import()
+        exc = FileNotFoundError(2, "No such file or directory", "foo")
+        assert fn((FileNotFoundError, exc, None)) == "foo"
+
+    def test_non_missing_command_returns_none(self):
+        fn = self._import()
+        assert fn((ValueError, ValueError("boom"), None)) is None
+        assert fn(None) is None
+        assert fn((None, None, None)) is None

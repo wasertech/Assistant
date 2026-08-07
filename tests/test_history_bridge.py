@@ -138,14 +138,19 @@ class TestStepsFromHistory:
                 },
             ],
         )
-        monkeypatch.setattr(hist_mod, "xonsh_history_dir", lambda: tmp_path / "history_json")
+        monkeypatch.setattr(
+            hist_mod, "xonsh_history_dir", lambda: tmp_path / "history_json"
+        )
 
         records = hist_mod.steps_from_history(sessionid)
 
         assert len(records) == 1
         assert records[0]["conversation_id"] == "conv_1"
         assert records[0]["step"] == 1
-        assert records[0]["user_msg"] == {"role": "user", "content": "Quelle heure est-il?"}
+        assert records[0]["user_msg"] == {
+            "role": "user",
+            "content": "Quelle heure est-il?",
+        }
         assert records[0]["assistant"] == {
             "content": "Il est 18h23.",
             "reasoning": "",
@@ -165,6 +170,8 @@ class TestStepsFromHistory:
         path = tmp_path / "history_json" / "xonsh-bad.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{not json", encoding="utf-8")
-        monkeypatch.setattr(hist_mod, "xonsh_history_dir", lambda: tmp_path / "history_json")
+        monkeypatch.setattr(
+            hist_mod, "xonsh_history_dir", lambda: tmp_path / "history_json"
+        )
 
         assert hist_mod.steps_from_history("bad") == []

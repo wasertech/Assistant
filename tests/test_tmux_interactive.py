@@ -31,8 +31,7 @@ def is_ci_environment():
 
 
 @pytest.mark.skipif(
-    is_ci_environment(),
-    reason="Interactive tmux tests are skipped in CI environments"
+    is_ci_environment(), reason="Interactive tmux tests are skipped in CI environments"
 )
 class TestTmuxInteractiveCapture:
     """Tests that run Assistant in a real tmux session to verify capture behavior."""
@@ -44,7 +43,17 @@ class TestTmuxInteractiveCapture:
 
         # Create new tmux session (detached), with explicit size to avoid capture issues
         subprocess.run(
-            ["tmux", "new-session", "-d", "-s", self.session_name, "-x", "120", "-y", "40"],
+            [
+                "tmux",
+                "new-session",
+                "-d",
+                "-s",
+                self.session_name,
+                "-x",
+                "120",
+                "-y",
+                "40",
+            ],
             check=True,
             capture_output=True,
         )
@@ -108,7 +117,9 @@ class TestTmuxInteractiveCapture:
         while time.time() - start < max_wait:
             content = self.get_pane_content(retries=0)
             # Consider ready if we see some assistant-related text or shell-like prompt.
-            if any(kw in (content or "") for kw in ("Assistant", "Yes?", "?", "$ ", "# ")):
+            if any(
+                kw in (content or "") for kw in ("Assistant", "Yes?", "?", "$ ", "# ")
+            ):
                 return True
             time.sleep(1.0)
         # If nothing, just continue; tests will still try with longer waits.
@@ -128,15 +139,16 @@ class TestTmuxInteractiveCapture:
         self.wait_for_assistant_ready(max_wait=10)
 
         # Send a command that uses cat (simulating what the LLM would do)
-        self.send_and_wait('cat tests/test_tools.py | head -n 5', wait=6.0)
+        self.send_and_wait("cat tests/test_tools.py | head -n 5", wait=6.0)
 
         content = self.get_pane_content()
 
         # Verify:
         # 1. The file content appears in output (captured, not just terminal leak)
-        assert '"""Tests for assistant.tools module."""' in content or \
-               "test_tools.py" in content, \
-            f"Expected cat output to be captured and shown, got:\n{content[:2000]}"
+        assert (
+            '"""Tests for assistant.tools module."""' in content
+            or "test_tools.py" in content
+        ), f"Expected cat output to be captured and shown, got:\n{content[:2000]}"
 
     def test_ls_command_captured_in_interactive_mode(self):
         """Test that ls output is properly captured in interactive mode."""
@@ -148,13 +160,14 @@ class TestTmuxInteractiveCapture:
         self.wait_for_assistant_ready(max_wait=10)
 
         # Send ls command
-        self.send_and_wait('ls tests/', wait=6.0)
+        self.send_and_wait("ls tests/", wait=6.0)
 
         content = self.get_pane_content()
 
         # Verify ls output is captured and visible
-        assert "test_tools.py" in content, \
-            f"Expected 'test_tools.py' in ls output, got:\n{content[:2000]}"
+        assert (
+            "test_tools.py" in content
+        ), f"Expected 'test_tools.py' in ls output, got:\n{content[:2000]}"
 
     def test_grep_command_captured_in_interactive_mode(self):
         """Test that grep with pipes works correctly in interactive mode."""
@@ -166,10 +179,13 @@ class TestTmuxInteractiveCapture:
         self.wait_for_assistant_ready(max_wait=10)
 
         # Send grep command with pipe
-        self.send_and_wait("grep 'execute_xonsh' tests/test_tools.py | head -n 2", wait=6.0)
+        self.send_and_wait(
+            "grep 'execute_xonsh' tests/test_tools.py | head -n 2", wait=6.0
+        )
 
         content = self.get_pane_content()
 
         # Verify grep output is captured
-        assert "execute_xonsh" in content, \
-            f"Expected grep results to be captured, got:\n{content[:2000]}"
+        assert (
+            "execute_xonsh" in content
+        ), f"Expected grep results to be captured, got:\n{content[:2000]}"

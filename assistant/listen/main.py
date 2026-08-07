@@ -3,6 +3,7 @@ import sys
 import json
 
 import warnings
+
 # Suppress pkg_resources deprecation warning from webrtcvad
 with warnings.catch_warnings():
     warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
@@ -93,9 +94,7 @@ def main():
                     asyncio.run(
                         _say(
                             [response],
-                            language=(
-                                "EN" if I18N.lower() == "en" else I18N.upper()
-                            ),
+                            language=("EN" if I18N.lower() == "en" else I18N.upper()),
                             speaker=(
                                 "af_heart" if I18N.lower() == "en" else "ff_siwis"
                             ),

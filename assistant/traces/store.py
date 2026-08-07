@@ -52,6 +52,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS steps_fts USING fts5(
     content='steps',
     content_rowid='id'
 );
+-- Keep steps_fts in sync as steps are added/updated/removed (mirrors the
+-- memory_fts triggers below). Rows present before the index is first built
+-- are back-filled via the FTS 'rebuild' command in ``_ensure_steps_fts``.
+CREATE TRIGGER IF NOT EXISTS steps_ai AFTER INSERT ON steps BEGIN
+    INSERT INTO steps_fts(rowid, payload)
+    SELECT new.id, new.payload;
+END;
+CREATE TRIGGER IF NOT EXISTS steps_ad AFTER DELETE ON steps BEGIN
+    INSERT INTO steps_fts(steps_fts, rowid, payload)
+    VALUES ('delete', old.id, old.payload);
+END;
+CREATE TRIGGER IF NOT EXISTS steps_au AFTER UPDATE ON steps BEGIN
+    INSERT INTO steps_fts(steps_fts, rowid, payload)
+    VALUES ('delete', old.id, old.payload);
+    INSERT INTO steps_fts(rowid, payload)
+    SELECT new.id, new.payload;
+END;
 
 -- Phase 4: persistent memory table sharing the same DB/lock/WAL as the
 -- traces. ``content`` is the stored text, ``scope`` separates global/project
@@ -141,6 +158,14 @@ def _row_to_conversation(row: sqlite3.Row) -> Conversation:
     )
 
 
+def _snippet(text: Any, limit: int = 400) -> str:
+    """Collapse whitespace and truncate a message for a search result."""
+    if not text:
+        return ""
+    flat = " ".join(str(text).split())
+    return flat if len(flat) <= limit else flat[:limit] + "…"
+
+
 class TraceStore:
     """Lazy-opening SQLite store for conversations and steps."""
 
@@ -152,6 +177,9 @@ class TraceStore:
         # FTS5 availability, probed at open time. Defaults to True so a store
         # whose connection is never opened still answers optimistically.
         self._fts5_ok = True
+        # Whether the steps_fts conversation-search index has been built for
+        # this connection. Lazy: only a search triggers the one-shot rebuild.
+        self._steps_fts_built = False
         self._migrated = False
 
     # -- connection management ------------------------------------------------
@@ -343,6 +371,21 @@ class TraceStore:
             return cur.rowcount > 0
 
     @staticmethod
+    def _fts5_keywords(query: str) -> str:
+        """Turn free text into an FTS5 OR-of-phrases query (no MATCH injection).
+
+        Each whitespace-separated keyword becomes a quoted phrase joined by
+        ``OR``, so *any* keyword hitting a transcript counts — the looser
+        semantics a conversation search wants, matching how ``LIKE`` substrings
+        behave on the degraded fallback (and unlike the strict whole-string
+        phrase used by ``memory_search``).
+        """
+        keywords = [k for k in str(query).split() if k]
+        if not keywords:
+            return '""'
+        return " OR ".join('"' + k.replace('"', '""') + '"' for k in keywords)
+
+    @staticmethod
     def _fts5_escape(query: str) -> str:
         """Escape a user query into an FTS5 quoted phrase (no MATCH injection).
 
@@ -511,6 +554,85 @@ class TraceStore:
                 (conv_id,),
             ).fetchall()
         return [Step.from_dict(json.loads(r["payload"])) for r in rows]
+
+    def _ensure_steps_fts(self) -> None:
+        """Build the ``steps_fts`` index from the whole ``steps`` table once.
+
+        External-content FTS tables start empty; the ``rebuild`` directive
+        back-fills every pre-existing row, after which the ``steps_ai`` /
+        ``steps_au`` / ``steps_ad`` triggers keep it in sync. Lazy so sessions
+        that never search conversations pay no index cost.
+        """
+        self._ensure_open()
+        if self._steps_fts_built:
+            return
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO steps_fts(steps_fts) VALUES ('rebuild')"
+                )
+                self._conn.commit()
+            self._steps_fts_built = True
+        except sqlite3.Error:
+            # FTS5 unavailable — search_conversation degrades to a LIKE scan.
+            pass
+
+    def search_conversation(self, query: str, limit: int = 8) -> List[Dict[str, Any]]:
+        """Full-text search over saved conversation transcripts.
+
+        Matches the raw step payload (user messages, assistant answers, tool
+        inputs/results) through the FTS5 ``steps_fts`` index. Returns
+        ``[{id, conversation_id, created_at, step, subject, user, assistant}]``
+        ordered by relevance, most recent first on ties. An empty query
+        returns ``[]``; if FTS5 is unavailable the query degrades to a
+        substring scan (``LIKE``). Never raises for a bad query.
+        """
+        self._ensure_steps_fts()
+        if not query or not query.strip():
+            return []
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT s.id, s.conversation_id, s.created_at, s.step,"
+                    " s.payload, c.subject"
+                    " FROM steps_fts f"
+                    " JOIN steps s ON s.id = f.rowid"
+                    " JOIN conversations c ON c.id = s.conversation_id"
+                    " WHERE steps_fts MATCH ?"
+                    " ORDER BY rank, s.id DESC LIMIT ?",
+                    (self._fts5_keywords(query), int(limit)),
+                ).fetchall()
+        except sqlite3.Error:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT s.id, s.conversation_id, s.created_at, s.step,"
+                    " s.payload, c.subject"
+                    " FROM steps s"
+                    " JOIN conversations c ON c.id = s.conversation_id"
+                    " WHERE s.payload LIKE ?"
+                    " ORDER BY s.id DESC LIMIT ?",
+                    (f"%{query}%", int(limit)),
+                ).fetchall()
+        results: List[Dict[str, Any]] = []
+        for r in rows:
+            try:
+                payload = json.loads(r["payload"])
+            except (ValueError, TypeError):
+                continue
+            user_msg = payload.get("user_msg") or {}
+            assistant = payload.get("assistant") or {}
+            results.append(
+                {
+                    "id": r["id"],
+                    "conversation_id": r["conversation_id"],
+                    "created_at": r["created_at"],
+                    "step": r["step"],
+                    "subject": r["subject"],
+                    "user": _snippet(user_msg.get("content")),
+                    "assistant": _snippet(assistant.get("content")),
+                }
+            )
+        return results
 
 
 # Module-level singleton. The default DB path is resolved lazily (see

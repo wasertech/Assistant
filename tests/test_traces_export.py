@@ -1,9 +1,11 @@
 """Tests for :mod:`assistant.traces.export`: the OneOS, SFT and Arrow exporters."""
+
 import datetime
 import json
 from types import SimpleNamespace
 
 import pytest
+
 
 def _legacy_messages():
     """A cumulative run_messages snapshot shaped like the legacy files."""
@@ -315,6 +317,8 @@ class TestExportOneos:
         store = self._store(tmp_path)
         with pytest.raises(ValueError, match="no steps"):
             export_oneos(store, "conv_does_not_exist")
+
+
 class TestExportSft:
     def _store(self, tmp_path):
         from assistant.traces.store import TraceStore
@@ -417,6 +421,8 @@ class TestExportSft:
         store = self._store(tmp_path)
         with pytest.raises(ValueError, match="no steps"):
             export_sft(store, "conv_does_not_exist")
+
+
 class TestExportArrow:
     def _store(self, tmp_path):
         from assistant.traces.store import TraceStore
@@ -470,4 +476,3 @@ class TestExportArrow:
         table = paj.read_json(path)
         assert table.num_rows == 2
         assert set(table.column("conversation_id").to_pylist()) == {c1, c2}
-

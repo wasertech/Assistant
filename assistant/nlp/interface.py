@@ -112,6 +112,7 @@ class AssistantInterface:
             # Lazy import of ListenInterface to avoid heavy ASR deps at startup
             try:
                 from assistant.listen.interface import ListenInterface as _LI
+
                 ListenInterface = _LI
                 is_listen_interface = True
             except (ModuleNotFoundError, ImportError):
@@ -129,6 +130,7 @@ class AssistantInterface:
             # Lazy import of SayInterface to avoid TTS deps at startup
             try:
                 from assistant.say.interface import SayInterface as _SI
+
                 SayInterface = _SI
                 is_say_interface = True
             except (ModuleNotFoundError, ImportError):
@@ -205,9 +207,11 @@ class AssistantInterface:
                 reasoning_tokens=reasoning,
                 tool_calls=tool_calls,
                 output=output,
-                context=self.agent_client.context
-                if hasattr(self.agent_client, "context")
-                else [],
+                context=(
+                    self.agent_client.context
+                    if hasattr(self.agent_client, "context")
+                    else []
+                ),
             )
 
             if display and msg.spoken:

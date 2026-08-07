@@ -52,12 +52,12 @@ class TestCtrlCInterrupt:
 
             # Verify the SIGINT handler is installed
             handler = signal.getsignal(signal.SIGINT)
-            assert handler is not signal.SIG_DFL, (
-                f"SIGINT handler is {handler}, must be custom handler"
-            )
-            assert handler is not signal.SIG_IGN, (
-                f"SIGINT handler is {handler}, must not be ignored"
-            )
+            assert (
+                handler is not signal.SIG_DFL
+            ), f"SIGINT handler is {handler}, must be custom handler"
+            assert (
+                handler is not signal.SIG_IGN
+            ), f"SIGINT handler is {handler}, must not be ignored"
         finally:
             shell_mod._sigint_pipe_r = original_r
             shell_mod._sigint_pipe_w = original_w
@@ -98,9 +98,7 @@ class TestCtrlCInterrupt:
             import os as _os
 
             data = _os.read(pipe_r, 1)
-            assert data == b"\x01", (
-                f"Pipe data is {data!r}, expected b'\\x01'"
-            )
+            assert data == b"\x01", f"Pipe data is {data!r}, expected b'\\x01'"
         finally:
             shell_mod._sigint_pipe_r = original_r
             shell_mod._sigint_pipe_w = original_w
@@ -139,8 +137,7 @@ class TestCtrlCInterrupt:
             elapsed = time.perf_counter() - start
             assert len(r) == 1, "select should return pipe_r when data is available"
             assert elapsed < 0.01, (
-                f"select took too long ({elapsed:.3f}s), "
-                "should wake up immediately"
+                f"select took too long ({elapsed:.3f}s), " "should wake up immediately"
             )
         finally:
             _os.close(pipe_r)
@@ -187,9 +184,9 @@ class TestCtrlCInterrupt:
 
             # The sleep thread should NOT have completed
             # (SIGINT did not interrupt time.sleep in Python 3.14)
-            assert not sleep_completed.is_set(), (
-                "time.sleep should NOT be interrupted by SIGINT in Python 3.14"
-            )
+            assert (
+                not sleep_completed.is_set()
+            ), "time.sleep should NOT be interrupted by SIGINT in Python 3.14"
 
             # But the pipe should have data
             data = _os.read(pipe_r, 1)
@@ -246,9 +243,9 @@ class TestCtrlCInterrupt:
             # Wait for the thread to finish
             t.join(timeout=2)
 
-            assert interrupted.is_set(), (
-                "select.select() on pipe should wake up on SIGINT"
-            )
+            assert (
+                interrupted.is_set()
+            ), "select.select() on pipe should wake up on SIGINT"
             assert not t.is_alive(), "Thread should have exited after interrupt"
         finally:
             signal.signal(signal.SIGINT, old_handler)
@@ -284,9 +281,7 @@ class TestCtrlCInterrupt:
             shell_mod._sigint_pipe_r = original_r
             shell_mod._sigint_pipe_w = original_w
 
-    @pytest.mark.filterwarnings(
-        "ignore::pytest.PytestUnhandledThreadExceptionWarning"
-    )
+    @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
     def test_async_exc_interrupts_blocking_loop(self):
         """INTEGRATION TEST: PyThreadState_SetAsyncExc MUST interrupt a blocking loop.
 
@@ -330,12 +325,12 @@ class TestCtrlCInterrupt:
         t.join(timeout=2)
 
         # The thread should have been interrupted and exited
-        assert exc_injected.is_set(), (
-            "KeyboardInterrupt should have been caught by the thread"
-        )
-        assert not t.is_alive(), (
-            "Thread should have exited after PyThreadState_SetAsyncExc"
-        )
+        assert (
+            exc_injected.is_set()
+        ), "KeyboardInterrupt should have been caught by the thread"
+        assert (
+            not t.is_alive()
+        ), "Thread should have exited after PyThreadState_SetAsyncExc"
 
     def test_orchestrator_handler_sets_abort_and_injects_exc(self):
         """INTEGRATION TEST: Orchestrator's _sigint_handler must set _abort_event

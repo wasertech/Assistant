@@ -4,9 +4,11 @@ Covers the SQLite step (privacy stripping, execution classification, restricted
 response_meta, XSH.history mirror), the always-on session wiring replacing the v1
 JSONL form, and source-level regressions.
 """
+
 import inspect
 import re
 from types import SimpleNamespace
+
 
 class TestSourceRegressions:
     """Source inspection locks the memory key fixes in place."""
@@ -152,6 +154,8 @@ class TestWiringGateRemoved:
         assert not hasattr(Orchestrator, "_init_session_logging")
         assert not hasattr(Orchestrator, "_conversation_file")
         assert not hasattr(Orchestrator, "_log_interaction")
+
+
 class TestRecordStep:
     """_record_step writes one SQLite Step per API call (always-on)."""
 
@@ -340,6 +344,8 @@ class TestRecordStep:
             [],
         )
         assert store.list_conversations(limit=10) == []
+
+
 class TestRecordStepResponseMeta:
     def _orchestrator(self, tmp_path, monkeypatch):
         from assistant.agent import Orchestrator
@@ -420,3 +426,42 @@ class TestRecordStepResponseMeta:
         assert "content" not in step.response_meta
         assert "reasoning" not in step.response_meta
         assert "tool_calls" not in step.response_meta
+
+
+class TestToolDisplayName:
+    """_get_tool_display_name renders the tool_command panel label."""
+
+    def _orchestrator(self):
+        from assistant.agent import Orchestrator
+
+        return object.__new__(Orchestrator)
+
+    def test_memory_search_shows_query(self):
+        orch = self._orchestrator()
+        assert (
+            orch._get_tool_display_name("memory_search", {"query": "setup notes"})
+            == 'memory_search("setup notes")'
+        )
+
+    def test_web_search_shows_query(self):
+        orch = self._orchestrator()
+        assert (
+            orch._get_tool_display_name("web_search", {"query": "llama.cpp"})
+            == 'web_search("llama.cpp")'
+        )
+
+    def test_xonsh_returns_raw_code(self):
+        orch = self._orchestrator()
+        assert (
+            orch._get_tool_display_name("xonsh", {"code": "git status\nls"})
+            == "git status\nls"
+        )
+
+    def test_default_tool_returns_name(self):
+        orch = self._orchestrator()
+        assert orch._get_tool_display_name("read", {"path": "foo"}) == "read"
+
+    def test_search_tools_handle_missing_query(self):
+        orch = self._orchestrator()
+        assert orch._get_tool_display_name("memory_search", {}) == 'memory_search("")'
+        assert orch._get_tool_display_name("web_search", {}) == 'web_search("")'

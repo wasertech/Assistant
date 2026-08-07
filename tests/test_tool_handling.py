@@ -6,6 +6,7 @@ Covers two regressions:
 - SIGINT pipe FDs must only be forwarded to tools that declare them (only xonsh),
   otherwise tools such as memory_add fail with ``TypeError``.
 """
+
 from assistant.agent import Orchestrator
 
 

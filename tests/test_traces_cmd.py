@@ -1,9 +1,11 @@
 """Tests for the ``traces`` built-in command: list/show/regen and export."""
+
 import datetime
 import json
 from types import SimpleNamespace
 
 import pytest
+
 
 def _legacy_messages():
     """A cumulative run_messages snapshot shaped like the legacy files."""
@@ -390,7 +392,6 @@ class TestTracesCmd:
         assert "## New" in text
 
 
-
 class TestExportCmd:
     def _store(self, tmp_path):
         from assistant.traces.store import TraceStore
@@ -609,7 +610,6 @@ class TestExportCmd:
         assert "export <id|--all>" in "\n".join(captured)
 
 
-
 class TestResolveRegenModel:
     """Model cascade for ``traces regen`` (pure, no network)."""
 
@@ -667,4 +667,3 @@ class TestResolveRegenModel:
         result = self._resolve(None, cfg)
         assert result["id"] == "s"
         assert result["provider"] == "ollama"
-

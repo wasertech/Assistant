@@ -13,6 +13,7 @@ from assistant.tools import (
     MEMORY_SEARCH_TOOL,
     READ_FILE_TOOL,
     READ_WEBPAGE_TOOL,
+    SEARCH_CONVERSATION_TOOL,
     TOOL_REGISTRY,
     WEB_SEARCH_TOOL,
     WRITE_FILE_TOOL,
@@ -24,6 +25,7 @@ from assistant.tools import (
     execute_memory_search,
     execute_read_file,
     execute_read_webpage,
+    execute_search_conversation,
     execute_web_search,
     execute_write_file,
     execute_xonsh,
@@ -120,18 +122,31 @@ class TestToolSpecs:
         assert "path" in WRITE_FILE_TOOL["function"]["parameters"]["required"]
         assert "content" in WRITE_FILE_TOOL["function"]["parameters"]["required"]
 
+    def test_search_conversation_tool_spec_structure(self):
+        """SEARCH_CONVERSATION_TOOL exposes query (required) and limit."""
+        fn = SEARCH_CONVERSATION_TOOL["function"]
+        assert fn["name"] == "search_conversation"
+        props = fn["parameters"]["properties"]
+        assert "query" in props
+        assert "query" in fn["parameters"]["required"]
+        assert "limit" in props
+        assert "limit" not in fn["parameters"]["required"]
+        assert "past conversation" in fn["description"].lower()
+
 
 class TestToolRegistry:
     """Tests for TOOL_REGISTRY."""
 
     def test_registry_contains_all_tools(self):
         """Test that all tool specs are registered."""
+
         expected_tools = {
             "xonsh",
             "memory_search",
             "memory_add",
             "memory_delete",
             "cmd_search",
+            "search_conversation",
             "web_search",
             "read_webpage",
             "read_file",
@@ -161,10 +176,60 @@ class TestToolRegistry:
             "read_webpage": READ_WEBPAGE_TOOL,
             "read_file": READ_FILE_TOOL,
             "edit_file": EDIT_FILE_TOOL,
+            "search_conversation": SEARCH_CONVERSATION_TOOL,
             "write_file": WRITE_FILE_TOOL,
         }
         for tool_name, expected_spec in spec_map.items():
             assert TOOL_REGISTRY[tool_name]["spec"] == expected_spec
+
+
+class TestExecuteSearchConversation:
+    """Tests for execute_search_conversation (ptrace transcript search)."""
+
+    def _seed(self, tmp_path, monkeypatch):
+        from assistant.traces.schema import Step
+        from assistant.traces.store import TraceStore
+
+        store = TraceStore(db_path=str(tmp_path / "assistant.db"))
+        conv = store.init_conversation(subject="dotfiles")
+        store.record_step(
+            Step(
+                conversation_id=conv,
+                step=1,
+                created_at="2026-01-01T00:00:00",
+                model="m",
+                execution="nlp",
+                status="ok",
+                user_msg={
+                    "role": "user",
+                    "content": "no I mean the bare repo aliased as config in zsh",
+                },
+                assistant={
+                    "content": "use the git --git-dir trick for dotfiles",
+                    "reasoning": "",
+                    "tool_calls": [],
+                },
+            )
+        )
+        monkeypatch.setattr("assistant.traces.store.store", store)
+        return store
+
+    def test_returns_matching_exchanges(self, tmp_path, monkeypatch):
+        self._seed(tmp_path, monkeypatch)
+        res = execute_search_conversation({"query": "config bare repo zsh"})
+        assert res["is_error"] is False
+        assert "conv_" in res["content"]
+        assert "dotfiles" in res["content"]
+
+    def test_no_match_and_empty_query(self, tmp_path, monkeypatch):
+        self._seed(tmp_path, monkeypatch)
+        res = execute_search_conversation({"query": "zzzz_no_match_zzzz"})
+        assert res["is_error"] is False
+        assert "No past conversation" in res["content"]
+
+        res2 = execute_search_conversation({"query": ""})
+        assert res2["content"] == ""
+        assert res2["is_error"] is False
 
 
 class TestExecuteXonsh:
@@ -210,6 +275,76 @@ print(f"result is {x}")
         assert (
             "result is 3" in result["content"]
         ), f"Expected 'result is 3' in output, got: {result['content']!r}"
+
+    def test_execute_xonsh_multiline_with_block_preserves_indentation(self):
+        """INTEGRATION TEST: a multi-line ``with open(...)`` block whose suite
+        spans several indented statements (here a triple-quoted string plus a
+        later ``f.write``) must be executed as ONE unit with its indentation
+        intact.
+
+        Regression: the statement splitter finalized the ``with`` block at its
+        first (indented) suite line, orphaning ``f.write(content)`` and raising
+        ``ValueError: I/O operation on closed file`` (the context manager had
+        already closed the file) — a real bug with multi-line file writes.
+        """
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".xsh", delete=False) as fh:
+            target = fh.name
+
+        code = (
+            f"with open({target!r}, 'w') as f:\n"
+            "    content = '''\n"
+            "from xonsh.platform import ON_LINUX\n"
+            "$XONSH_COLOR_STYLE = 'monokai'\n"
+            "'''\n"
+            "    f.write(content)\n"
+        )
+        try:
+            result = execute_xonsh({"code": code})
+            assert result["is_error"] is False, result["content"]
+            with open(target) as fh:
+                written = fh.read()
+            assert "$XONSH_COLOR_STYLE = 'monokai'" in written
+            assert "I/O operation on closed file" not in result["content"]
+        finally:
+            os.unlink(target)
+
+    def test_execute_xonsh_binary_cat_does_not_crash(self):
+        """INTEGRATION TEST: ``cat`` of a binary file must NOT crash the shell.
+
+        Regression: binary output (e.g. ``cat ~/.assistant/assistant.db``) is
+        decoded by xonsh with surrogateescape, producing strings with lone
+        UTF-16 surrogates. Rich then crashed writing them to a strict UTF-8
+        stream (UnicodeEncodeError: surrogates not allowed), taking down the
+        whole REPL. Captured output must be sanitised to printable text.
+        """
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(delete=False) as fh:
+            fh.write(b"SQLite format 3\x00\xff\xfe\x80binary\xd8\xa1junk")
+            target = fh.name
+        try:
+            result = execute_xonsh({"code": f"cat {target}"})
+            content = result["content"]
+            assert not any(
+                0xD800 <= ord(c) <= 0xDFFF for c in content
+            ), f"output still holds lone surrogates: {content!r}"
+        finally:
+            os.unlink(target)
+
+    def test_to_printable_strips_lone_surrogates(self):
+        """UNIT TEST: _to_printable replaces lone surrogates with printable
+        text so strings stay encode-able for JSON / LLM / terminal output."""
+        from assistant.tools import _to_printable
+
+        bogus = "a" + chr(0xD800) + "b" + chr(0xDCFF) + "c"
+        clean = _to_printable(bogus)
+        assert not any(0xD800 <= ord(c) <= 0xDFFF for c in clean)
+        # Valid text is untouched.
+        assert _to_printable("héllo — 世界") == "héllo — 世界"
+        assert _to_printable(None) is None
+        assert _to_printable("") == ""
 
     def test_execute_xonsh_exception_real_execution(self):
         """INTEGRATION TEST: execute_xonsh must return error content for failing code.

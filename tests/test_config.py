@@ -411,7 +411,11 @@ class TestGatedMerge:
             {"web_search": {"enabled": False}, "memory": {"enabled": False}}
         )
         assert sorted(d["agent"]) == ["completer", "orchestrator", "system"]
-        assert d["agent"]["orchestrator"]["tools"] == ["xonsh", "cmd_search"]
+        assert d["agent"]["orchestrator"]["tools"] == [
+            "xonsh",
+            "cmd_search",
+            "search_conversation",
+        ]
 
     def test_build_gated_defaults_features_enabled(self):
         """Enabling features adds their agent and tools to the defaults."""

@@ -137,6 +137,21 @@ To work with the global memory from the shell:
 - Prefer the tools (`memory_search` / `memory_add` / `memory_delete`) when the agent needs memory;
   use the `memory` command when *you* want to inspect or edit it directly.
 
+- **Remembering past conversations:** if the user is referring to something you
+  two discussed earlier, look it up with the **`search_conversation`** tool —
+  it full-text searches the saved session transcripts and returns the matching
+  exchanges (user prompt + your reply), with dates and conversation ids. Use
+  *that*, not ``~/.assistant/assistant.db``, to recall prior sessions.
+
+- **NEVER** ``cat``/``head``/``tail``/``grep``/``sqlite3`` a ``*.db`` file
+  directly. ``~/.assistant/assistant.db`` (curated memory + conversation
+  traces) and the per-session trace DBs are **binary SQLite** files: ``cat``-ing
+  one dumps raw bytes that crash the terminal and teaches you nothing. All the
+  information you need is reachable through tools — ``memory_search`` for
+  curated memory, ``search_conversation`` for past conversations, and the
+  ``traces`` / ``memory`` commands for listing sessions and memories — never
+  open the database yourself.
+
 To discover the real commands available in *this* environment instead of guessing, use the **`cmd_search`**
 tool (PATH binaries, xonsh aliases and helpers, with their category and a short description).
 For details on any command use `cmd --help`, `man cmd`, or `obj?`.

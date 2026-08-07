@@ -140,8 +140,10 @@ def _complete_sft_messages(step: Step) -> List[Dict[str, Any]]:
     assistant = step.assistant or {}
     content = assistant.get("content") or ""
     reasoning = assistant.get("reasoning") or ""
-    if messages and messages[-1].get("role") == "assistant" and not messages[-1].get(
-        "tool_calls"
+    if (
+        messages
+        and messages[-1].get("role") == "assistant"
+        and not messages[-1].get("tool_calls")
     ):
         # Synthetic edge case: the snapshot already carries the final text.
         messages[-1].setdefault("reasoning", reasoning)

@@ -74,9 +74,7 @@ class TTS:
                     done_event = asyncio.run(
                         tts(
                             _text,
-                            language=(
-                                "EN" if I18N.lower() == "en" else I18N.upper()
-                            ),
+                            language=("EN" if I18N.lower() == "en" else I18N.upper()),
                             speaker=(
                                 "af_heart" if I18N.lower() == "en" else "ff_siwis"
                             ),
@@ -118,9 +116,7 @@ class TTS:
                     done_event = asyncio.run(
                         tts(
                             _text,
-                            language=(
-                                "EN" if I18N.lower() == "en" else I18N.upper()
-                            ),
+                            language=("EN" if I18N.lower() == "en" else I18N.upper()),
                             speaker=(
                                 "af_heart" if I18N.lower() == "en" else "ff_siwis"
                             ),
@@ -156,9 +152,7 @@ class TTS:
                     wav = asyncio.run(
                         tts_no_queue(
                             _text,
-                            language=(
-                                "EN" if I18N.lower() == "en" else I18N.upper()
-                            ),
+                            language=("EN" if I18N.lower() == "en" else I18N.upper()),
                             speaker=(
                                 "af_heart" if I18N.lower() == "en" else "ff_siwis"
                             ),
