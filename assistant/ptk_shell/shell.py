@@ -247,6 +247,20 @@ def _get_rich_markdown():
     return RichMarkdown
 
 
+def _dispose_stale_lives(console):
+    """Stop any resident Rich Live on `console` so a new Live always starts with
+    an empty _live_stack (Rich 3.14: a Live.start() while the stack is non-empty
+    becomes a nested live with no refresh thread — the non-animating zombie)."""
+    stack = getattr(console, "_live_stack", None)
+    if not isinstance(stack, list) or not stack:
+        return
+    for live in list(stack):
+        try:
+            live.stop()
+        except Exception:
+            pass
+
+
 def _strip_markdown(text: str) -> str:
     """Strip markdown formatting from text for TTS playback."""
     # Remove code blocks (``` ... ```)
@@ -287,6 +301,26 @@ def _strip_markdown(text: str) -> str:
     # Clean up whitespace
     text = re.sub(r"\s+", " ", text).strip()
     return text
+
+
+def _missing_command_name(exc_info):
+    """Return the missing executable name when a failure is command-not-found.
+
+    Prose routed through xonsh subprocess mode (``no I mean …`` compiles as the
+    command ``no``) surfaces as ``FileNotFoundError`` from ``subprocess.Popen``
+    deep inside xonsh's procs machinery. Returning the name lets the shell print
+    a one-liner instead of a full Popen traceback and hand the line to NLP —
+    otherwise conversational input looks like it was executed as an action.
+    Returns ``None`` for anything else so the caller keeps the full traceback.
+    """
+    exc = exc_info[1] if exc_info else None
+    if isinstance(exc, FileNotFoundError):
+        name = getattr(exc, "filename", None)
+        if name:
+            return name
+        if len(exc.args) > 1 and exc.args[1]:
+            return exc.args[1]
+    return None
 
 
 class AssistantShell(PromptToolkitShell):
@@ -455,6 +489,7 @@ class AssistantShell(PromptToolkitShell):
                 XSH.aliases[name] = fn
 
     # Memory v2 (Phase 4): global memory is SQLite-backed (smart read cap, rowid delete).
+
     def default(self, line, raw_line=None):
         """Implements code execution."""
         line = line if line.endswith("\n") else line + "\n"
@@ -496,7 +531,17 @@ class AssistantShell(PromptToolkitShell):
         except (SystemExit, KeyboardInterrupt) as err:
             raise err
         except BaseException:
-            error_msg = "".join(traceback.format_exception(*exc_info)).strip()
+            # A subprocess that doesn't exist — e.g. conversational prose like
+            # "no I mean …" parsed as the command ``no`` — raises
+            # FileNotFoundError inside xonsh's procs machinery. Dumping the
+            # whole Popen traceback for a merely-unknown command is noise and,
+            # for prose, looks like the user's words were executed as an
+            # action. Print a one-liner and let the NLP routing below take over.
+            missing = _missing_command_name(exc_info)
+            if missing:
+                error_msg = f"Command not found: '{missing}'"
+            else:
+                error_msg = "".join(traceback.format_exception(*exc_info)).strip()
             print(error_msg, file=sys.stderr)
             if hist is not None and hist.last_cmd_rtn is None:
                 hist.last_cmd_rtn = 1  # return code for failure
@@ -637,12 +682,51 @@ class AssistantShell(PromptToolkitShell):
                     refresh_per_second=4,
                     transient=False,  # never auto-erase; we control finalization
                 )
+                _dispose_stale_lives(self.console)
                 think_ctx["live"].start()
+
+        def _stream_row_limit(self_console=None):
+            """Max source rows rendered inside the streaming Live frame.
+
+            Rich Live re-renders the whole frame each refresh; when the streamed
+            content grows taller than the terminal the off-screen tokens render
+            below the bottom edge, leaving the window apparently frozen and
+            flickering (Rich appends a "..." at the top-clipped edge). Capping
+            the rendered window to a rolling tail keeps the visible lines inside
+            the screen so freshly-accumulated tokens stay visible while
+            streaming, without re-rendering a huge frame every tick.
+            """
+            console = self_console or self.console
+            height = getattr(console, "height", None)
+            if isinstance(height, int) and height > 0:
+                # Leave room for the prompt, upload/text markers and borders.
+                return max(8, height - 12)
+            return 40  # fallback (no console height, e.g. tests)
+
+        def _tail_lines(text, row_limit=None):
+            """Keep only the last *row_limit* lines of *text* (a rolling window)
+            so a long stream never renders taller than the terminal. Returns the
+            original text unchanged when it already fits."""
+            if not text or not text.strip():
+                return text
+            limit = _stream_row_limit() if row_limit is None else row_limit
+            output_so_far = text.splitlines()
+            if len(output_so_far) <= limit:
+                return text
+            tail = output_so_far[-limit:]
+            return "» (earlier output hidden)\n" + "\n".join(tail)
 
         def _add_thinking_panel(text):
             """Add/update thinking panel in the Group."""
             if not text:
                 return
+            # A streamed chunk can carry unpaired surrogates (a partial
+            # multi-byte UTF-8 char split by a tool, decoded via
+            # surrogateescape). Rich's refresh thread fails to write those to a
+            # strict UTF-8 stream and dies silently, freezing the frame — the
+            # same crash class log_tool_output defends against. Sanitize before
+            # render; no-op for well-formed text.
+            text = text.encode("utf-8", "replace").decode("utf-8")
             RichPanel = think_ctx["_RichPanel"]
             RichText = think_ctx["_RichText"]
             RichGroup = think_ctx["_RichGroup"]
@@ -654,8 +738,11 @@ class AssistantShell(PromptToolkitShell):
                 if not isinstance(c, RichPanel)
                 or "Thinking" not in str(getattr(c, "title", ""))
             ]
+            # Render thinking as Markdown (code blocks, headers, lists, bold)
+            # rather than a raw string — the response body already does this.
+            RichMarkdown = think_ctx["_RichMarkdown"]
             panel = RichPanel(
-                RichText(text, style="dim italic"),
+                RichMarkdown(_tail_lines(text)),
                 title=RichText("🧠 Thinking", style="dim italic"),
                 border_style="dim",
                 padding=(0, 1),
@@ -679,6 +766,13 @@ class AssistantShell(PromptToolkitShell):
                 # Not fully initialized (tests) — safe no-op.
                 return
 
+            # A streamed chunk can carry unpaired surrogates (a partial
+            # multi-byte UTF-8 char split by a tool, decoded via
+            # surrogateescape). Rich's refresh thread fails to write those to a
+            # strict UTF-8 stream and dies silently, freezing the frame — the
+            # same crash class log_tool_output defends against. Sanitize before
+            # render; no-op for well-formed text.
+            text = text.encode("utf-8", "replace").decode("utf-8")
             RichMarkdown = think_ctx["_RichMarkdown"]
             RichGroup = think_ctx["_RichGroup"]
 
@@ -688,7 +782,7 @@ class AssistantShell(PromptToolkitShell):
                 for c in think_ctx["group"].renderables
                 if not isinstance(c, RichMarkdown)
             ]
-            new_children.append(RichMarkdown(text))
+            new_children.append(RichMarkdown(_tail_lines(text)))
             think_ctx["group"] = RichGroup(*new_children)
             if think_ctx.get("live") is not None:
                 think_ctx["live"].update(think_ctx["group"])
@@ -719,28 +813,12 @@ class AssistantShell(PromptToolkitShell):
             panel content does not jump when the JSON closes."""
             return _extract_primary_value(name, arguments)
 
-        def _add_tool_call_panel(name, arguments):
-            """Add/update the live tool-call generation panel in the Group.
-
-            Shows the agent assembling a tool call token by token (name +
-            accumulated arguments) so the user sees the call being generated
-            instead of only a spinner.
-            """
-            if (
-                "_RichPanel" not in think_ctx
-                or "_RichGroup" not in think_ctx
-                or "group" not in think_ctx
-            ):
-                return
+        def _build_tool_call_panel(name, arguments, label_index):
+            """Build a single tool-call panel (body = primary arg when
+            extractable, else the raw name/arguments). Reused per cached tool
+            index so parallel calls each keep their own accumulating panel."""
             RichPanel = think_ctx["_RichPanel"]
-            RichGroup = think_ctx["_RichGroup"]
             RichText = think_ctx["_RichText"]
-            new_children = []
-            for c in think_ctx["group"].renderables:
-                if not isinstance(c, RichPanel) or "Tool call" not in str(
-                    getattr(c, "title", "")
-                ):
-                    new_children.append(c)
             display = _format_tool_call_args(name, arguments)
             if display and display != (arguments or "").strip():
                 # Primary argument extracted (streaming or complete) — show
@@ -755,20 +833,61 @@ class AssistantShell(PromptToolkitShell):
             else:
                 # Nothing yet — just the tool name.
                 body = RichText(name or "…", style="bold")
-            panel = RichPanel(
+            return RichPanel(
                 body,
-                title=RichText("⚙ Tool call", style="bold yellow"),
+                title=RichText(f"⚙ Tool call {label_index + 1}", style="bold yellow"),
                 border_style="yellow",
                 padding=(0, 1),
             )
-            new_children.append(panel)
+
+        def _add_tool_call_panel(name, arguments, index=0):
+            """Add/update the live tool-call generation panels in the Group.
+
+            Tracks one entry per tool-call *index* so a turn with several
+            parallel calls streams them on distinct, accumulating panels
+            instead of overwriting a single slot. Shows the agent assembling
+            each call token by token (name + accumulated arguments) so the
+            user sees the calls being generated instead of only a spinner.
+            """
+            # Update the per-index cache FIRST, before the Rich-availability
+            # guard, so the accumulation contract stays observable in tests
+            # even when the mocked console has no Rich.
+            think_ctx.setdefault("tool_calls", {})[index] = {
+                "name": name,
+                "arguments": arguments,
+            }
+
+            if (
+                "_RichPanel" not in think_ctx
+                or "_RichGroup" not in think_ctx
+                or "group" not in think_ctx
+            ):
+                return
+            RichPanel = think_ctx["_RichPanel"]
+            RichGroup = think_ctx["_RichGroup"]
+            # Drop any existing tool-call panels (matched by title, so the
+            # body-accumulator can never re-append a stale duplicate), then
+            # re-create one panel per cached index — sorted by true index and
+            # labelled by display position (raw indexes may be sparse).
+            new_children = [
+                c
+                for c in think_ctx["group"].renderables
+                if not isinstance(c, RichPanel)
+                or "Tool call" not in str(getattr(c, "title", ""))
+            ]
+            for pos, idx in enumerate(sorted(think_ctx["tool_calls"])):
+                entry = think_ctx["tool_calls"][idx]
+                new_children.append(
+                    _build_tool_call_panel(entry["name"], entry["arguments"], pos)
+                )
             think_ctx["group"] = RichGroup(*new_children)
             if think_ctx.get("live") is not None:
                 think_ctx["live"].update(think_ctx["group"])
 
         def _drop_tool_call_panel():
-            """Remove the live tool-call panel from the Group (the static
-            Shell/Command panel printed by tool_command replaces it)."""
+            """Remove the live tool-call panels from the Group (the static
+            Shell/Command panel printed by tool_command replaces them)."""
+            think_ctx.pop("tool_calls", None)
             if (
                 "_RichPanel" not in think_ctx
                 or "_RichGroup" not in think_ctx
@@ -987,6 +1106,7 @@ class AssistantShell(PromptToolkitShell):
             spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
+            _dispose_stale_lives(self.console)
             spinner_ctx["live"].start()
 
         elif etype == "thinking_stream":
@@ -1023,7 +1143,9 @@ class AssistantShell(PromptToolkitShell):
             if not name and not arguments:
                 return
             _ensure_live()
-            _add_tool_call_panel(name, arguments)
+            # Default index 0 keeps providers that predate the `index` field
+            # (absent from the event) behaving correctly.
+            _add_tool_call_panel(name, arguments, event.get("index", 0))
 
         elif etype == "response_stream":
             _stop_spinner()
@@ -1224,6 +1346,7 @@ class AssistantShell(PromptToolkitShell):
             spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
+            _dispose_stale_lives(self.console)
             spinner_ctx["live"].start()
 
         elif etype == "tool_output_stream":
@@ -1264,6 +1387,7 @@ class AssistantShell(PromptToolkitShell):
                         console=self.console,
                         refresh_per_second=2,
                     )
+                    _dispose_stale_lives(self.console)
                     live_ctx["live"].start()
                 else:
                     live_ctx["live"].update(
@@ -1336,6 +1460,7 @@ class AssistantShell(PromptToolkitShell):
             spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
+            _dispose_stale_lives(self.console)
             spinner_ctx["live"].start()
 
         def _on_event(event):
@@ -1800,6 +1925,16 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(response)
         self._print_rule("cyan")
 
+    def log_plain_output(self, content):
+        """Print plain command output — no Assistant/Markdown framing.
+
+        Builtin command results (e.g. ``memory search``) are data: the agent
+        parses them and the user reads them directly. ``log_response`` would
+        wrap them in an "Assistant" response banner; plain stdout text keeps
+        the output machine-consumable and the terminal clean.
+        """
+        print(content)
+
     def log_thinking(self, text):
         """Display agent's inner thoughts in a dim Panel."""
         from rich.panel import Panel
@@ -1881,6 +2016,14 @@ class AssistantShell(PromptToolkitShell):
                 limit = 4000
             if len(output) > limit:
                 output = output[:limit] + "\n...(truncated for display)..."
+            # A tool may return text with unpaired surrogates (e.g. ``cat`` of a
+            # binary SQLite file decoded via surrogateescape). Rich would fail to
+            # write those to a strict UTF-8 stream (UnicodeEncodeError) and crash
+            # the whole REPL — sanitize such bytes before building the panel.
+            try:
+                output = output.encode("utf-8", "replace").decode("utf-8")
+            except Exception:
+                pass
         content = (
             Text(output.strip(), style="dim")
             if output and output.strip()

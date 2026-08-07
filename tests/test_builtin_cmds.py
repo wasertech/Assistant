@@ -21,6 +21,10 @@ def fake_shell():
             else:
                 captured.append(str(md))
 
+        def log_plain_output(self, content):
+            # _log_plain passes plain text (memory/search results): capture it.
+            captured.append(str(content))
+
     return FakeShell(), captured
 
 
@@ -155,7 +159,9 @@ class TestMemoryDeleteBuiltin:
         assert memory_fn(["delete", "notanint"]) == 1
         assert "Invalid rowid" in "\n".join(fake_shell[1])
 
-    def test_delete_calls_memory_delete(self, shell, fake_shell, isolated_memory, monkeypatch):
+    def test_delete_calls_memory_delete(
+        self, shell, fake_shell, isolated_memory, monkeypatch
+    ):
         from assistant.builtin_cmds import memory_fn
 
         calls = []

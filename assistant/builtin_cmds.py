@@ -15,6 +15,21 @@ def _log_md(shell, content):
     shell.log_response(Markdown(content))
 
 
+def _log_plain(shell, content):
+    """Print command output as plain text (no Assistant/Markdown framing).
+
+    Builtin commands like ``memory search`` return data the assistant consumes
+    (or the user reads directly); rendering it via ``log_response`` wraps it in
+    an "Assistant" response banner, which is wrong for a command result. Plain
+    stdout text keeps the output machine-consumable and the terminal clean.
+    """
+    print_fn = getattr(shell, "log_plain_output", None)
+    if print_fn is not None:
+        print_fn(content)
+    else:
+        print(content)
+
+
 def echo(args, stdin, stdout, stderr, env):
     """A simple echo command."""
     opts = _echo_parse_args(args)
@@ -351,7 +366,7 @@ def memory_fn(args, stdin=None):
                 scope = args[1]
                 args = args[2:]
             else:
-                _log_md(shell, "Usage: memory --scope <global|project> [subcommand]")
+                _log_plain(shell, "Usage: memory --scope <global|project> [subcommand]")
                 return 1
         elif first.startswith("--scope="):
             val = first.split("=", 1)[1]
@@ -359,7 +374,7 @@ def memory_fn(args, stdin=None):
                 scope = val
                 args = args[1:]
             else:
-                _log_md(shell, "Usage: memory --scope <global|project> [subcommand]")
+                _log_plain(shell, "Usage: memory --scope <global|project> [subcommand]")
                 return 1
         elif first == "scope" and len(args) >= 2 and args[1] in ("global", "project"):
             scope = args[1]
@@ -368,46 +383,46 @@ def memory_fn(args, stdin=None):
     if not args or args[0] == "list":
         rows = memory.rows(scope=scope)
         if not rows:
-            _log_md(shell, "No memories stored.")
+            _log_plain(shell, "No memories stored.")
         else:
             n = min(len(rows), 10)
             total = memory.count(scope=scope)
-            lines = [f"Newest {n} memories (of {total} total) [scope: {scope}]:\n"]
+            lines = [f"Newest {n} memories (of {total} total) [scope: {scope}]:"]
             for row in rows[:n]:
                 rid = row.get("id")
                 mem = row.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
-                lines.append(f"  #{rid} {display}\n")
-            _log_md(shell, "\n".join(lines))
+                lines.append(f"  #{rid} {display}")
+            _log_plain(shell, "\n".join(lines))
         return 0
 
     subcmd = args[0]
 
     if subcmd in ("-h", "--help", "help"):
-        _log_md(shell, MEMORY_HELP)
+        _log_plain(shell, MEMORY_HELP)
         return 0
     elif subcmd == "delete":
         if len(args) < 2:
-            _log_md(shell, "Usage: memory delete <rowid>")
+            _log_plain(shell, "Usage: memory delete <rowid>")
             return 1
         try:
             rowid = int(args[1])
         except ValueError:
-            _log_md(shell, f"Invalid rowid: {args[1]}")
+            _log_plain(shell, f"Invalid rowid: {args[1]}")
             return 1
         try:
             success = memory.delete(rowid, scope=scope)
         except Exception as e:
-            _log_md(shell, f"Memory delete error: {e}")
+            _log_plain(shell, f"Memory delete error: {e}")
             return 1
         if success:
-            _log_md(shell, f"Deleted memory entry {rowid} [scope: {scope}].")
+            _log_plain(shell, f"Deleted memory entry {rowid} [scope: {scope}].")
         else:
-            _log_md(shell, f"Memory entry {rowid} not found [scope: {scope}].")
+            _log_plain(shell, f"Memory entry {rowid} not found [scope: {scope}].")
         return 0
     elif subcmd == "search":
         if len(args) < 2:
-            _log_md(
+            _log_plain(
                 shell,
                 "Usage: memory search <query> [--limit N] [--status active|archived|all]",
             )
@@ -424,14 +439,14 @@ def memory_fn(args, stdin=None):
                 try:
                     limit = int(rest[i + 1])
                 except ValueError:
-                    _log_md(shell, f"Invalid limit: {rest[i + 1]}")
+                    _log_plain(shell, f"Invalid limit: {rest[i + 1]}")
                     return 1
                 i += 2
                 continue
             if tok == "--status" and i + 1 < len(rest):
                 status = rest[i + 1]
                 if status not in ("active", "archived", "all"):
-                    _log_md(shell, f"Invalid status: {status}")
+                    _log_plain(shell, f"Invalid status: {status}")
                     return 1
                 i += 2
                 continue
@@ -444,7 +459,7 @@ def memory_fn(args, stdin=None):
             try:
                 all_rows = memory.get_all(scope=scope)
             except Exception as e:
-                _log_md(shell, f"Memory search error: {e}")
+                _log_plain(shell, f"Memory search error: {e}")
                 return 1
             ql = query.lower()
             matched = [m for m in all_rows if not ql or ql in m.lower()]
@@ -453,52 +468,54 @@ def memory_fn(args, stdin=None):
             try:
                 results = memory.search(query=query, limit=limit, scope=scope)
             except Exception as e:
-                _log_md(shell, f"Memory search error: {e}")
+                _log_plain(shell, f"Memory search error: {e}")
                 return 1
             entries = results.get("results", [])
         if not entries:
-            _log_md(shell, "No matching memories found.")
+            _log_plain(shell, "No matching memories found.")
         else:
-            lines = [f"Found {len(entries)} matching memories [scope: {scope}]:\n"]
+            lines = [f"Found {len(entries)} matching memories [scope: {scope}]:"]
             for i, entry in enumerate(entries, 1):
                 mem = entry.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
                 rid = entry.get("id")
                 if rid is not None:
-                    lines.append(f"  #{rid} {display}\n")
+                    lines.append(f"  #{rid} {display}")
                 else:
-                    lines.append(f"  {i}. {display}\n")
-            _log_md(shell, "\n".join(lines))
+                    lines.append(f"  {i}. {display}")
+            _log_plain(shell, "\n".join(lines))
         return 0
     elif subcmd == "add":
         if len(args) < 2:
-            _log_md(shell, "Usage: memory add <text>")
+            _log_plain(shell, "Usage: memory add <text>")
             return 1
         text = " ".join(args[1:])
         try:
             memory.add([{"role": "user", "content": text}], scope=scope)
         except Exception as e:
-            _log_md(shell, f"Memory add error: {e}")
+            _log_plain(shell, f"Memory add error: {e}")
             return 1
-        _log_md(shell, f"Memory added ({scope}): {text}")
-        _log_md(
+        _log_plain(shell, f"Memory added ({scope}): {text}")
+        _log_plain(
             shell,
             f"Total memories [scope: {scope}]: {memory.count(scope=scope)}",
         )
         return 0
     elif subcmd == "count":
-        _log_md(shell, f"Total memories [scope: {scope}]: {memory.count(scope=scope)}")
+        _log_plain(
+            shell, f"Total memories [scope: {scope}]: {memory.count(scope=scope)}"
+        )
         return 0
     elif subcmd == "clear":
         try:
             memory.clear(scope=scope)
         except Exception as e:
-            _log_md(shell, f"Memory clear error: {e}")
+            _log_plain(shell, f"Memory clear error: {e}")
             return 1
-        _log_md(shell, f"All memories cleared [scope: {scope}].")
+        _log_plain(shell, f"All memories cleared [scope: {scope}].")
         return 0
     else:
-        _log_md(shell, f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}")
+        _log_plain(shell, f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}")
         return 1
 
 
