@@ -409,6 +409,57 @@ class TestNlpEventStateAccumulation:
 
         assert resp_ctx["full_response"] == "The time is now."
 
+    def test_parallel_tool_call_stream_keeps_each_index(self):
+        """REGRESSION TEST: when a turn streams several tool calls in parallel,
+        the state must accumulate one entry per tool-call index — index 0 keeps
+        accumulating while index 1 streams alongside it, never overwriting
+        (the UI overdraws a single panel without this)."""
+        shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": ""}
+
+        for ev in [
+            {
+                "type": "tool_call_stream",
+                "index": 0,
+                "name": "xonsh",
+                "arguments": '{"code":"pwd"}',
+            },
+            {
+                "type": "tool_call_stream",
+                "index": 1,
+                "name": "web_search",
+                "arguments": '{"query":"time"}',
+            },
+            {
+                "type": "tool_call_stream",
+                "index": 0,
+                "name": "xonsh",
+                "arguments": '{"code":"pwd; hostname"}',
+            },
+        ]:
+            shell._handle_nlp_event(ev, think_ctx, resp_ctx, {}, {})
+        calls = think_ctx["tool_calls"]
+        assert sorted(calls) == [0, 1]
+        assert calls[1]["name"] == "web_search"
+        assert calls[0]["arguments"] == '{"code":"pwd; hostname"}'
+
+
+def _panel_text(renderable):
+    """Extract the visible text of a renderable. Text.render() exposes
+    ``plain``; Markdown (and other composite renderables like Syntax blocks)
+    need to be drawn through a real Console."""
+    from io import StringIO
+
+    from rich.console import Console
+    from rich.text import Text as RichText
+
+    if isinstance(renderable, RichText):
+        return renderable.plain
+    buf = StringIO()
+    Console(file=buf, force_terminal=False).print(renderable)
+    return buf.getvalue()
+
 
 class TestThinkingPanelVisibility:
     """Regression tests: thinking chunks must reach the Rich Live display.
@@ -522,9 +573,44 @@ class TestThinkingPanelVisibility:
             sum("Thinking" in t for t in titles) == 1
         ), f"exactly one thinking panel expected, got {titles}"
         assert "Laisse-moi réfléchir" in "".join(
-            str(c.renderable) if hasattr(c, "renderable") else ""
+            _panel_text(c.renderable) if hasattr(c, "renderable") else ""
             for c in last_group.renderables
         )
+
+    def test_thinking_stream_caps_tall_window_to_rolling_tail(self):
+        """INTEGRATION TEST: a thinking stream taller than the Live window must
+        render as a rolling TAIL (last ``_stream_row_limit`` rows) plus a
+        "earlier output hidden" marker — not the whole frame. Without the
+        cap, Rich re-renders a frame taller than the terminal: the new tokens
+        fall below the bottom edge, the top is clipped with ``...`` and the
+        terminal flickers until streaming finishes."""
+        import re
+
+        shell = self._make_test_shell()
+        think_ctx = self._make_ctx()
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+
+        # Feed far more lines than the (console-without-height) 40-row window.
+        for i in range(80):
+            shell._handle_nlp_event(
+                {"type": "thinking_stream", "text": f"tok{i}\n"},
+                think_ctx,
+                resp_ctx,
+                {},
+                {},
+            )
+
+        last_group = think_ctx["live"].updates[-1]
+        body = "".join(
+            _panel_text(c.renderable) if hasattr(c, "renderable") else ""
+            for c in last_group.renderables
+        )
+        toks = sorted(int(x) for x in re.findall(r"tok(\d+)", body))
+        # Only the tail is kept: the oldest lines drop out, the newest stay.
+        assert len(toks) <= 41, f"expected a capped window, got {len(toks)} tokens"
+        assert "tok79" in body, "the newest tail line must stay visible"
+        assert "tok19" not in body, "the oldest head must be dropped"
+        assert "earlier output hidden" in body
 
     def test_response_done_keeps_thinking_drops_markdown(self):
         """INTEGRATION TEST: response_done must keep the thinking panel in the
@@ -849,7 +935,7 @@ class TestToolCallStreamVisibility:
         titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
         assert sum("Thinking" in t for t in titles) == 1, titles
         rendered = "".join(
-            str(c.renderable) if hasattr(c, "renderable") else ""
+            _panel_text(c.renderable) if hasattr(c, "renderable") else ""
             for c in last_group.renderables
         )
         # The reasoning accumulated across the status must all be displayed.
