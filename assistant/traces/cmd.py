@@ -21,6 +21,7 @@ Subcommands:
   list [--status X] [--model Y] [--limit N]  List past conversations (default 20)
   show <id> [--step N]                       Show conversation steps (one turn per section)
   regen <id> <step> [--model <id>]           Regenerate a step with the LLM
+  curate [id]                                Curation wizard (edit/validate/refuse steps interactively)
   export <id|--all> [--format oneos|sft|arrow] [--output PATH|--output-dir DIR]
                                              Export steps as OneOS/SFT/Arrow files
   help                                       Show this help"""
@@ -323,8 +324,51 @@ def _traces_export(shell, args: List[str]) -> int:
     return 0
 
 
+def _traces_curate(shell, args: List[str]) -> int:
+    """Run the interactive curation wizard on one conversation.
+
+    ``traces curate`` offers a picker over non-validated conversations;
+    ``traces curate <id>`` jumps straight into the wizard. All mutations go
+    through the store, so nothing is written unless the user acts.
+    """
+    from assistant.traces.curate import curate_conversation  # lazy: questionary
+
+    if args and args[0] in ("-h", "--help", "help"):
+        _log_md(shell, TRACES_HELP)
+        return 0
+    conv_id = args[0] if args else None
+    if conv_id is None:
+        candidates = [
+            c for c in store.list_conversations(limit=50) if c.status != "validated"
+        ]
+        if not candidates:
+            _log_md(shell, "No non-validated conversation to curate.")
+            return 0
+        import questionary
+
+        label = questionary.select(
+            "Conversation à curer ?",
+            choices=[
+                f"{c.id} — {c.subject or '-'} — {c.status} ({c.n_steps} steps)"
+                for c in candidates
+            ],
+        ).ask()
+        if label is None:
+            return 0
+        conv_id = label.split(" — ", 1)[0]
+    if store.get_conversation(conv_id) is None:
+        _log_md(shell, f"Conversation {conv_id} not found.")
+        return 1
+    steps = store.list_steps(conv_id)
+    if not steps:
+        _log_md(shell, f"Conversation {conv_id} has no recorded steps.")
+        return 0
+    curate_conversation(conv_id, steps, store)
+    return 0
+
+
 def traces_fn(args: Optional[List[str]], stdin=None) -> int:
-    """Inspect, regenerate and export conversation traces (list/show/regen/export)."""
+    """Inspect, regenerate, curate and export conversation traces (list/show/regen/curate/export)."""
     from xonsh.built_ins import XSH
 
     shell = XSH.shell.shell
@@ -341,6 +385,8 @@ def traces_fn(args: Optional[List[str]], stdin=None) -> int:
             return _traces_show(shell, args[1:])
         if subcmd == "regen":
             return _traces_regen(shell, args[1:])
+        if subcmd == "curate":
+            return _traces_curate(shell, args[1:])
         if subcmd == "export":
             return _traces_export(shell, args[1:])
         _log_md(shell, f"Unknown subcommand: {subcmd}\n\n{TRACES_HELP}")

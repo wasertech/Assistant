@@ -930,7 +930,7 @@ BUILTIN_COMMANDS = {
     },
     "traces": {
         "fn": traces_fn,
-        "description": "Inspect and regenerate conversation traces (list/show/regen)",
+        "description": "Inspect, regenerate, curate and export conversation traces (list/show/regen/curate/export)",
         "usage": TRACES_HELP,
     },
     "reset": {

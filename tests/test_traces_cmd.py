@@ -227,6 +227,73 @@ class TestTracesCmd:
         assert tcmd.traces_fn(["bogus"]) == 1
         assert "Unknown subcommand" in "\n".join(captured)
 
+    def test_curate_dispatches_to_wizard(self, tmp_path, monkeypatch):
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+
+        store = self._store(tmp_path)
+        conv_id = self._seed(store)
+        monkeypatch.setattr(tcmd, "store", store)
+        calls = []
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: calls.append(
+                (conv_id, steps, store)
+            ),
+        )
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate", conv_id]) == 0
+        assert calls and calls[0][0] == conv_id
+        assert calls[0][2] is store
+
+    def test_curate_unknown_conversation_errors(self, tmp_path, monkeypatch):
+        import assistant.traces.cmd as tcmd
+
+        store = self._store(tmp_path)
+        monkeypatch.setattr(tcmd, "store", store)
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate", "conv_does_not_exist"]) == 1
+        assert "not found" in "\n".join(captured).lower()
+
+    def test_curate_without_id_picks_non_validated(self, tmp_path, monkeypatch):
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+
+        store = self._store(tmp_path)
+        pending = self._seed(store)
+        validated = self._seed(store)
+        store.set_status(validated, "validated")
+        monkeypatch.setattr(tcmd, "store", store)
+        calls = []
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: calls.append(conv_id),
+        )
+
+        seen = {}
+
+        class FakeSelect:
+            def __init__(self, *args, **kwargs):
+                seen["choices"] = kwargs.get(
+                    "choices", list(args[1:]) if len(args) > 1 else []
+                )
+
+            def ask(self):
+                return seen["choices"][0]
+
+        monkeypatch.setattr("questionary.select", FakeSelect)
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate"]) == 0
+        labels = "\n".join(seen["choices"])
+        assert pending in labels
+        assert validated not in labels
+        assert calls == [pending]
+
     def test_regen_creates_new_step_with_edits(self, tmp_path, monkeypatch):
         import assistant.nlp.providers as providers_mod
         import assistant.traces.cmd as tcmd
