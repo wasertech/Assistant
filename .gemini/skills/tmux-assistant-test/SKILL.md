@@ -41,7 +41,7 @@ tmux kill-session -t assistant_test_<name> 2>/dev/null
 ```bash
 tmux kill-session -t assistant_test_<name> 2>/dev/null
 tmux new-session -d -s assistant_test_<name> -x 200 -y 50
-tmux send-keys -t assistant_test_<name> "source /home/waser/Projets/Assistant/.venv/bin/activate" Enter
+tmux send-keys -t assistant_test_<name> "export PYTHONPATH=/home/waser/Workspace/assistant; source /home/waser/Workspace/assistant/.venv/bin/activate" Enter
 tmux send-keys -t assistant_test_<name> "xonsh" Enter
 sleep 5
 ```
@@ -142,7 +142,7 @@ tmux_test_launch() {
     local name="${1:-default}"
     tmux kill-session -t assistant_test_$name 2>/dev/null
     tmux new-session -d -s assistant_test_$name -x 200 -y 50
-    tmux send-keys -t assistant_test_$name "source /home/waser/Projets/Assistant/.venv/bin/activate" Enter
+    tmux send-keys -t assistant_test_$name "export PYTHONPATH=/home/waser/Workspace/assistant; source /home/waser/Workspace/assistant/.venv/bin/activate" Enter
     tmux send-keys -t assistant_test_$name "xonsh" Enter
     sleep 5
 }
