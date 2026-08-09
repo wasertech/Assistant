@@ -114,7 +114,6 @@ class TestStore:
         assert len(store.list_steps(conv_id)) == 8
 
 
-
 class TestSearchConversation:
     """Tests for full-text conversation transcript search (``steps_fts``)."""
 
@@ -231,10 +230,15 @@ class TestStepMutations:
         store = self._store(tmp_path)
         conv_id = store.init_conversation(subject="s")
         store.record_step(self._step(conv_id, 1, status="ok"))
-        updated = store.update_step(conv_id, 1, assistant={"content": "apres", "tool_calls": []})
+        updated = store.update_step(
+            conv_id, 1, assistant={"content": "apres", "tool_calls": []}
+        )
         assert updated is not None
         assert updated.assistant["content"] == "apres"
-        assert updated.edits[-1]["assistant"]["content"] == self._step(conv_id, 1).assistant["content"]
+        assert (
+            updated.edits[-1]["assistant"]["content"]
+            == self._step(conv_id, 1).assistant["content"]
+        )
 
     def test_update_step_missing_returns_none(self, tmp_path):
         store = self._store(tmp_path)
@@ -257,5 +261,37 @@ class TestStepMutations:
         conv_id = store.init_conversation(subject="s")
         store.record_step(self._step(conv_id, 1, status="ok"))
         store.update_step(conv_id, 1, status="refused", model="m2")
-        row = store._conn.execute("SELECT status, model FROM steps WHERE conversation_id=? AND step=1", (conv_id,)).fetchone()
+        row = store._conn.execute(
+            "SELECT status, model FROM steps WHERE conversation_id=? AND step=1",
+            (conv_id,),
+        ).fetchone()
         assert row["status"] == "refused" and row["model"] == "m2"
+
+    def test_set_step_status_updates_payload_and_column(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(self._step(conv_id, 1, status="ok"))
+        updated = store.set_step_status(conv_id, 1, "refused")
+        assert updated is not None and updated.status == "refused"
+        assert store.get_step(conv_id, 1).status == "refused"
+        assert store.set_step_status(conv_id, 99, "refused") is None
+
+    def test_delete_step_soft_removes_from_listing(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(self._step(conv_id, 1))
+        store.record_step(self._step(conv_id, 2))
+        assert store.delete_step(conv_id, 1) is True
+        assert [s.step for s in store.list_steps(conv_id)] == [2]
+        assert store.get_step(conv_id, 1) is None
+        assert store.get_conversation(conv_id).n_steps == 1
+        assert [h["step"] for h in store.search_conversation("answer")] == [2]
+        assert store.delete_step(conv_id, 1) is False  # déjà supprimé
+
+    def test_max_step_counts_deleted_rows(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(self._step(conv_id, 1))
+        store.record_step(self._step(conv_id, 2))
+        store.delete_step(conv_id, 2)
+        assert store.max_step(conv_id) == 2

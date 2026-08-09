@@ -448,8 +448,9 @@ def regenerate_step(
             "total_tokens": getattr(usage, "total_tokens", None),
         }
 
-    steps = store.list_steps(conv_id)
-    next_step = max((s.step for s in steps), default=0) + 1
+    # Include soft-deleted rows so a regenerated step never collides with a
+    # hidden sibling (list_steps filters them out).
+    next_step = store.max_step(conv_id) + 1
     new_step = Step(
         conversation_id=conv_id,
         step=next_step,

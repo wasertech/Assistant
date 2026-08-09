@@ -133,7 +133,8 @@ def _debug(msg: str) -> None:
 # steps are appended, including regen rows).
 _CONV_SELECT = """
 SELECT c.id, c.created_at, c.status, c.model, c.subject,
-       (SELECT COUNT(*) FROM steps s WHERE s.conversation_id = c.id) AS n_steps
+       (SELECT COUNT(*) FROM steps s WHERE s.conversation_id = c.id
+        AND COALESCE(s.status, '') != 'deleted') AS n_steps
 FROM conversations c
 """
 
@@ -582,20 +583,71 @@ class TraceStore:
             )
             self._conn.commit()
             return step
+
     def get_step(self, conv_id: str, step_idx: int) -> Optional[Step]:
         self._ensure_open()
         with self._lock:
             row = self._conn.execute(
-                "SELECT payload FROM steps WHERE conversation_id = ? AND step = ?",
+                "SELECT payload FROM steps WHERE conversation_id = ? AND step = ?"
+                " AND COALESCE(status, '') != 'deleted'",
                 (conv_id, step_idx),
             ).fetchone()
         return Step.from_dict(json.loads(row["payload"])) if row else None
+
+    def set_step_status(
+        self, conv_id: str, step_idx: int, status: str
+    ) -> Optional[Step]:
+        """Update a step's curation status (validated/refused/deleted/...).
+
+        Delegate to :meth:`update_step`; the previous version is preserved in
+        ``edits`` and the denormalized ``status`` column is kept in sync so
+        the soft-delete filters can read it without parsing the payload.
+        """
+        return self.update_step(conv_id, step_idx, status=status)
+
+    def delete_step(self, conv_id: str, step_idx: int) -> bool:
+        """Soft-delete a step: mark it ``deleted`` and hide it from reads.
+
+        Returns ``True`` when a live step was deleted, ``False`` if the step
+        does not exist (or is already deleted).
+        """
+        if not self._step_exists_live(conv_id, step_idx):
+            return False
+        self.set_step_status(conv_id, step_idx, "deleted")
+        return True
+
+    def _step_exists_live(self, conv_id: str, step_idx: int) -> bool:
+        self._ensure_open()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM steps WHERE conversation_id = ? AND step = ?"
+                " AND COALESCE(status, '') != 'deleted'",
+                (conv_id, step_idx),
+            ).fetchone()
+        return row is not None
+
+    def max_step(self, conv_id: str) -> int:
+        """Return the highest step index recorded for a conversation (0 if none).
+
+        Deleted rows count, so a regenerated step never collides with a
+        soft-deleted sibling (``regenerate_step`` uses this to compute the
+        next index).
+        """
+        self._ensure_open()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COALESCE(MAX(step), 0) AS m FROM steps"
+                " WHERE conversation_id = ?",
+                (conv_id,),
+            ).fetchone()
+        return int(row["m"])
 
     def list_steps(self, conv_id: str) -> List[Step]:
         self._ensure_open()
         with self._lock:
             rows = self._conn.execute(
-                "SELECT payload FROM steps WHERE conversation_id = ? ORDER BY step ASC",
+                "SELECT payload FROM steps WHERE conversation_id = ?"
+                " AND COALESCE(status, '') != 'deleted' ORDER BY step ASC",
                 (conv_id,),
             ).fetchall()
         return [Step.from_dict(json.loads(r["payload"])) for r in rows]
@@ -644,6 +696,7 @@ class TraceStore:
                     " JOIN steps s ON s.id = f.rowid"
                     " JOIN conversations c ON c.id = s.conversation_id"
                     " WHERE steps_fts MATCH ?"
+                    " AND COALESCE(s.status, '') != 'deleted'"
                     " ORDER BY rank, s.id DESC LIMIT ?",
                     (self._fts5_keywords(query), int(limit)),
                 ).fetchall()
@@ -653,8 +706,8 @@ class TraceStore:
                     "SELECT s.id, s.conversation_id, s.created_at, s.step,"
                     " s.payload, c.subject"
                     " FROM steps s"
-                    " JOIN conversations c ON c.id = s.conversation_id"
                     " WHERE s.payload LIKE ?"
+                    " AND COALESCE(s.status, '') != 'deleted'"
                     " ORDER BY s.id DESC LIMIT ?",
                     (f"%{query}%", int(limit)),
                 ).fetchall()
