@@ -8,9 +8,18 @@ conversation status is never changed automatically (zero auto validation —
 an explicit action is required).
 """
 
+import json
+import sys
+
 from typing import Callable, List, Optional
 
 from assistant.traces.schema import Step
+
+
+def log_warn(message: str) -> None:
+    """Emit a warning line (kept separate so the wizard loop stays quiet)."""
+    print(message, file=sys.stderr)
+
 
 ACTIONS = [
     ("suivant", "next"),
@@ -37,6 +46,131 @@ def _render_step_md(step: Step, conv_id: str, idx: int, total: int) -> str:
         f"{f' — model: `{step.model}`' if step.model else ''}**"
     )
     return f"{header}\n\n{_render_step(step)}"
+
+
+def _ask_text(
+    message: str, default: str = "", multiline: bool = False
+) -> Optional[str]:
+    """Single prompt; ``None`` (Ctrl-C) means "abort, keep the old value"."""
+    import questionary
+
+    return questionary.text(message, default=default, multiline=multiline).ask()
+
+
+def _truncate(value: str, n: int = 60) -> str:
+    value = value.replace("\n", " ")
+    return value if len(value) <= n else value[: n - 1] + "…"
+
+
+def _edit_content(step: Step) -> Optional[dict]:
+    """Ask for a new assistant content; ``None`` -> no change."""
+    old = (step.assistant or {}).get("content") or ""
+    new = _ask_text("Nouveau contenu assistant:", default=old, multiline=True)
+    if new is None or new == old:
+        return None
+    return {"assistant": {**(step.assistant or {}), "content": new}}
+
+
+def _edit_reasoning(step: Step) -> Optional[dict]:
+    old = (step.assistant or {}).get("reasoning") or ""
+    new = _ask_text("Nouveau reasoning:", default=old, multiline=True)
+    if new is None or new == old:
+        return None
+    return {"assistant": {**(step.assistant or {}), "reasoning": new}}
+
+
+def _edit_tool_calls(step: Step) -> Optional[dict]:
+    """JSON edit of ``assistant.tool_calls`` with a validation loop (Ctrl-C aborts)."""
+    old = json.dumps(
+        (step.assistant or {}).get("tool_calls") or [], ensure_ascii=False, indent=2
+    )
+    while True:
+        raw = _ask_text("Tool calls (JSON):", default=old, multiline=True)
+        if raw is None or raw == old:
+            return None
+        try:
+            value = json.loads(raw)
+        except ValueError as exc:
+            log_warn(
+                f"JSON invalide: {exc} — corrige et réessaie (Ctrl-C pour abandonner)"
+            )
+            continue
+        if not isinstance(value, list):
+            log_warn(
+                "Doit être une liste JSON (ex: [] ou [{...}]) — réessaie (Ctrl-C pour abandonner)"
+            )
+            continue
+        return {"assistant": {**(step.assistant or {}), "tool_calls": value}}
+
+
+def _edit_tool_results(step: Step) -> Optional[dict]:
+    """Edit each tool result field by field (name / content / exit_code)."""
+    old = list(step.tool_results or [])
+    new = []
+    for i, result in enumerate(old, start=1):
+        name = _ask_text(
+            f"Tool result {i} — name:", default=str(result.get("name") or "")
+        )
+        if name is None:
+            return None
+        content = _ask_text(
+            f"Tool result {i} — content:", default=str(result.get("content") or "")
+        )
+        if content is None:
+            return None
+        exit_code = _ask_text(
+            f"Tool result {i} — exit_code:",
+            default=str(result.get("exit_code", "") or ""),
+        )
+        if exit_code is None:
+            return None
+        entry = dict(result)
+        entry["name"] = name
+        entry["content"] = content
+        try:
+            entry["exit_code"] = int(exit_code)
+        except ValueError:
+            entry["exit_code"] = exit_code
+        new.append(entry)
+    if new == old:
+        return None
+    return {"tool_results": new}
+
+
+def _diff_summary(old: Step, new: Step) -> str:
+    """Short before/after confirmation of the fields that changed."""
+    changes = []
+    old_a = old.assistant or {}
+    new_a = new.assistant or {}
+    if old_a.get("content") != new_a.get("content"):
+        changes.append(
+            f"- contenu: `{_truncate(str(old_a.get('content') or ''))}` → `{_truncate(str(new_a.get('content') or ''))}`"
+        )
+    if old_a.get("reasoning") != new_a.get("reasoning"):
+        changes.append(
+            f"- reasoning: `{_truncate(str(old_a.get('reasoning') or ''))}` → `{_truncate(str(new_a.get('reasoning') or ''))}`"
+        )
+    if old_a.get("tool_calls") != new_a.get("tool_calls"):
+        changes.append(
+            f"- tool_calls: {len(old_a.get('tool_calls') or [])} → {len(new_a.get('tool_calls') or [])} entrée(s)"
+        )
+    if old.tool_results != new.tool_results:
+        changes.append(
+            f"- tool_results: {len(old.tool_results or [])} → {len(new.tool_results or [])} entrée(s)"
+        )
+    return "\n".join(changes) or "(aucun changement)"
+
+
+def _apply_edit(
+    store, conv_id: str, step: Step, fields: Optional[dict], log
+) -> Optional[Step]:
+    """Apply validated edit fields through the store; log a before/after summary."""
+    if not fields:
+        return None
+    updated = store.update_step(conv_id, step.step, **fields)
+    if updated is not None:
+        log(f"**Step modifié:**\n\n{_diff_summary(step, updated)}")
+    return updated
 
 
 def _ask_action(step_idx: int, total: int) -> str:
@@ -105,7 +239,20 @@ def curate_conversation(
             new_step = _regenerate(conv_id, step.step)
             working.insert(idx + 1, new_step)
             idx += 1
+        elif action in (
+            "edit_content",
+            "edit_reasoning",
+            "edit_tool_calls",
+            "edit_tool_results",
+        ):
+            handler = {
+                "edit_content": _edit_content,
+                "edit_reasoning": _edit_reasoning,
+                "edit_tool_calls": _edit_tool_calls,
+                "edit_tool_results": _edit_tool_results,
+            }[action]
+            updated = _apply_edit(store, conv_id, step, handler(step), log)
+            if updated is not None:
+                working[idx] = updated
         elif action == "quit":
             break
-        # edit_content / edit_reasoning / edit_tool_calls / edit_tool_results
-        # are wired in Task 4; unknown ids already map to "quit" upstream.
