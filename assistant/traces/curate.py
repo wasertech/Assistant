@@ -202,6 +202,38 @@ def _regenerate(conv_id: str, step_idx: int) -> Step:
     return regenerate_step(conv_id, step_idx)
 
 
+def _ask_final_status(store, conv_id: str) -> None:
+    """Ask for the final conversation status once the walk ends.
+
+    ``validated`` is blocked while any live step is ``refused`` unless the
+    user explicitly confirms; Ctrl-C / ``leave pending`` keep the current
+    status (no auto validation — statuses are never written implicitly).
+    """
+    import questionary
+
+    while True:
+        choice = questionary.select(
+            "Statut final de la conversation ?",
+            choices=["validated", "refused", "leave pending"],
+            default="leave pending",
+        ).ask()
+        if choice is None or choice == "leave pending":
+            return
+        if choice == "validated":
+            if any(s.status == "refused" for s in store.list_steps(conv_id)):
+                ok = questionary.confirm(
+                    "Des steps sont marqués « refusé » — valider quand même ?",
+                    default=False,
+                ).ask()
+                if not ok:
+                    continue  # re-ask the final status
+            store.set_status(conv_id, "validated")
+            return
+        if choice == "refused":
+            store.set_status(conv_id, "refused")
+            return
+
+
 def curate_conversation(
     conv_id: str,
     steps: List[Step],
@@ -256,3 +288,7 @@ def curate_conversation(
                 working[idx] = updated
         elif action == "quit":
             break
+    # Both exits (explicit quit / exhausted step list) funnel into the final
+    # status question — zero auto validation: the status only changes when the
+    # user picks validated/refused.
+    _ask_final_status(store, conv_id)

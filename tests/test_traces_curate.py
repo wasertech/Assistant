@@ -282,3 +282,82 @@ class TestCurateEditing:
         # empty text queue -> None -> abort, step untouched
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_step(conv_id, 1).edits == []
+
+
+@pytest.fixture
+def confirm_queue(monkeypatch):
+    """questionary.confirm fake driven by a queue; exhausted -> None."""
+
+    queue = []
+
+    class FakeConfirm:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ask(self):
+            return queue.pop(0) if queue else None
+
+    monkeypatch.setattr("questionary.confirm", FakeConfirm)
+    return queue
+
+
+class TestCurateFinalStatus:
+    def _conversation(self, tmp_path, step_status="ok"):
+        store = _store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(_step(conv_id, 1, status=step_status))
+        return store, conv_id
+
+    def test_quit_asks_final_status_validated(self, tmp_path, select_queue):
+        from assistant.traces.curate import curate_conversation
+
+        store, conv_id = self._conversation(tmp_path)
+        select_queue.extend(["quitter", "validated"])
+        curate_conversation(conv_id, store.list_steps(conv_id), store)
+        assert store.get_conversation(conv_id).status == "validated"
+
+    def test_quit_asks_final_status_refused(self, tmp_path, select_queue):
+        from assistant.traces.curate import curate_conversation
+
+        store, conv_id = self._conversation(tmp_path)
+        select_queue.extend(["quitter", "refused"])
+        curate_conversation(conv_id, store.list_steps(conv_id), store)
+        assert store.get_conversation(conv_id).status == "refused"
+
+    def test_leave_pending_keeps_active(self, tmp_path, select_queue):
+        from assistant.traces.curate import curate_conversation
+
+        store, conv_id = self._conversation(tmp_path)
+        select_queue.extend(["quitter", "leave pending"])
+        curate_conversation(conv_id, store.list_steps(conv_id), store)
+        assert store.get_conversation(conv_id).status == "active"
+
+    def test_validated_blocked_by_refused_step_without_confirm(
+        self, tmp_path, select_queue, confirm_queue
+    ):
+        from assistant.traces.curate import curate_conversation
+
+        store, conv_id = self._conversation(tmp_path, step_status="refused")
+        select_queue.extend(["quitter", "validated"])
+        confirm_queue.append(False)  # decline -> re-ask -> exhausted -> pending
+        curate_conversation(conv_id, store.list_steps(conv_id), store)
+        assert store.get_conversation(conv_id).status == "active"
+
+    def test_validated_forced_after_confirm(
+        self, tmp_path, select_queue, confirm_queue
+    ):
+        from assistant.traces.curate import curate_conversation
+
+        store, conv_id = self._conversation(tmp_path, step_status="refused")
+        select_queue.extend(["quitter", "validated"])
+        confirm_queue.append(True)
+        curate_conversation(conv_id, store.list_steps(conv_id), store)
+        assert store.get_conversation(conv_id).status == "validated"
+
+    def test_final_status_asked_when_list_exhausted(self, tmp_path, select_queue):
+        from assistant.traces.curate import curate_conversation
+
+        store, conv_id = self._conversation(tmp_path)
+        select_queue.extend(["supprimer ce step", "validated"])
+        curate_conversation(conv_id, store.list_steps(conv_id), store)
+        assert store.get_conversation(conv_id).status == "validated"
