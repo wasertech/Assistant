@@ -9,6 +9,7 @@ connection runs in WAL mode so an interrupted assistant never corrupts the
 store.
 """
 
+import copy
 import datetime
 import json
 import os
@@ -537,6 +538,50 @@ class TraceStore:
             )
             self._conn.commit()
 
+    def update_step(self, conv_id: str, step_idx: int, **fields) -> Optional[Step]:
+        """Replace arbitrary Step fields, keeping the previous version in edits[].
+
+        ``conversation_id`` and ``step`` are structural and rejected; unknown
+        field names raise ValueError (typo protection). The denormalized columns
+        (created_at/model/execution/status) are re-synced from the updated
+        dataclass so the payload and the columns never diverge. FTS stays in
+        sync via the existing ``steps_au`` trigger.
+        """
+        from dataclasses import fields as dc_fields
+
+        allowed = {f.name for f in dc_fields(Step)} - {"conversation_id", "step"}
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValueError(f"update_step: invalid Step fields: {sorted(unknown)}")
+        self._ensure_open()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, payload FROM steps WHERE conversation_id = ? AND step = ?",
+                (conv_id, step_idx),
+            ).fetchone()
+            if row is None:
+                return None
+            step = Step.from_dict(json.loads(row["payload"]))
+            # Snapshot the previous version as a deep copy: to_dict() embeds
+            # the edits list by reference, so appending it directly would make
+            # the payload JSON a circular structure.
+            step.edits.append(copy.deepcopy(step.to_dict()))
+            for k, v in fields.items():
+                setattr(step, k, v)
+            self._conn.execute(
+                "UPDATE steps SET payload = ?, created_at = ?, model = ?,"
+                " execution = ?, status = ? WHERE id = ?",
+                (
+                    json.dumps(step.to_dict()),
+                    step.created_at,
+                    step.model,
+                    step.execution,
+                    step.status,
+                    row["id"],
+                ),
+            )
+            self._conn.commit()
+            return step
     def get_step(self, conv_id: str, step_idx: int) -> Optional[Step]:
         self._ensure_open()
         with self._lock:

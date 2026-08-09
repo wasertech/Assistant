@@ -3,6 +3,8 @@
 import re
 import threading
 
+import pytest
+
 
 class TestStore:
     def _store(self, tmp_path):
@@ -112,6 +114,7 @@ class TestStore:
         assert len(store.list_steps(conv_id)) == 8
 
 
+
 class TestSearchConversation:
     """Tests for full-text conversation transcript search (``steps_fts``)."""
 
@@ -200,3 +203,59 @@ class TestSearchConversation:
         # Both match both keywords, so order is by recency (id DESC).
         assert hits[0]["step"] == 2
         assert hits[1]["step"] == 1
+
+
+class TestStepMutations:
+    """Tests for update_step / set_step_status / delete_step / max_step."""
+
+    def _store(self, tmp_path):
+        from assistant.traces.store import TraceStore
+
+        return TraceStore(db_path=str(tmp_path / "assistant.db"))
+
+    def _step(self, conv_id, idx, model="qwen3.5:latest", execution="nlp", status="ok"):
+        from assistant.traces.schema import Step
+
+        return Step(
+            conversation_id=conv_id,
+            step=idx,
+            created_at=f"2026-01-01T00:00:{idx:02d}",
+            model=model,
+            execution=execution,
+            status=status,
+            user_msg={"role": "user", "content": f"msg {idx}"},
+            assistant={"content": f"answer {idx}", "reasoning": "", "tool_calls": []},
+        )
+
+    def test_update_step_preserves_previous_in_edits(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(self._step(conv_id, 1, status="ok"))
+        updated = store.update_step(conv_id, 1, assistant={"content": "apres", "tool_calls": []})
+        assert updated is not None
+        assert updated.assistant["content"] == "apres"
+        assert updated.edits[-1]["assistant"]["content"] == self._step(conv_id, 1).assistant["content"]
+
+    def test_update_step_missing_returns_none(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        assert store.update_step(conv_id, 99, status="refused") is None
+
+    def test_update_step_rejects_structural_fields(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(self._step(conv_id, 1))
+        with pytest.raises(ValueError):
+            store.update_step(conv_id, 1, step=2)
+        with pytest.raises(ValueError):
+            store.update_step(conv_id, 1, conversation_id="x")
+        with pytest.raises(ValueError):
+            store.update_step(conv_id, 1, bogus_field=1)
+
+    def test_update_step_syncs_denormalized_columns(self, tmp_path):
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject="s")
+        store.record_step(self._step(conv_id, 1, status="ok"))
+        store.update_step(conv_id, 1, status="refused", model="m2")
+        row = store._conn.execute("SELECT status, model FROM steps WHERE conversation_id=? AND step=1", (conv_id,)).fetchone()
+        assert row["status"] == "refused" and row["model"] == "m2"
