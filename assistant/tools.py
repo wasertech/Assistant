@@ -640,26 +640,51 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     capture = args.get("capture", True)
 
     try:
+        import builtins as _builtins
+
+        # Same guard as Orchestrator.__init__: the xonsh session must be
+        # fully set up (builtins.__xonsh__, execer, env, commands_cache,
+        # aliases, events…) before compiling/running any xonsh code. The
+        # previous manual reinit (XSH.execer = Execer(), XSH.env = Env())
+        # left XSH.builtins / XSH.commands_cache at None, which made
+        # !(), @$() and pipe chains fail with obscure TypeErrors /
+        # AttributeErrors deep inside xonsh.procs.specs.
+        if not (
+            hasattr(_builtins, "__xonsh__") and hasattr(_builtins.__xonsh__, "execer")
+        ):
+            from xonsh.main import setup
+
+            setup()
+
         from xonsh.built_ins import XSH
         from xonsh.codecache import run_compiled_code
         from xonsh.execer import Execer
 
-        # Defensive: reinitialize if corrupted (e.g. after test cleanup)
-        if XSH.execer is None:
-            XSH.execer = Execer()
+        # Defensive: a partially corrupted session (execer/env None, e.g. after
+        # test cleanup) is rebuilt via the canonical loader — NOT by hand
+        # (manually setting XSH.execer/XSH.env leaves XSH.builtins and
+        # XSH.commands_cache at None, which breaks !(), @$() and pipes).
+        if getattr(XSH, "execer", None) is None or getattr(XSH, "env", None) is None:
+            XSH.load(execer=Execer())
+
         if "__xonsh__" not in XSH.ctx:
             XSH.ctx["__xonsh__"] = XSH
         if not hasattr(XSH, "shell"):
             XSH.shell = None
-        if XSH.env is None:
-            from xonsh.environ import Env
-
-            XSH.env = Env()
 
         stdout_capture = _io.StringIO()
         stderr_capture = _io.StringIO()
 
-        ctx = dict(XSH.ctx)
+        # Execute directly in the live xonsh context (XSH.ctx), NOT a copy.
+        # A shallow copy (dict(XSH.ctx)) made every variable assignment vanish
+        # at the end of the call: `ma_var = 'x'` then `print(ma_var)` in a
+        # SECOND call raised NameError. Real shells persist state between
+        # commands; tools_worker.py and ptk_shell/shell.py both run against
+        # XSH.ctx directly. The LLM learned to compensate by re-defining vars
+        # inside the same call — polluting the training traces with
+        # redundant re-assignments. Keep the live context (verified 2026-08-09:
+        # `ma_var = 'hello_persist'` + `print(ma_var)` in two calls → OK).
+        ctx = XSH.ctx
 
         if capture:
             # Monkey-patch subproc_captured_hiddenobject to capture output.

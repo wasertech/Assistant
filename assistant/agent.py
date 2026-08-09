@@ -246,6 +246,19 @@ class Orchestrator:
                 trace_store.set_status(self._conversation_id, "closed")
             except Exception:
                 pass
+        # New session == fresh shell state: drop user variables from the live
+        # xonsh context (XSH.ctx) so scenarios/sessions don't leak state into
+        # each other (runner calls reset_session() per scenario; a leak would
+        # make scenario N+1 see variables defined in scenario N, polluting the
+        # traces). Keep only the vital keys (__builtins__, __xonsh__).
+        try:
+            from xonsh.built_ins import XSH
+
+            vital = {k: v for k, v in XSH.ctx.items() if k.startswith("__")}
+            XSH.ctx.clear()
+            XSH.ctx.update(vital)
+        except Exception:
+            pass
         self._init_session()
         # Reset conversation context tracking for new session
         self._last_user_time = None
