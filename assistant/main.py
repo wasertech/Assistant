@@ -445,6 +445,29 @@ def main_assistant(args):
 
     exc_info = None, None, None
 
+    # Dispatch built-in commands (e.g. 'traces') before mode-specific handling
+    from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+    if args.file in BUILTIN_COMMANDS:
+        cmd_info = BUILTIN_COMMANDS[args.file]
+        fn = cmd_info.get("fn")
+        if fn is not None:
+            try:
+                from xonsh.built_ins import XSH
+
+                shell_obj = XSH.shell.shell
+                exit_code = fn(args.args, stdin=None)
+                if isinstance(exit_code, int):
+                    XSH.exit = exit_code
+                events.on_exit.fire(exit_code=exit_code)
+                xmain.postmain(args)
+                return exit_code
+            except Exception as e:
+                sys.stderr.write(f"{args.file} error: {e}\n")
+                events.on_exit.fire(exit_code=1)
+                xmain.postmain(args)
+                return 1
+
     try:
         if args.mode == XonshMode.interactive:
             env["XONSH_INTERACTIVE"] = True
@@ -623,7 +646,6 @@ def main_assistant(args):
                         exit_code = 1
                 else:
                     exit_code = 1
-
         elif args.mode == XonshMode.script_from_file:
             path = os.path.abspath(os.path.expanduser(args.file))
             if os.path.isdir(path):

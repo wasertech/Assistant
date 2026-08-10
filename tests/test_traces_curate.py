@@ -1,5 +1,6 @@
 """Tests for the interactive curation wizard (assistant/traces/curate.py)."""
 
+import builtins
 from dataclasses import replace
 
 import pytest
@@ -40,41 +41,23 @@ def _step(
 
 
 @pytest.fixture
-def select_queue(monkeypatch):
-    """questionary.select fake driven by a queue of choice labels.
+def input_queue(monkeypatch):
+    """builtins.input fake driven by a queue; exhausted -> KeyboardInterrupt.
 
-    An exhausted queue returns ``None`` (like a Ctrl-C), which the wizard
-    maps to ``quit`` / ``leave pending`` — so tests only queue the answers
-    they care about and later prompts (e.g. the final status question) no-op.
+    The wizard uses plain ``input()`` for all prompts. This fixture patches
+    ``builtins.input`` so tests can queue answers without questionary.
+    An exhausted queue raises ``KeyboardInterrupt`` (like Ctrl-C), which the
+    wizard maps to ``quit`` / ``leave pending`` / abort-edit.
     """
 
     queue = []
 
-    class FakeSelect:
-        def __init__(self, *args, **kwargs):
-            pass
+    def fake_input(prompt=""):
+        if queue:
+            return queue.pop(0)
+        raise KeyboardInterrupt
 
-        def ask(self):
-            return queue.pop(0) if queue else None
-
-    monkeypatch.setattr("questionary.select", FakeSelect)
-    return queue
-
-
-@pytest.fixture
-def text_queue(monkeypatch):
-    """questionary.text fake driven by a queue; exhausted -> None (Ctrl-C)."""
-
-    queue = []
-
-    class FakeText:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def ask(self):
-            return queue.pop(0) if queue else None
-
-    monkeypatch.setattr("questionary.text", FakeText)
+    monkeypatch.setattr(builtins, "input", fake_input)
     return queue
 
 
@@ -86,12 +69,13 @@ class TestCurateSkeleton:
             store.record_step(_step(conv_id, i))
         return store, conv_id
 
-    def test_renders_header_and_navigates(self, tmp_path, select_queue):
+    def test_renders_header_and_navigates(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
         logs = []
-        select_queue.extend(["suivant", "quitter"])
+        # "" = next (default), "q" = quit
+        input_queue.extend(["", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store, log=logs.append)
         rendered = "\n".join(logs)
         assert f"Conv `{conv_id}`" in rendered
@@ -100,31 +84,31 @@ class TestCurateSkeleton:
         assert "msg 1" in rendered
         assert "msg 2" in rendered
 
-    def test_prev_stays_on_first_step(self, tmp_path, select_queue):
+    def test_prev_stays_on_first_step(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
         logs = []
-        select_queue.extend(["précédent", "quitter"])
+        input_queue.extend(["p", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store, log=logs.append)
         assert logs[0] == logs[1]  # both renders show step 1
 
-    def test_refuse_marks_step(self, tmp_path, select_queue):
+    def test_refuse_marks_step(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
         logs = []
-        select_queue.extend(["marquer refusé", "quitter"])
+        input_queue.extend(["x", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store, log=logs.append)
         assert store.get_step(conv_id, 1).status == "refused"
         assert "refused" in logs[1]
 
-    def test_delete_soft_removes_and_advances(self, tmp_path, select_queue):
+    def test_delete_soft_removes_and_advances(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
         logs = []
-        select_queue.extend(["supprimer ce step", "quitter"])
+        input_queue.extend(["d", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store, log=logs.append)
         assert store.get_step(conv_id, 1) is None
         assert [s.step for s in store.list_steps(conv_id)] == [2]
@@ -132,7 +116,7 @@ class TestCurateSkeleton:
         assert "msg 2" in logs[1]
 
     def test_regen_appends_and_shows_new_step(
-        self, tmp_path, select_queue, monkeypatch
+        self, tmp_path, input_queue, monkeypatch
     ):
         from assistant.traces.curate import curate_conversation
 
@@ -145,29 +129,27 @@ class TestCurateSkeleton:
 
         monkeypatch.setattr("assistant.traces.cmd.regenerate_step", fake_regen)
         logs = []
-        select_queue.extend(["régénérer (LLM)", "quitter"])
+        input_queue.extend(["g", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store, log=logs.append)
         assert [s.step for s in store.list_steps(conv_id)] == [1, 2, 3]
         assert "regenerated" in logs[1]
         assert "step 2/3" in logs[1]
 
-    def test_quit_leaves_conversation_status_unchanged(self, tmp_path, select_queue):
+    def test_quit_leaves_conversation_status_unchanged(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.append("quitter")
+        input_queue.append("q")
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "active"
 
     def test_ask_action_unknown_choice_maps_to_quit(self, monkeypatch):
-        class FakeSelect:
-            def __init__(self, *args, **kwargs):
-                pass
+        """Unknown key loops with warning, then KeyboardInterrupt -> quit."""
 
-            def ask(self):
-                return "choix inconnu"
+        def fake_input(prompt=""):
+            raise KeyboardInterrupt
 
-        monkeypatch.setattr("questionary.select", FakeSelect)
+        monkeypatch.setattr(builtins, "input", fake_input)
         from assistant.traces.curate import _ask_action
 
         assert _ask_action(1, 3) == "quit"
@@ -184,33 +166,32 @@ class TestCurateEditing:
         return store, conv_id
 
     def test_edit_content_updates_and_preserves_previous(
-        self, tmp_path, select_queue, text_queue
+        self, tmp_path, input_queue
     ):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
         logs = []
-        select_queue.extend(["éditer contenu", "quitter"])
-        text_queue.append("nouveau contenu")
+        # "e" = edit content, then new value, then quit
+        input_queue.extend(["e", "nouveau contenu", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store, log=logs.append)
         step = store.get_step(conv_id, 1)
         assert step.assistant["content"] == "nouveau contenu"
         assert step.edits[-1]["assistant"]["content"] == "answer"  # previous preserved
         assert "nouveau contenu" in logs[-1]  # re-render shows the edit
 
-    def test_edit_reasoning_updates_step(self, tmp_path, select_queue, text_queue):
+    def test_edit_reasoning_updates_step(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["éditer reasoning", "quitter"])
-        text_queue.append("raisonnement modifié")
+        input_queue.extend(["r", "raisonnement modifié", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert (
             store.get_step(conv_id, 1).assistant["reasoning"] == "raisonnement modifié"
         )
 
     def test_edit_tool_calls_validates_json_and_retries(
-        self, tmp_path, select_queue, text_queue
+        self, tmp_path, input_queue
     ):
         from assistant.traces.curate import curate_conversation
 
@@ -222,16 +203,16 @@ class TestCurateEditing:
                 tool_calls=[{"function": {"name": "ls", "arguments": "-la"}}],
             ),
         )
-        select_queue.extend(["éditer tool_calls", "quitter"])
-        text_queue.extend(
-            ["pas du json", '[{"function": {"name": "echo", "arguments": "hi"}}]']
+        # "t" = edit tool_calls, invalid JSON, then valid, then quit
+        input_queue.extend(
+            ["t", "pas du json", '[{"function": {"name": "echo", "arguments": "hi"}}]', "q"]
         )
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_step(conv_id, 1).assistant["tool_calls"] == [
             {"function": {"name": "echo", "arguments": "hi"}}
         ]
 
-    def test_edit_tool_calls_rejects_non_list(self, tmp_path, select_queue, text_queue):
+    def test_edit_tool_calls_rejects_non_list(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(
@@ -242,12 +223,12 @@ class TestCurateEditing:
                 tool_calls=[{"function": {"name": "ls", "arguments": "-la"}}],
             ),
         )
-        select_queue.extend(["éditer tool_calls", "quitter"])
-        text_queue.extend(["{}", "[]"])  # object invalid -> retry -> empty list
+        # "t" = edit tool_calls, object (invalid), then empty list, then quit
+        input_queue.extend(["t", "{}", "[]", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_step(conv_id, 1).assistant["tool_calls"] == []
 
-    def test_edit_tool_results_field_by_field(self, tmp_path, select_queue, text_queue):
+    def test_edit_tool_results_field_by_field(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(
@@ -258,47 +239,31 @@ class TestCurateEditing:
                 tool_results=[{"name": "bash", "content": "out", "exit_code": 0}],
             ),
         )
-        select_queue.extend(["éditer tool_results", "quitter"])
-        text_queue.extend(["bash2", "out2", "1"])
+        # "o" = edit tool_results, then name/content/exit_code, then quit
+        input_queue.extend(["o", "bash2", "out2", "1", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_step(conv_id, 1).tool_results == [
             {"name": "bash2", "content": "out2", "exit_code": 1}
         ]
 
-    def test_edit_unchanged_does_not_mutate(self, tmp_path, select_queue, text_queue):
+    def test_edit_unchanged_does_not_mutate(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["éditer contenu", "quitter"])
-        text_queue.append("answer")  # same as the default -> no-op
+        # "e" = edit content, same value as default -> no-op, then quit
+        input_queue.extend(["e", "answer", "q"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_step(conv_id, 1).edits == []
 
-    def test_edit_aborted_by_ctrl_c(self, tmp_path, select_queue, text_queue):
+    def test_edit_aborted_by_ctrl_c(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["éditer contenu", "quitter"])
-        # empty text queue -> None -> abort, step untouched
+        # "e" = edit content, then queue exhausted -> KeyboardInterrupt -> abort edit
+        # then action exhausted -> KeyboardInterrupt -> quit
+        input_queue.append("e")
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_step(conv_id, 1).edits == []
-
-
-@pytest.fixture
-def confirm_queue(monkeypatch):
-    """questionary.confirm fake driven by a queue; exhausted -> None."""
-
-    queue = []
-
-    class FakeConfirm:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def ask(self):
-            return queue.pop(0) if queue else None
-
-    monkeypatch.setattr("questionary.confirm", FakeConfirm)
-    return queue
 
 
 class TestCurateFinalStatus:
@@ -308,56 +273,59 @@ class TestCurateFinalStatus:
         store.record_step(_step(conv_id, 1, status=step_status))
         return store, conv_id
 
-    def test_quit_asks_final_status_validated(self, tmp_path, select_queue):
+    def test_quit_asks_final_status_validated(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["quitter", "validated"])
+        # "q" = quit wizard, "v" = validated
+        input_queue.extend(["q", "v"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "validated"
 
-    def test_quit_asks_final_status_refused(self, tmp_path, select_queue):
+    def test_quit_asks_final_status_refused(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["quitter", "refused"])
+        # "q" = quit wizard, "x" = refused
+        input_queue.extend(["q", "x"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "refused"
 
-    def test_leave_pending_keeps_active(self, tmp_path, select_queue):
+    def test_leave_pending_keeps_active(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["quitter", "leave pending"])
+        # "q" = quit wizard, "s" = leave pending
+        input_queue.extend(["q", "s"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "active"
 
     def test_validated_blocked_by_refused_step_without_confirm(
-        self, tmp_path, select_queue, confirm_queue
+        self, tmp_path, input_queue
     ):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path, step_status="refused")
-        select_queue.extend(["quitter", "validated"])
-        confirm_queue.append(False)  # decline -> re-ask -> exhausted -> pending
+        # "q" = quit wizard, "v" = validated, "n" = confirm No -> re-ask
+        # then exhausted -> KeyboardInterrupt -> leave pending
+        input_queue.extend(["q", "v", "n"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "active"
 
-    def test_validated_forced_after_confirm(
-        self, tmp_path, select_queue, confirm_queue
-    ):
+    def test_validated_forced_after_confirm(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path, step_status="refused")
-        select_queue.extend(["quitter", "validated"])
-        confirm_queue.append(True)
+        # "q" = quit wizard, "v" = validated, "y" = confirm Yes
+        input_queue.extend(["q", "v", "y"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "validated"
 
-    def test_final_status_asked_when_list_exhausted(self, tmp_path, select_queue):
+    def test_final_status_asked_when_list_exhausted(self, tmp_path, input_queue):
         from assistant.traces.curate import curate_conversation
 
         store, conv_id = self._conversation(tmp_path)
-        select_queue.extend(["supprimer ce step", "validated"])
+        # "d" = delete step (list exhausted), "v" = validated
+        input_queue.extend(["d", "v"])
         curate_conversation(conv_id, store.list_steps(conv_id), store)
         assert store.get_conversation(conv_id).status == "validated"

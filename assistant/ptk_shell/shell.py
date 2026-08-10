@@ -1935,6 +1935,18 @@ class AssistantShell(PromptToolkitShell):
         """
         print(content)
 
+    def log_markdown(self, content):
+        """Render markdown without the Assistant response frame.
+
+        Interactive tools (the ``traces curate`` wizard/picker) show their
+        content as plain rendered markdown — no separator banner, no closing
+        rule — so a tool's output reads like the terminal, not like an agent
+        reply.
+        """
+        if isinstance(content, str):
+            content = _get_rich_markdown()(content)
+        self.console.print(content)
+
     def log_thinking(self, text):
         """Display agent's inner thoughts in a dim Panel."""
         from rich.panel import Panel

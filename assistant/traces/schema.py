@@ -51,6 +51,7 @@ class Conversation:
     model: Optional[str]
     n_steps: int
     subject: Optional[str]
+    first_user: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -60,6 +61,7 @@ class Conversation:
             "model": self.model,
             "n_steps": self.n_steps,
             "subject": self.subject,
+            "first_user": self.first_user,
         }
 
     @classmethod
@@ -71,6 +73,7 @@ class Conversation:
             model=data.get("model"),
             n_steps=data.get("n_steps", 0),
             subject=data.get("subject"),
+            first_user=data.get("first_user"),
         )
 
 

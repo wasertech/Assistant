@@ -1,6 +1,5 @@
 """Tests for the ``traces`` built-in command: list/show/regen and export."""
 
-import datetime
 import json
 from types import SimpleNamespace
 
@@ -75,6 +74,12 @@ class TestTracesCmd:
             def log_response(self, md):
                 # _log_md passes Markdown(content), so we capture the markup.
                 # If it's already a string, just use it.
+                if isinstance(md, Markdown):
+                    captured.append(md.markup)
+                else:
+                    captured.append(str(md))
+
+            def log_markdown(self, md):
                 if isinstance(md, Markdown):
                     captured.append(md.markup)
                 else:
@@ -220,10 +225,14 @@ class TestTracesCmd:
         monkeypatch.setattr(tcmd, "store", store)
         shell, captured = self._shell()
         self._install_xsh_shell(monkeypatch, shell)
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
 
+        # Bare "traces" with no conversations -> curate shows "No non-validated"
         assert tcmd.traces_fn([]) == 0
-        assert "Usage: traces" in "\n".join(captured)
+        assert "No non-validated conversation" in "\n".join(captured)
         assert tcmd.traces_fn(["help"]) == 0
+        assert "Usage: traces" in "\n".join(captured)
         assert tcmd.traces_fn(["bogus"]) == 1
         assert "Unknown subcommand" in "\n".join(captured)
 
@@ -242,6 +251,8 @@ class TestTracesCmd:
                 (conv_id, steps, store)
             ),
         )
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
         shell, captured = self._shell()
         self._install_xsh_shell(monkeypatch, shell)
         assert tcmd.traces_fn(["curate", conv_id]) == 0
@@ -251,6 +262,8 @@ class TestTracesCmd:
     def test_curate_unknown_conversation_errors(self, tmp_path, monkeypatch):
         import assistant.traces.cmd as tcmd
 
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
         store = self._store(tmp_path)
         monkeypatch.setattr(tcmd, "store", store)
         shell, captured = self._shell()
@@ -258,7 +271,8 @@ class TestTracesCmd:
         assert tcmd.traces_fn(["curate", "conv_does_not_exist"]) == 1
         assert "not found" in "\n".join(captured).lower()
 
-    def test_curate_without_id_picks_non_validated(self, tmp_path, monkeypatch):
+    def test_curate_without_id_picks_non_validated(self, tmp_path, monkeypatch, capsys):
+        import builtins
         import assistant.traces.cmd as tcmd
         import assistant.traces.curate as curate_mod
 
@@ -274,25 +288,177 @@ class TestTracesCmd:
             lambda conv_id, steps, store, log=None: calls.append(conv_id),
         )
 
-        seen = {}
-
-        class FakeSelect:
-            def __init__(self, *args, **kwargs):
-                seen["choices"] = kwargs.get(
-                    "choices", list(args[1:]) if len(args) > 1 else []
-                )
-
-            def ask(self):
-                return seen["choices"][0]
-
-        monkeypatch.setattr("questionary.select", FakeSelect)
+        # Fake input: "1" selects the first (and only non-validated) conversation
+        monkeypatch.setattr(builtins, "input", lambda prompt="": "1")
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
         shell, captured = self._shell()
         self._install_xsh_shell(monkeypatch, shell)
         assert tcmd.traces_fn(["curate"]) == 0
-        labels = "\n".join(seen["choices"])
-        assert pending in labels
-        assert validated not in labels
+        # Picker prints to stdout, not shell.log_response
+        stdout = capsys.readouterr().out
+        assert pending in stdout
+        assert validated not in stdout
         assert calls == [pending]
+
+    def test_curate_picker_excludes_zero_step_by_default(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        import builtins
+        from itertools import count
+
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+        import assistant.traces.store as store_mod
+
+        clock = count()
+        monkeypatch.setattr(
+            store_mod, "_now_iso", lambda: f"2026-08-09T10:00:{next(clock):02d}"
+        )
+        store = self._store(tmp_path)
+        with_steps = self._seed(store)
+        empty = store.init_conversation(subject="empty")
+        monkeypatch.setattr(tcmd, "store", store)
+        calls = []
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: calls.append(conv_id),
+        )
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        monkeypatch.setattr(builtins, "input", lambda prompt="": "1")
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate"]) == 0
+        out = capsys.readouterr().out
+        assert with_steps in out
+        assert empty not in out  # 0-step conversations are not curatable
+        assert calls == [with_steps]
+
+    def test_curate_picker_all_includes_zero_step(self, tmp_path, monkeypatch, capsys):
+        import builtins
+        from itertools import count
+
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+        import assistant.traces.store as store_mod
+
+        clock = count()
+        monkeypatch.setattr(
+            store_mod, "_now_iso", lambda: f"2026-08-09T10:00:{next(clock):02d}"
+        )
+        store = self._store(tmp_path)
+        self._seed(store)
+        empty = store.init_conversation(subject="empty")
+        monkeypatch.setattr(tcmd, "store", store)
+        calls = []
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: calls.append(conv_id),
+        )
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        # --all lists the 0-step conversation; picking it hits the step guard
+        monkeypatch.setattr(builtins, "input", lambda prompt="": "1")
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate", "--all"]) == 0
+        out = capsys.readouterr().out
+        assert empty in out
+        assert "no recorded steps" in "\n".join(captured).lower()
+        assert calls == []
+
+    def test_curate_picker_search_filters(self, tmp_path, monkeypatch, capsys):
+        import builtins
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+
+        store = self._store(tmp_path)
+        alpha = self._seed(store)  # subject "list files"
+        beta = store.init_conversation(subject="recherche beta")
+        store.record_step(_step(beta, 1, _legacy_messages()))
+        monkeypatch.setattr(tcmd, "store", store)
+        calls = []
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: calls.append(conv_id),
+        )
+        # Non-numeric input re-filters by search; "1" then selects the hit.
+        answers = iter(["beta", "1"])
+        monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate"]) == 0
+        out = capsys.readouterr().out
+        assert "recherche « beta »" in out
+        assert (
+            alpha not in out.split("recherche « beta »")[-1]
+        )  # filtered from last render
+        assert calls == [beta]
+
+    def test_curate_picker_pagination(self, tmp_path, monkeypatch, capsys):
+        import builtins
+        from itertools import count
+
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+        import assistant.traces.store as store_mod
+
+        clock = count()
+        monkeypatch.setattr(
+            store_mod, "_now_iso", lambda: f"2026-08-09T10:00:{next(clock):02d}"
+        )
+        store = self._store(tmp_path)
+        for _ in range(16):
+            self._seed(store)
+        monkeypatch.setattr(tcmd, "store", store)
+        calls = []
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: calls.append(conv_id),
+        )
+        # Page 1: out-of-range global pick, then "n" -> page 2, then pick 16.
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        answers = iter(["16", "n", "16"])
+        monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate"]) == 0
+        out = capsys.readouterr().out
+        assert "page 1/2" in out
+        assert "Choix invalide" in out
+        ordered = [c.id for c in store.list_conversations(limit=20)]
+        assert calls == [ordered[15]]
+
+    def test_curate_picker_subject_fallback(self, tmp_path, monkeypatch, capsys):
+        import builtins
+        import assistant.traces.cmd as tcmd
+        import assistant.traces.curate as curate_mod
+
+        store = self._store(tmp_path)
+        conv_id = store.init_conversation(subject=None)
+        store.record_step(_step(conv_id, 1, _legacy_messages()))
+        monkeypatch.setattr(tcmd, "store", store)
+        monkeypatch.setattr(
+            curate_mod,
+            "curate_conversation",
+            lambda conv_id, steps, store, log=None: None,
+        )
+        # Pretend stdin is a TTY so the curate path doesn't bail early
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        monkeypatch.setattr(builtins, "input", lambda prompt="": "q")
+        shell, captured = self._shell()
+        self._install_xsh_shell(monkeypatch, shell)
+        assert tcmd.traces_fn(["curate"]) == 0
+        out = capsys.readouterr().out
+        assert "Quelle heure est-il?" in out  # first user message as subject
 
     def test_regen_creates_new_step_with_edits(self, tmp_path, monkeypatch):
         import assistant.nlp.providers as providers_mod
@@ -471,6 +637,12 @@ class TestExportCmd:
 
         class FakeShell:
             def log_response(self, md):
+                if isinstance(md, Markdown):
+                    captured.append(md.markup)
+                else:
+                    captured.append(str(md))
+
+            def log_markdown(self, md):
                 if isinstance(md, Markdown):
                     captured.append(md.markup)
                 else:

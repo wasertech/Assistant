@@ -68,6 +68,74 @@ class TestStore:
         ]
         assert [c.id for c in store.list_conversations(limit=10, model="m1")] == [c1]
 
+    def test_list_conversations_search_min_steps_first_user(
+        self, tmp_path, monkeypatch
+    ):
+        import assistant.traces.store as store_mod
+        from itertools import count
+
+        clock = count()
+        monkeypatch.setattr(
+            store_mod, "_now_iso", lambda: f"2026-08-09T10:00:{next(clock):02d}"
+        )
+        store = self._store(tmp_path)
+        c1 = store.init_conversation(subject="hello world")
+        c2 = store.init_conversation(subject=None)
+        c3 = store.init_conversation(subject=None)
+        store.record_step(self._step(c1, 1))
+        store.record_step(self._step(c2, 1))
+        # c3 stays empty (0 steps)
+
+        # Search matches subject, first user message and id (case-insensitive).
+        assert [c.id for c in store.list_conversations(search="HELLO")] == [c1]
+        assert [c.id for c in store.list_conversations(search="msg 1")] == [c2, c1]
+        # min_steps drops empty conversations.
+        assert {c.id for c in store.list_conversations(min_steps=1)} == {c1, c2}
+        # first_user populated from the step payload; None when no steps.
+        by_id = {c.id: c for c in store.list_conversations()}
+        assert by_id[c2].first_user == "msg 1"
+        assert by_id[c3].first_user is None
+
+    def test_list_conversations_pagination_and_count(self, tmp_path, monkeypatch):
+        import assistant.traces.store as store_mod
+        from itertools import count
+
+        clock = count()
+        monkeypatch.setattr(
+            store_mod, "_now_iso", lambda: f"2026-08-09T10:00:{next(clock):02d}"
+        )
+        store = self._store(tmp_path)
+        ids = []
+        for i in range(5):
+            cid = store.init_conversation(subject=f"s{i}")
+            store.record_step(self._step(cid, 1))
+            ids.append(cid)
+
+        ordered = [c.id for c in store.list_conversations(limit=10)]
+        assert ordered == list(reversed(ids))
+        assert [c.id for c in store.list_conversations(limit=2, offset=0)] == ordered[
+            :2
+        ]
+        assert [c.id for c in store.list_conversations(limit=2, offset=2)] == ordered[
+            2:4
+        ]
+        assert store.count_conversations() == 5
+        assert store.count_conversations(min_steps=1) == 5
+        assert store.count_conversations(min_steps=1, exclude_status="validated") == 5
+
+    def test_list_conversations_exclude_status(self, tmp_path):
+        store = self._store(tmp_path)
+        c1 = store.init_conversation(subject="a")
+        c2 = store.init_conversation(subject="b")
+        store.record_step(self._step(c1, 1))
+        store.record_step(self._step(c2, 1))
+        store.set_status(c2, "validated")
+
+        assert [c.id for c in store.list_conversations(exclude_status="validated")] == [
+            c1
+        ]
+        assert store.count_conversations(exclude_status="validated") == 1
+
     def test_get_step_and_list_steps(self, tmp_path):
         store = self._store(tmp_path)
         conv_id = store.init_conversation(subject="t")

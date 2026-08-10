@@ -21,7 +21,8 @@ Subcommands:
   list [--status X] [--model Y] [--limit N]  List past conversations (default 20)
   show <id> [--step N]                       Show conversation steps (one turn per section)
   regen <id> <step> [--model <id>]           Regenerate a step with the LLM
-  curate [id]                                Curation wizard (edit/validate/refuse steps interactively)
+  curate [id] [--search Q] [--status S] [--model M] [--all] [--limit N]
+                                             Curation wizard; without id: searchable picker
   export <id|--all> [--format oneos|sft|arrow] [--output PATH|--output-dir DIR]
                                              Export steps as OneOS/SFT/Arrow files
   help                                       Show this help"""
@@ -34,7 +35,10 @@ _VALUE_FLAGS = (
     "--format",
     "--output",
     "--output-dir",
+    "--search",
 )
+
+_BOOL_FLAGS = ("--all",)
 
 
 def _log_md(shell, content):
@@ -42,6 +46,13 @@ def _log_md(shell, content):
     from rich.markdown import Markdown
 
     shell.log_response(Markdown(content))
+
+
+def _log_md_plain(shell, content):
+    """Lazily log Markdown without the Assistant response frame (curate paths)."""
+    from rich.markdown import Markdown
+
+    shell.log_markdown(Markdown(content))
 
 
 def _parse_opts(args: List[str]) -> Dict[str, Any]:
@@ -63,6 +74,9 @@ def _parse_opts(args: List[str]) -> Dict[str, Any]:
                 i += 2
             else:
                 i += 1
+        elif a in _BOOL_FLAGS:
+            opts[a[2:]] = True
+            i += 1
         elif a.startswith("--") and "=" in a:
             key, value = a[2:].split("=", 1)
             opts[key] = value
@@ -263,7 +277,7 @@ def _traces_export(shell, args: List[str]) -> int:
         return 1
     output_dir = opts.get("output-dir") or _default_export_dir()
 
-    if "--all" in positional:
+    if "--all" in positional or opts.get("all"):
         if opts.get("output"):
             _log_md(
                 shell,
@@ -324,46 +338,168 @@ def _traces_export(shell, args: List[str]) -> int:
     return 0
 
 
+_PICKER_PAGE_SIZE = 15
+
+
+def _curate_subject(conv) -> str:
+    """Subject line for the picker: conversation subject, else first user message."""
+    subject = (conv.subject or conv.first_user or "").strip()
+    if not subject:
+        return "-"
+    flat = " ".join(subject.split())
+    return flat if len(flat) <= 48 else flat[:47] + "…"
+
+
+def _curate_picker(shell, opts) -> int:
+    """Interactive picker over curatable conversations (plain input()).
+
+    Default: conversations with at least one step and not validated
+    (``--all`` lifts the step filter). A number picks; ``n``/``p`` paginate
+    (only when several pages); any other non-empty input becomes a search
+    that re-filters the list by id/subject/first user message.
+
+    Requires a real terminal on stdin; refuses with a message when piped.
+    """
+    import sys
+
+    from assistant.traces.curate import curate_conversation
+
+    if not sys.stdin.isatty():
+        _log_md_plain(
+            shell,
+            "traces curate (picker) requires a terminal. "
+            "Use 'traces curate <id>' or run interactively.",
+        )
+        return 1
+
+    search = opts.get("search") or None
+    status = opts.get("status") or None
+    model = opts.get("model") or None
+    try:
+        page_size = int(opts.get("limit", _PICKER_PAGE_SIZE))
+    except (TypeError, ValueError):
+        page_size = _PICKER_PAGE_SIZE
+    if page_size < 1:
+        page_size = _PICKER_PAGE_SIZE
+    min_steps = 0 if opts.get("all") else 1
+    exclude_status = None if status else "validated"
+
+    page = 1
+    while True:
+        total = store.count_conversations(
+            status=status,
+            model=model,
+            search=search,
+            min_steps=min_steps,
+            exclude_status=exclude_status,
+        )
+        if total == 0:
+            if search:
+                _log_md_plain(shell, f'No conversation matches "{search}".')
+            else:
+                _log_md_plain(shell, "No non-validated conversation to curate.")
+            return 0
+        pages = max(1, (total + page_size - 1) // page_size)
+        page = max(1, min(page, pages))
+        offset = (page - 1) * page_size
+        conversations = store.list_conversations(
+            limit=page_size,
+            status=status,
+            model=model,
+            search=search,
+            min_steps=min_steps,
+            offset=offset,
+            exclude_status=exclude_status,
+        )
+        header = f"\n Conversations à curer ({total})"
+        if search:
+            header += f" — recherche « {search} »"
+        print(header + " :")
+        for i, conv in enumerate(conversations, start=offset + 1):
+            when = (conv.created_at or "")[11:16]
+            print(
+                f" [{i:>3}] {when}  {conv.id}  {conv.status}  "
+                f"{conv.n_steps} step(s)  « {_curate_subject(conv)} »"
+            )
+        footer = f"(page {page}/{pages} — {total} convs)"
+        if pages > 1:
+            footer += " — [n] suivante [p] précédente"
+        footer += " — [q] quitter — autre saisie : recherche"
+        print(footer)
+        try:
+            raw = input(" -> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        if not raw or raw == "q":
+            return 0
+        if pages > 1 and raw == "n":
+            page += 1
+            continue
+        if pages > 1 and raw == "p":
+            page = max(1, page - 1)
+            continue
+        try:
+            pick = int(raw)
+        except ValueError:
+            search = raw  # any non-numeric input becomes a search
+            page = 1
+            continue
+        local = pick - offset
+        if 1 <= local <= len(conversations):
+            conv_id = conversations[local - 1].id
+            steps = store.list_steps(conv_id)
+            if not steps:
+                _log_md_plain(shell, f"Conversation {conv_id} has no recorded steps.")
+                return 0
+            curate_conversation(
+                conv_id, steps, store, log=lambda md: _log_md_plain(shell, md)
+            )
+            return 0
+        print(f"Choix invalide: {pick} (1..{total})")
+
+
 def _traces_curate(shell, args: List[str]) -> int:
     """Run the interactive curation wizard on one conversation.
 
-    ``traces curate`` offers a picker over non-validated conversations;
-    ``traces curate <id>`` jumps straight into the wizard. All mutations go
-    through the store, so nothing is written unless the user acts.
+    ``traces curate`` shows a searchable, paginated picker over curatable
+    conversations (at least one step, not validated); ``traces curate <id>``
+    jumps straight into the wizard. All mutations go through the store, so
+    nothing is written unless the user acts.
     """
-    from assistant.traces.curate import curate_conversation  # lazy: questionary
-
-    if args and args[0] in ("-h", "--help", "help"):
+    opts = _parse_opts(args)
+    if opts.get("help"):
         _log_md(shell, TRACES_HELP)
         return 0
-    conv_id = args[0] if args else None
-    if conv_id is None:
-        candidates = [
-            c for c in store.list_conversations(limit=50) if c.status != "validated"
-        ]
-        if not candidates:
-            _log_md(shell, "No non-validated conversation to curate.")
-            return 0
-        import questionary
+    positional = opts.get("_positional", [])
+    if positional and positional[0] == "help":
+        _log_md(shell, TRACES_HELP)
+        return 0
 
-        label = questionary.select(
-            "Conversation à curer ?",
-            choices=[
-                f"{c.id} — {c.subject or '-'} — {c.status} ({c.n_steps} steps)"
-                for c in candidates
-            ],
-        ).ask()
-        if label is None:
-            return 0
-        conv_id = label.split(" — ", 1)[0]
+    import sys
+
+    if not sys.stdin.isatty():
+        _log_md_plain(
+            shell,
+            "traces curate requires a terminal. "
+            "Use 'traces curate <id>' or run interactively.",
+        )
+        return 1
+
+    if not positional:
+        return _curate_picker(shell, opts)
+    conv_id = positional[0]
     if store.get_conversation(conv_id) is None:
-        _log_md(shell, f"Conversation {conv_id} not found.")
+        _log_md_plain(shell, f"Conversation {conv_id} not found.")
         return 1
     steps = store.list_steps(conv_id)
     if not steps:
-        _log_md(shell, f"Conversation {conv_id} has no recorded steps.")
+        _log_md_plain(shell, f"Conversation {conv_id} has no recorded steps.")
         return 0
-    curate_conversation(conv_id, steps, store)
+    from assistant.traces.curate import curate_conversation
+
+    # Render step summaries through the shell's markdown path (log_response),
+    # not raw print — otherwise the wizard dumps unrendered markdown.
+    curate_conversation(conv_id, steps, store, log=lambda md: _log_md_plain(shell, md))
     return 0
 
 
@@ -374,7 +510,9 @@ def traces_fn(args: Optional[List[str]], stdin=None) -> int:
     shell = XSH.shell.shell
     if args is None:
         args = []
-    if not args or args[0] in ("-h", "--help", "help"):
+    if not args:
+        return _traces_curate(shell, [])
+    if args[0] in ("-h", "--help", "help"):
         _log_md(shell, TRACES_HELP)
         return 0
     subcmd = args[0]

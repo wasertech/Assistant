@@ -1,4 +1,4 @@
-"""Interactive curation wizard for conversation traces (questionary-based).
+"""Interactive curation wizard for conversation traces (plain input, no questionary).
 
 Reached through ``traces curate`` (see :mod:`assistant.traces.cmd`); this
 module owns the step-by-step loop: render the current step, ask for an
@@ -6,6 +6,9 @@ action, apply it, move on. Every mutation goes through :class:`TraceStore`
 so the previous version of a step is preserved in ``edits[]``, and the
 conversation status is never changed automatically (zero auto validation —
 an explicit action is required).
+
+Plain ``input()`` prompts with single-letter keys — no questionary, no
+overlapping rendering in the assistant shell.
 """
 
 import json
@@ -21,20 +24,21 @@ def log_warn(message: str) -> None:
     print(message, file=sys.stderr)
 
 
+# Actions: (key, label, value)
 ACTIONS = [
-    ("suivant", "next"),
-    ("précédent", "prev"),
-    ("éditer contenu", "edit_content"),
-    ("éditer reasoning", "edit_reasoning"),
-    ("éditer tool_calls", "edit_tool_calls"),
-    ("éditer tool_results", "edit_tool_results"),
-    ("régénérer (LLM)", "regen"),
-    ("supprimer ce step", "delete"),
-    ("marquer refusé", "refuse"),
-    ("quitter", "quit"),
+    ("n", "suivant", "next"),
+    ("p", "précédent", "prev"),
+    ("e", "éditer contenu", "edit_content"),
+    ("r", "éditer reasoning", "edit_reasoning"),
+    ("t", "éditer tool_calls", "edit_tool_calls"),
+    ("o", "éditer tool_results", "edit_tool_results"),
+    ("g", "régénérer (LLM)", "regen"),
+    ("d", "supprimer ce step", "delete"),
+    ("x", "marquer refusé", "refuse"),
+    ("q", "quitter", "quit"),
 ]
-_ACTION_LABELS = [label for label, _ in ACTIONS]
-_ACTION_VALUES = {label: value for label, value in ACTIONS}
+_ACTION_KEYS = {key: value for key, _, value in ACTIONS}
+_ACTION_DEFAULT = "next"
 
 
 def _render_step_md(step: Step, conv_id: str, idx: int, total: int) -> str:
@@ -51,10 +55,16 @@ def _render_step_md(step: Step, conv_id: str, idx: int, total: int) -> str:
 def _ask_text(
     message: str, default: str = "", multiline: bool = False
 ) -> Optional[str]:
-    """Single prompt; ``None`` (Ctrl-C) means "abort, keep the old value"."""
-    import questionary
+    """Single prompt; ``None`` (Ctrl-C) means "abort, keep the old value".
 
-    return questionary.text(message, default=default, multiline=multiline).ask()
+    Empty input returns the default.
+    """
+    prompt = f"{message} [{default}]: " if default else f"{message}: "
+    try:
+        raw = input(prompt)
+    except (EOFError, KeyboardInterrupt):
+        return None
+    return raw if raw else default
 
 
 def _truncate(value: str, n: int = 60) -> str:
@@ -65,7 +75,7 @@ def _truncate(value: str, n: int = 60) -> str:
 def _edit_content(step: Step) -> Optional[dict]:
     """Ask for a new assistant content; ``None`` -> no change."""
     old = (step.assistant or {}).get("content") or ""
-    new = _ask_text("Nouveau contenu assistant:", default=old, multiline=True)
+    new = _ask_text("Nouveau contenu assistant:", default=old)
     if new is None or new == old:
         return None
     return {"assistant": {**(step.assistant or {}), "content": new}}
@@ -73,7 +83,7 @@ def _edit_content(step: Step) -> Optional[dict]:
 
 def _edit_reasoning(step: Step) -> Optional[dict]:
     old = (step.assistant or {}).get("reasoning") or ""
-    new = _ask_text("Nouveau reasoning:", default=old, multiline=True)
+    new = _ask_text("Nouveau reasoning:", default=old)
     if new is None or new == old:
         return None
     return {"assistant": {**(step.assistant or {}), "reasoning": new}}
@@ -85,7 +95,7 @@ def _edit_tool_calls(step: Step) -> Optional[dict]:
         (step.assistant or {}).get("tool_calls") or [], ensure_ascii=False, indent=2
     )
     while True:
-        raw = _ask_text("Tool calls (JSON):", default=old, multiline=True)
+        raw = _ask_text("Tool calls (JSON):", default=old)
         if raw is None or raw == old:
             return None
         try:
@@ -176,23 +186,25 @@ def _apply_edit(
 def _ask_action(step_idx: int, total: int) -> str:
     """Ask which action to apply to the current step; return the action id.
 
-    ``q`` is a questionary shortcut for ``quitter``; a dismissed prompt
-    (Ctrl-C / None) also maps to ``quit``.
+    Prints a single-line menu with letter keys; loops until valid key.
+    Ctrl-C / EOF maps to ``quit``.
     """
-    import questionary
+    menu_parts = []
+    for key, label, _ in ACTIONS:
+        menu_parts.append(f"[{key}] {label}")
+    menu = " | ".join(menu_parts)
+    prompt = f"Step {step_idx}/{total} — action ({menu}): "
 
-    choices = []
-    for label, _ in ACTIONS:
-        if label == "quitter":
-            choices.append(questionary.Choice(title=label, shortcut_key="q"))
-        else:
-            choices.append(label)
-    choice = questionary.select(
-        f"Step {step_idx}/{total} — action:",
-        choices=choices,
-        use_shortcuts=True,
-    ).ask()
-    return _ACTION_VALUES.get(choice, "quit")
+    while True:
+        try:
+            raw = input(prompt).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return "quit"
+        if not raw:
+            return _ACTION_DEFAULT
+        if raw in _ACTION_KEYS:
+            return _ACTION_KEYS[raw]
+        log_warn(f"Inconnu: {raw} — {menu}")
 
 
 def _regenerate(conv_id: str, step_idx: int) -> Step:
@@ -209,29 +221,33 @@ def _ask_final_status(store, conv_id: str) -> None:
     user explicitly confirms; Ctrl-C / ``leave pending`` keep the current
     status (no auto validation — statuses are never written implicitly).
     """
-    import questionary
-
     while True:
-        choice = questionary.select(
-            "Statut final de la conversation ?",
-            choices=["validated", "refused", "leave pending"],
-            default="leave pending",
-        ).ask()
-        if choice is None or choice == "leave pending":
-            return
-        if choice == "validated":
+        print("\nStatut final de la conversation ? [v] validated | [x] refused | [s] leave pending:")
+        try:
+            raw = input(" -> ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return  # leave pending on abort
+
+        if not raw or raw == "s":
+            return  # leave pending (default)
+
+        if raw == "v":
             if any(s.status == "refused" for s in store.list_steps(conv_id)):
-                ok = questionary.confirm(
-                    "Des steps sont marqués « refusé » — valider quand même ?",
-                    default=False,
-                ).ask()
-                if not ok:
-                    continue  # re-ask the final status
+                print("Des steps sont marqués « refusé » — valider quand même ? [y/N]:")
+                try:
+                    confirm = input(" -> ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    continue  # re-ask
+                if confirm not in ("y", "yes"):
+                    continue  # re-ask
             store.set_status(conv_id, "validated")
             return
-        if choice == "refused":
+
+        if raw == "x":
             store.set_status(conv_id, "refused")
             return
+
+        log_warn(f"Inconnu: {raw} — [v] validated | [x] refused | [s] leave pending")
 
 
 def curate_conversation(

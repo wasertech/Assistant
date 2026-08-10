@@ -17,7 +17,7 @@ import random
 import sqlite3
 import sys
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from assistant.traces.schema import Conversation, Step
 
@@ -130,12 +130,20 @@ def _debug(msg: str) -> None:
 
 
 # conversations SELECT with the step count computed on read (kept accurate as
-# steps are appended, including regen rows).
+# steps are appended, including regen rows) and the first user message as a
+# subject fallback (json_extract on the step payload — SQLite JSON1).
 _CONV_SELECT = """
-SELECT c.id, c.created_at, c.status, c.model, c.subject,
-       (SELECT COUNT(*) FROM steps s WHERE s.conversation_id = c.id
-        AND COALESCE(s.status, '') != 'deleted') AS n_steps
-FROM conversations c
+SELECT * FROM (
+    SELECT c.id, c.created_at, c.status, c.model, c.subject,
+           (SELECT COUNT(*) FROM steps s WHERE s.conversation_id = c.id
+            AND COALESCE(s.status, '') != 'deleted') AS n_steps,
+           (SELECT json_extract(s.payload, '$.user_msg.content')
+              FROM steps s
+             WHERE s.conversation_id = c.id
+               AND COALESCE(s.status, '') != 'deleted'
+             ORDER BY s.step ASC LIMIT 1) AS first_user
+    FROM conversations c
+) AS c
 """
 
 
@@ -157,7 +165,44 @@ def _row_to_conversation(row: sqlite3.Row) -> Conversation:
         model=row["model"],
         n_steps=row["n_steps"] or 0,
         subject=row["subject"],
+        first_user=row["first_user"],
     )
+
+
+def _conv_where(
+    status: Optional[str] = None,
+    model: Optional[str] = None,
+    search: Optional[str] = None,
+    min_steps: int = 0,
+    exclude_status: Optional[str] = None,
+) -> Tuple[List[str], List[Any]]:
+    """Shared WHERE builder for conversation listing/counting.
+
+    ``search`` is a case-insensitive substring match over id, subject and the
+    first user message (``first_user``); ``min_steps`` keeps only conversations
+    with at least that many live steps.
+    """
+    where: List[str] = []
+    params: List[Any] = []
+    if status:
+        where.append("c.status = ?")
+        params.append(status)
+    if exclude_status:
+        where.append("c.status != ?")
+        params.append(exclude_status)
+    if model:
+        where.append("c.model = ?")
+        params.append(model)
+    if search:
+        like = f"%{search.lower()}%"
+        where.append(
+            "(LOWER(c.id) LIKE ? OR LOWER(c.subject) LIKE ? OR LOWER(c.first_user) LIKE ?)"
+        )
+        params.extend([like, like, like])
+    if min_steps:
+        where.append("c.n_steps >= ?")
+        params.append(int(min_steps))
+    return where, params
 
 
 def _snippet(text: Any, limit: int = 400) -> str:
@@ -466,24 +511,58 @@ class TraceStore:
         limit: int = 20,
         status: Optional[str] = None,
         model: Optional[str] = None,
+        search: Optional[str] = None,
+        min_steps: int = 0,
+        offset: int = 0,
+        exclude_status: Optional[str] = None,
     ) -> List[Conversation]:
+        """List conversations, newest first, with optional filters.
+
+        ``status``/``model`` are exact matches; ``exclude_status`` removes a
+        status (e.g. validated); ``search`` matches id/subject/first user
+        message; ``min_steps`` drops conversations with too few live steps;
+        ``offset``/``limit`` paginate.
+        """
         self._ensure_open()
+        where, params = _conv_where(
+            status=status,
+            model=model,
+            search=search,
+            min_steps=min_steps,
+            exclude_status=exclude_status,
+        )
         sql = _CONV_SELECT
-        where: List[str] = []
-        params: List[Any] = []
-        if status:
-            where.append("c.status = ?")
-            params.append(status)
-        if model:
-            where.append("c.model = ?")
-            params.append(model)
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY c.created_at DESC LIMIT ?"
-        params.append(int(limit))
+        sql += " ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?"
+        params += [int(limit), int(offset)]
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         return [_row_to_conversation(r) for r in rows]
+
+    def count_conversations(
+        self,
+        status: Optional[str] = None,
+        model: Optional[str] = None,
+        search: Optional[str] = None,
+        min_steps: int = 0,
+        exclude_status: Optional[str] = None,
+    ) -> int:
+        """Count conversations matching the same filters as :meth:`list_conversations`."""
+        self._ensure_open()
+        where, params = _conv_where(
+            status=status,
+            model=model,
+            search=search,
+            min_steps=min_steps,
+            exclude_status=exclude_status,
+        )
+        sql = f"SELECT COUNT(*) AS n FROM ({_CONV_SELECT}) AS c"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        with self._lock:
+            row = self._conn.execute(sql, params).fetchone()
+        return int(row["n"])
 
     def set_status(self, conv_id: str, status: str) -> None:
         self._ensure_open()
