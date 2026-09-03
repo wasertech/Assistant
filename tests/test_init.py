@@ -122,8 +122,19 @@ class TestDefaultConfig:
             "sliding_window_first",
             "sliding_window_last",
             "use_summarization",
+            "summ_model",
+            "compaction_layers",
         ):
             assert key in assistant.DEFAULT_CONFIG["context"]
+
+    def test_default_compaction_layers_shape(self):
+        """Phase 5: compaction_layers has the three density-layer counts."""
+        layers = assistant.DEFAULT_CONFIG["context"]["compaction_layers"]
+        for key in ("full", "compressed", "skeleton"):
+            assert key in layers
+            assert isinstance(layers[key], int)
+            assert layers[key] >= 0
+        assert assistant.DEFAULT_CONFIG["context"]["summ_model"] is None
 
     def test_default_config_has_private_data_gathering(self):
         """Test DEFAULT_CONFIG has 'private_data_gathering' section."""
@@ -150,6 +161,12 @@ class TestDefaultConfig:
         assert "tools" in orch
         assert isinstance(orch["tools"], list)
         assert "xonsh" in orch["tools"]
+
+    def test_default_orchestrator_has_memory_tools(self):
+        """Test orchestrator agent re-enables memory tools by default."""
+        orch = assistant.DEFAULT_CONFIG["agent"]["orchestrator"]
+        assert "memory_search" in orch["tools"]
+        assert "memory_add" in orch["tools"]
 
     def test_default_system_agent_has_tools_and_handoffs(self):
         """Test system agent has tools and handoffs."""

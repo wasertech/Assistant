@@ -3,7 +3,7 @@ import threading
 
 with warnings.catch_warnings():
     warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
-    warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
+    warnings.filterwarnings("ignore", category=Warning, module="webrtcvad")
     import requests
 
 disclamer = """To speak with Assistant, you need to install the listen module.
@@ -27,6 +27,7 @@ class ListenInterface:
         self.asr_host = asr_host
         self.asr_port = asr_port
         self._current_mic = None
+        self._stop_event = threading.Event()
 
         for k, v in kwargs.items():
             setattr(self, k, v)
@@ -64,5 +65,6 @@ class ListenInterface:
 
     def stop(self):
         """Stop the current listening operation."""
+        self._stop_event.set()
         if self._current_mic is not None:
             self._current_mic.stop_listening()

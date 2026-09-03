@@ -1,6 +1,7 @@
 """Tests for assistant.config module."""
 
 import os
+import tomllib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -288,6 +289,52 @@ class TestConfig:
         cfg = Config(path=temp_config_file)
         assert cfg.use_summarization is False
 
+    def test_summ_model_property(self, temp_config_file):
+        """Test summ_model property returns the dedicated model id or None."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write('  summ_model = "qwen"\n')
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.summ_model == "qwen"
+
+    def test_summ_model_defaults_to_none(self, empty_config_file):
+        """An unset summ_model falls back to the orchestrator model (Phase 5)."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.summ_model is None
+
+    def test_compaction_layers_defaults(self, empty_config_file):
+        """compaction_layers returns the merged default dict on an empty config."""
+        cfg = Config(path=empty_config_file)
+        layers = cfg.compaction_layers
+        assert layers == {"full": 3, "compressed": 4, "skeleton": 5}
+
+    def test_compaction_layers_merges_and_clamps(self, temp_config_file):
+        """compaction_layers merges raw values and clamps them to ints >= 0."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  [context.compaction_layers]\n")
+            f.write('    full = "10"\n')
+            f.write("    compressed = -2\n")
+        cfg = Config(path=temp_config_file)
+        layers = cfg.compaction_layers
+        assert layers["full"] == 10
+        assert layers["compressed"] == 0
+        assert layers["skeleton"] == 5
+
+    def test_compaction_layer_accessors(self, temp_config_file):
+        """Defensive int accessors for each layer count."""
+        with open(temp_config_file, "w") as f:
+            f.write("[context]\n")
+            f.write("  [context.compaction_layers]\n")
+            f.write("    full = 2\n")
+            f.write("    compressed = 3\n")
+            f.write("    skeleton = 4\n")
+        cfg = Config(path=temp_config_file)
+        assert cfg.compaction_layer_full == 2
+        assert cfg.compaction_layer_compressed == 3
+        assert cfg.compaction_layer_skeleton == 4
+
     def test_searxng_url_property(self, temp_config_file):
         """Test searxng_url property."""
         with open(temp_config_file, "w") as f:
@@ -315,6 +362,20 @@ class TestConfig:
         cfg = Config(path=temp_config_file)
         assert cfg.completion_enabled is False
 
+    def test_traces_model_defaults_to_none(self, empty_config_file):
+        """Test traces_model defaults to None when the key is absent."""
+        cfg = Config(path=empty_config_file)
+        assert cfg.traces_model is None
+
+    def test_traces_model_reflects_raw(self, temp_config_file):
+        """Test traces_model reflects the traces.model key."""
+        with open(temp_config_file, "w") as f:
+            f.write("[traces]\n")
+            f.write('  model = "traces-role"\n')
+
+        cfg = Config(path=temp_config_file)
+        assert cfg.traces_model == "traces-role"
+
 
 class TestGetConfig:
     """Tests for the get_config() function."""
@@ -333,3 +394,138 @@ class TestGetConfig:
         cfg2 = get_config(path=temp_config_file, force_reload=True)
         assert isinstance(cfg1, Config)
         assert isinstance(cfg2, Config)
+
+
+class TestGatedMerge:
+    """Feature-gated deep merge of DEFAULT_CONFIG (config.py)."""
+
+    def _write(self, path, content):
+        with open(path, "w") as f:
+            f.write(content)
+
+    def test_build_gated_defaults_all_disabled(self):
+        """Disabled features drop their agent and tools from the defaults."""
+        from assistant.config import build_gated_defaults
+
+        d = build_gated_defaults(
+            {"web_search": {"enabled": False}, "memory": {"enabled": False}}
+        )
+        assert sorted(d["agent"]) == ["completer", "orchestrator", "system"]
+        assert d["agent"]["orchestrator"]["tools"] == [
+            "xonsh",
+            "cmd_search",
+            "search_conversation",
+        ]
+
+    def test_build_gated_defaults_features_enabled(self):
+        """Enabling features adds their agent and tools to the defaults."""
+        from assistant.config import build_gated_defaults
+
+        d = build_gated_defaults(
+            {"web_search": {"enabled": True}, "memory": {"enabled": True}}
+        )
+        assert {"web", "memory"} <= set(d["agent"])
+        tools = d["agent"]["orchestrator"]["tools"]
+        for t in (
+            "xonsh",
+            "cmd_search",
+            "web_search",
+            "memory_search",
+            "memory_add",
+            "memory_delete",
+        ):
+            assert t in tools
+
+    def test_merge_does_not_mutate_base(self):
+        """deep_merge leaves both inputs untouched."""
+        from assistant.config import deep_merge
+
+        base = {"a": {"x": 1}, "t": ["xonsh"]}
+        overlay = {"a": {"y": 2}, "t": ["web_search"]}
+        out = deep_merge(base, overlay)
+        assert out == {"a": {"x": 1, "y": 2}, "t": ["web_search"]}
+        assert base == {"a": {"x": 1}, "t": ["xonsh"]}
+        assert overlay == {"a": {"y": 2}, "t": ["web_search"]}
+
+    def test_merge_user_scalar_and_list_override(self):
+        """User scalars and lists replace, never concatenate, default values."""
+        from assistant.config import deep_merge
+
+        out = deep_merge(
+            {"execution": {"max_turns": 50}, "agent": {"orch": {"tools": ["xonsh"]}}},
+            {
+                "execution": {"max_turns": 5},
+                "agent": {"orch": {"tools": ["cmd_search"]}},
+            },
+        )
+        assert out["execution"]["max_turns"] == 5
+        assert out["agent"]["orch"]["tools"] == ["cmd_search"]
+
+    def test_raw_stays_minimal_merged_is_never_persisted(self, temp_config_file):
+        """save() only persists the user's file content, not merged defaults."""
+        pytest.importorskip("tomli_w")
+        self._write(
+            temp_config_file,
+            "[agent]\n"
+            "  [agent.orchestrator]\n"
+            '    name = "Orchestrator"\n'
+            '    model = "my-model"\n'
+            '    tools = ["xonsh"]\n'
+            '[model."my-model"]\n'
+            'id = "my-model"\n'
+            'provider = "ollama"\n',
+        )
+        cfg = Config(path=temp_config_file)
+        # merged carries default agents the file does not mention
+        assert "system" in cfg.merged["agent"]
+        assert "system" not in cfg.raw.get("agent", {})
+        cfg.save()
+        with open(temp_config_file, "rb") as f:
+            saved = tomllib.load(f)
+        assert "system" not in saved.get("agent", {})
+        assert "orchestrator" in saved["agent"]
+
+    def test_merged_gates_memory_agent_off(self, temp_config_file):
+        """Memory is off by default: no memory agent, no memory tools."""
+        cfg = Config(path=temp_config_file)
+        assert "memory" not in cfg.merged["agent"]
+        tools = cfg.get_agent_config("orchestrator").get("tools")
+        assert "memory_search" not in tools
+
+    def test_merged_exposes_default_agents_absent_from_file(self, empty_config_file):
+        """Default agents are visible through the merged view even when absent."""
+        cfg = Config(path=empty_config_file)
+        assert "orchestrator" in cfg.merged["agent"]
+        assert cfg.get_agent_config("system")  # default agent resolves
+        assert cfg.get_agent_config("nonexistent") == {}  # unknown stays empty
+
+    def test_user_orchestrator_tools_override_defaults(self, temp_config_file):
+        """An explicit tools list replaces the gated default list (no append)."""
+        self._write(
+            temp_config_file,
+            "[agent]\n" "  [agent.orchestrator]\n" '    tools = ["xonsh"]\n',
+        )
+        cfg = Config(path=temp_config_file)
+        assert cfg.get_agent_config("orchestrator").get("tools") == ["xonsh"]
+
+
+class TestProviderResolution:
+    """get_provider() must resolve the provider ids written by setup_wizard."""
+
+    def test_llama_cpp_dot_py_resolves_to_llama_cpp_provider(self):
+        from assistant.nlp.providers import get_provider
+        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+
+        assert isinstance(get_provider("llama.cpp"), LlamaCppProvider)
+
+    def test_llama_cpp_alias_still_resolves(self):
+        from assistant.nlp.providers import get_provider
+        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+
+        assert isinstance(get_provider("llama_cpp"), LlamaCppProvider)
+
+    def test_unknown_provider_falls_back_to_ollama(self):
+        from assistant.nlp.providers import get_provider
+        from assistant.nlp.providers.ollama import OllamaProvider
+
+        assert isinstance(get_provider("bogus_provider"), OllamaProvider)

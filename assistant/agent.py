@@ -1,23 +1,23 @@
-import re
-import json
+import builtins
 import datetime
+import inspect
+import json
 import os
 import random
-import builtins
+import re
 import sys
 import time
-import inspect
 import types
-from typing import List, Dict, Any, Callable
+from typing import Any, Callable, Dict, List, Optional
 
-from assistant.config import get_config, DEFAULT_CONFIG_PATH
+from assistant.config import DEFAULT_CONFIG_PATH, get_config
+from assistant.main import get_random_thinking_sentence
 from assistant.memory import memory
-from assistant.tools import TOOL_REGISTRY
-from assistant.utils import count_messages_tokens, count_message_tokens
-from assistant import ASSISTANT_PATH
 from assistant.nlp.providers import get_provider
 from assistant.nlp.xonsh import XONSH_INTRO
-from assistant.main import get_random_thinking_sentence
+from assistant.tools import TOOL_REGISTRY
+from assistant.traces.store import store as trace_store
+from assistant.utils import count_message_tokens, count_messages_tokens
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -27,7 +27,7 @@ class AgentHandoff(Exception):
 
 
 class Agent:
-    def __init__(self, agent_id: str, cfg):
+    def __init__(self, agent_id: str, cfg, model_override: Optional[str] = None):
         self.id = agent_id
         config = cfg.get_agent_config(agent_id)
 
@@ -35,7 +35,11 @@ class Agent:
         self.instructions = config.get("instructions", "")
 
         # Resolve Model
-        model_id = config.get("model", "default")
+        model_id = (
+            model_override
+            if model_override is not None
+            else config.get("model", "default")
+        )
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
         self.context_length = model_cfg.get("context_length", 256000)
@@ -96,8 +100,19 @@ class Agent:
             self._client = None
 
 
+def _usage_to_dict(usage):
+    """Normalize a response/chunk usage object into a JSON-safe dict."""
+    if usage is None:
+        return None
+    return {
+        "prompt_tokens": getattr(usage, "prompt_tokens", None),
+        "completion_tokens": getattr(usage, "completion_tokens", None),
+        "total_tokens": getattr(usage, "total_tokens", None),
+    }
+
+
 class Orchestrator:
-    def __init__(self, on_event: Callable[[dict], None] = None):
+    def __init__(self, on_event: Callable[[dict], None] = None, is_intro=False):
         if not (
             hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
         ):
@@ -106,6 +121,7 @@ class Orchestrator:
             setup()
 
         self.on_event = on_event
+        self._is_intro = is_intro
         self._last_hist_idx = 0
         self._source_cache = {}  # Cache for function source code {func_id: source}
         self._cfg = None
@@ -117,13 +133,26 @@ class Orchestrator:
 
         self._abort_event = threading.Event()
 
+        # Conversation context tracking
+        self._last_user_time = None  # Time of last user message
+        self._msg_count = 0  # Total messages exchanged
+
+        # Density-layer compaction (Phase 5): rolling summary + dedicated LLM.
+        self._rolling_summary = ""  # Couche 3 rolling summary (system block)
+        self._summ_client = None  # Lazily built dedicated summarization client
+        self._summ_provider = None
+        self._summ_model_id = None  # Resolved dedicated model id
+        self._active_agent = None  # Agent of the current chat turn
+
         self._ensure_config()
 
-        # Session setup
-        self._session_id = None
-        self._conversation_file = None
-        if self._cfg.private_data_gathering_enabled:
-            self._init_session_logging()
+        # Session setup: trace recording (Phase 1). Controlled by config
+        # traces.enabled (default true); _init_session only needs a conversation
+        # id (the session object no longer writes jsonl files).
+        self._conversation_id = None
+        self._step_counter = 0
+        self._traces_ok = False
+        self._init_session()
 
     def abort(self):
         """Abort any ongoing request by closing all agent clients."""
@@ -165,7 +194,7 @@ class Orchestrator:
             self._cfg_mtime = mtime
             # Reload agents but KEEP clients if parameters are identical
             new_agents = {}
-            agents_dict = self._cfg.raw.get("agent", {})
+            agents_dict = self._cfg.merged.get("agent", {})
             for a_id in agents_dict:
                 new_agent = Agent(a_id, self._cfg)
                 # If we had this agent before and it's compatible, keep the client
@@ -179,23 +208,62 @@ class Orchestrator:
                 new_agents[a_id] = new_agent
             self.agents = new_agents
 
-    def _init_session_logging(self):
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        random_suffix = "".join(
-            random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
-        )
-        self._session_id = f"conv_{timestamp}_{random_suffix}"
-        data_dir = os.path.join(ASSISTANT_PATH, "data", "conversations")
-        os.makedirs(data_dir, exist_ok=True)
-        self._conversation_file = os.path.join(data_dir, f"{self._session_id}.jsonl")
+    def _init_session(self):
+        """Start a new traced conversation in the SQLite store.
+
+        The v1 JSONL session logging was removed: a conversation row is created
+        in ``TraceStore`` and only ``self._conversation_id`` (plus the per-call
+        ``self._step_counter``) is kept in memory. Recording is controlled by
+        ``traces.enabled`` (default true); when disabled, no DB row is created
+        and ``_record_step`` is a no-op.
+        """
+        self._step_counter = 0
+        self._conversation_id = None
+        self._traces_ok = False
+        if not getattr(self._cfg, "traces_enabled", True):
+            return
+        try:
+            self._conversation_id = trace_store.init_conversation(subject=None)
+            self._traces_ok = True
+        except Exception as e:
+            if self._is_debug():
+                sys.stderr.write(f"[DEBUG] _init_session failed: {e}\n")
+            # Degraded mode: no DB row. Keep a plain id for session identity but
+            # mark traces as unavailable so _record_step short-circuits instead
+            # of failing on every step (FK violation on the orphan id).
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            random_suffix = "".join(
+                random.choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6)
+            )
+            self._conversation_id = f"conv_{timestamp}_{random_suffix}"
 
     def reset_session(self, context_messages=None):
         """Create a new session and optionally compact the context."""
         if context_messages is None:
             context_messages = []
-        if self._cfg.private_data_gathering_enabled:
-            self._init_session_logging()
-        return {"session_id": self._session_id, "compacted": False}
+        if self._traces_ok:
+            try:
+                trace_store.set_status(self._conversation_id, "closed")
+            except Exception:
+                pass
+        # New session == fresh shell state: drop user variables from the live
+        # xonsh context (XSH.ctx) so scenarios/sessions don't leak state into
+        # each other (runner calls reset_session() per scenario; a leak would
+        # make scenario N+1 see variables defined in scenario N, polluting the
+        # traces). Keep only the vital keys (__builtins__, __xonsh__).
+        try:
+            from xonsh.built_ins import XSH
+
+            vital = {k: v for k, v in XSH.ctx.items() if k.startswith("__")}
+            XSH.ctx.clear()
+            XSH.ctx.update(vital)
+        except Exception:
+            pass
+        self._init_session()
+        # Reset conversation context tracking for new session
+        self._last_user_time = None
+        self._msg_count = 0
+        return {"session_id": self._conversation_id, "compacted": False}
 
     def _emit(self, event: dict):
         if self.on_event:
@@ -223,6 +291,8 @@ class Orchestrator:
 
         return (content.strip(), "")
 
+    # TODO(history): session history by cwd (recent commands for the current
+    # project, not the whole session) (plan Phase 6)
     def _get_dynamic_env(self):
         """Coarsened dynamic info for KV-cache stability."""
         cwd = os.getcwd()
@@ -236,102 +306,217 @@ class Orchestrator:
         dynamic_env = f"Date: {coarse_timestamp}\nCWD: {cwd}\nLANG: {os.environ.get('LANG', 'en_US.UTF_8')}"
         return cwd, dynamic_env
 
-    def _get_env_summary(self) -> str:
-        """Efficiently collect environment info with caching and KV-cache optimization."""
+    def _get_env_summary(self, query: str = "") -> str:
+        """Build the environment summary injected into the system prompt.
+
+        Static blocks (cacheable, kept in the ``context.env_summary_ttl`` TTL)
+        lead for KV-cache stability; dynamic blocks (relevant commands, recent
+        commands, previous conversations) are recomputed each call and appended
+        at the end. The env index gate (``context.env_index_enabled``) selects
+        between the new index-based source and the legacy minimal ctx scan.
+        """
         now = time.time()
         cwd, dynamic_info = self._get_dynamic_env()
+        cfg = getattr(self, "_cfg", None)
+        ttl = getattr(cfg, "env_summary_ttl", 5.0) if cfg else 5.0
 
-        # Cache check: use a 5-second TTL
+        # Static (cacheable) part.
         if (
             hasattr(self, "_cached_env_summary")
             and getattr(self, "_cached_env_cwd", "") == cwd
-            and now - getattr(self, "_cached_env_time", 0) < 5
+            and now - getattr(self, "_cached_env_time", 0) < ttl
         ):
-            return self._cached_env_summary, dynamic_info
+            static = getattr(self, "_cached_env_summary", "")
+        else:
+            static = self._build_static_env_summary()
+            self._cached_env_summary = static
+            self._cached_env_cwd = cwd
+            self._cached_env_time = now
 
-        # Static part starts first to allow KV-caching
-        summary_blocks = []
+        blocks = [static] if static else []
+        # Dynamic blocks (recomputed every call).
+        blocks.extend(self._dynamic_env_blocks(query))
 
-        # User functions/variables (HYPER-MINIMAL)
+        final_summary = "\n\n".join(b for b in blocks if b)
+        if len(final_summary) > 3000:
+            final_summary = final_summary[:2997] + "..."
+
+        return final_summary, dynamic_info
+
+    def _build_static_env_summary(self) -> str:
+        """Cacheable environment block (top of the summary)."""
+        cfg = getattr(self, "_cfg", None)
+        static_budget = getattr(cfg, "env_summary_static_budget", 1200) or 1200
+        if getattr(cfg, "env_index_enabled", True):
+            try:
+                from assistant.envindex import env_index, render_entries
+
+                entries = env_index.all_entries()
+                if entries:
+                    body = render_entries(entries, budget=static_budget)
+                    if body:
+                        return "--- Available helpers ---\n" + body
+            except Exception:
+                pass
+            return ""
+        # Degraded fallback: legacy minimal ctx scan (when the index is gated
+        # off). Mirrors the previous HYPER-MINIMAL behaviour.
+        body = self._minimal_ctx_scan()
+        if body:
+            return "--- User Context ---\n" + body
+        return ""
+
+    def _minimal_ctx_scan(self) -> str:
+        """Legacy minimal XSH.ctx scan used only when env_index_enabled is off."""
         var_texts = []
         try:
             if hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "ctx"):
                 ctx = builtins.__xonsh__.ctx
                 _safe_types = (int, float, str, bool)
-
-                # Limit keys inspection to avoid slow loops or hangs in huge contexts.
-                # Avoid list() or sorted() on all keys if possible.
                 keys = []
                 _xonsh_prefixes = ("XONSH_", "BASH_")
-                _system_vars = {
-                    "USER",
-                    # "SHELL",
-                    "TERM",
-                    "PWD",
-                    "LANG",
-                    "HOME",
-                }
+                _system_vars = {"USER", "TERM", "PWD", "LANG", "HOME"}
                 try:
                     for k in ctx.keys():
                         if not k.startswith("_") and not k.isupper():
                             if k in _system_vars:
                                 continue
-                            skip = False
-                            for prefix in _xonsh_prefixes:
-                                if k.startswith(prefix):
-                                    skip = True
-                                    break
-                            if not skip:
-                                keys.append(k)
+                            if any(k.startswith(p) for p in _xonsh_prefixes):
+                                continue
+                            keys.append(k)
                         if len(keys) >= 20:
                             break
-                except:
+                except Exception:
                     pass
 
                 for k in keys:
                     try:
-                        # Defensive: skip anything that looks like a lazy object or property
-                        # by using type() check before access if possible, but ctx[k] is needed.
                         v = ctx[k]
                         if isinstance(v, types.FunctionType):
                             mod = getattr(v, "__module__", "")
                             if mod in ("__main__", "<run_path>"):
                                 v_id = id(v)
-                                if v_id in self._source_cache:
-                                    var_texts.append(self._source_cache[v_id])
+                                _source_cache = getattr(self, "_source_cache", {})
+                                if v_id in _source_cache:
+                                    var_texts.append(_source_cache[v_id])
                                 else:
-                                    # Heavy operation: only do in debug mode or skip
                                     if self._is_debug():
                                         try:
                                             src = inspect.getsource(v)
-                                            self._source_cache[v_id] = src[:500]
-                                            var_texts.append(self._source_cache[v_id])
-                                        except:
+                                            _source_cache[v_id] = src[:500]
+                                            var_texts.append(_source_cache[v_id])
+                                        except Exception:
                                             pass
                         elif isinstance(v, _safe_types):
                             if k in ("XSH", "builtins", "ctx"):
                                 continue
                             var_texts.append(f"${k}={repr(v)[:100]}")
-                    except:
+                    except Exception:
                         pass
                     if len(var_texts) >= 5:
-                        break  # VERY STRICT LIMIT
-        except:
+                        break
+        except Exception:
             pass
+        return "\n".join(var_texts) if var_texts else ""
 
-        if var_texts:
-            summary_blocks.append("--- User Context ---\n" + "\n".join(var_texts))
+    def _dynamic_env_blocks(self, query: str) -> list:
+        """Recomputed-per-call blocks: relevant commands, recent commands,
+        previous conversations."""
+        cfg = getattr(self, "_cfg", None)
+        env_index_on = getattr(cfg, "env_index_enabled", True)
+        blocks = []
 
-        final_summary = "\n\n".join(summary_blocks)
-        if len(final_summary) > 2000:
-            final_summary = final_summary[:1997] + "..."
+        # Relevant commands for this request (depends on query, only when the
+        # index is enabled and a query was provided).
+        if query and env_index_on:
+            try:
+                from assistant.envindex import env_index, render_entries
 
-        self._cached_env_summary = final_summary
-        self._cached_env_cwd = cwd
-        # Force fresh timestamp but using the same rounding logic
-        _, dynamic_env = self._get_dynamic_env()
-        self._cached_env_time = now
-        return final_summary, dynamic_env
+                results = env_index.search(query=query, limit=5)
+                entries = results.get("results", [])
+                if entries:
+                    body = render_entries(entries, budget=600)
+                    if body:
+                        blocks.append(
+                            "--- Relevant commands for this request ---\n" + body
+                        )
+            except Exception:
+                pass
+
+        # Suggested completions (Phase 6): typed, frequency-scored suggestions
+        # from envindex, separate from "Relevant commands" (focus type+usage).
+        if query and env_index_on and getattr(cfg, "suggestions_enabled", True):
+            try:
+                from assistant.envindex import env_index, render_suggestions
+
+                budget = int(getattr(cfg, "suggestions_budget", 800) or 800)
+                suggestion = env_index.suggestions(query=query, limit=6)
+                entries = suggestion.get("results", [])
+                if entries:
+                    body = render_suggestions(entries, budget=budget)
+                    if body:
+                        blocks.append("--- Suggested completions ---\n" + body)
+            except Exception:
+                pass
+
+        # Recent shell commands from XSH.history (guarded, deduped).
+        recent = self._recent_commands(limit=10)
+        if recent:
+            blocks.append("--- Recent commands ---\n" + "\n".join(recent))
+
+        # Previous conversations for trace-awareness (Phase 1).
+        if getattr(cfg, "traces_enabled", True):
+            try:
+                convs = trace_store.list_conversations(limit=10)
+                if convs:
+                    conv_lines = ["--- Previous conversations ---"]
+                    for c in convs:
+                        subject = (c.subject or "")[:60]
+                        conv_lines.append(
+                            f"- {c.id} ({c.created_at}, {c.model or '?'}, {c.status}, "
+                            f"{c.n_steps} steps): {subject}"
+                        )
+                    blocks.append("\n".join(conv_lines))
+            except Exception:
+                pass
+
+        return blocks
+
+    def _recent_commands(self, limit: int = 10) -> list:
+        """Best-effort recent shell commands from XSH.history, deduped and
+        truncated. Never raises: history must not break the chat loop."""
+        try:
+            try:
+                from xonsh.built_ins import XSH
+            except Exception:
+                return []
+            if XSH is None:
+                return []
+            history = getattr(XSH, "history", None)
+            if history is None:
+                return []
+            items = history.items()
+            entries = list(items) if hasattr(items, "__iter__") else []
+        except Exception:
+            return []
+        commands: list = []
+        # history.items() is oldest->newest; we walk newest->oldest for recency
+        # and stop once the dedup'd list is full (bounded scan window).
+        recent_window = entries[-200:] if len(entries) > 200 else entries
+        for entry in reversed(recent_window):
+            if not isinstance(entry, dict):
+                continue
+            inp = entry.get("inp")
+            if not isinstance(inp, str):
+                continue
+            inp = inp.strip()
+            if not inp:
+                continue
+            if inp not in commands:
+                commands.append(inp)
+            if len(commands) >= limit:
+                break
+        return [c if len(c) <= 100 else c[:97] + "..." for c in commands]
 
     def _is_debug(self):
         """Check if debug mode is active via config or ENV."""
@@ -371,10 +556,33 @@ class Orchestrator:
         # Only works in main thread; ignore in thread workers
         import signal as _sig
 
+        _sigint_active = True
+
         def _sigint_handler(signum, frame):
+            if not _sigint_active:
+                return
+            # Close the current streaming response to abort the network request
+            if hasattr(self, "_current_stream") and self._current_stream:
+                try:
+                    self._current_stream.close()
+                except Exception:
+                    pass
+                self._current_stream = None
             for _ag in self.agents.values():
                 if hasattr(_ag, "close_client"):
                     _ag.close_client()
+            # Set abort event so the streaming loop detects it at line 683
+            self._abort_event.set()
+            # Also write to the SIGINT pipe so select.select() wakes up
+            # This ensures Ctrl+C works during TTS karaoke even when the
+            # Orchestrator's handler fires instead of _force_sigint.
+            from assistant.ptk_shell import shell as _shell_mod
+
+            if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
+                try:
+                    os.write(_shell_mod._sigint_pipe_w, b"\x01")
+                except OSError:
+                    pass
             raise KeyboardInterrupt("Ctrl+C")
 
         try:
@@ -392,11 +600,40 @@ class Orchestrator:
             try:
                 mem = memory.search(query=user_input, user_id=user_id, limit=3)
                 results = mem.get("results", [])
-                memory_str = "\n".join(f"- {e['memory']}" for e in results)
-                if memory_str:
-                    memory_str = f"\nRecent Memories:\n{memory_str}"
-            except:
+                global_lines = [f"- {e['content']}" for e in results]
+                if global_lines:
+                    memory_str = "Recent Memories (global):\n" + "\n".join(global_lines)
+            except (KeyError, TypeError):
                 pass
+            # Project memory: only if a .Assistant.toml exists in the cwd. The
+            # read path never creates the file (Phase 3 scope unification).
+            # (memory_enabled is already checked by the outer guard.)
+            try:
+                from assistant import projectfile
+
+                if projectfile.exists():
+                    try:
+                        pmem = memory.search(
+                            query=user_input, user_id=user_id, limit=3, scope="project"
+                        )
+                        presults = pmem.get("results", [])
+                        if presults:
+                            project_lines = [f"- {e['content']}" for e in presults]
+                            project_block = (
+                                "Recent Memories (project .Assistant.toml):\n"
+                                + "\n".join(project_lines)
+                            )
+                            memory_str = (
+                                (memory_str + "\n" + project_block)
+                                if memory_str
+                                else project_block
+                            )
+                    except (KeyError, TypeError):
+                        pass
+            except Exception:
+                pass
+            if memory_str:
+                memory_str = f"\n{memory_str}"
             if _is_debug:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
@@ -406,6 +643,7 @@ class Orchestrator:
         _u_t0 = time.perf_counter()
         user_msg = {"role": "user", "content": user_input}
         user_msg["_tokens"] = count_message_tokens(user_msg)
+        self._last_user_time = time.time()
         context_messages.append(user_msg)
         if _is_debug:
             sys.stderr.write(
@@ -431,10 +669,11 @@ class Orchestrator:
             agent = self.agents.get(active_agent_id)
             if not agent:
                 raise ValueError(f"Agent {active_agent_id} not found")
+            self._active_agent = agent
 
             # Get fresh env info
             _e_t0 = time.perf_counter()
-            env_summary, dynamic_env = self._get_env_summary()
+            env_summary, dynamic_env = self._get_env_summary(user_input)
             if _is_debug:
                 sys.stderr.write(
                     f"[DEBUG] _get_env_summary took {time.perf_counter() - _e_t0:.4f}s\n"
@@ -442,6 +681,25 @@ class Orchestrator:
 
             # Construct system prompt (instructions + env + memory)
             sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary
+
+            # Add conversation context (time since last user msg, total exchanges)
+            if self._last_user_time is not None:
+                elapsed = time.time() - self._last_user_time
+                days = int(elapsed // 86400)
+                hours = int((elapsed % 86400) // 3600)
+                mins = int((elapsed % 3600) // 60)
+                if days > 0:
+                    time_str = f"il y a {days} jour(s)"
+                elif hours > 0:
+                    time_str = f"il y a {hours} heure(s)"
+                else:
+                    time_str = f"il y a {mins} minute(s)"
+            else:
+                time_str = "premier message"
+
+            msg_count = len(context_messages)
+            sys_prompt += f"\n\nConversation context:\n- Last user message: {time_str}\n- Total messages exchanged: {msg_count}"
+
             if memory_str:
                 sys_prompt += memory_str
 
@@ -468,17 +726,16 @@ class Orchestrator:
             run_messages = [sys_msg]
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
 
-            # Append dynamic context (time, cwd) to the LAST message only
-            # to keep the static prompt/history stable in the KV cache
-            if run_messages:
-                last_msg = run_messages[-1].copy()
-                last_msg["content"] = str(last_msg["content"]) + "\n\n" + dynamic_env
-                # Re-calculate tokens because content changed
-                last_msg["_tokens"] = count_message_tokens(last_msg)
-                run_messages[-1] = last_msg
-            else:
-                run_messages.append({"role": "system", "content": dynamic_env})
-                run_messages[-1]["_tokens"] = count_message_tokens(run_messages[-1])
+            # Merge dynamic context (time, cwd) into the first system message
+            # instead of appending a second system message. Qwen3's chat template
+            # requires system messages to be at the beginning only.
+            if dynamic_env:
+                sys_msg["content"] += "\n" + dynamic_env
+
+            # Trace fidelity: snapshot the real conversation before
+            # _manage_context mutates run_messages in place (compaction must
+            # shape the prompt only, never what is stored in the trace).
+            trace_messages = [dict(m) for m in run_messages]
 
             # Sync tokens and compact if needed
             _ctx_t0 = time.perf_counter()
@@ -488,20 +745,28 @@ class Orchestrator:
                     f"[DEBUG] Context management took {time.perf_counter() - _ctx_t0:.4f}s\n"
                 )
 
-            # Clean messages for API: remove internal _tokens field that some providers reject
+            # Clean messages for API: remove internal context-only fields
+            # (_tokens, _full_output, _full_reasoning, _compressed, ...) that
+            # some providers reject. Only public API fields are sent.
             api_messages = []
             for msg in run_messages:
-                clean_msg = {k: v for k, v in msg.items() if k != "_tokens"}
+                clean_msg = {k: v for k, v in msg.items() if not k.startswith("_")}
                 api_messages.append(clean_msg)
 
             # Call API with streaming
             try:
+                # Intro mode: no tools, no reasoning — generate fast.
+                use_tools = (
+                    None if self._is_intro else (agent.tools if agent.tools else None)
+                )
+                use_think = False if self._is_intro else agent.think
+
                 kwargs = agent.provider.build_chat_kwargs(
                     model=agent.model_name,
                     messages=api_messages,
                     temperature=self._cfg.temperature,
-                    think=agent.think,
-                    tools=agent.tools if agent.tools else None,
+                    think=use_think,
+                    tools=use_tools,
                 )
                 if _is_debug:
                     sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
@@ -517,8 +782,8 @@ class Orchestrator:
                     sys.stderr.write(f"[DEBUG] Emitted status event for {agent.name}\n")
 
                 _api_t0 = time.perf_counter()
-                visible, think_text, tool_calls, was_streamed = self._stream_response(
-                    agent, kwargs, run_messages
+                visible, think_text, tool_calls, was_streamed, response_meta = (
+                    self._stream_response(agent, kwargs, run_messages)
                 )
                 if _is_debug:
                     sys.stderr.write(
@@ -533,12 +798,6 @@ class Orchestrator:
                 if _is_debug:
                     sys.stderr.write(
                         f"[DEBUG] _stream_response returned: visible={repr(visible[:100])}, tool_calls={bool(tool_calls)}, was_streamed={was_streamed}\n"
-                    )
-                if was_streamed:
-                    self._emit({"type": "response_done"})
-                if _is_debug:
-                    sys.stderr.write(
-                        f"[DEBUG] API Response completed in {time.perf_counter() - _api_t0:.4f}s\n"
                     )
             except Exception as e:
                 if _is_debug:
@@ -558,7 +817,15 @@ class Orchestrator:
                 raise e
 
             assistant_msg = {"role": "assistant", "content": visible}
+            # Count tokens after adding reasoning - reasoning is preserved for trace
+            # fidelity (kept in the message), so it counts toward the token budget.
             assistant_msg["_tokens"] = count_message_tokens(assistant_msg)
+
+            # Persist native reasoning extracted by _stream_response from the streaming deltas.
+            # LM Studio (and other providers) return it as delta.reasoning_content; without
+            # storing it, thinking never appears in traces or conversation history.
+            if think_text:
+                assistant_msg["reasoning"] = think_text
 
             if tool_calls:
                 assistant_msg["tool_calls"] = [
@@ -574,7 +841,14 @@ class Orchestrator:
                 ]
                 context_messages.append(assistant_msg)
 
+                # Record this API-call step (always-on), collecting the tool
+                # messages that _process_tool_calls appended this turn.
+                _ctx_len_before = len(context_messages)
                 handoff_target = self._process_tool_calls(tool_calls, context_messages)
+                tool_results = context_messages[_ctx_len_before:]
+                self._record_step(
+                    agent, kwargs, trace_messages, response_meta, tool_results
+                )
                 if handoff_target:
                     active_agent_id = handoff_target
                     total_turns += 1
@@ -587,12 +861,14 @@ class Orchestrator:
                 self._handle_handoff_return(
                     agent.name, visible, context_messages, active_agent_id
                 )
+                self._record_step(agent, kwargs, trace_messages, response_meta, [])
                 active_agent_id = "orchestrator"
                 total_turns += 1
                 continue
 
             # self._emit({"type": "status", "text": "Generating response..."})
             context_messages.append(assistant_msg)
+            self._record_step(agent, kwargs, trace_messages, response_meta, [])
             if self._cfg.memory_enabled:
                 try:
                     memory.add(context_messages, user_id=user_id)
@@ -604,38 +880,44 @@ class Orchestrator:
                 {"role": "assistant", "content": "Max tool executions reached."}
             )
 
-        # Cleanup history for NEXT turn:
-        # Truncate internal tool outputs and remove thinking blocks to keep KV cache lean.
-        self._cleanup_history_for_storage(context_messages)
+        # Tool results and reasoning stay integral in the context for the next turn
+        # (trace fidelity); display truncation lives in log_tool_output, and the size
+        # is bounded by _manage_context / compaction (plan Phase 5).
+        _sigint_active = False
+        # Restore the _force_sigint handler so Ctrl+C works during TTS karaoke
+        from assistant.ptk_shell import shell as _shell_mod
+
+        _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
+        if _force_handler is not None:
+            try:
+                _sig.signal(_sig.SIGINT, _force_handler)
+            except ValueError:
+                pass
+        else:
+            try:
+                _sig.signal(_sig.SIGINT, _sig.SIG_DFL)
+            except ValueError:
+                pass
         return context_messages
-
-    def _cleanup_history_for_storage(self, messages):
-        """Prune massive tool returns and thinking blocks from history to save tokens."""
-        for msg in messages:
-            # 1. Truncate massive tool results (anything over 4k chars)
-            if msg.get("role") == "tool":
-                content = str(msg.get("content", ""))
-                if len(content) > 4000:
-                    msg["content"] = (
-                        content[:2000]
-                        + "\n... (truncated for history) ...\n"
-                        + content[-2000:]
-                    )
-                    msg["_tokens"] = count_message_tokens(msg)
-
-            # 2. Never keep reasoning in long-term history (already done in chat() but safety check)
-            if "think" in msg:
-                del msg["think"]
-                msg["_tokens"] = count_message_tokens(msg)
 
     def _stream_response(self, agent, kwargs, run_messages):
         kwargs["stream"] = True
         response_stream = agent.client.chat.completions.create(**kwargs)
+        # Store stream reference so _sigint_handler can abort it
+        self._current_stream = response_stream
 
         visible = ""
         think_text = ""
         tool_calls = []
         is_streamed = True
+
+        # Streaming metadata for trace recording: id/model usually arrive on the
+        # first chunk, finish_reason/usage on the last one. Track the last seen
+        # non-None value; usage is frequently absent on ollama/llama_cpp.
+        resp_id = None
+        resp_model = None
+        finish_reason = None
+        usage = None
 
         in_think_tag = False
         full_content = ""
@@ -666,6 +948,15 @@ class Orchestrator:
                 raise KeyboardInterrupt("Aborted by user")
 
             chunk_count += 1
+            if getattr(chunk, "id", None):
+                resp_id = chunk.id
+            if getattr(chunk, "model", None):
+                resp_model = chunk.model
+            if chunk.choices:
+                fr = chunk.choices[0].finish_reason
+                if fr:
+                    finish_reason = fr
+                usage = getattr(chunk, "usage", None) or usage
             if chunk_count % 20 == 0:
                 # Debug every 20 chunks to see progress
                 now = time.time()
@@ -773,12 +1064,26 @@ class Orchestrator:
                     if getattr(tc_delta, "id", None):
                         tool_calls[idx].id = tc_delta.id
                     if getattr(tc_delta, "function", None):
+                        changed = False
                         if getattr(tc_delta.function, "name", None):
                             tool_calls[idx].function.name += tc_delta.function.name
+                            changed = True
                         if getattr(tc_delta.function, "arguments", None):
                             tool_calls[
                                 idx
                             ].function.arguments += tc_delta.function.arguments
+                            changed = True
+                        # Stream the assembled tool call so the UI can show the
+                        # agent generating it live instead of a bare spinner.
+                        if changed:
+                            self._emit(
+                                {
+                                    "type": "tool_call_stream",
+                                    "index": idx,
+                                    "name": tool_calls[idx].function.name,
+                                    "arguments": tool_calls[idx].function.arguments,
+                                }
+                            )
 
         # Final pass to ensure clean split if tags were half-generated or weirdly chunked
         # Safety Fallback: If we finished and have no visible content but had full_content, try to re-parse.
@@ -801,7 +1106,75 @@ class Orchestrator:
                 # (Usually visible was already streamed if not in tags, but just in case)
                 pass
 
-        return visible, think_text, tool_calls, is_streamed
+        # Assemble trace metadata from the stream chunks (the raw response
+        # object is never materialized in streaming mode).
+        response_meta = {
+            "id": resp_id,
+            "model": resp_model,
+            "finish_reason": finish_reason,
+            "usage": _usage_to_dict(usage),
+            "content": visible,
+            "reasoning": think_text,
+            "tool_calls": [
+                {
+                    "id": t.id,
+                    "type": "function",
+                    "function": {
+                        "name": t.function.name,
+                        "arguments": t.function.arguments,
+                    },
+                }
+                for t in tool_calls
+            ],
+        }
+
+        return visible, think_text, tool_calls, is_streamed, response_meta
+
+    def _get_summ_agent(self):
+        """Resolve the LLM used by density-layer compaction (couches 1-3).
+
+        Returns ``(client, model, provider)``. When ``context.summ_model`` is
+        not configured, falls back to the active orchestrator agent (Phase 5
+        decision: out-of-the-box before the Phase 7 wizard). A dedicated model
+        builds a lazy, cached client via the same provider resolution path as
+        ``Agent.__init__`` / ``traces.cmd`` regen. ``None`` client/model means
+        "no LLM available": compressors fall back to their deterministic paths.
+        """
+        summ_model = getattr(self._cfg, "summ_model", None)
+        if not summ_model:
+            agent = self._active_agent
+            if agent is None:
+                agent = self.agents.get("orchestrator")
+            if agent is None:
+                return None, None, None
+            if self._is_debug():
+                sys.stderr.write(
+                    "[DEBUG] summ_model not configured, using orchestrator agent\n"
+                )
+            return agent.client, agent.model_name, agent.provider
+        if self._summ_client is None:
+            try:
+                model_cfg = dict(self._cfg.get_model_config(summ_model))
+                model_cfg.setdefault("id", summ_model)
+                model_cfg.setdefault("provider", "ollama")
+                self._summ_model_id = model_cfg["id"]
+                provider = get_provider(model_cfg["provider"])
+                provider_cfg = self._cfg.get_provider_config(model_cfg["provider"])
+                self._summ_client = provider.create_client(
+                    provider_cfg.get("endpoint", "http://localhost:11434/v1"),
+                    provider_cfg.get("credential", "ollama"),
+                )
+                self._summ_provider = provider
+            except Exception as e:
+                if self._is_debug():
+                    sys.stderr.write(f"[DEBUG] _get_summ_agent failed: {e}\n")
+                # Fall back to the orchestrator agent for this request only.
+                return self._summ_client, getattr(self, "_summ_model_id", None), None
+        return (
+            self._summ_client,
+            getattr(self, "_summ_model_id", None),
+            self._summ_provider,
+        )
 
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
@@ -823,11 +1196,31 @@ class Orchestrator:
                 window_first,
                 window_last,
             )
-            # Rebuild run_messages
-            orig_system = run_messages[0]
+            # Rebuild run_messages (compaction shaped context_messages in place).
+            # Preserve *all* lead system messages: the first is the system
+            # prompt, and later ones include the dynamic_env block appended by
+            # chat() after context_messages was built (so it is absent from
+            # context_messages and must be kept from run_messages here).
+            system_msgs = [m for m in run_messages if m.get("role") == "system"]
             run_messages.clear()
-            run_messages.append(orig_system)
+            run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+        # Couche 3 rolling summary: injected as a trailing system block (the
+        # lead system prompt is never mutated, keeping the KV-cache warm). It
+        # lives outside the compaction branch so a summary produced earlier is
+        # re-injected on every subsequent turn that does not trigger compaction.
+        if self._rolling_summary:
+            summary_block = {
+                "role": "system",
+                "content": "--- Conversation summary (older turns) ---\n"
+                + self._rolling_summary,
+            }
+            summary_block["_tokens"] = count_message_tokens(summary_block)
+            run_messages.append(summary_block)
+        # Re-token-count after compaction + summary injection.
+        for m in run_messages:
+            if "_tokens" not in m:
+                m["_tokens"] = count_message_tokens(m)
 
     def _process_tool_calls(self, tool_calls, context_messages):
         handoff_target = None
@@ -835,6 +1228,23 @@ class Orchestrator:
             fn_name = t.function.name
             if fn_name.startswith("transfer_to_"):
                 target = fn_name.replace("transfer_to_", "")
+                if target not in self.agents:
+                    # Model asked to hand off to an agent that does not exist
+                    # (hallucinated or stale transfer_to_* tool). Answer with a
+                    # tool error so the model self-corrects instead of crashing
+                    # the whole turn with ValueError.
+                    error_msg = {
+                        "role": "tool",
+                        "tool_call_id": t.id,
+                        "name": fn_name,
+                        "content": (
+                            f"Error: Agent {target!r} not found. "
+                            f"Available agents: {', '.join(sorted(self.agents))}."
+                        ),
+                    }
+                    error_msg["_tokens"] = count_message_tokens(error_msg)
+                    context_messages.append(error_msg)
+                    continue
                 self._emit({"type": "status", "text": f"Handing off to {target}..."})
                 self._active_handoff_call_id = t.id
                 self._handoff_context_len = len(context_messages)
@@ -842,23 +1252,82 @@ class Orchestrator:
                 continue
 
             if fn_name in TOOL_REGISTRY:
-                args = {}
                 try:
-                    args = json.loads(t.function.arguments)
-                except:
-                    pass
+                    args = {}
+                    try:
+                        args = json.loads(t.function.arguments)
+                    except json.JSONDecodeError:
+                        # LLM may generate malformed JSON (e.g., unescaped newlines
+                        # in multi-line code strings). Try to recover the code by
+                        # extracting the "code" key value from the raw arguments.
+                        raw = t.function.arguments
+                        # Look for "code": "..." pattern, handling escaped newlines
+                        import re as _re
 
-                cmd_display = self._get_tool_display_name(fn_name, args)
-                self._emit(
-                    {
-                        "type": "tool_command",
-                        "tool": fn_name,
-                        "command": cmd_display,
-                        "args": args,
-                    }
-                )
+                        code_match = _re.search(
+                            r'"code"\s*:\s*"(.+?)"', raw, _re.DOTALL
+                        )
+                        if code_match:
+                            # Unescape JSON string: \n -> newline, \t -> tab, etc.
+                            try:
+                                args = {
+                                    "code": code_match.group(1)
+                                    .encode()
+                                    .decode("unicode_escape")
+                                }
+                            except Exception:
+                                args = {"code": code_match.group(1)}
+                        else:
+                            # Try without quotes around value
+                            code_match2 = _re.search(
+                                r'"code"\s*:\s*(.+?)(?:,|\s*$)', raw, _re.DOTALL
+                            )
+                            if code_match2:
+                                args = {"code": code_match2.group(1).strip().strip('"')}
 
-                res = TOOL_REGISTRY[fn_name]["fn"](args)
+                    cmd_display = self._get_tool_display_name(fn_name, args)
+                    self._emit(
+                        {
+                            "type": "tool_command",
+                            "tool": fn_name,
+                            "command": cmd_display,
+                            "args": args,
+                        }
+                    )
+
+                    fn = TOOL_REGISTRY[fn_name]["fn"]
+                    # Only tools that declare them (xonsh) receive the SIGINT
+                    # pipe FDs; passing them blindly breaks every other tool
+                    # with a TypeError.
+                    extra_kwargs = {}
+                    _params = inspect.signature(fn).parameters
+                    if "sigint_pipe_r" in _params or "sigint_pipe_w" in _params:
+                        # Get signal pipe FDs for interrupting blocking operations (Python 3.14+)
+                        sigint_pipe_r = -1
+                        sigint_pipe_w = None
+                        try:
+                            from assistant.ptk_shell import shell as _shell_mod
+
+                            if (
+                                hasattr(_shell_mod, "_sigint_pipe_r")
+                                and _shell_mod._sigint_pipe_r >= 0
+                            ):
+                                sigint_pipe_r = _shell_mod._sigint_pipe_r
+                            if (
+                                hasattr(_shell_mod, "_sigint_pipe_w")
+                                and _shell_mod._sigint_pipe_w >= 0
+                            ):
+                                sigint_pipe_w = _shell_mod._sigint_pipe_w
+                        except Exception:
+                            pass
+                        extra_kwargs["sigint_pipe_r"] = sigint_pipe_r
+                        if "sigint_pipe_w" in _params:
+                            extra_kwargs["sigint_pipe_w"] = sigint_pipe_w
+
+                    res = fn(args, **extra_kwargs)
+                except KeyboardInterrupt as ke:
+                    # Re-raise KeyboardInterrupt so parent loop can handle cleanup
+                    raise ke
 
                 # Check for abort after tool execution
                 if self._abort_event.is_set():
@@ -873,13 +1342,36 @@ class Orchestrator:
                         "is_error": res["is_error"],
                     }
                 )
-                
+
                 tool_msg = {
                     "role": "tool",
                     "tool_call_id": t.id,
                     "name": fn_name,
                     "content": res["content"] or "",
                 }
+                # Soft bound (rtk-like): if the output exceeds the context budget,
+                # compress it for the model context (deterministic, command-aware).
+                # The full output is kept on _full_output for trace storage.
+                content = tool_msg["content"]
+                if content:
+                    bound = getattr(self._cfg, "max_tool_output_in_context", None)
+                    if not bound:
+                        try:
+                            from assistant.config import get_config
+
+                            bound = get_config().max_tool_output_in_context
+                        except Exception:
+                            bound = 0
+                    if bound and len(content) > bound:
+                        from assistant.compress import compress_tool_output
+
+                        tool_msg["_full_output"] = content
+                        tool_msg["content"] = compress_tool_output(
+                            content,
+                            command=cmd_display if fn_name == "xonsh" else fn_name,
+                            limit=bound,
+                        )
+                        tool_msg["_compressed"] = True
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)
                 context_messages.append(tool_msg)
@@ -899,6 +1391,8 @@ class Orchestrator:
             return args.get("code", "")
         if name == "web_search":
             return f'web_search("{args.get("query", "")}")'
+        if name == "memory_search":
+            return f'memory_search("{args.get("query", "")}")'
         return name
 
     def _handle_handoff_return(self, agent_name, response, context_messages, agent_id):
@@ -935,46 +1429,94 @@ class Orchestrator:
             }
         )
 
-    def _log_interaction(self, kwargs, run_messages, response):
+    @staticmethod
+    def _clean_message_for_storage(m):
+        """Restore full tool outputs and drop private context-only keys."""
+        if not isinstance(m, dict):
+            return m
+        m = dict(m)
+        if m.get("_full_output") is not None:
+            m["content"] = m.pop("_full_output")
+        if m.get("_full_reasoning") is not None:
+            m["reasoning"] = m.pop("_full_reasoning")
+        m.pop("_compressed", None)
+        m.pop("_tokens", None)
+        return m
+
+    def _record_step(self, agent, kwargs, run_messages, response_meta, tool_results):
+        """Record one API-call step in the SQLite trace store.
+
+        Replaces the v1 JSONL ``_log_interaction`` (unwired in Phase 0): each
+        LLM call inside ``chat()`` writes a single ``Step`` row. Tool messages
+        keep their full output here (``_full_output`` restored) while the
+        private context-only keys (``_compressed``, ``_tokens``) are stripped
+        from both ``messages`` and ``tool_results``.
+        """
         try:
-            log_entry = {
-                "request_args": {
-                    "model": kwargs.get("model"),
-                    "messages": run_messages,
-                    "temperature": kwargs.get("temperature"),
-                    "tools": kwargs.get("tools"),
-                },
-                "response": {
-                    "id": response.id,
-                    "choices": [
-                        {
-                            "message": {
-                                "role": c.message.role,
-                                "content": c.message.content,
-                            },
-                            "finish_reason": c.finish_reason,
-                        }
-                        for c in response.choices
-                    ],
-                    "usage": {
-                        "prompt_tokens": (
-                            response.usage.prompt_tokens if response.usage else None
-                        ),
-                        "completion_tokens": (
-                            response.usage.completion_tokens if response.usage else None
-                        ),
-                        "total_tokens": (
-                            response.usage.total_tokens if response.usage else None
-                        ),
-                    },
-                    "model": response.model,
-                    "created": response.created,
-                },
+            from assistant.traces.schema import Step, classify_execution
+
+            if not self._traces_ok or not self._conversation_id:
+                return
+
+            # Trace fidelity: restore full tool outputs and drop private keys.
+            stored_messages = [self._clean_message_for_storage(m) for m in run_messages]
+
+            user_msg = None
+            for m in reversed(stored_messages):
+                if m.get("role") == "user":
+                    user_msg = m
+                    break
+
+            tool_calls = response_meta.get("tool_calls") or []
+            fn_name = ""
+            if tool_calls:
+                fn_name = tool_calls[0]["function"]["name"]
+            execution = classify_execution(fn_name, bool(tool_calls))
+
+            # Restricted response envelope for export: never store
+            # content/reasoning/tool_calls here (they live in Step.assistant).
+            step_response_meta = {
+                "id": response_meta.get("id"),
+                "model": response_meta.get("model"),
+                "finish_reason": response_meta.get("finish_reason"),
+                "temperature": kwargs.get("temperature"),
             }
-            with open(self._conversation_file, "a") as f:
-                f.write(json.dumps(log_entry) + "\n")
-        except:
-            pass
+
+            self._step_counter += 1
+            step = Step(
+                conversation_id=self._conversation_id,
+                step=self._step_counter,
+                created_at=datetime.datetime.now().isoformat(timespec="seconds"),
+                model=kwargs.get("model") or (agent.model_name if agent else None),
+                execution=execution.value,
+                status="aborted" if self._abort_event.is_set() else "ok",
+                user_msg=user_msg,
+                assistant={
+                    "content": response_meta.get("content") or "",
+                    "reasoning": response_meta.get("reasoning") or "",
+                    "tool_calls": tool_calls,
+                },
+                tool_results=[
+                    self._clean_message_for_storage(tr) for tr in tool_results
+                ],
+                tokens=response_meta.get("usage"),
+                messages=stored_messages,
+                tools=kwargs.get("tools"),
+                response_meta=step_response_meta,
+            )
+            trace_store.record_step(step)
+            # XSH.history is the canonical history struct: mirror the step
+            # into the xonsh history (best-effort, never breaks the loop).
+            try:
+                from assistant.history import append_step
+
+                append_step(step)
+            except Exception:
+                if self._is_debug():
+                    sys.stderr.write("[DEBUG] history mirror failed\n")
+        except Exception as e:
+            if self._is_debug():
+                sys.stderr.write(f"[DEBUG] _record_step failed: {e}\n")
 
     def _compact_context(
         self,
@@ -983,8 +1525,16 @@ class Orchestrator:
         window_first: int,
         window_last: int,
     ) -> dict:
-        """Compact context using sliding window strategy."""
-        # Defensive: ensure window params are valid integers
+        """Compress context by density layers (0=full, 1=compressed, 2=skeleton, 3=rolling).
+
+        Phase 5: recent rounds stay at full precision, middle rounds get
+        thinking/tool compression, older rounds collapse to skeletons, and the
+        oldest rounds feed a rolling LLM summary (stored on
+        ``self._rolling_summary`` and injected as a trailing system block by
+        ``_manage_context``). Only ``context_messages`` is shaped here; the
+        trace snapshot in ``chat`` is never mutated.
+        """
+        # Defensive: ensure window params are valid integers (compat fallback)
         try:
             window_first = int(window_first) if window_first is not None else 0
         except (TypeError, ValueError):
@@ -998,10 +1548,227 @@ class Orchestrator:
         try:
             window_sum = window_first + window_last
         except TypeError:
-            window_sum = 10  # Default fallback
+            window_sum = 10
         if total_messages <= window_sum:
             return {"dropped": 0, "message": "Not enough messages to compact"}
 
+        # 1. Keep the first system message as the anchor; the compressible work
+        # only ever happens on the non-system slice (system is never mutated).
+        system_msgs = [m for m in context_messages if m.get("role") == "system"]
+        non_system = [m for m in context_messages if m.get("role") != "system"]
+        anchor = system_msgs[0] if system_msgs else None
+
+        # 2. Group by assistant rounds. Each span contains exactly one assistant
+        #    message (plus its leading user + trailing tool/user messages).
+        assistant_idx = [
+            i for i, m in enumerate(non_system) if m.get("role") == "assistant"
+        ]
+        if not assistant_idx:
+            return {"dropped": 0, "message": "No assistant rounds to compact"}
+
+        spans = []
+        prev = 0
+        # Each round ends just before the next assistant message so it includes
+        # its trailing tool results (plan: un round = assistant + tool results
+        # qui suivent, jusqu'au prochain message assistant).
+        next_starts = assistant_idx[1:]
+        for aidx in next_starts:
+            spans.append((prev, aidx))
+            prev = aidx
+        # Final round spans from the last assistant to the end (tools included).
+        spans.append((prev, len(non_system)))
+
+        # 3. Layer assignment counts (N full / M compressed / P skeleton).
+        # Read the raw config first so an explicit ``{}`` or 0/0/0 is recognized
+        # as invalid (legacy sliding-window fallback), while an absent key still
+        # resolves to the defaults via the Config property.
+        raw_ctx = getattr(self._cfg, "raw", None)
+        if isinstance(raw_ctx, dict):
+            layers_raw = (raw_ctx.get("context") or {}).get("compaction_layers")
+        else:
+            layers_raw = None
+        if layers_raw is None:
+            layers_raw = getattr(self._cfg, "compaction_layers", None)
+        if not isinstance(layers_raw, dict) or not layers_raw:
+            layers_raw = {}
+        try:
+            n_full = max(0, int(layers_raw.get("full", 3) or 0))
+        except (TypeError, ValueError):
+            n_full = 3
+        try:
+            m_comp = max(0, int(layers_raw.get("compressed", 4) or 0))
+        except (TypeError, ValueError):
+            m_comp = 4
+        try:
+            p_skel = max(0, int(layers_raw.get("skeleton", 5) or 0))
+        except (TypeError, ValueError):
+            p_skel = 5
+
+        # Invalid/empty config -> old sliding window behavior (retro-compat).
+        if n_full == 0 and m_comp == 0 and p_skel == 0:
+            return self._sliding_window_compact(
+                context_messages, window_first, window_last
+            )
+
+        k = len(spans)
+        layer_of = [3] * k
+        for i in range(k - n_full, k):
+            if 0 <= i < k:
+                layer_of[i] = 0
+        for i in range(k - n_full - m_comp, k - n_full):
+            if 0 <= i < k:
+                layer_of[i] = 1
+        for i in range(k - n_full - m_comp - p_skel, k - n_full - m_comp):
+            if 0 <= i < k:
+                layer_of[i] = 2
+
+        use_summ = bool(getattr(self._cfg, "use_summarization", True))
+        summ_client, summ_model, _ = self._get_summ_agent()
+        # Validate the tool-output budget once here, so _compact_layer1_round can
+        # use it directly (a bogus config value disables compression cleanly).
+        tool_bound = getattr(self._cfg, "max_tool_output_in_context", None)
+        try:
+            tool_bound = int(tool_bound) if tool_bound else 0
+        except (TypeError, ValueError):
+            if self._is_debug():
+                sys.stderr.write(
+                    "[DEBUG] invalid max_tool_output_in_context, disabling\n"
+                )
+            tool_bound = 0
+
+        out_segments = []
+        layer_counts = {0: 0, 1: 0, 2: 0, 3: 0}
+        dropped_total = 0
+        llm_unreachable_emitted = False
+
+        for si, (start, end) in enumerate(spans):
+            seg = non_system[start:end]
+            layer = layer_of[si]
+            layer_counts[layer] += 1
+            if layer == 0:
+                out_segments.append([dict(m) for m in seg])
+            elif layer == 1:
+                # Progress status so the UI doesn't look frozen during the
+                # in-thread, non-streaming compression call.
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": f"Compacting… ({si + 1}/{len(spans)} messages: layer {layer})",
+                    }
+                )
+                out_segments.append(
+                    self._compact_layer1_round(seg, summ_client, summ_model, tool_bound)
+                )
+            elif layer == 2:
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": f"Compacting… ({si + 1}/{len(spans)} messages: layer {layer})",
+                    }
+                )
+                out_segments.append(self._skeleton_round(seg, summ_client, summ_model))
+            # layer 3 rounds are collected separately below.
+
+        # 4. Couche 3: the oldest rounds -> rolling summary or naive window.
+        prologue = [anchor] + [m for seg in out_segments for m in seg]
+        prologue_tokens = count_messages_tokens([m for m in prologue if m])
+        summary = False
+        layer3_msg_count = sum(
+            end - start for si, (start, end) in enumerate(spans) if layer_of[si] == 3
+        )
+
+        if layer3_msg_count > 0:
+            oldest = [
+                non_system[start:end]
+                for si, (start, end) in enumerate(spans)
+                if layer_of[si] == 3
+            ]
+            if not use_summ:
+                # Naive sliding-window fallback on the oldest remaining rounds.
+                flattened = [m for seg in oldest for m in seg]
+                out_segments.append(self._naive_window_segment(flattened))
+                dropped_total += layer3_msg_count
+            elif prologue_tokens > context_limit:
+                new_summary = None
+                degradation_status = {
+                    "type": "status",
+                    "text": "Compaction LLM unreachable, using heuristic",
+                }
+                reported = {"sent": llm_unreachable_emitted}
+
+                def _report_llm_failure():
+                    if not reported["sent"]:
+                        self._emit(degradation_status)
+                        reported["sent"] = True
+
+                self._emit(
+                    {"type": "status", "text": "Summarizing conversation history…"}
+                )
+                try:
+                    from assistant.compress import summarize_oldest
+
+                    new_summary = summarize_oldest(
+                        oldest,
+                        self._rolling_summary,
+                        llm_client=summ_client,
+                        model=summ_model,
+                        on_llm_failure=_report_llm_failure,
+                    )
+                except Exception as e:
+                    if self._is_debug():
+                        sys.stderr.write(f"[DEBUG] summarize_oldest failed: {e}\n")
+                    new_summary = None
+                if not summ_client:
+                    # No summary client at all: the deterministic fallback
+                    # stands. Surface the degradation (single emission).
+                    _report_llm_failure()
+                if new_summary and new_summary != self._rolling_summary:
+                    self._rolling_summary = new_summary
+                summary = True
+                dropped_total += layer3_msg_count
+            else:
+                # Budget is fine after layers 0-2: keep the oldest rounds intact.
+                for seg in oldest:
+                    out_segments.append([dict(m) for m in seg])
+
+        # Phase 5 (F3): when a compaction run leaves nothing for layer 3
+        # (layer3_msg_count == 0), every older round was absorbed into layers
+        # 0-2, so any prior rolling summary is obsolete — purge it. This only
+        # ever fires when a compaction has actually been performed.
+        if layer3_msg_count == 0:
+            self._rolling_summary = ""
+
+        # 8. Rebuild context_messages: anchor + ordered segments.
+        new_context = []
+        if anchor is not None:
+            new_context.append(anchor)
+        new_context.extend(m for seg in out_segments for m in seg)
+        context_messages.clear()
+        context_messages.extend(new_context)
+
+        self._emit(
+            {
+                "type": "status",
+                "text": f"Compacted {dropped_total} messages (density layers)",
+            }
+        )
+        return {
+            "dropped": dropped_total,
+            "layers": layer_counts,
+            "summary": summary,
+        }
+
+    def _sliding_window_compact(
+        self,
+        context_messages: List[Dict[str, Any]],
+        window_first: int,
+        window_last: int,
+    ) -> dict:
+        """Legacy naive sliding-window fallback (retro-compatible)."""
+        total_messages = len(context_messages)
+        window_sum = window_first + window_last
+        if total_messages <= window_sum:
+            return {"dropped": 0, "message": "Not enough messages to compact"}
         first_part = context_messages[:window_first]
         middle_part = (
             context_messages[window_first:-window_last]
@@ -1009,23 +1776,101 @@ class Orchestrator:
             else context_messages[window_first:]
         )
         last_part = context_messages[-window_last:] if window_last > 0 else []
-
         middle_content = ""
-        dropped_count = len(middle_part)
         for msg in middle_part:
             role = msg.get("role", "unknown")
             content = msg.get("content", "")
             if content:
                 middle_content += f"[{role}]: {content[:100]}... "
-
-        summarize_msg = f"[Compacted {dropped_count} previous message(s). Topics covered: {middle_content[:200] if middle_content else 'general conversation'}]"
+        summarize_msg = (
+            f"[Compacted {len(middle_part)} previous message(s). Topics covered: "
+            f"{middle_content[:200] if middle_content else 'general conversation'}]"
+        )
         new_context = (
             first_part + [{"role": "system", "content": summarize_msg}] + last_part
         )
         context_messages.clear()
         context_messages.extend(new_context)
-        self._emit({"type": "status", "text": f"Compacted {dropped_count} messages"})
-        return {"dropped": dropped_count}
+        return {"dropped": len(middle_part)}
+
+    def _compact_layer1_round(
+        self,
+        seg: List[Dict[str, Any]],
+        summ_client,
+        summ_model,
+        tool_bound,
+    ) -> list:
+        """Couche 1: compress thinking + oversized tool outputs for one round."""
+        from assistant.compress import (
+            compress_think,
+            compress_tool_output,
+            heuristic_think,
+        )
+
+        out = []
+        for m in seg:
+            m = dict(m)
+            role = m.get("role")
+            if role == "assistant":
+                reasoning = m.get("reasoning")
+                if reasoning:
+                    m["_full_reasoning"] = reasoning
+                    try:
+                        m["reasoning"] = compress_think(
+                            reasoning, llm_client=summ_client, model=summ_model
+                        )
+                    except Exception:
+                        m["reasoning"] = heuristic_think(reasoning)
+            elif role == "tool" and m.get("content") and tool_bound:
+                content = m.get("content")
+                if len(content) > tool_bound:
+                    try:
+                        name = m.get("name") or ""
+                        m["content"] = compress_tool_output(
+                            content, command=name, limit=tool_bound
+                        )
+                        m["_compressed"] = True
+                    except Exception:
+                        pass
+            out.append(m)
+        return out
+
+    def _skeleton_round(self, seg: list, layer_client, summ_model) -> list:
+        """Couche 2: collapse a round to user intent + assistant skeleton."""
+        from assistant.compress import compress_skeleton_round
+
+        user_msg = next((m for m in seg if m.get("role") == "user"), None)
+        assistant_msg = next((m for m in seg if m.get("role") == "assistant"), None)
+        tool_results = [m for m in seg if m.get("role") == "tool"]
+        try:
+            skeleton = compress_skeleton_round(
+                user_msg,
+                assistant_msg,
+                tool_results,
+                layer_client,
+                summ_model,
+            )
+        except Exception:
+            skeleton = {"content": "Conclusion: no explicit conclusion"}
+        out = []
+        if user_msg is not None:
+            out.append(dict(user_msg))
+        out.append({"role": "assistant", "content": skeleton["content"]})
+        return out
+
+    def _naive_window_segment(self, msgs: list) -> list:
+        """Collapse a batch of messages into one system 'topics' message."""
+        middle_content = ""
+        for msg in msgs:
+            role = msg.get("role", "unknown")
+            content = msg.get("content", "")
+            if content:
+                middle_content += f"[{role}]: {content[:100]}... "
+        summarize_msg = (
+            f"[Compacted {len(msgs)} previous message(s). Topics covered: "
+            f"{middle_content[:200] if middle_content else 'general conversation'}]"
+        )
+        return [{"role": "system", "content": summarize_msg}]
 
 
 def query_agent(user_input: str, user_id: str) -> str:

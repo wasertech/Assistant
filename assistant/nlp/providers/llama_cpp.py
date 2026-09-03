@@ -37,6 +37,10 @@ class LlamaCppProvider(BaseProvider):
         msg = response.choices[0].message
         if hasattr(msg, "thinking") and msg.thinking:
             return msg.thinking.strip()
+        # HTTPChatClient.Message exposes the parsed reasoning_content.
+        reasoning = getattr(msg, "reasoning_content", None)
+        if reasoning:
+            return reasoning.strip()
         if hasattr(msg, "model_extra") and msg.model_extra:
             reasoning = msg.model_extra.get("reasoning")
             if reasoning:

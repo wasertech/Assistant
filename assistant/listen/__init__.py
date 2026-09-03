@@ -1,6 +1,7 @@
 import sys
 
 import warnings
+
 with warnings.catch_warnings():
     warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
     warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")

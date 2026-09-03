@@ -1,134 +1,161 @@
-import pickle
+"""XSH.history bridge: xonsh JSON history is the canonical history struct.
+
+Every traced step is mirrored into the xonsh history (one command entry per
+step) so shell history and assistant memory live in the same store. This
+replaces the v1 dead code (journalize / conversation pickle) with a thin,
+guarded wrapper around ``XSH.history``.
+
+Entry shape (``JsonHistory.append`` contract): ``inp``, ``rtn``, ``ts``;
+extended with ``out`` (assistant text) and ``meta`` (conversation/step ids,
+model) so a step can be reconstructed from history alone. Everything is
+best-effort: history must never break the chat loop.
+"""
+
+from __future__ import annotations
+
+import datetime
+import glob
+import json
+import os
 from pathlib import Path
-from datetime import datetime
-from xonsh.history.json import JsonHistory
-from prompt_toolkit.history import History
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional
 
-from assistant.time import now
+try:  # xonsh may be absent (tests, non-interactive contexts)
+    from xonsh.built_ins import XSH
+except Exception:  # pragma: no cover
+    XSH = None
 
-# from assistant.environ import *
-
-
-def latest_file(path: Path, pattern: str = "*"):
-    files = path.glob(pattern)
-    return max(files, key=lambda x: x.stat().st_ctime)
+_META_KEY = "meta"
 
 
-def get_current_xh_sessionid(
-    xonsh_data_dir: Path,
-    number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore=3,
-):
-    sessionid = None
+def _epoch_from_iso(iso: str) -> float:
+    try:
+        return datetime.datetime.fromisoformat(iso).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
 
-    lastest_session_file_created = latest_file(
-        Path(f"{xonsh_data_dir}/history_json/"), "xonsh-*.json"
-    )
 
-    if (
-        (
-            (
-                now()
-                - datetime.fromtimestamp(lastest_session_file_created.stat().st_mtime)
-            ).total_seconds()
-            / 60.0
+def _user_text(step) -> str:
+    """Compact user input for a history entry (best effort)."""
+    user_msg = getattr(step, "user_msg", None) or {}
+    text = (user_msg.get("content") or "").strip()
+    if text:
+        return text[:200]
+    return f"[step {getattr(step, 'step', '?')}]"
+
+
+def xonsh_history_dir() -> Optional[Path]:
+    """Return the xonsh history JSON directory, or None when unavailable."""
+    if XSH is None:
+        return None
+    try:
+        data_dir = XSH.env.get("XONSH_DATA_DIR")
+    except Exception:
+        return None
+    if not data_dir:
+        return None
+    path = Path(str(data_dir)) / "history_json"
+    return path if path.exists() else None
+
+
+def append_step(step, history: Any = None) -> bool:
+    """Append one trace step as a xonsh history command entry.
+
+    ``history`` defaults to ``XSH.history``. Returns False when no history
+    object is available, the entry is ignored, or the append raises (the
+    caller must never depend on history for correctness).
+    """
+    if history is None:
+        if XSH is None:
+            return False
+        history = getattr(XSH, "history", None)
+    if history is None:
+        return False
+    try:
+        created = _epoch_from_iso(getattr(step, "created_at", "") or "")
+        assistant = getattr(step, "assistant", None) or {}
+        history.append(
+            {
+                "inp": _user_text(step),
+                "out": assistant.get("content") or "",
+                "rtn": 0 if getattr(step, "status", "ok") == "ok" else 1,
+                "ts": [created, created],
+                _META_KEY: {
+                    "conversation_id": getattr(step, "conversation_id", None),
+                    "step": getattr(step, "step", None),
+                    "model": getattr(step, "model", None),
+                    "execution": getattr(step, "execution", None),
+                    "status": getattr(step, "status", None),
+                },
+            }
         )
-        < number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore
-    ):
-        sessionid = (
-            lastest_session_file_created.as_posix()
-            .split("/")[-1]
-            .replace("xonsh-", "")
-            .replace(".json", "")
+        return True
+    except Exception:
+        return False
+
+
+def _history_files(sessionid: Optional[str] = None) -> List[Path]:
+    """Resolve xonsh history JSON files (a session id or the whole dir)."""
+    directory = xonsh_history_dir()
+    if directory is None:
+        return []
+    if sessionid is not None:
+        path = directory / f"xonsh-{sessionid}.json"
+        return [path] if path.exists() else []
+    return [Path(p) for p in sorted(glob.glob(str(directory / "xonsh-*.json")))]
+
+
+def steps_from_history(
+    sessionid: Optional[str] = None, limit: int = 1000
+) -> List[Dict[str, Any]]:
+    """Reconstruct step-like records from xonsh history JSON files.
+
+    Reads the current session (or ``sessionid``) history file and yields one
+    record per entry carrying the ``meta`` marker (entries written by
+    ``append_step``). Fields xonsh history does not know are defaulted; this
+    is the reconstruction primitive behind the plan's "trace depuis la
+    mémoire xonsh" item.
+    """
+    records: List[Dict[str, Any]] = []
+    for path in _history_files(sessionid):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        cmds = (data.get("data") or {}).get("cmds") or []
+        for entry in cmds:
+            meta = entry.get(_META_KEY)
+            if not isinstance(meta, dict):
+                continue
+            records.append(
+                {
+                    "conversation_id": meta.get("conversation_id"),
+                    "step": meta.get("step"),
+                    "model": meta.get("model"),
+                    "execution": meta.get("execution"),
+                    "status": meta.get("status"),
+                    "user_msg": {"role": "user", "content": entry.get("inp", "")},
+                    "assistant": {
+                        "content": entry.get("out", ""),
+                        "reasoning": "",
+                        "tool_calls": [],
+                    },
+                    "tool_results": [],
+                    "created_at": _iso_from_ts(entry.get("ts")),
+                }
+            )
+            if len(records) >= limit:
+                return records
+    return records
+
+
+def _iso_from_ts(ts: Any) -> Optional[str]:
+    """Best-effort ISO string from a xonsh ``ts`` pair (or None)."""
+    try:
+        start = ts[0]
+        return datetime.datetime.fromtimestamp(float(start)).isoformat(
+            timespec="seconds"
         )
-
-    return sessionid
-
-
-class XonshJsonHistory(JsonHistory):
-    """Xonsh history backend implemented with JSON files.
-
-    JsonHistory implements an extra action: ``diff``
-    """
-
-    pass
-
-    # history = None
-    # history_path = None
-
-    # number_of_minutes_afterwhich_the_last_conversation_is_no_longer_the_current_one_anymore = 3
-
-    # def __init__(self, history_path):
-    # 	self.history_path = history_path
-    # 	self.history = self.load()
-
-    # def load(self):
-    # 	try:
-    # 		with open(self.history_path, 'rb') as f:
-    # 			self.history = pickle.load(f)
-    # 			f.close()
-    # 			return self.history
-    # 	except Exception as e:
-    # 		return []
-
-    # def dump(self):
-    # 	with open(self.history_path, 'wb') as f:
-    # 		pickle.dump(self.history, f)
-    # 		f.close()
-    # 	return self.history
-
-    # def save_conversation(self, conversation, is_created=True):
-    # 	if is_created:
-    # 		self.history.append(conversation)
-    # 	else:
-    # 		self.history[-1] = conversation
-    # 	self.dump()
-    # 	return conversation
-
-    # def journalize(self, utterance, timestamp=None, character="assistant", context=None):
-    # 	try:
-    # 		if timestamp == None:
-    # 			timestamp = now()
-
-    # 		journal_entry = {
-    # 			'timestamp': timestamp,
-    # 			'utterance': utterance,
-    # 			'character': character,
-    # 			'context': context
-    # 		}
-
-    # 		if not self.history:
-    # 			self.load()  # [ #this is a list of all conversations
-
-    # 		current_conversation, is_conv_created = self.get_current_conversation()  # [ #this is a list of utterances inside a conversation
-    # 		current_conversation.append(journal_entry)
-    # 		#CONV.append(journal_entry)
-    # 		self.save_conversation(current_conversation, is_created=is_conv_created)
-    # 	except Exception as e:
-    # 		print("Error in journalize")
-    # 		raise(e)
-
-
-class PtkHistoryFromXonsh(History):
-    """
-    :class:`.History` class that loads a list of all strings from xonsh history.
-    In order to prepopulate the history, it's possible to call either
-    `append_string` for all items or pass a list of strings to `__init__` here.
-    """
-
-    def __init__(self, xhistory: Optional[XonshJsonHistory] = None) -> None:
-        super().__init__()
-        # Emulating disk storage.
-        if xhistory is None:
-            self._storage = []
-        else:
-            self._storage = list(xhistory.inps) if xhistory.inps else []
-
-    def load_history_strings(self) -> Iterable[str]:
-        yield from self._storage[::-1]
-
-    def store_string(self, string: str) -> None:
-        pass  # self._storage.append(string) # no need to store strings since we import saved commands from xonsh history
-
-
-# we could prehaps reload the history data
+    except (TypeError, ValueError, IndexError):
+        return None

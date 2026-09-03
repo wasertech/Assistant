@@ -139,7 +139,11 @@ dmypy.json
 .vscode/
 
 # Kilo Code
+.kilo/*-lock.json
 .kilo/
+
+# Hermes Agent
+.hermes/
 
 # Local config
 config.toml

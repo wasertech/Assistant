@@ -1,26 +1,85 @@
+import copy
 import os
-from pathlib import Path
-from typing import Any, Optional
 
 # For reading TOML in Python 3.11+
 import tomllib
+from pathlib import Path
+from typing import Any, Optional
 
-from assistant import DEFAULT_CONFIG_PATH, DEFAULT_CONFIG
+from assistant import DEFAULT_CONFIG, DEFAULT_CONFIG_PATH
 
 # For writing TOML, we'll install and use tomli_w
 # (imported in save() method when needed)
+
+
+def _feature_enabled(user_raw: dict, section: str) -> bool:
+    """Resolve an ``enabled`` feature flag: user value wins, else the default."""
+    return bool(
+        user_raw.get(section, {}).get("enabled", DEFAULT_CONFIG[section]["enabled"])
+    )
+
+
+def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
+    """Deep copy of ``DEFAULT_CONFIG`` with agents/tools scoped to enabled features.
+
+    Agents and tools that depend on a disabled feature (``memory``, ``web_search``)
+    are dropped so the runtime only carries what the user actually enabled. The
+    ``orchestrator`` keeps its base tools (``xonsh``, ``cmd_search``) plus the
+    tools of every enabled feature.
+    """
+    user_raw = user_raw or {}
+    web_on = _feature_enabled(user_raw, "web_search")
+    mem_on = _feature_enabled(user_raw, "memory")
+
+    defaults = copy.deepcopy(DEFAULT_CONFIG)
+    agents = defaults["agent"]
+
+    orch_tools = ["xonsh", "cmd_search", "search_conversation"]
+    if web_on:
+        orch_tools.append("web_search")
+    else:
+        agents.pop("web", None)
+    if mem_on:
+        orch_tools += ["memory_search", "memory_add", "memory_delete"]
+    else:
+        agents.pop("memory", None)
+    agents["orchestrator"]["tools"] = orch_tools
+    return defaults
+
+
+def deep_merge(base: dict, overlay: dict) -> dict:
+    """Recursively merge ``overlay`` onto a copy of ``base``.
+
+    Dicts merge key-by-key; every other value (lists, scalars) is replaced by
+    the overlay's value, so an explicit user ``tools = [...]`` list replaces the
+    default list rather than appending to it.
+    """
+    out = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
 
 
 class Config:
     def __init__(self, path: str = DEFAULT_CONFIG_PATH):
         self.path = Path(path)
         self.raw = {}
+        self.merged = {}
         self.load()
 
     def exists(self) -> bool:
         return self.path.exists()
 
     def load(self):
+        """Load the user's TOML into ``self.raw`` and build the effective view.
+
+        ``raw`` stays the user's file content (what ``save()`` persists), and
+        ``merged`` is the feature-gated deep merge of ``DEFAULT_CONFIG`` with
+        ``raw`` so consumers always see defaults for anything the file omits.
+        """
         if self.path.exists():
             try:
                 with open(self.path, "rb") as f:
@@ -30,6 +89,7 @@ class Config:
                 self.raw = {}
         else:
             self.raw = {}
+        self.merged = deep_merge(build_gated_defaults(self.raw), self.raw)
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,9 +155,29 @@ class Config:
 
         return cred
 
+    def _check_env_cred(self, provider_id: str) -> bool:
+        """Return True if credential for this provider is resolvable from environment variables."""
+        env_key = f"ASSISTANT_{provider_id.upper()}_API_KEY"
+        if os.environ.get(env_key):
+            return True
+
+        standard_vars = {
+            "openai": ["OPENAI_API_KEY"],
+            "openrouter": ["OPENROUTER_API_KEY"],
+            "nim": ["NIM_API_KEY", "NVIDIA_API_KEY"],
+            "google": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            "vllm": ["VLLM_API_KEY"],
+            "llama_cpp": ["LLAMA_CPP_API_KEY"],
+        }
+        for key in standard_vars.get(provider_id, []):
+            if os.environ.get(key):
+                return True
+
+        return False
+
     # Helpers
     def get_agent_config(self, agent_id: str) -> dict:
-        return self.raw.get("agent", {}).get(agent_id, {})
+        return self.merged.get("agent", {}).get(agent_id, {})
 
     def set_value(self, path_list: list[str], value: Any):
         """Update a value in the config using a list of keys."""
@@ -129,7 +209,7 @@ class Config:
         get_config(force_reload=True)
 
     def get_model_config(self, model_id: str) -> dict:
-        model_cfg = self.raw.get("model", {}).get(model_id, {})
+        model_cfg = self.merged.get("model", {}).get(model_id, {})
         if "think" in model_cfg:
             model_cfg = model_cfg.copy()
             model_cfg["think"] = model_cfg.get("think", False)
@@ -139,7 +219,7 @@ class Config:
         return model_cfg
 
     def get_provider_config(self, provider_id: str) -> dict:
-        cfg = self.raw.get("provider", {}).get(provider_id, {})
+        cfg = self.merged.get("provider", {}).get(provider_id, {})
         if "credential" in cfg:
             cfg = cfg.copy()
             cfg["credential"] = self.get_credential(provider_id)
@@ -167,6 +247,32 @@ class Config:
     def memory_enabled(self) -> bool:
         return self.raw.get("memory", {}).get(
             "enabled", DEFAULT_CONFIG["memory"]["enabled"]
+        )
+
+    @property
+    def memory_max_entries(self) -> int:
+        """Hard per-scope cap on the number of memory rows kept by the facade.
+
+        ``0`` means "no cap" (the store reads with no limit). The default is
+        resolved purely by ``get(key, default)`` so an explicit ``0`` is never
+        silently replaced by the default.
+        """
+        return int(
+            self.raw.get("memory", {}).get(
+                "max_entries", DEFAULT_CONFIG["memory"]["max_entries"]
+            )
+        )
+
+    @property
+    def memory_embed_model(self) -> Optional[str]:
+        """Optional per-role embedding model (Phase 7 placeholder).
+
+        Not wired to any embedding generation today; the memory table has an
+        ``embedding`` BLOB column that is populated only when a caller passes
+        ``embedding=`` to ``memory_add``.
+        """
+        return self.raw.get("memory", {}).get(
+            "embed_model", DEFAULT_CONFIG["memory"]["embed_model"]
         )
 
     @property
@@ -211,6 +317,123 @@ class Config:
     def use_summarization(self) -> bool:
         return self.raw.get("context", {}).get(
             "use_summarization", DEFAULT_CONFIG["context"]["use_summarization"]
+        )
+
+    @property
+    def max_tool_output_in_context(self) -> int:
+        return self.raw.get("context", {}).get(
+            "max_tool_output_in_context",
+            DEFAULT_CONFIG["context"]["max_tool_output_in_context"],
+        )
+
+    @property
+    def summ_model(self) -> Optional[str]:
+        """Dedicated model id for conversation summarization (couche 3).
+
+        ``None`` means "fallback to the active orchestrator agent". The
+        dedicated model is a hard requirement only when one is actually
+        configured (Phase 5 decision: the fallback guarantees the density
+        layers work out-of-the-box before the Phase 7 wizard).
+        """
+        return self.raw.get("context", {}).get(
+            "summ_model", DEFAULT_CONFIG["context"]["summ_model"]
+        )
+
+    @property
+    def compaction_layers(self) -> dict:
+        """Density layer counts for context compaction.
+
+        Returns the merged dict {full, compressed, skeleton} with validated
+        non-negative ints; defaults come from DEFAULT_CONFIG. ``full`` rounds
+        stay at full precision (layer 0), ``compressed`` get thinking + tool
+        compression (layer 1), ``skeleton`` collapse to intent+conclusion
+        (layer 2), and everything older is the rolling-summary layer 3.
+        """
+        default = DEFAULT_CONFIG["context"]["compaction_layers"]
+        raw_layers = self.raw.get("context", {}).get("compaction_layers", {})
+        layers = {}
+        for key, fallback in (("full", 3), ("compressed", 4), ("skeleton", 5)):
+            try:
+                value = int(raw_layers.get(key, default.get(key, fallback)))
+            except (TypeError, ValueError):
+                value = fallback
+            layers[key] = max(0, value)
+        return {
+            "full": layers.get("full", 3),
+            "compressed": layers.get("compressed", 4),
+            "skeleton": layers.get("skeleton", 5),
+        }
+
+    @property
+    def compaction_layer_full(self) -> int:
+        return self.compaction_layers["full"]
+
+    @property
+    def compaction_layer_compressed(self) -> int:
+        return self.compaction_layers["compressed"]
+
+    @property
+    def compaction_layer_skeleton(self) -> int:
+        return self.compaction_layers["skeleton"]
+
+    @property
+    def env_index_enabled(self) -> bool:
+        return self.raw.get("context", {}).get(
+            "env_index_enabled", DEFAULT_CONFIG["context"]["env_index_enabled"]
+        )
+
+    @property
+    def env_summary_ttl(self) -> float:
+        """TTL (seconds) for the static env summary cache."""
+        return float(
+            self.raw.get("context", {}).get(
+                "env_summary_ttl", DEFAULT_CONFIG["context"]["env_summary_ttl"]
+            )
+        )
+
+    @property
+    def env_summary_static_budget(self) -> int:
+        """Char budget for the static env summary block."""
+        return int(
+            self.raw.get("context", {}).get(
+                "env_summary_static_budget",
+                DEFAULT_CONFIG["context"]["env_summary_static_budget"],
+            )
+        )
+
+    @property
+    def suggestions_enabled(self) -> bool:
+        """Toggle for the Phase 6 "Suggested completions" block."""
+        return self.raw.get("context", {}).get(
+            "suggestions_enabled", DEFAULT_CONFIG["context"]["suggestions_enabled"]
+        )
+
+    @property
+    def suggestions_budget(self) -> int:
+        """Char budget for the "Suggested completions" block (Phase 6)."""
+        return int(
+            self.raw.get("context", {}).get(
+                "suggestions_budget",
+                DEFAULT_CONFIG["context"]["suggestions_budget"],
+            )
+        )
+
+    @property
+    def traces_enabled(self) -> bool:
+        """Trace recording switch (Phase 1: on by default, explicit opt-out)."""
+        return self.raw.get("traces", {}).get(
+            "enabled", DEFAULT_CONFIG["traces"]["enabled"]
+        )
+
+    @property
+    def traces_model(self) -> Optional[str]:
+        """Per-role model id for trace (re)generation (Phase 7).
+
+        ``None`` means "not configured": regeneration falls back to the
+        step's original model.
+        """
+        return self.raw.get("traces", {}).get(
+            "model", DEFAULT_CONFIG["traces"]["model"]
         )
 
     @property
