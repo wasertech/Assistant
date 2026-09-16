@@ -103,11 +103,9 @@ def _confirm_exit_without_saving() -> bool:
 
     Returns True if the user confirms, False if they cancel.
     """
-    console.print("[yellow]You are about to lose all unsaved changes.[/yellow]")
     return questionary.confirm(
         "Are you sure you want to exit without saving?", default=False
     ).ask()
-
 
 def run_main_menu() -> bool:
     """Main interactive menu for configuration management."""
