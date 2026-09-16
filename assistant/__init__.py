@@ -5,7 +5,7 @@ import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
 warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
-__version__ = "2.2.0a3"
+__version__ = "2.2.0a4"
 
 USERNAME = os.environ.get("USER", "root")
 HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/root")
