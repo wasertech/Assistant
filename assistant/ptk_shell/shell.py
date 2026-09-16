@@ -1577,27 +1577,51 @@ class AssistantShell(PromptToolkitShell):
             hist.last_cmd_rtn = 0
 
         return response or ""
-
-    def _try_builtin(self, line):
-        """Try to dispatch a built-in command. Returns True if handled."""
-        stripped = line.strip()
-        if not stripped:
-            return False
-        m = re.match(r"^(\S+)\s*(.*)", stripped, re.DOTALL)
-        if not m:
-            return False
-        cmd_name = m.group(1).lower()
-        if cmd_name in BUILTIN_COMMANDS:
-            cmd_info = BUILTIN_COMMANDS[cmd_name]
-            fn = cmd_info.get("fn")
-            if fn is not None:
-                rest = m.group(2).strip()
-                if rest:
-                    fn(rest.split())
-                else:
-                    fn([])
-                return True
+def _try_builtin(self, line):
+    """Try to dispatch a built-in command. Returns True if handled."""
+    stripped = line.strip()
+    if not stripped:
         return False
+    m = re.match(r"^(\S+)\s*(.*)", stripped, re.DOTALL)
+    if not m:
+        return False
+    cmd_name = m.group(1).lower()
+    if cmd_name in BUILTIN_COMMANDS:
+        cmd_info = BUILTIN_COMMANDS[cmd_name]
+        fn = cmd_info.get("fn")
+        if fn is not None:
+            # Reset terminal to a clean state before running the builtin.
+            # prompt_toolkit's Application leaves the cursor at the prompt
+            # position and may have the terminal in raw mode or with
+            # modifyOtherKeys enabled. A nested prompt_toolkit app (e.g.
+            # questionary in the wizard) will mis-render if the terminal
+            # state is not reset first.
+            try:
+                import sys
+                import tty
+                import termios
+
+                fd = sys.stdin.fileno()
+                # Disable modifyOtherKeys (mode 4) if enabled.
+                sys.stdout.write("\x1b[>4;0m")
+                sys.stdout.flush()
+                # Reset terminal attributes to a known state (cooked mode,
+                # echo on, etc.) so the nested app starts clean.
+                try:
+                    attrs = termios.tcgetattr(fd)
+                    tty.setcookes(fd)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+            rest = m.group(2).strip()
+            if rest:
+                fn(rest.split())
+            else:
+                fn([])
+            return True
+    return False
 
     def singleline(
         self, auto_suggest=None, enable_history_search=True, multiline=True, **kwargs
