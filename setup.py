@@ -35,6 +35,7 @@ packaged_modules = [
     "assistant.entry_points",
     "assistant.nlp",
     "assistant.nlp.providers",
+    "assistant.traces",
     "xontrib",
 ]
 
