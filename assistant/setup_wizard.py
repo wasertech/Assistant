@@ -98,6 +98,17 @@ def load_existing_config(config_path: Optional[str] = None) -> bool:
     return False
 
 
+def _confirm_exit_without_saving() -> bool:
+    """Ask the user to confirm exiting without saving.
+
+    Returns True if the user confirms, False if they cancel.
+    """
+    console.print("[yellow]You are about to lose all unsaved changes.[/yellow]")
+    return questionary.confirm(
+        "Are you sure you want to exit without saving?", default=False
+    ).ask()
+
+
 def run_main_menu() -> bool:
     """Main interactive menu for configuration management."""
     cfg = get_config(force_reload=False)
@@ -150,19 +161,16 @@ def run_main_menu() -> bool:
             console.print(f"[bold green]Configuration saved to {cfg.path}[/bold green]")
             return True
         elif choice == "Exit Without Saving ([Ctrl] + [C])":
-            choice = None
-
-        if choice is None:
-            # Ctrl+C in a menu also yields None: treat it as "exit without
-            # saving" (with confirmation) instead of re-asking forever.
-            console.print("[yellow]You are about to lose all unsaved changes.[/yellow]")
-            confirm = questionary.confirm(
-                "Are you sure you want to exit without saving?", default=False
-            ).ask()
-            if confirm:
+            # Explicit menu item: confirm once, then exit (or re-ask if cancelled).
+            if _confirm_exit_without_saving():
                 return False
-            else:
-                continue
+            continue
+        elif choice is None:
+            # Ctrl+C in a menu: treat as "exit without saving" (with confirmation)
+            # instead of re-asking forever.
+            if _confirm_exit_without_saving():
+                return False
+            continue
 
 def manage_providers(cfg) -> None:
     """Manage LLM providers."""
