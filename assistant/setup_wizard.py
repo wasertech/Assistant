@@ -153,7 +153,9 @@ def run_main_menu() -> bool:
             choice = None
 
         if choice is None:
-            print("You are about to loose all your changes.")
+            # Ctrl+C in a menu also yields None: treat it as "exit without
+            # saving" (with confirmation) instead of re-asking forever.
+            console.print("[yellow]You are about to lose all unsaved changes.[/yellow]")
             confirm = questionary.confirm(
                 "Are you sure you want to exit without saving?", default=False
             ).ask()
@@ -161,7 +163,6 @@ def run_main_menu() -> bool:
                 return False
             else:
                 continue
-
 
 def manage_providers(cfg) -> None:
     """Manage LLM providers."""
@@ -173,18 +174,19 @@ def manage_providers(cfg) -> None:
             p = providers[p_id]
             ep = p.get("endpoint", "N/A")
 
-            # Show credential hint
+            # Show credential hint (plain text: questionary choices are not
+            # rendered by Rich, so markup tags would leak into the prompt).
             cred = p.get("credential", "")
             if cred.startswith("keyring:"):
-                cred_display = "[dim](keyring)[/dim]"
+                cred_display = "(keyring)"
             elif cred == "" and cfg._check_env_cred(p_id):
-                cred_display = "[dim](env)[/dim]"
+                cred_display = "(env)"
             elif len(cred) > 10:
-                cred_display = f"[dim]({cred[:10]}...)[/dim]"
+                cred_display = f"({cred[:10]}...)"
             else:
                 cred_display = ""
 
-            choices.append(f"Edit: {p_id} ({ep}) {cred_display}")
+            choices.append(f"Edit: {p_id} ({ep}) {cred_display}".rstrip())
 
         choice = questionary.select("Provider Settings", choices=choices).ask()
 
@@ -196,8 +198,6 @@ def manage_providers(cfg) -> None:
             # Extract p_id from the choice string (the part after 'Edit: ')
             p_id = choice.replace("Edit: ", "").split(" ")[0]
             edit_provider(cfg, p_id)
-
-
 def add_provider(cfg) -> None:
     """Add a new provider."""
     provider_choice = questionary.select(

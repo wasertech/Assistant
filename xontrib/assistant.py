@@ -317,7 +317,7 @@ try:
 
                 cfg = get_config()
                 if not cfg.exists():
-                    from assistant.setup_wizard import get_setup_wizard
+                    from assistant.main import get_setup_wizard
 
                     print("Assistant configuration not found. Running setup wizard...")
                     wizard = get_setup_wizard()
