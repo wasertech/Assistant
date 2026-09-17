@@ -321,16 +321,28 @@ class AssistantCompleter:
 
                 # Get first word only (avoid multi-word completions confusing the UI)
                 pred_clean = pred.split()[0] if pred.split() else pred
+                # Strip trailing space (xonsh completions often include it)
+                pred_clean = pred_clean.rstrip()
 
                 if not pred_clean or pred_clean in seen:
                     continue
                 seen.add(pred_clean)
 
-                combined_word = (
-                    word_before_cursor + " " + pred_clean
-                    if word_before_cursor
-                    else pred_clean
-                )
+                # The prediction must extend the typed stem (case-insensitive
+                # startswith). When the user typed ``rm R``, only ``R*``
+                # candidates are valid completions — the LLM's raw output is
+                # unfiltered and would otherwise surface ``README.md`` next to
+                # ``RELEASE_NOTES_*``.
+                if word_before_cursor and not pred_clean.lower().startswith(
+                    word_before_cursor.lower()
+                ):
+                    continue
+
+                # The completion text replaces the typed stem: ``rm R`` +
+                # ``README.md`` → ``rm README.md`` (not ``rm R README.md``).
+                # ``start_position=-len(word_before_cursor)`` tells PTK to
+                # overwrite the stem, so the text must be the full candidate.
+                combined_word = pred_clean
                 meta = "✨" if self._completion_enabled and self.agent else "📋"
 
                 yield from (

@@ -225,6 +225,27 @@ class TestSuggest:
         assert r["results"] == []
         assert r["commands"] == [] and r["ctx"] == []
 
+    def test_prefix_filters_by_name_startswith(self, monkeypatch):
+        entries = [
+            {"name": "rm", "category": "bin", "description": "remove files"},
+            {"name": "rm_rf", "category": "alias", "description": ""},
+            {"name": "README.md", "category": "bin", "description": ""},
+            {"name": "RELEASE_NOTES_2.2.0a3.md", "category": "bin", "description": ""},
+            {"name": "git", "category": "bin", "description": "vcs"},
+        ]
+        idx = _patched_index(monkeypatch, entries)
+        r = idx.suggest("R", limit=6, prefix="R")
+        names = [e["name"] for e in r["results"]]
+        # Case-insensitive startswith: only the R* entries survive (git does
+        # not start with "r").
+        assert names == ["rm", "rm_rf", "README.md", "RELEASE_NOTES_2.2.0a3.md"]
+
+    def test_prefix_empty_when_no_match(self, monkeypatch):
+        entries = [{"name": "git", "category": "bin", "description": "vcs"}]
+        idx = _patched_index(monkeypatch, entries)
+        r = idx.suggest("zzz", limit=6, prefix="zzz")
+        assert r["results"] == [] and r["commands"] == [] and r["ctx"] == []
+
     def test_suggestions_alias(self, monkeypatch):
         # ``suggestions`` is an alias for ``suggest`` (prompt injection snippet)
         entries = [{"name": "git", "category": "bin", "description": "vcs"}]
@@ -370,7 +391,7 @@ class TestDynamicEnvSuggestionBlock:
         monkeypatch.setattr(idx, "_ensure", _ensure)
         monkeypatch.setattr(envindex_mod, "env_index", idx, raising=True)
 
-        def _suggestions(query, limit=6):
+        def _suggestions(query, limit=6, prefix=None):
             return {"results": results, "commands": results, "ctx": []}
 
         monkeypatch.setattr(idx, "suggestions", _suggestions)
@@ -463,10 +484,8 @@ class TestDynamicEnvSuggestionBlock:
 
         orch._cfg = get_config()
         # Also need env_index.suggestions present; patch on the injected mod
-        import sys
-
-        sys.modules["assistant.envindex"].env_index.suggestions = (
-            lambda query, limit=6: {
+        __import__("sys").modules["assistant.envindex"].env_index.suggestions = (
+            lambda query, limit=6, prefix=None: {
                 "results": [{"name": "git", "category": "bin", "description": "vcs"}],
                 "commands": [],
                 "ctx": [],
@@ -474,6 +493,55 @@ class TestDynamicEnvSuggestionBlock:
         )
         orch._dynamic_env_blocks("git")
         assert seen["budget"] == 123
+
+    def test_single_token_query_passes_prefix(self, monkeypatch):
+        seen = {}
+
+        def _suggestions(query, limit=6, prefix=None):
+            seen["prefix"] = prefix
+            return {"results": [], "commands": [], "ctx": []}
+
+        self._patch_index(monkeypatch, [])
+        # Re-patch with the capturing fake (overrides _patch_index's fake).
+        import assistant.envindex as envindex_mod
+
+        envindex_mod.env_index.suggestions = _suggestions
+        monkeypatch.setattr(
+            "assistant.config.Config.suggestions_enabled",
+            property(lambda self: True),
+        )
+        monkeypatch.setattr(
+            "assistant.config.Config.suggestions_budget",
+            property(lambda self: 800),
+        )
+
+        orch = self._orch(monkeypatch)
+        orch._dynamic_env_blocks("R")
+        assert seen["prefix"] == "R"
+
+    def test_multi_token_query_passes_no_prefix(self, monkeypatch):
+        seen = {}
+
+        def _suggestions(query, limit=6, prefix=None):
+            seen["prefix"] = prefix
+            return {"results": [], "commands": [], "ctx": []}
+
+        self._patch_index(monkeypatch, [])
+        import assistant.envindex as envindex_mod
+
+        envindex_mod.env_index.suggestions = _suggestions
+        monkeypatch.setattr(
+            "assistant.config.Config.suggestions_enabled",
+            property(lambda self: True),
+        )
+        monkeypatch.setattr(
+            "assistant.config.Config.suggestions_budget",
+            property(lambda self: 800),
+        )
+
+        orch = self._orch(monkeypatch)
+        orch._dynamic_env_blocks("rm R")
+        assert seen["prefix"] is None
 
 
 class TestEnvSummary:

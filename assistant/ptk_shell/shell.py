@@ -371,11 +371,34 @@ class AssistantShell(PromptToolkitShell):
         self.prompter: PromptSession = PromptSession(**ptk_args)
 
         self.prompt_formatter = PTKPromptFormatter(self)
-        self.pt_completer = merge_completers(
-            [
-                AssistantCompleter(),
-                PromptToolkitCompleter(self.completer, self.ctx, self),
-            ]
+
+        # Wrap in a deduplicating completer that strips trailing whitespace
+        # before comparing, so 'README.md' and 'README.md ' are deduplicated.
+
+        class _DedupCompleter:
+            def __init__(self, inner):
+                self.inner = inner
+
+            def get_completions(self, document, complete_event):
+                seen = set()
+                for comp in self.inner.get_completions(document, complete_event):
+                    key = (
+                        document.text[: document.cursor_position + comp.start_position]
+                        + comp.text.rstrip()
+                        + document.text[document.cursor_position:]
+                    )
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    yield comp
+
+        self.pt_completer = _DedupCompleter(
+            merge_completers(
+                [
+                    AssistantCompleter(),
+                    PromptToolkitCompleter(self.completer, self.ctx, self),
+                ]
+            )
         )
 
         # Use the xonsh bindings from parent init (which includes multiline_carriage_return)

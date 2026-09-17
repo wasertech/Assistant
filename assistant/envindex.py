@@ -278,7 +278,9 @@ class EnvIndex:
         scored.sort(key=lambda x: (-x[0], x[1]["category"], x[1]["name"]))
         return {"results": [e for _, e in scored[:limit]]}
 
-    def suggest(self, query: str, limit: int = 6) -> Dict[str, Any]:
+    def suggest(
+        self, query: str, limit: int = 6, prefix: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Suggestions for ``query``, filtered by type and scored by frequency.
 
         Reuses :meth:`search` for query relevance, then boosts each entry by how
@@ -286,6 +288,12 @@ class EnvIndex:
         Commands (``bin``/``alias``) and ctx helpers (``ctx-fn``/``ctx-var``)
         are kept in separate buckets so a single suggestion never mixes the two;
         the final ``results`` interleave both buckets in weighted order.
+
+        When ``prefix`` is given, only entries whose name starts with it are
+        kept — the completion case: the user already typed the stem, so a
+        suggestion must extend it (``rm R`` → ``RELEASE_NOTES_*``, never
+        ``README.md``). ``prefix`` is matched case-insensitively and applies
+        to both buckets.
 
         Best-effort: never raises, never blocks on history. Returns
         ``{"results": [], "commands": [], "ctx": []}`` for empty queries.
@@ -298,6 +306,9 @@ class EnvIndex:
         if not query or not query.strip():
             return empty
         results = self.search(query, limit=100)["results"]
+        if prefix:
+            p = prefix.lower()
+            results = [e for e in results if e["name"].lower().startswith(p)]
         if not results:
             return empty
 

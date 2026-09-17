@@ -450,7 +450,14 @@ class Orchestrator:
                 from assistant.envindex import env_index, render_suggestions
 
                 budget = int(getattr(cfg, "suggestions_budget", 800) or 800)
-                suggestion = env_index.suggestions(query=query, limit=6)
+                # Completion case: when the query is a single token, the user
+                # is mid-typing a completion — only names that extend the typed
+                # stem are valid candidates (``rm R`` → ``RELEASE_NOTES_*``,
+                # never ``README.md``). Multi-token queries stay unfiltered.
+                prefix = None
+                if len(query.split()) == 1:
+                    prefix = query.strip()
+                suggestion = env_index.suggestions(query=query, limit=6, prefix=prefix)
                 entries = suggestion.get("results", [])
                 if entries:
                     body = render_suggestions(entries, budget=budget)
