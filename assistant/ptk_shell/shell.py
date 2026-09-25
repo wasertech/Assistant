@@ -1224,6 +1224,8 @@ class AssistantShell(PromptToolkitShell):
             _try_streaming_tts()
 
         elif etype == "response_done":
+            _stop_spinner()
+            _stop_tool_output()
             # A response_done can arrive while a tool-call panel is still in
             # the live Group (the agent emits response_done at the end of the
             # tool-call stream, BEFORE the tool_command that executes it).
@@ -1351,8 +1353,9 @@ class AssistantShell(PromptToolkitShell):
                     break
 
             tool_name = event.get("tool", "unknown") or "unknown"
+            command_raw = (event.get("command") or "").strip()
             command_text = (
-                (event.get("command") or "").strip().splitlines()[0].strip()[:120]
+                command_raw.splitlines()[0].strip()[:120] if command_raw else ""
             )
             status_msg = f"Running {tool_name}..." + (
                 " " + command_text if command_text else ""
@@ -2002,6 +2005,9 @@ class AssistantShell(PromptToolkitShell):
         from rich.syntax import Syntax
 
         cmd_display = command.strip()
+        if not cmd_display:
+            self.console.print()
+            return
         title_text = "⚙ Command"
         style = "yellow"
 
@@ -2049,7 +2055,9 @@ class AssistantShell(PromptToolkitShell):
         border = "red" if is_error else "green"
         title_style = "bold red" if is_error else "bold green"
         title_text = "❌ Error" if is_error else "📤 Output"
-
+        if not output and not is_error:
+            self.console.print()
+            return
         # Display-only truncation: tool results stay integral in the context for the
         # next turn (trace fidelity); only the rendered panel is cut. Stored data is
         # never modified. The limit comes from max_command_output_length (default
