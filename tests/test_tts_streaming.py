@@ -1312,6 +1312,180 @@ class TestLogResponseRealOutput:
 
 
 # ---------------------------------------------------------------------------
+# Ticket #7 (GitLab 28910915): empty shell panels + zombie spinner
+# ---------------------------------------------------------------------------
+
+
+class TestEmptyCommandAndSpinnerStop:
+    """REGRESSION TESTS for ticket #7 — drives the REAL
+    ``AssistantShell._handle_nlp_event`` with a REAL Rich console (real Live
+    refresh threads), so the defects that mocked consoles hide are caught.
+
+    BUG1: an empty shell command must render a blank line, NOT an empty
+          ``⚙ Shell`` + ``📤 Output (no output)`` panel pair.
+    BUG2: the ``⠋ Receiving stream...`` spinner must stop when
+          ``response_done`` arrives — even with no intervening stream event.
+          A zombie refresh thread (``done`` NOT set, still calling
+          ``refresh()``) is the defect; a briefly-dying daemon (``done`` set)
+          is a Rich artifact, not a bug.
+    """
+
+    def _make_real_shell(self, file_obj):
+        """Shell with a real Rich console writing to ``file_obj``."""
+        shell_module = __import__(
+            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+        )
+        if not isinstance(shell_module.AssistantShell, type):
+            importlib.reload(shell_module)
+        real_AssistantShell = shell_module.AssistantShell
+        shell = object.__new__(real_AssistantShell)
+        shell._tts_stop_event = threading.Event()
+        shell._tts_thread = None
+        shell._tts_queue = queue.Queue()
+        shell._tts_worker_started = False
+        shell.is_speaking = False
+
+        from rich.console import Console
+        from unittest.mock import MagicMock
+
+        shell._console = Console(
+            file=file_obj,
+            width=100,
+            height=30,
+            force_terminal=True,
+            legacy_windows=False,
+        )
+        shell._error_console = Console(file=file_obj, width=100, force_terminal=True)
+        ki = MagicMock()
+        ki.is_tts = True
+        ki.is_asr = False
+        ki.spinner = MagicMock()
+        ki.say_interface = MagicMock()
+        ki.say_interface.engine = MagicMock()
+        object.__setattr__(shell, "_kernel_interface", ki)
+
+        from assistant.ptk_shell import shell as shell_mod
+
+        shell_mod._sigint_pipe_r = -1
+        shell_mod._sigint_pipe_w = -1
+        return shell
+
+    @staticmethod
+    def _ctxs():
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {
+            "chunks": [],
+            "full_response": "",
+            "spoken_text": "",
+            "response_logged": False,
+            "handled": False,
+        }
+        live_ctx = {"live": None, "chunks": []}
+        spinner_ctx = {"live": None}
+        return think_ctx, resp_ctx, live_ctx, spinner_ctx
+
+    @staticmethod
+    def _teardown(think_ctx, resp_ctx, live_ctx, spinner_ctx):
+        for ctx in (spinner_ctx, think_ctx, live_ctx):
+            lv = ctx.get("live")
+            if lv is not None:
+                lv.stop()
+                ctx["live"] = None
+
+    def test_empty_shell_command_renders_blank_line(self, tmp_path):
+        """BUG1: empty command + empty output must NOT emit empty panels."""
+        import io
+
+        buf = io.StringIO()
+        shell = self._make_real_shell(buf)
+        think_ctx, resp_ctx, live_ctx, spinner_ctx = self._ctxs()
+
+        shell._handle_nlp_event(
+            {
+                "type": "tool_command",
+                "tool": "xonsh",
+                "command": "",
+                "args": {"code": ""},
+            },
+            think_ctx,
+            resp_ctx,
+            live_ctx,
+            spinner_ctx,
+        )
+        shell._handle_nlp_event(
+            {"type": "tool_output", "command": "", "output": "", "is_error": False},
+            think_ctx,
+            resp_ctx,
+            live_ctx,
+            spinner_ctx,
+        )
+        self._teardown(think_ctx, resp_ctx, live_ctx, spinner_ctx)
+
+        data = buf.getvalue()
+        assert (
+            "⚙ Shell" not in data
+        ), f"empty command must not render a Shell panel: {data!r}"
+        assert (
+            "(no output)" not in data
+        ), f"empty output must not render an Output panel: {data!r}"
+
+    def test_response_done_stops_spinner_no_zombie(self, tmp_path):
+        """BUG2: response_done must stop the spinner's refresh thread.
+
+        The definitive zombie signal is the spinner's OWN refresh thread
+        ``done`` flag: ``done`` NOT set after ``response_done`` means the
+        thread is still looping ``refresh()`` (a zombie that keeps writing to
+        a closed console). ``done`` set means the thread was properly stopped.
+        The check is captured immediately after ``response_done`` — before any
+        teardown — so it is deterministic and scoped to this test's Live
+        (``_refresh_thread``), not a global thread count that other tests'
+        Lives in the same process could contaminate.
+        """
+        out_file = tmp_path / "bug2.txt"
+        with open(out_file, "w") as f:
+            shell = self._make_real_shell(f)
+            think_ctx, resp_ctx, live_ctx, spinner_ctx = self._ctxs()
+
+            shell._handle_nlp_event(
+                {"type": "status", "text": "Receiving stream..."},
+                think_ctx,
+                resp_ctx,
+                live_ctx,
+                spinner_ctx,
+            )
+            # Capture the spinner's refresh thread BEFORE response_done
+            # clears the context, so we can inspect its ``done`` flag after.
+            spinner_live = spinner_ctx.get("live")
+            assert spinner_live is not None, "status must have started the spinner"
+            refresh_thread = getattr(spinner_live, "_refresh_thread", None)
+            assert refresh_thread is not None, "spinner Live must have a refresh thread"
+            assert (
+                not refresh_thread.done.is_set()
+            ), "spinner must be running before response_done"
+
+            # The fix under test: response_done itself must stop the spinner.
+            shell._handle_nlp_event(
+                {"type": "response_done"},
+                think_ctx,
+                resp_ctx,
+                live_ctx,
+                spinner_ctx,
+            )
+            # Deterministic signal, captured BEFORE teardown (which would
+            # itself call stop() and set ``done``, masking the real check).
+            spinner_stopped = spinner_ctx.get("live") is None
+            thread_done = refresh_thread.done.is_set()
+
+            # Cleanup so no Live/daemon outlives the test.
+            self._teardown(think_ctx, resp_ctx, live_ctx, spinner_ctx)
+
+        assert spinner_stopped, "response_done must clear the spinner Live"
+        assert thread_done, (
+            "response_done must stop the spinner's refresh thread "
+            "(done not set => zombie still refreshing)"
+        )
+
+# ---------------------------------------------------------------------------
 # Real integration test: Performance — runs actual assistant subprocess
 # ---------------------------------------------------------------------------
 
