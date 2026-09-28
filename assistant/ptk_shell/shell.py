@@ -1624,7 +1624,6 @@ class AssistantShell(PromptToolkitShell):
                 # state is not reset first.
                 try:
                     import sys
-                    import tty
                     import termios
 
                     fd = sys.stdin.fileno()
@@ -1632,10 +1631,13 @@ class AssistantShell(PromptToolkitShell):
                     sys.stdout.write("\x1b[>4;0m")
                     sys.stdout.flush()
                     # Reset terminal attributes to a known state (cooked mode,
-                    # echo on, etc.) so the nested app starts clean.
+                    # echo on, etc.) so the nested app starts clean. The stdlib
+                    # has no "setcooked" helper (only setraw/setcbreak, which do
+                    # the opposite), so lflag is restored explicitly.
                     try:
                         attrs = termios.tcgetattr(fd)
-                        tty.setcookes(fd)
+                        attrs[3] |= termios.ICANON | termios.ECHO | termios.ISIG
+                        termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
                     except Exception:
                         pass
                 except Exception:

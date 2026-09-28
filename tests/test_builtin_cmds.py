@@ -255,3 +255,49 @@ class TestClearBuiltin:
         monkeypatch.setattr(subprocess, "call", boom)
         assert clear_fn([]) == 0
 
+
+class TestTryBuiltinTerminalReset:
+    """`_try_builtin` must actually put the tty back into cooked mode."""
+
+    def test_restores_cooked_mode_and_dispatches(self, monkeypatch):
+        """Regression: `tty.setcooked` does not exist, so the reset was a no-op.
+
+        The old code called a non-existent attribute inside a bare `except`,
+        silently swallowing the AttributeError: ICANON/ECHO/ISIG stayed off and
+        nested prompt_toolkit apps (e.g. the wizard) mis-rendered.
+        """
+        import os
+        import pty
+        import termios
+
+        import assistant.ptk_shell.shell as shell_mod
+        from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+        master, slave = pty.openpty()
+        try:
+            # Start from raw-ish mode: canonical input, echo and ISIG off,
+            # exactly the state prompt_toolkit leaves behind.
+            attrs = termios.tcgetattr(slave)
+            attrs[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+            termios.tcsetattr(slave, termios.TCSADRAIN, attrs)
+
+            # `_try_builtin` uses sys.stdin/sys.stdout; feed it the pty slave.
+            monkeypatch.setattr("sys.stdin", os.fdopen(os.dup(slave), "r"))
+            monkeypatch.setattr("sys.stdout", os.fdopen(os.dup(slave), "w"))
+
+            calls = []
+            monkeypatch.setitem(
+                BUILTIN_COMMANDS,
+                "probe",
+                {"fn": lambda args: calls.append(args), "description": "p", "usage": ""},
+            )
+
+            assert shell_mod.AssistantShell._try_builtin(None, "probe") is True
+            assert calls == [[]]
+
+            restored = termios.tcgetattr(slave)
+            for flag in (termios.ICANON, termios.ECHO, termios.ISIG):
+                assert restored[3] & flag, f"lflag bit {flag} not restored"
+        finally:
+            os.close(master)
+            os.close(slave)
