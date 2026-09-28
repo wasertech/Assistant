@@ -218,3 +218,40 @@ class TestMemorySearchLimitBuiltin:
 
         assert memory_fn(["search", "x", "--limit", "notanint"]) == 1
         assert "Invalid limit" in "\n".join(fake_shell[1])
+
+
+class TestClearBuiltin:
+    """`clear` must be in-process: no fork/exec through xonsh's pipeline."""
+
+    def test_registered_as_builtin(self):
+        from assistant.builtin_cmds import BUILTIN_COMMANDS, clear_fn
+
+        assert BUILTIN_COMMANDS["clear"]["fn"] is clear_fn
+
+    def test_writes_terminal_clear_sequence(self, capsys):
+        from assistant.builtin_cmds import TERMINAL_CLEAR, clear_fn
+
+        assert clear_fn([]) == 0
+        assert capsys.readouterr().out == TERMINAL_CLEAR
+
+    def test_no_help_does_not_clear(self, capsys):
+        from assistant.builtin_cmds import TERMINAL_CLEAR, clear_fn
+
+        assert clear_fn(["-h"]) == 0
+        out = capsys.readouterr().out
+        assert "Usage: clear" in out
+        assert TERMINAL_CLEAR not in out
+
+    def test_spawns_no_subprocess(self, monkeypatch):
+        import subprocess
+
+        from assistant.builtin_cmds import clear_fn
+
+        def boom(*args, **kwargs):
+            raise AssertionError("clear must not spawn a subprocess")
+
+        monkeypatch.setattr(subprocess, "run", boom)
+        monkeypatch.setattr(subprocess, "Popen", boom)
+        monkeypatch.setattr(subprocess, "call", boom)
+        assert clear_fn([]) == 0
+

@@ -1,11 +1,18 @@
 """Implements a simple echo command for xonsh."""
 
 import os
+import sys
 
 from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
 from assistant.traces.cmd import TRACES_HELP, traces_fn
+
+
+# Byte-identical to what terminfo's `clear` emits for tmux-256color/xterm
+# (`\x1b[H` home + `\x1b[J` erase-below); no scrollback wipe, matching the
+# external binary's behaviour so `clear` still looks like `clear`.
+TERMINAL_CLEAR = "\x1b[H\x1b[J"
 
 
 def _log_md(shell, content):
@@ -121,6 +128,26 @@ def pwd_fn(args, stdin=None):
         print(os.path.realpath(os.getcwd()))
     else:
         print(os.getcwd())
+    return 0
+
+
+CLEAR_HELP = """Usage: clear
+Clear the terminal screen.
+
+Runs in-process: the reset sequence is written straight to the terminal
+instead of spawning the external `clear` binary through xonsh's command
+pipeline (which costs a fork/exec plus the usual compile and capture pass)."""
+
+
+def clear_fn(args, stdin=None):
+    """Clear the terminal screen."""
+    if args is None:
+        args = []
+    if "-h" in args or "--help" in args:
+        print(CLEAR_HELP)
+        return 0
+    sys.stdout.write(TERMINAL_CLEAR)
+    sys.stdout.flush()
     return 0
 
 
@@ -962,5 +989,10 @@ BUILTIN_COMMANDS = {
         "fn": pwd_fn,
         "description": "Print the current working directory",
         "usage": PWD_HELP,
+    },
+    "clear": {
+        "fn": clear_fn,
+        "description": "Clear the terminal screen",
+        "usage": CLEAR_HELP,
     },
 }
