@@ -256,7 +256,48 @@ def _dispose_stale_lives(console):
         return
     for live in list(stack):
         try:
-            live.stop()
+            _join_live(live)
+        except Exception:
+            pass
+
+
+def _join_live(live):
+    """Force-stop a Rich Live's refresh thread regardless of nesting.
+
+    ``Live.stop()`` only runs the full teardown (stopping ``_refresh_thread``,
+    unloading the render hook) when the live owns the console's live stack.
+    A nested live returns early, leaving the owner's refresh thread running —
+    the zombie spinner. This helper stops the thread first, then delegates to
+    ``stop()``.
+
+    ``console.clear_live()`` pops the top of ``_live_stack`` (LIFO), not the
+    live by identity, so if a stale live sits above this one it is popped
+    instead and this live is left in the stack. The next ``Live.start()``
+    would then see a non-empty stack and become nested (zombie again). We
+    therefore also remove this live from the stack explicitly.
+    """
+    thread = getattr(live, "_refresh_thread", None)
+    if thread is not None:
+        try:
+            thread.stop()
+        except Exception:
+            pass
+        try:
+            live._refresh_thread = None
+        except Exception:
+            pass
+    try:
+        live.stop()
+    except Exception:
+        pass
+    console = getattr(live, "console", None)
+    stack = getattr(console, "_live_stack", None)
+    if stack is not None:
+        try:
+            for i, entry in enumerate(stack):
+                if entry is live:
+                    del stack[i]
+                    break
         except Exception:
             pass
 
@@ -944,7 +985,7 @@ class AssistantShell(PromptToolkitShell):
             _drop_response_markdown()
             live = think_ctx.get("live")
             if live is not None:
-                live.stop()
+                _join_live(live)
                 think_ctx["live"] = None
 
         def _finalize_response():
@@ -960,7 +1001,7 @@ class AssistantShell(PromptToolkitShell):
         def _stop_spinner():
             """Stop spinner live context."""
             if spinner_ctx.get("live") is not None:
-                spinner_ctx["live"].stop()
+                _join_live(spinner_ctx["live"])
                 spinner_ctx["live"] = None
 
         def _stop_thinking():
@@ -978,7 +1019,7 @@ class AssistantShell(PromptToolkitShell):
         def _stop_tool_output():
             """Stop tool output live context."""
             if live_ctx.get("live") is not None:
-                live_ctx["live"].stop()
+                _join_live(live_ctx["live"])
                 live_ctx["live"] = None
 
         def _stop_all():
@@ -996,7 +1037,7 @@ class AssistantShell(PromptToolkitShell):
             )
             think_ctx["current_phase"] = None
             if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
+                _join_live(think_ctx["live"])
                 think_ctx["live"] = None
             _stop_tool_output()
 
@@ -1331,7 +1372,7 @@ class AssistantShell(PromptToolkitShell):
             _drop_tool_call_panel()
             pre_tool_live = think_ctx.get("live")
             if pre_tool_live is not None:
-                pre_tool_live.stop()
+                _join_live(pre_tool_live)
                 think_ctx["live"] = None
 
             # If there was a pre-tool response, mark it logged.
@@ -1391,7 +1432,7 @@ class AssistantShell(PromptToolkitShell):
             # active (two Lives on one console corrupt each other's
             # erase/redraw). Stop it first; its last frame persists.
             if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
+                _join_live(think_ctx["live"])
                 think_ctx["live"] = None
 
             from rich.live import Live as RichLive
@@ -1431,7 +1472,7 @@ class AssistantShell(PromptToolkitShell):
             _stop_tool_output()
             # Stop live display if active
             if live_ctx.get("live") is not None:
-                live_ctx["live"].stop()
+                _join_live(live_ctx["live"])
                 live_ctx["live"] = None
             # Always show the static panel — even if streaming happened,
             # the final output should be displayed as a panel so the user
@@ -1466,13 +1507,13 @@ class AssistantShell(PromptToolkitShell):
         def _stop_all():
             """Stop all live contexts."""
             if spinner_ctx.get("live") is not None:
-                spinner_ctx["live"].stop()
+                _join_live(spinner_ctx["live"])
                 spinner_ctx["live"] = None
             if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
+                _join_live(think_ctx["live"])
                 think_ctx["live"] = None
             if live_ctx.get("live") is not None:
-                live_ctx["live"].stop()
+                _join_live(live_ctx["live"])
                 live_ctx["live"] = None
 
         # _ensure_live, _finalize_thinking, _finalize_response are now defined in _handle_nlp_event.
@@ -2226,7 +2267,7 @@ class AssistantShell(PromptToolkitShell):
         karaoke_live = None
         try:
             if live is not None:
-                live.stop()
+                _join_live(live)
                 live = None
 
             karaoke_live = RichLive(
@@ -2325,7 +2366,7 @@ class AssistantShell(PromptToolkitShell):
             pass
         finally:
             if karaoke_live is not None:
-                karaoke_live.stop()
+                _join_live(karaoke_live)
 
     def log_error(self, error):
         self.kernel_interface.spinner.stop()
