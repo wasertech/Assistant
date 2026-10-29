@@ -240,6 +240,7 @@ XONSH_TOOL = {
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
             "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
             "- NEVER read binary files with `cat`/`head`/`tail`/`grep`. SQLite DBs (memory/traces, `~/.assistant/*.db`) are binary: `cat`-ing them dumps raw bytes and crashes. Use the dedicated tools — `memory_search`/`memory_add`, `read_file`, `cmd_search` — or a proper SQLite client (`sqlite3`) for schema/rows.\n"
+            "- DO NOT use heredoc syntax (`python - <<'EOF'`) — it does not work in xonsh. Use `with! Write(...)` (xontrib-macro) or `echo @(\"\"\"...\"\"\".strip())` for file writes and multiline strings.\n"
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
