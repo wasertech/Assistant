@@ -1341,14 +1341,18 @@ class Orchestrator:
                     self._abort_event.clear()
                     return None
 
-                self._emit(
-                    {
-                        "type": "tool_output",
-                        "command": cmd_display,
-                        "output": res["content"],
-                        "is_error": res["is_error"],
-                    }
-                )
+                # Structured display payload (e.g. search_conversation rows)
+                # rides the event for the shell; it never enters tool_msg, so
+                # the LLM context stays the flat ``content`` string.
+                event = {
+                    "type": "tool_output",
+                    "command": cmd_display,
+                    "output": res["content"],
+                    "is_error": res["is_error"],
+                }
+                if res.get("results") is not None:
+                    event["results"] = res["results"]
+                self._emit(event)
 
                 tool_msg = {
                     "role": "tool",

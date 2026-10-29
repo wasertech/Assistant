@@ -971,7 +971,22 @@ def execute_search_conversation(args: dict) -> dict:
             lines.append(f"  user: {r['user']}")
         if r.get("assistant"):
             lines.append(f"  assistant: {r['assistant']}")
-    return {"content": "\n".join(lines), "is_error": False}
+    # ``content`` stays a flat string for the LLM context; ``results`` is the
+    # structured payload the shell renders cleanly (question once, steps
+    # distinct) instead of the repeated per-step ``user`` lines.
+    structured = []
+    for r in results:
+        structured.append(
+            {
+                "conversation_id": r.get("conversation_id"),
+                "created_at": (r.get("created_at") or "")[:16],
+                "step": r.get("step"),
+                "subject": r.get("subject"),
+                "user": r.get("user"),
+                "assistant": r.get("assistant"),
+            }
+        )
+    return {"content": "\n".join(lines), "is_error": False, "results": structured}
 
 
 def execute_memory_delete(args: dict) -> dict:

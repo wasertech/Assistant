@@ -1479,7 +1479,14 @@ class AssistantShell(PromptToolkitShell):
             # can see the complete tool result. This fixes the issue where
             # listen mode did not show tool output because the transient
             # Live context was stopped without displaying the final result.
-            self.log_tool_output(event["output"], event.get("is_error", False))
+            # Structured results (e.g. search_conversation) get a dedicated,
+            # cleaner rendering; everything else falls through to the generic
+            # output panel.
+            results = event.get("results")
+            if results:
+                self.log_search_conversation(results)
+            else:
+                self.log_tool_output(event["output"], event.get("is_error", False))
 
     def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
@@ -2133,6 +2140,50 @@ class AssistantShell(PromptToolkitShell):
             content,
             title=Text(title_text, style=title_style),
             border_style=border,
+            padding=(0, 1),
+        )
+        self.console.print(panel)
+
+    def log_search_conversation(self, results):
+        """Render ``search_conversation`` results cleanly.
+
+        The raw payload repeats the user's question on every step row; show it
+        once, then list each matched step as a distinct item with its assistant
+        reply.
+        """
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        if not results:
+            self.console.print()
+            return
+
+        question = next((r.get("user") for r in results if r.get("user")), None)
+        subject = next((r.get("subject") for r in results if r.get("subject")), None)
+
+        parts = []
+        if subject:
+            parts.append(Text(f"subject: {subject}", style="bold"))
+        if question:
+            parts.append(Text(f"question: {question}", style="bold cyan"))
+        if parts:
+            parts.append(Text(""))
+
+        for r in results:
+            when = r.get("created_at") or ""
+            conv = r.get("conversation_id") or ""
+            step = r.get("step")
+            head = " · ".join(x for x in (f"step {step}", conv, when) if x)
+            parts.append(Text(head, style="bold dim"))
+            if r.get("assistant"):
+                parts.append(Text(f"  {r['assistant']}", style="dim"))
+            parts.append(Text(""))
+
+        panel = Panel(
+            Group(*parts),
+            title=Text("Conversation Search", style="bold blue"),
+            border_style="blue",
             padding=(0, 1),
         )
         self.console.print(panel)
