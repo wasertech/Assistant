@@ -2011,6 +2011,8 @@ class AssistantShell(PromptToolkitShell):
         self._print_rule("green")
 
     def log_response(self, response):
+        if not response:
+            return
         self._print_separator("Assistant", "cyan")
 
         if isinstance(response, str):
