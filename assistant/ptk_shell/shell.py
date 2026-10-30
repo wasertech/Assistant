@@ -899,8 +899,8 @@ class AssistantShell(PromptToolkitShell):
                 body = RichText(name or "…", style="bold")
             return RichPanel(
                 body,
-                title=RichText(f"Tool call {label_index + 1}", style="bold yellow"),
-                border_style="yellow",
+                title=RichText(f"Tool call {label_index + 1}", style="bold gray"),
+                border_style="gray",
                 padding=(0, 1),
             )
 
@@ -1454,8 +1454,8 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"] = RichLive(
                         RichPanel(
                             RichText(output_so_far, style="dim"),
-                            title=RichText("Output", style="bold green"),
-                            border_style="green",
+                            title=RichText("Output", style="bold gray"),
+                            border_style="gray",
                             padding=(0, 1),
                         ),
                         console=self.console,
@@ -1467,8 +1467,8 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"].update(
                         RichPanel(
                             RichText(output_so_far, style="dim"),
-                            title=RichText("Output", style="bold green"),
-                            border_style="green",
+                            title=RichText("Output", style="bold gray"),
+                            border_style="gray",
                             padding=(0, 1),
                         )
                     )
