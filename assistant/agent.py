@@ -1340,7 +1340,6 @@ class Orchestrator:
 
                 # Check for abort after tool execution
                 if self._abort_event.is_set():
-                    self._abort_event.clear()
                     return None
 
                 # Structured display payload (e.g. search_conversation rows)
