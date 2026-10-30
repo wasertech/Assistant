@@ -2052,17 +2052,11 @@ class AssistantShell(PromptToolkitShell):
         print(content)
 
     def log_thinking(self, text):
-        """Display agent's inner thoughts in a dim Panel."""
-        from rich.panel import Panel
+        """Display agent's inner thoughts: italic, out of any box, in a
+        contrasting (magenta) color."""
         from rich.text import Text
 
-        panel = Panel(
-            Text(text, style="dim italic"),
-            title=Text("Thinking", style="dim bold"),
-            border_style="dim",
-            padding=(0, 1),
-        )
-        self.console.print(panel)
+        self.console.print(Text(text, style="italic magenta"))
 
     def log_tool_output(self, output, is_error=False, header=None, wall=None, artifact=None):
         """Display a tool's command and its result in ONE merged Panel.
