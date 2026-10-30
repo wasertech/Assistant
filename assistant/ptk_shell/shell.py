@@ -807,7 +807,7 @@ class AssistantShell(PromptToolkitShell):
             RichMarkdown = think_ctx["_RichMarkdown"]
             panel = RichPanel(
                 RichMarkdown(_tail_lines(text)),
-                title=RichText("🧠 Thinking", style="dim italic"),
+                title=RichText("Thinking", style="dim italic"),
                 border_style="dim",
                 padding=(0, 1),
             )
@@ -899,7 +899,7 @@ class AssistantShell(PromptToolkitShell):
                 body = RichText(name or "…", style="bold")
             return RichPanel(
                 body,
-                title=RichText(f"⚙ Tool call {label_index + 1}", style="bold yellow"),
+                title=RichText(f"Tool call {label_index + 1}", style="bold yellow"),
                 border_style="yellow",
                 padding=(0, 1),
             )
@@ -1454,7 +1454,7 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"] = RichLive(
                         RichPanel(
                             RichText(output_so_far, style="dim"),
-                            title=RichText("📤 Output", style="bold green"),
+                            title=RichText("Output", style="bold green"),
                             border_style="green",
                             padding=(0, 1),
                         ),
@@ -1467,7 +1467,7 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"].update(
                         RichPanel(
                             RichText(output_so_far, style="dim"),
-                            title=RichText("📤 Output", style="bold green"),
+                            title=RichText("Output", style="bold green"),
                             border_style="green",
                             padding=(0, 1),
                         )
@@ -2058,7 +2058,7 @@ class AssistantShell(PromptToolkitShell):
 
         panel = Panel(
             Text(text, style="dim italic"),
-            title=Text("💭 Thinking", style="dim bold"),
+            title=Text("Thinking", style="dim bold"),
             border_style="dim",
             padding=(0, 1),
         )
@@ -2088,17 +2088,17 @@ class AssistantShell(PromptToolkitShell):
             self.console.print()
             return
 
-        # Tool-specific title (icons kept for 2.1; 2.3 strips them later).
-        title_text, style = "⚙ Command", "yellow"
+        # Tool-specific title (plain NL text; icons stripped in 2.3).
+        title_text, style = "Command", "yellow"
         if tool_name == "xonsh":
-            title_text, style = "⚙ Shell", "yellow"
+            title_text, style = "Shell", "yellow"
         elif tool_name == "web_search":
-            title_text, style = "🔍 Web Search", "blue"
+            title_text, style = "Web Search", "blue"
         elif tool_name in ("memory_search", "memory_add", "memory_delete"):
-            title_text, style = "🧠 Memory", "magenta"
+            title_text, style = "Memory", "magenta"
         elif tool_name and tool_name.startswith("transfer_to_"):
             target = tool_name.replace("transfer_to_", "")
-            title_text, style = f"🔀 Handoff → {target}", "cyan"
+            title_text, style = f"Handoff → {target}", "cyan"
 
         # (1) Command — syntax-highlighted for shell/code, bold text otherwise.
         parts = []

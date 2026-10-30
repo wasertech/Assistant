@@ -1322,7 +1322,7 @@ class TestEmptyCommandAndSpinnerStop:
     refresh threads), so the defects that mocked consoles hide are caught.
 
     BUG1: an empty shell command must render a blank line, NOT an empty
-          ``⚙ Shell`` + ``📤 Output (no output)`` panel pair.
+          ``Shell`` + ``Output (no output)`` panel pair.
     BUG2: the ``⠋ Receiving stream...`` spinner must stop when
           ``response_done`` arrives — even with no intervening stream event.
           A zombie refresh thread (``done`` NOT set, still calling
@@ -1423,7 +1423,7 @@ class TestEmptyCommandAndSpinnerStop:
 
         data = buf.getvalue()
         assert (
-            "⚙ Shell" not in data
+            "Shell" not in data
         ), f"empty command must not render a Shell panel: {data!r}"
         assert (
             "(no output)" not in data
