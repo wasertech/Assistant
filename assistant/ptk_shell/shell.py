@@ -1402,7 +1402,14 @@ class AssistantShell(PromptToolkitShell):
                 " " + command_text if command_text else ""
             )
 
-            self.log_tool_command(tool_name, event["command"], event.get("args"))
+            # Defer the command box to ``tool_output`` time so the command and
+            # its result render in ONE merged panel (2.1). The header is kept in
+            # the live context; the spinner below still shows "running" state.
+            live_ctx["pending_tool"] = {
+                "tool_name": tool_name,
+                "command": event["command"],
+                "args": event.get("args"),
+            }
 
             # Show a spinner while waiting for the next phase so it never looks frozen.
             from rich.live import Live as RichLive
@@ -1486,7 +1493,14 @@ class AssistantShell(PromptToolkitShell):
             if results:
                 self.log_search_conversation(results)
             else:
-                self.log_tool_output(event["output"], event.get("is_error", False))
+                self.log_tool_output(
+                    event["output"],
+                    event.get("is_error", False),
+                    header=live_ctx.get("pending_tool"),
+                    wall=event.get("wall"),
+                    artifact=event.get("artifact"),
+                )
+            live_ctx["pending_tool"] = None
 
     def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
@@ -2050,74 +2064,64 @@ class AssistantShell(PromptToolkitShell):
         )
         self.console.print(panel)
 
-    def log_tool_command(self, tool_name, command, args=None):
-        """Display the command/code being executed in a syntax-highlighted Panel."""
+    def log_tool_output(self, output, is_error=False, header=None, wall=None, artifact=None):
+        """Display a tool's command and its result in ONE merged Panel.
+
+        The deferred ``header`` (tool name + command) is rendered with syntax
+        highlighting, followed by the output and a meta footer (wall time,
+        timeout, artifact size). An empty command + empty output + no error
+        renders a blank line only, so degenerate calls stay invisible.
+        """
+        from assistant.config import get_config
+        from rich.console import Group
         from rich.panel import Panel
-        from rich.text import Text
         from rich.syntax import Syntax
-
-        cmd_display = command.strip()
-        if not cmd_display:
-            self.console.print()
-            return
-        title_text = "⚙ Command"
-        style = "yellow"
-
-        if tool_name == "xonsh":
-            title_text = "⚙ Shell"
-            style = "yellow"
-        elif tool_name == "web_search":
-            title_text = "🔍 Web Search"
-            style = "blue"
-        elif tool_name in ("memory_search", "memory_add", "memory_delete"):
-            title_text = "🧠 Memory"
-            style = "magenta"
-        elif tool_name.startswith("transfer_to_"):
-            target = tool_name.replace("transfer_to_", "")
-            title_text = f"🔀 Handoff → {target}"
-            style = "cyan"
-
-        try:
-            if tool_name == "xonsh":
-                content = Syntax(
-                    cmd_display,
-                    "python",
-                    theme="monokai",
-                    line_numbers=False,
-                    word_wrap=True,
-                )
-            else:
-                content = Text(cmd_display, style="bold")
-        except Exception:
-            content = Text(cmd_display, style="bold")
-
-        panel = Panel(
-            content,
-            title=Text(title_text, style=f"bold {style}"),
-            border_style=style,
-            padding=(0, 1),
-        )
-        self.console.print(panel)
-
-    def log_tool_output(self, output, is_error=False):
-        """Display tool execution output in a Rich Panel."""
-        from rich.panel import Panel
         from rich.text import Text
 
-        border = "red" if is_error else "green"
-        title_style = "bold red" if is_error else "bold green"
-        title_text = "❌ Error" if is_error else "📤 Output"
-        if not output and not is_error:
+        header = header or {}
+        tool_name = header.get("tool_name")
+        cmd_display = (header.get("command") or "").strip()
+        output = (output or "").strip()
+
+        # BUG1 guard: nothing to show and no error → a blank line, no box.
+        if not cmd_display and not output and not is_error:
             self.console.print()
             return
-        # Display-only truncation: tool results stay integral in the context for the
-        # next turn (trace fidelity); only the rendered panel is cut. Stored data is
-        # never modified. The limit comes from max_command_output_length (default
-        # 10000) with a 4000 fallback if the config cannot be read.
+
+        # Tool-specific title (icons kept for 2.1; 2.3 strips them later).
+        title_text, style = "⚙ Command", "yellow"
+        if tool_name == "xonsh":
+            title_text, style = "⚙ Shell", "yellow"
+        elif tool_name == "web_search":
+            title_text, style = "🔍 Web Search", "blue"
+        elif tool_name in ("memory_search", "memory_add", "memory_delete"):
+            title_text, style = "🧠 Memory", "magenta"
+        elif tool_name and tool_name.startswith("transfer_to_"):
+            target = tool_name.replace("transfer_to_", "")
+            title_text, style = f"🔀 Handoff → {target}", "cyan"
+
+        # (1) Command — syntax-highlighted for shell/code, bold text otherwise.
+        parts = []
+        if cmd_display:
+            try:
+                if tool_name == "xonsh":
+                    parts.append(
+                        Syntax(
+                            cmd_display,
+                            "python",
+                            theme="monokai",
+                            line_numbers=False,
+                            word_wrap=True,
+                        )
+                    )
+                else:
+                    parts.append(Text(cmd_display, style="bold"))
+            except Exception:
+                parts.append(Text(cmd_display, style="bold"))
+
+        # (2) Output — display-only truncation + surrogate sanitization.
         if output:
             try:
-                from assistant.config import get_config
-
                 limit = get_config().max_command_output_length or 4000
             except Exception:
                 limit = 4000
@@ -2131,15 +2135,30 @@ class AssistantShell(PromptToolkitShell):
                 output = output.encode("utf-8", "replace").decode("utf-8")
             except Exception:
                 pass
-        content = (
-            Text(output.strip(), style="dim")
-            if output and output.strip()
-            else Text("(no output)", style="dim italic")
+        parts.append(Text("├─── Output ───", style="dim"))
+        parts.append(
+            Text(output, style="dim") if output else Text("(no output)", style="dim italic")
         )
+
+        # (3) Footer — only the meta fields that are present.
+        meta = []
+        if wall is not None:
+            meta.append(f"Wall: {wall}s")
+        try:
+            timeout = get_config().command_timeout
+        except Exception:
+            timeout = None
+        if timeout is not None:
+            meta.append(f"Timeout: {timeout}s")
+        if artifact is not None:
+            meta.append(f"Artifact: {artifact}")
+        if meta:
+            parts.append(Text("╰─── " + " · ".join(meta) + " ───", style="dim"))
+
         panel = Panel(
-            content,
-            title=Text(title_text, style=title_style),
-            border_style=border,
+            Group(*parts),
+            title=Text(title_text, style=f"bold {style}"),
+            border_style="red" if is_error else "green",
             padding=(0, 1),
         )
         self.console.print(panel)

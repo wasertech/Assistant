@@ -1331,7 +1331,9 @@ class Orchestrator:
                         if "sigint_pipe_w" in _params:
                             extra_kwargs["sigint_pipe_w"] = sigint_pipe_w
 
+                    _t0 = time.monotonic()
                     res = fn(args, **extra_kwargs)
+                    _wall = time.monotonic() - _t0
                 except KeyboardInterrupt as ke:
                     # Re-raise KeyboardInterrupt so parent loop can handle cleanup
                     raise ke
@@ -1347,8 +1349,11 @@ class Orchestrator:
                 event = {
                     "type": "tool_output",
                     "command": cmd_display,
+                    "tool": fn_name,
                     "output": res["content"],
                     "is_error": res["is_error"],
+                    "wall": round(_wall, 3),
+                    "artifact": len(res.get("content") or ""),
                 }
                 if res.get("results") is not None:
                     event["results"] = res["results"]
