@@ -425,8 +425,9 @@ where you can set Assistant as your default shell, instead of registering it for
 > Do the following at your own risks.
 
 ```bash
-sudo sh -c 'echo ~/.venvs/assistant/bin/assistant >> /etc/shells'
-chsh -s ~/.venvs/assistant/bin/assistant
+assistant_bin=${env_path}/bin/assistant
+sudo sh -c "echo ${assistant_bin} >> /etc/shells"
+chsh -s $assistant_bin
 ```
 
 Log out and back in, Assistant is now your default shell.
