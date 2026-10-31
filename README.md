@@ -385,14 +385,26 @@ Toggle shortcuts (Ctrl+O, Ctrl+Q) update the config automatically when pressed, 
 
 > **This is not recommended in beta!**
 
-You should be able to add the location of `assistant` at the end of `/etc/shells`. You'll then be able to set `Assistant` as your default shell using `chsh`.
+Assistant is a full xonsh shell, so it reads the same rc files as xonsh (`~/.config/xonsh/rc.xsh` or `~/.xonshrc`) — your existing config carries over as-is.
+
+Readme more about Xonsh [installation](https://xon.sh/install.html) and its [Run Control Files](https://xon.sh/xonshrc.html)
+
+**1. Install it in a stable, isolated venv** (so a system Python upgrade can't break your shell):
 
 ```bash
-sudo sh -c 'w=$(which assistant); echo $w >> /etc/shells'
-chsh -s $(which assistant)
+mkdir -p ~/.venvs
+uv venv ~/.venvs/assistant --python 3.13
+uv pip install --python ~/.venvs/assistant/bin/python assistant
 ```
 
-Log out and when you come back, `Assistant` should be your default shell.
+**2. Register it and switch:**
+
+```bash
+sudo sh -c 'echo ~/.venvs/assistant/bin/assistant >> /etc/shells'
+chsh -s ~/.venvs/assistant/bin/assistant
+```
+
+Log out and back in — Assistant is now your default shell.
 
 ---
 
