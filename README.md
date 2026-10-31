@@ -411,21 +411,25 @@ uv pip install --python ${python_path} -U assistant
 
 ### Create a Dedicated Terminal Profile
 
-Since Assistant is a natural language shell and Xonsh is not ready to be fully POSIX complient,
+Since Assistant is a natural language shell and Xonsh is not ready to be fully POSIX compliant,
 it is highly recommended that you create a dedicated profile for Assistant beside Xonsh and your other shells,
 directly inside your terminal application,
 where you can set Assistant as your default shell, instead of registering it for the system.
 
+The path to Assistant is defined as shown in this example.
+```bash
+assistant_bin=${env_path}/bin/assistant
+```
+
 ### Register Assistant as a Shell for the System
 > [!WARNING]
 > If you read the Xonsh installation guide correctly, you understand that **you shouldn't try this method** unless:
-> 1. you know what you are doing and want to test deeper interaction with the POSIX complience of the system 
-> 2. you are ready to assume the concequances of potentially triggering multiple inference calls everytime the system executes a command that exits with a non-zero code.
+> 1. you know what you are doing and want to test deeper interaction with the POSIX compliance of the system 
+> 2. you are ready to assume the consequences of potentially triggering multiple inference calls every time the system executes a command that exits with a non-zero code.
 > 
-> Do the following at your own risks.
+> Do the following at your own risk.
 
 ```bash
-assistant_bin=${env_path}/bin/assistant
 sudo sh -c "echo ${assistant_bin} >> /etc/shells"
 chsh -s $assistant_bin
 ```
