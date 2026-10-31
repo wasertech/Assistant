@@ -75,6 +75,8 @@ pacman -S python-assistant
 
 </details>
 
+Read [Use Assistant as Your Default Shell](#use-assistant-as-your-default-shell) for more information. 
+
 ### 2. Run the Configuration Wizard
 
 On the first launch the wizard starts automatically. You can also re-run it at any time:
@@ -102,7 +104,7 @@ The configuration is saved to `~/.assistant/config.toml`.
 assistant
 ```
 
-That's it — you're in. Type commands, ask questions, or mix both.
+That's it: you're in. Type commands, ask questions, or mix both.
 
 ---
 
@@ -383,28 +385,51 @@ Toggle shortcuts (Ctrl+O, Ctrl+Q) update the config automatically when pressed, 
 
 ## Use Assistant as Your Default Shell
 
-> **This is not recommended in beta!**
+Assistant is a full Xonsh shell, so it reads the same RC files (`~/.config/xonsh/rc.xsh` or `~/.xonshrc`) which means your existing config carries over as-is.
 
-Assistant is a full xonsh shell, so it reads the same rc files as xonsh (`~/.config/xonsh/rc.xsh` or `~/.xonshrc`) — your existing config carries over as-is.
+Read more about Xonsh [Installation Guide](https://xon.sh/install.html) and its [Run Control Files](https://xon.sh/xonshrc.html).
 
-Readme more about Xonsh [installation](https://xon.sh/install.html) and its [Run Control Files](https://xon.sh/xonshrc.html)
+### Install Assistant in a Stable, Isolated Environment
 
-**1. Install it in a stable, isolated venv** (so a system Python upgrade can't break your shell):
+(so a system Python upgrade can't break your shell)
+
+**Example with `uv`**
 
 ```bash
-mkdir -p ~/.venvs
-uv venv ~/.venvs/assistant --python 3.13
-uv pip install --python ~/.venvs/assistant/bin/python assistant
+env_root=~/.venvs
+env_path=${env_path}/assistant
+python_path=${env_path}/bin/python
+mkdir -p $env_root
+uv venv $env_path --python 3.13
+uv pip install --python ${python_path} assistant
 ```
 
-**2. Register it and switch:**
+From there to update Assistant, simply run:
+```bash
+uv pip install --python ${python_path} -U assistant
+```
+
+### Create a Dedicated Terminal Profile
+
+Since Assistant is a natural language shell and Xonsh is not ready to be fully POSIX complient,
+it is highly recommended that you create a dedicated profile for Assistant beside Xonsh and your other shells,
+directly inside your terminal application,
+where you can set Assistant as your default shell, instead of registering it for the system.
+
+### Register Assistant as a Shell for the System
+> [!WARNING]
+> If you read the Xonsh installation guide correctly, you understand that **you shouldn't try this method** unless:
+> 1. you know what you are doing and want to test deeper interaction with the POSIX complience of the system 
+> 2. you are ready to assume the concequances of potentially triggering multiple inference calls everytime the system executes a command that exits with a non-zero code.
+> 
+> Do the following at your own risks.
 
 ```bash
 sudo sh -c 'echo ~/.venvs/assistant/bin/assistant >> /etc/shells'
 chsh -s ~/.venvs/assistant/bin/assistant
 ```
 
-Log out and back in — Assistant is now your default shell.
+Log out and back in, Assistant is now your default shell.
 
 ---
 
