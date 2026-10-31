@@ -397,7 +397,7 @@ Read more about Xonsh [Installation Guide](https://xon.sh/install.html) and its 
 
 ```bash
 env_root=~/.venvs
-env_path=${env_path}/assistant
+env_path=${env_root}/assistant
 python_path=${env_path}/bin/python
 mkdir -p $env_root
 uv venv $env_path --python 3.13
