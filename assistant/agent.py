@@ -1356,6 +1356,8 @@ class Orchestrator:
                 }
                 if res.get("results") is not None:
                     event["results"] = res["results"]
+                if res.get("result_kind"):
+                    event["result_kind"] = res["result_kind"]
                 self._emit(event)
 
                 tool_msg = {

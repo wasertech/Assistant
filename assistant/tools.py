@@ -919,7 +919,7 @@ def execute_memory_search(args: dict) -> dict:
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
         res_str = "\n".join(f"- {e['content']}" for e in entries)
-        return {"content": res_str, "is_error": False}
+        return {"content": res_str, "is_error": False, "results": entries, "result_kind": "memory"}
     except Exception as e:
         return {"content": f"Memory search error: {e}", "is_error": True}
 
@@ -986,7 +986,7 @@ def execute_search_conversation(args: dict) -> dict:
                 "assistant": r.get("assistant"),
             }
         )
-    return {"content": "\n".join(lines), "is_error": False, "results": structured}
+    return {"content": "\n".join(lines), "is_error": False, "results": structured, "result_kind": "conversation"}
 
 
 def execute_memory_delete(args: dict) -> dict:
@@ -1023,7 +1023,7 @@ def execute_cmd_search(args: dict) -> dict:
         entries = results.get("results", [])
         if not entries:
             return {"content": f"No commands found for '{query}'.", "is_error": False}
-        return {"content": render_entries(entries), "is_error": False}
+        return {"content": render_entries(entries), "is_error": False, "results": entries, "result_kind": "cmd"}
     except Exception as e:
         return {"content": f"Command search error: {e}", "is_error": True}
 
@@ -1049,7 +1049,7 @@ def execute_web_search(args: dict) -> dict:
         url = f"{searxng_url}/search?{params}"
 
         req = urllib.request.Request(url, headers={"User-Agent": "Assistant/1.0"})
-        with urllib.request.urlopen(req, timeout=15) as response:
+        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("web_search")) as response:
             data = json.loads(response.read().decode("utf-8"))
 
         results = data.get("results", [])[:num_results]
@@ -1082,6 +1082,9 @@ def execute_web_search(args: dict) -> dict:
 
 def execute_read_webpage(args: dict) -> dict:
     """Fetch a web page and extract its readable text content."""
+    from assistant.config import get_config
+
+    cfg = get_config()
 
     url = args.get("url", "")
     max_length = min(max(args.get("max_length", 8000), 500), 50000)
@@ -1102,7 +1105,7 @@ def execute_read_webpage(args: dict) -> dict:
                 "Accept-Language": "en-US,en;q=0.5",
             },
         )
-        with urllib.request.urlopen(req, timeout=20) as response:
+        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("read_webpage")) as response:
             content_type = response.headers.get("Content-Type", "")
             charset = "utf-8"
             if "charset=" in content_type:

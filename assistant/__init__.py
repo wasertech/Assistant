@@ -131,7 +131,9 @@ DEFAULT_CONFIG = {
         "max_turns": 50,
         "temperature": 0.1,
         "max_command_output_length": 10000,
+        "max_tool_output_lines": 50,
         "command_timeout": 180,
+        "tool_timeouts": {"xonsh": 180, "web_search": 15, "read_webpage": 20},
     },
     "memory": {
         "enabled": False,

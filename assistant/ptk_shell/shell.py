@@ -1491,7 +1491,13 @@ class AssistantShell(PromptToolkitShell):
             # output panel.
             results = event.get("results")
             if results:
-                self.log_search_conversation(results)
+                kind = event.get("result_kind")
+                if kind == "memory":
+                    self.log_memory_results(results)
+                elif kind == "cmd":
+                    self.log_cmd_results(results)
+                else:
+                    self.log_search_conversation(results)
             else:
                 self.log_tool_output(
                     event["output"],
@@ -2115,6 +2121,18 @@ class AssistantShell(PromptToolkitShell):
 
         # (2) Output — display-only truncation + surrogate sanitization.
         if output:
+            # Line-based cap first (more readable for very long outputs).
+            try:
+                max_lines = get_config().max_tool_output_lines or 0
+            except Exception:
+                max_lines = 0
+            if max_lines:
+                lines = output.split("\n")
+                if len(lines) > max_lines:
+                    output = (
+                        "\n".join(lines[:max_lines])
+                        + f"\n... ({len(lines) - max_lines} more lines truncated) ..."
+                    )
             try:
                 limit = get_config().max_command_output_length or 4000
             except Exception:
@@ -2139,7 +2157,7 @@ class AssistantShell(PromptToolkitShell):
         if wall is not None:
             meta.append(f"Wall: {wall}s")
         try:
-            timeout = get_config().command_timeout
+            timeout = get_config().get_tool_timeout(tool_name or "xonsh")
         except Exception:
             timeout = None
         if timeout is not None:
@@ -2183,7 +2201,8 @@ class AssistantShell(PromptToolkitShell):
         if parts:
             parts.append(Text(""))
 
-        for r in results:
+        max_rows = 10
+        for r in results[:max_rows]:
             when = r.get("created_at") or ""
             conv = r.get("conversation_id") or ""
             step = r.get("step")
@@ -2192,11 +2211,72 @@ class AssistantShell(PromptToolkitShell):
             if r.get("assistant"):
                 parts.append(Text(f"  {r['assistant']}", style="dim"))
             parts.append(Text(""))
+        if len(results) > max_rows:
+            parts.append(Text(f"... ({len(results) - max_rows} more results)", style="dim italic"))
 
         panel = Panel(
             Group(*parts),
             title=Text("Conversation Search", style="bold blue"),
             border_style="blue",
+            padding=(0, 1),
+        )
+        self.console.print(panel)
+
+    def log_memory_results(self, results):
+        """Render ``memory_search`` results as a clean list of memories."""
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        if not results:
+            self.console.print()
+            return
+
+        parts = []
+        for e in results:
+            content = e.get("content", "")
+            ts = e.get("ts") or ""
+            mid = e.get("id") or ""
+            meta = " · ".join(x for x in (str(mid), ts) if x)
+            parts.append(Text(content, style="dim"))
+            if meta:
+                parts.append(Text(f"  [{meta}]", style="bold dim"))
+            parts.append(Text(""))
+
+        panel = Panel(
+            Group(*parts),
+            title=Text("Memory Search", style="bold magenta"),
+            border_style="magenta",
+            padding=(0, 1),
+        )
+        self.console.print(panel)
+
+    def log_cmd_results(self, results):
+        """Render ``cmd_search`` results as a clean list of commands."""
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        if not results:
+            self.console.print()
+            return
+
+        parts = []
+        for e in results:
+            name = e.get("name", "")
+            cat = e.get("category", "bin")
+            desc = (e.get("description") or "").strip()
+            if desc:
+                parts.append(Text(f"{name}: {desc}", style="dim"))
+            else:
+                parts.append(Text(f"{name}: use `{name} --help` / `man {name}`", style="dim"))
+            parts.append(Text(f"  [{cat}]", style="bold dim"))
+            parts.append(Text(""))
+
+        panel = Panel(
+            Group(*parts),
+            title=Text("Command Search", style="bold cyan"),
+            border_style="cyan",
             padding=(0, 1),
         )
         self.console.print(panel)
