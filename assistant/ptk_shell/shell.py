@@ -248,7 +248,7 @@ def _get_rich_markdown():
 
 
 class ThinkingText:
-    """Renderable for agent thinking: italic magenta text, out of any box.
+    """Renderable for agent thinking: italic dim gray text, out of any box.
 
     Contrasts with the spoken response (cyan/default) per ISSUE 2.2. Identified
     by type so the streaming loop can replace (not accumulate) the thinking
@@ -261,7 +261,7 @@ class ThinkingText:
     def __rich_console__(self, console, options):
         from rich.text import Text
 
-        yield Text(self.text, style="italic magenta")
+        yield Text(self.text, style="italic dim")
 
 
 
@@ -801,7 +801,7 @@ class AssistantShell(PromptToolkitShell):
         def _add_thinking_panel(text):
             """Add/update the thinking text in the Group (italic, out of any box).
 
-            Per ISSUE 2.2 the agent's thoughts are rendered as italic magenta
+            Per ISSUE 2.2 the agent's thoughts are rendered as italic dim gray
             text (contrasting with the spoken response), not inside a box. The
             Live Group is replaced with a single latest thinking renderable and
             pushed to the Live explicitly (swapping think_ctx["group"] alone
@@ -2075,7 +2075,7 @@ class AssistantShell(PromptToolkitShell):
         contrasting (magenta) color."""
         from rich.text import Text
 
-        self.console.print(Text(text, style="italic magenta"))
+        self.console.print(Text(text, style="italic dim"))
 
     def log_tool_output(self, output, is_error=False, header=None, wall=None, artifact=None):
         """Display a tool's command and its result as two boxes sharing one edge.
