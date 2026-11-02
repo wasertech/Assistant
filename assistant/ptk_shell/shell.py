@@ -507,6 +507,11 @@ class AssistantShell(PromptToolkitShell):
             )
         )
 
+        # 3.1: End-of-conversation idle timer (3 min)
+        self._idle_timer = None
+        self._idle_timeout = 180  # 3 minutes
+        self._last_conversation = []
+
     @property
     def kernel_interface(self):
         """Lazy-loaded property for AssistantInterface to avoid warmup on startup."""
@@ -520,6 +525,34 @@ class AssistantShell(PromptToolkitShell):
             self._kernel_interface._shell = self  # Allow operators to access shell ctx
 
         return self._kernel_interface
+
+    def _start_idle_timer(self, conversation: list):
+        """Start the idle timer for end-of-conversation reflection (3.1)."""
+        self._cancel_idle_timer()
+        self._last_conversation = conversation
+
+        def _on_timeout():
+            try:
+                from assistant.memory import memory
+
+                if self._last_conversation:
+                    memory.end_of_conversation_reflection(self._last_conversation)
+                    if self.is_debug:
+                        print("[DEBUG] End-of-conversation reflection triggered", file=sys.stderr)
+            except Exception as e:
+                if self.is_debug:
+                    print(f"[DEBUG] Idle timer reflection error: {e}", file=sys.stderr)
+
+        self._idle_timer = threading.Timer(self._idle_timeout, _on_timeout)
+        self._idle_timer.daemon = True
+        self._idle_timer.start()
+
+    def _cancel_idle_timer(self):
+        """Cancel the idle timer if running."""
+        timer = getattr(self, "_idle_timer", None)
+        if timer is not None:
+            timer.cancel()
+            self._idle_timer = None
 
     @property
     def is_asr(self):
@@ -666,6 +699,27 @@ class AssistantShell(PromptToolkitShell):
                 f"[DEBUG default] cmd_failed={cmd_failed}, error_msg={repr(error_msg)[:80]}, cmd_rtn={cmd_rtn}",
                 file=sys.stderr,
             )
+
+        # 1.5: xonsh help/super-help returning None — route to the model so it
+        # can help with context (the user may have mistyped or be asking about
+        # something xonsh doesn't know).
+        if (
+            not cmd_failed
+            and not error_msg
+            and hasattr(self, "kernel_interface")
+            and self.kernel_interface is not None
+        ):
+            stripped = (raw_line or line).strip().rstrip("\n")
+            if stripped.startswith(("?", "??")) and "None" in (tee_out or ""):
+                original_cmd = stripped
+                nlp_error = f"Help resolved to None: {stripped}"
+                try:
+                    self._route_to_nlp(original_cmd, hist, error=nlp_error)
+                    return True
+                except Exception as e:
+                    if self.is_debug:
+                        print(f"[DEBUG default] _route_to_nlp (help None) failed: {e}", file=sys.stderr)
+                    pass
 
         if (
             (cmd_failed or error_msg)
@@ -1524,6 +1578,8 @@ class AssistantShell(PromptToolkitShell):
 
     def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
+        # 3.1: Cancel any pending idle timer — new interaction resets the clock
+        self._cancel_idle_timer()
         if self.is_debug:
             print(
                 f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}, error={repr(error)[:50]}",
@@ -1683,6 +1739,14 @@ class AssistantShell(PromptToolkitShell):
         # History update
         if hist is not None:
             hist.last_cmd_rtn = 0
+
+        # 3.1: Start idle timer for end-of-conversation reflection
+        if hist is not None:
+            conversation = [
+                {"role": "user", "content": raw_line},
+                {"role": "assistant", "content": response or ""},
+            ]
+            self._start_idle_timer(conversation)
 
         return response or ""
     def _try_builtin(self, line):

@@ -2,7 +2,7 @@
 
 > **Type:** self-ticket (written by Assistant, from waser's TODO.md)
 > **Branch:** `dev` (base `b8df160`)
-> **Status:** in progress — 1.2, 1.4, 1.6, 2.1–2.4, 2.6 done; 1.1, 1.3, 1.5, 2.5, 2.7, 3.1 remaining
+> **Status:** in progress — 1.1, 1.2, 1.4, 1.5, 1.6, 2.1–2.4, 2.6, 3.1 done; 1.3, 2.5, 2.7 remaining
 > **Priority:** mixed — bugs first, then redesign, then features
 > **Source:** `TODO.md` (2026-10-29)
 
@@ -60,7 +60,7 @@ green = ok, red = error**.
 - **Expected:** show the step properly, the user's question **once**, then the
   relevant exchanges.
 
-### 1.5 — `?`/`??` help resolving to `None` must be routed to the model
+### 1.5 — `?`/`??` help resolving to `None` must be routed to the model ✅ DONE
 - **Symptom:** typing a word with one or two `?` (e.g. `? alors???`) triggers help
   / super-help, which is fine — but when it resolves to `None` (e.g.
   `Resolved alors?: None`), the result is just shown and dropped.
@@ -128,7 +128,7 @@ green = ok, red = error**.
 
 ## 3. Feature
 
-### 3.1 — Memory management at end of conversation + self-reflection
+### 3.1 — Memory management at end of conversation + self-reflection ✅ DONE
 - **Expected:** at the **end of a conversation** (after xonsh's **3-minute idle
   delay**), trigger a **memory management call** + a **self-reflection**:
   *"What did I learn from this conversation?"*
@@ -158,10 +158,10 @@ green = ok, red = error**.
 1. **Critical bugs first:** 1.2 (Ctrl+C crash) ✅ → 1.1 (empty responses) → 1.3 (box `...`).
 2. **Redesign:** 2.1 (unified box) ✅ + 2.2 (thoughts) ✅ + 2.3 (no icons) ✅ + 2.4 (colors) ✅ in one pass.
 3. **Tool display:** 1.4 ✅ + 2.6 ✅.
-4. **Prompt fixes:** 1.5 (`?`/`??` → None to model) + 1.6 (heredoc note in xonsh tool description) ✅.
+4. **Prompt fixes:** 1.5 (`?`/`??` → None to model) ✅ + 1.6 (heredoc note in xonsh tool description) ✅.
 5. **Background tasks:** 2.5.
 6. **Env convention:** 2.7.
-7. **Feature:** 3.1 (end-of-conversation memory) + 3.2 (xonsh interaction tools, FUTURE).
+7. **Feature:** 3.1 (end-of-conversation memory) ✅ + 3.2 (xonsh interaction tools, FUTURE).
 8. **Place the `# TODO(...)` comments** in the code, then `make TODO.md` to regenerate cleanly.
 9. **Publish to GitLab** and plan.
 

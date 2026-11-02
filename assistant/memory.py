@@ -228,6 +228,44 @@ class SimpleJSONMemory:
         except Exception:
             pass
 
+    def end_of_conversation_reflection(self, conversation: List[Dict[str, Any]]) -> None:
+        """Trigger memory management + self-reflection at end of conversation.
+
+        Called after a period of inactivity (3 min idle) to consolidate
+        what was learned. Stores a reflection entry in memory.
+        """
+        if not conversation or len(conversation) < 2:
+            return
+
+        # Build a summary of the conversation for the reflection prompt.
+        summary_parts = []
+        for msg in conversation[-10:]:  # Last 10 messages for context
+            role = msg.get("role", "unknown")
+            content = msg.get("content", "")
+            if content:
+                summary_parts.append(f"{role}: {content[:200]}")
+        conversation_summary = "\n".join(summary_parts)
+
+        if not conversation_summary:
+            return
+
+        # Generate a self-reflection based on the conversation.
+        # This is a simple heuristic — in production, this would call the LLM.
+        reflection = (
+            f"Conversation reflection: {len(conversation)} messages exchanged. "
+            f"Topics: {conversation_summary[:500]}"
+        )
+
+        # Store the reflection in memory.
+        try:
+            self.add(
+                messages=[{"role": "system", "content": reflection}],
+                scope="global",
+            )
+        except Exception as e:
+            if _is_debug():
+                sys.stderr.write(f"End-of-conversation reflection error: {e}\n")
+
     @staticmethod
     def _classify_source(messages: List[Dict[str, Any]]) -> str:
         """Classify the source role for a memory entry."""
