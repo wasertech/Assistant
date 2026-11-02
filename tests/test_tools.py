@@ -937,8 +937,8 @@ class TestExecuteMemoryScope:
         calls = {"search": [], "add": []}
 
         class FakeMemory:
-            def search(self, query, user_id="anonymous", limit=5, scope="global"):
-                calls["search"].append((query, scope))
+            def search(self, query, user_id="anonymous", limit=5, scope="global", offset=0, max_chars=0):
+                calls["search"].append((query, scope, offset, max_chars))
                 return {"results": [{"content": "mem"}]}
 
             def add(self, messages, user_id="anonymous", scope="global"):

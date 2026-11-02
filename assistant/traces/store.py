@@ -166,6 +166,20 @@ def _snippet(text: Any, limit: int = 400) -> str:
     return flat if len(flat) <= limit else flat[:limit] + "…"
 
 
+def _truncate(text: Any, limit: int) -> str:
+    """Truncate text to ``limit`` chars, appending an ellipsis if cut.
+
+    Unlike ``_snippet`` this preserves the original whitespace/newlines; a
+    non-positive ``limit`` means "no truncation".
+    """
+    if not text:
+        return ""
+    s = str(text)
+    if limit <= 0 or len(s) <= limit:
+        return s
+    return s[:limit] + "…"
+
+
 class TraceStore:
     """Lazy-opening SQLite store for conversations and steps."""
 
@@ -255,48 +269,63 @@ class TraceStore:
         query: str,
         scope: str = "global",
         limit: int = 5,
+        offset: int = 0,
+        max_chars: int = 0,
         include_deleted: bool = False,
     ) -> List[Dict[str, Any]]:
         """FTS5 keyword search over ``memory``.
 
         Returns ``[{"id": ..., "content": ..., "ts": ...}]`` ordered by
         relevance then recency. An empty query returns the most recent rows of
-        the scope (preserves the historical ``data[-limit:]`` behavior). The
-        query is escaped as an FTS5 phrase; if the FTS index is unavailable or
-        the MATCH expression is rejected, a ``LIKE`` scan over ``memory`` is
-        used as a degraded fallback (never raises for a bad query).
+        the scope (preserves the historical ``data[-limit:]`` behavior).
 
-        Note (M5): the FTS5 path matches whole words/tokens only (``unicode61``
-        default, no prefix matching: ``"answ"`` will not match ``"answer"``),
-        while the LIKE fallback and the project scope match substrings. This is
-        a documented behavioral difference; it is permissive on purpose for the
-        degraded paths.
+        Each whitespace-separated word of the query is matched independently
+        (OR of FTS5 prefix terms), so a multi-word query hits any memory
+        containing *any* of the words — not only the exact contiguous phrase —
+        and stems/inflections match too (``"action"*`` finds ``"actions"``).
+        bm25 ranks memories matching more words first. ``offset`` skips the
+        first N results (pagination) and ``max_chars`` truncates each memory's
+        ``content`` (0 = no truncation). If the FTS index is unavailable or the
+        MATCH expression is rejected, a per-word ``LIKE`` scan over ``memory``
+        is used as a degraded fallback (never raises for a bad query).
         """
         self._ensure_open()
         if not query or not query.strip():
             return self.memory_recent(scope=scope, limit=limit)
-        deleted_filter = "" if include_deleted else "AND m.status != 'deleted'"
+        fts_deleted = "" if include_deleted else "AND m.status != 'deleted'"
+        like_deleted = "" if include_deleted else "AND status != 'deleted'"
         if self._fts5_ok:
             try:
                 with self._lock:
                     rows = self._conn.execute(
                         "SELECT m.id, m.content, m.ts FROM memory_fts f"
                         " JOIN memory m ON m.id = f.rowid"
-                        f" WHERE m.scope = ? {deleted_filter} AND memory_fts MATCH ?"
-                        " ORDER BY rank, m.ts DESC, m.id DESC LIMIT ?",
-                        (scope, self._fts5_escape(query), int(limit)),
+                        f" WHERE m.scope = ? {fts_deleted} AND memory_fts MATCH ?"
+                        " ORDER BY rank, m.ts DESC, m.id DESC LIMIT ? OFFSET ?",
+                        (scope, self._fts5_prefix_terms(query), int(limit), int(offset)),
                     ).fetchall()
-                return [dict(r) for r in rows]
+                results = [dict(r) for r in rows]
+                if max_chars > 0:
+                    for r in results:
+                        r["content"] = _truncate(r.get("content"), max_chars)
+                return results
             except sqlite3.Error:
                 pass  # fall through to LIKE
+        words = [w for w in query.split() if w]
+        like_clause = " OR ".join(["content LIKE ?"] * len(words))
+        like_params = [f"%{w}%" for w in words]
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, content, ts FROM memory"
-                f" WHERE scope = ? AND content LIKE ? {deleted_filter}"
-                " ORDER BY ts DESC, id DESC LIMIT ?",
-                (scope, f"%{query}%", int(limit)),
+                f" WHERE scope = ? AND ({like_clause}) {like_deleted}"
+                " ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
+                [scope, *like_params, int(limit), int(offset)],
             ).fetchall()
-        return [dict(r) for r in rows]
+        results = [dict(r) for r in rows]
+        if max_chars > 0:
+            for r in results:
+                r["content"] = _truncate(r.get("content"), max_chars)
+        return results
 
     def memory_recent(
         self, scope: str = "global", limit: int = 5
@@ -371,27 +400,38 @@ class TraceStore:
             return cur.rowcount > 0
 
     @staticmethod
+    def _fts5_prefix_terms(query: str) -> str:
+        """Turn free text into an FTS5 OR-of-prefix-terms query (no MATCH injection).
+
+        Each whitespace-separated word becomes a double-quoted prefix term
+        (``"word"*``) joined by ``OR``, so a multi-word query matches any
+        document containing *any* of the words — not only the exact contiguous
+        phrase — and stems/inflections match too (``"action"*`` finds
+        ``"actions"``). bm25 ranks documents matching more words first.
+        Embedded double quotes are doubled; a trailing ``*`` on a word is
+        stripped before the prefix is appended so the expression stays valid.
+        """
+        words = [w for w in str(query).split() if w]
+        if not words:
+            return '""'
+        return " OR ".join(
+            '"' + w.rstrip("*").replace('"', '""') + '"*' for w in words
+        )
+
+    @staticmethod
     def _fts5_keywords(query: str) -> str:
         """Turn free text into an FTS5 OR-of-phrases query (no MATCH injection).
 
         Each whitespace-separated keyword becomes a quoted phrase joined by
         ``OR``, so *any* keyword hitting a transcript counts — the looser
-        semantics a conversation search wants, matching how ``LIKE`` substrings
-        behave on the degraded fallback (and unlike the strict whole-string
-        phrase used by ``memory_search``).
+        semantics a conversation search wants. Unlike
+        :meth:`_fts5_prefix_terms` this does not add a ``*`` prefix, keeping
+        bm25 ranking stable for exact-term matches.
         """
         keywords = [k for k in str(query).split() if k]
         if not keywords:
             return '""'
         return " OR ".join('"' + k.replace('"', '""') + '"' for k in keywords)
-
-    @staticmethod
-    def _fts5_escape(query: str) -> str:
-        """Escape a user query into an FTS5 quoted phrase (no MATCH injection).
-
-        The whole string becomes a phrase, embedded double quotes doubled.
-        """
-        return '"' + query.replace('"', '""') + '"'
 
     def _migrate_json_memory(self) -> None:
         """One-shot import of the legacy ``~/.assistant/memory.json`` file.
@@ -577,19 +617,29 @@ class TraceStore:
             # FTS5 unavailable — search_conversation degrades to a LIKE scan.
             pass
 
-    def search_conversation(self, query: str, limit: int = 8) -> List[Dict[str, Any]]:
+    def search_conversation(
+        self, query: str, limit: int = 8, offset: int = 0, max_chars: int = 0
+    ) -> List[Dict[str, Any]]:
         """Full-text search over saved conversation transcripts.
 
         Matches the raw step payload (user messages, assistant answers, tool
         inputs/results) through the FTS5 ``steps_fts`` index. Returns
         ``[{id, conversation_id, created_at, step, subject, user, assistant}]``
         ordered by relevance, most recent first on ties. An empty query
-        returns ``[]``; if FTS5 is unavailable the query degrades to a
-        substring scan (``LIKE``). Never raises for a bad query.
+        returns ``[]``.
+
+        Each whitespace-separated word of the query is matched independently
+        (OR of FTS5 phrases), so a multi-word query hits any transcript
+        containing *any* of the words — bm25 ranks fuller matches first.
+        ``offset`` skips the first N results (pagination) and ``max_chars``
+        caps the length of each ``user``/``assistant`` snippet (0 = the
+        default 400-char cap). If FTS5 is unavailable the query degrades to a
+        per-word substring scan (``LIKE``). Never raises for a bad query.
         """
         self._ensure_steps_fts()
         if not query or not query.strip():
             return []
+        snippet_limit = max_chars if max_chars > 0 else 400
         try:
             with self._lock:
                 rows = self._conn.execute(
@@ -599,19 +649,22 @@ class TraceStore:
                     " JOIN steps s ON s.id = f.rowid"
                     " JOIN conversations c ON c.id = s.conversation_id"
                     " WHERE steps_fts MATCH ?"
-                    " ORDER BY rank, s.id DESC LIMIT ?",
-                    (self._fts5_keywords(query), int(limit)),
+                    " ORDER BY rank, s.id DESC LIMIT ? OFFSET ?",
+                    (self._fts5_keywords(query), int(limit), int(offset)),
                 ).fetchall()
         except sqlite3.Error:
+            words = [w for w in query.split() if w]
+            like_clause = " OR ".join(["s.payload LIKE ?"] * len(words))
+            like_params = [f"%{w}%" for w in words]
             with self._lock:
                 rows = self._conn.execute(
                     "SELECT s.id, s.conversation_id, s.created_at, s.step,"
                     " s.payload, c.subject"
                     " FROM steps s"
                     " JOIN conversations c ON c.id = s.conversation_id"
-                    " WHERE s.payload LIKE ?"
-                    " ORDER BY s.id DESC LIMIT ?",
-                    (f"%{query}%", int(limit)),
+                    f" WHERE ({like_clause})"
+                    " ORDER BY s.id DESC LIMIT ? OFFSET ?",
+                    [*like_params, int(limit), int(offset)],
                 ).fetchall()
         results: List[Dict[str, Any]] = []
         for r in rows:
@@ -628,8 +681,8 @@ class TraceStore:
                     "created_at": r["created_at"],
                     "step": r["step"],
                     "subject": r["subject"],
-                    "user": _snippet(user_msg.get("content")),
-                    "assistant": _snippet(assistant.get("content")),
+                    "user": _snippet(user_msg.get("content"), limit=snippet_limit),
+                    "assistant": _snippet(assistant.get("content"), limit=snippet_limit),
                 }
             )
         return results

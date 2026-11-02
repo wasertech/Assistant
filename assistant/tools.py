@@ -304,6 +304,19 @@ MEMORY_SEARCH_TOOL = {
                     "description": "Maximum number of results to return. Defaults to 5.",
                     "default": 5,
                 },
+                "offset": {
+                    "type": "integer",
+                    "description": "Skip the first N matching results (pagination). Defaults to 0.",
+                    "default": 0,
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": (
+                        "Truncate each memory's content to at most this many "
+                        "characters (0 = no truncation). Defaults to 0."
+                    ),
+                    "default": 0,
+                },
             },
             "required": ["query"],
         },
@@ -374,6 +387,20 @@ SEARCH_CONVERSATION_TOOL = {
                     "type": "integer",
                     "description": "Maximum number of matching exchanges to return. Defaults to 8.",
                     "default": 8,
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Skip the first N matching exchanges (pagination). Defaults to 0.",
+                    "default": 0,
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": (
+                        "Truncate each user/assistant snippet to at most this "
+                        "many characters (0 = the default 400-char cap). "
+                        "Defaults to 0."
+                    ),
+                    "default": 0,
                 },
             },
             "required": ["query"],
@@ -911,10 +938,14 @@ def execute_memory_search(args: dict) -> dict:
         else "global"
     )
     limit = int(args.get("limit", 5))
+    offset = int(args.get("offset", 0) or 0)
+    max_chars = int(args.get("max_chars", 0) or 0)
     from assistant.memory import memory
 
     try:
-        results = memory.search(query=query, limit=limit, scope=scope)
+        results = memory.search(
+            query=query, limit=limit, scope=scope, offset=offset, max_chars=max_chars
+        )
         entries = results.get("results", [])
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
@@ -951,8 +982,12 @@ def execute_search_conversation(args: dict) -> dict:
     if not query or not query.strip():
         return {"content": "", "is_error": False}
     limit = int(args.get("limit", 8))
+    offset = int(args.get("offset", 0) or 0)
+    max_chars = int(args.get("max_chars", 0) or 0)
     try:
-        results = get_store().search_conversation(query=query, limit=limit)
+        results = get_store().search_conversation(
+            query=query, limit=limit, offset=offset, max_chars=max_chars
+        )
     except Exception as e:
         return {"content": f"Conversation search error: {e}", "is_error": True}
     if not results:

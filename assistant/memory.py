@@ -64,13 +64,18 @@ class SimpleJSONMemory:
         user_id: str = "anonymous",
         limit: int = 5,
         scope: str = "global",
+        offset: int = 0,
+        max_chars: int = 0,
     ) -> Dict[str, Any]:
         if scope == "project":
             return self._search_project(query, limit)
         if self._use_sqlite:
             try:
                 store = _get_mem_store()
-                results = store.memory_search(query, scope="global", limit=limit)
+                results = store.memory_search(
+                    query, scope="global", limit=limit,
+                    offset=offset, max_chars=max_chars,
+                )
                 return {
                     "results": [
                         {
