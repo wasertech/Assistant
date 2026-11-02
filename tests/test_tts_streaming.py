@@ -461,6 +461,14 @@ def _panel_text(renderable):
     return buf.getvalue()
 
 
+def _thinking_texts(renderables):
+    """Return the ThinkingText renderables among *renderables* (the agent's
+    thinking, now rendered as italic out-of-box text per ISSUE 2.2)."""
+    from assistant.ptk_shell.shell import ThinkingText
+
+    return [c for c in renderables if isinstance(c, ThinkingText)]
+
+
 class TestThinkingPanelVisibility:
     """Regression tests: thinking chunks must reach the Rich Live display.
 
@@ -568,14 +576,11 @@ class TestThinkingPanelVisibility:
         assert isinstance(live, self.FakeLive)
         assert live.updates, "live.update() was never called — panel stays invisible"
         last_group = live.updates[-1]
-        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
+        thinking = _thinking_texts(last_group.renderables)
         assert (
-            sum("Thinking" in t for t in titles) == 1
-        ), f"exactly one thinking panel expected, got {titles}"
-        assert "Laisse-moi réfléchir" in "".join(
-            _panel_text(c.renderable) if hasattr(c, "renderable") else ""
-            for c in last_group.renderables
-        )
+            len(thinking) == 1
+        ), f"exactly one thinking renderable expected, got {last_group.renderables}"
+        assert "Laisse-moi réfléchir" in "".join(t.text for t in thinking)
 
     def test_thinking_stream_caps_tall_window_to_rolling_tail(self):
         """INTEGRATION TEST: a thinking stream taller than the Live window must
@@ -601,10 +606,7 @@ class TestThinkingPanelVisibility:
             )
 
         last_group = think_ctx["live"].updates[-1]
-        body = "".join(
-            _panel_text(c.renderable) if hasattr(c, "renderable") else ""
-            for c in last_group.renderables
-        )
+        body = "".join(t.text for t in _thinking_texts(last_group.renderables))
         toks = sorted(int(x) for x in re.findall(r"tok(\d+)", body))
         # Only the tail is kept: the oldest lines drop out, the newest stay.
         assert len(toks) <= 41, f"expected a capped window, got {len(toks)} tokens"
@@ -658,8 +660,9 @@ class TestThinkingPanelVisibility:
         assert not any(
             isinstance(c, RichMarkdown) for c in last_group.renderables
         ), "markdown should be dropped from the persisted Live frame"
-        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
-        assert any("Thinking" in t for t in titles), f"thinking panel lost in {titles}"
+        assert (
+            len(_thinking_texts(last_group.renderables)) == 1
+        ), f"thinking must stay in {last_group.renderables}"
         assert resp_ctx.get("response_logged") is True
 
     def test_tool_command_does_not_redisplay_pre_tool_text(self):
@@ -805,8 +808,8 @@ class TestToolCallStreamVisibility:
             sum("Tool call" in t for t in titles) == 1
         ), f"exactly one tool-call panel expected, got {titles}"
         assert (
-            sum("Thinking" in t for t in titles) == 1
-        ), f"thinking panel must stay visible, got {titles}"
+            len(_thinking_texts(last_group.renderables)) == 1
+        ), f"thinking must stay visible, got {last_group.renderables}"
         # The latest event's arguments must be displayed.
         rendered = "".join(
             str(c.renderable) if hasattr(c, "renderable") else ""
@@ -932,12 +935,9 @@ class TestToolCallStreamVisibility:
         live = think_ctx["live"]
         assert live.stopped is False, "persistent Live must keep streaming"
         last_group = live.updates[-1]
-        titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
-        assert sum("Thinking" in t for t in titles) == 1, titles
-        rendered = "".join(
-            _panel_text(c.renderable) if hasattr(c, "renderable") else ""
-            for c in last_group.renderables
-        )
+        thinking = _thinking_texts(last_group.renderables)
+        assert len(thinking) == 1, last_group.renderables
+        rendered = "".join(t.text for t in thinking)
         # The reasoning accumulated across the status must all be displayed.
         assert "Première partie du raisonnement" in rendered
         assert "seconde partie" in rendered
@@ -989,8 +989,8 @@ class TestToolCallStreamVisibility:
             titles
         ), f"tool-call panel must be dropped, got {titles}"
         assert (
-            sum("Thinking" in t for t in titles) == 1
-        ), f"thinking panel must stay, got {titles}"
+            len(_thinking_texts(think_ctx["group"].renderables)) == 1
+        ), f"thinking must stay, got {think_ctx['group'].renderables}"
 
     def test_response_done_before_tool_command_drops_tool_call_panel(self):
         """REGRESSION TEST: the agent emits response_done at the end of the
@@ -1061,8 +1061,8 @@ class TestToolCallStreamVisibility:
             titles
         ), f"tool-call panel must be dropped, got {titles}"
         assert (
-            sum("Thinking" in t for t in titles) == 1
-        ), f"thinking panel must stay, got {titles}"
+            len(_thinking_texts(think_ctx["group"].renderables)) == 1
+        ), f"thinking must stay, got {think_ctx['group'].renderables}"
 
 
 # ---------------------------------------------------------------------------

@@ -247,6 +247,24 @@ def _get_rich_markdown():
     return RichMarkdown
 
 
+class ThinkingText:
+    """Renderable for agent thinking: italic magenta text, out of any box.
+
+    Contrasts with the spoken response (cyan/default) per ISSUE 2.2. Identified
+    by type so the streaming loop can replace (not accumulate) the thinking
+    renderable in the Live Group.
+    """
+
+    def __init__(self, text):
+        self.text = text
+
+    def __rich_console__(self, console, options):
+        from rich.text import Text
+
+        yield Text(self.text, style="italic magenta")
+
+
+
 def _dispose_stale_lives(console):
     """Stop any resident Rich Live on `console` so a new Live always starts with
     an empty _live_stack (Rich 3.14: a Live.start() while the stack is non-empty
@@ -781,7 +799,15 @@ class AssistantShell(PromptToolkitShell):
             return "» (earlier output hidden)\n" + "\n".join(tail)
 
         def _add_thinking_panel(text):
-            """Add/update thinking panel in the Group."""
+            """Add/update the thinking text in the Group (italic, out of any box).
+
+            Per ISSUE 2.2 the agent's thoughts are rendered as italic magenta
+            text (contrasting with the spoken response), not inside a box. The
+            Live Group is replaced with a single latest thinking renderable and
+            pushed to the Live explicitly (swapping think_ctx["group"] alone
+            never reaches the Live it was constructed with — the original
+            invisibility regression).
+            """
             if not text:
                 return
             # A streamed chunk can carry unpaired surrogates (a partial
@@ -791,30 +817,17 @@ class AssistantShell(PromptToolkitShell):
             # same crash class log_tool_output defends against. Sanitize before
             # render; no-op for well-formed text.
             text = text.encode("utf-8", "replace").decode("utf-8")
-            RichPanel = think_ctx["_RichPanel"]
-            RichText = think_ctx["_RichText"]
             RichGroup = think_ctx["_RichGroup"]
-
-            # Remove existing thinking panels (keep only latest)
+            # Replace any existing thinking renderable (keep only the latest).
             new_children = [
                 c
                 for c in think_ctx["group"].renderables
-                if not isinstance(c, RichPanel)
-                or "Thinking" not in str(getattr(c, "title", ""))
+                if not isinstance(c, ThinkingText)
             ]
-            # Render thinking as Markdown (code blocks, headers, lists, bold)
-            # rather than a raw string — the response body already does this.
-            RichMarkdown = think_ctx["_RichMarkdown"]
-            panel = RichPanel(
-                RichMarkdown(_tail_lines(text)),
-                title=RichText("Thinking", style="dim italic"),
-                border_style="dim",
-                padding=(0, 1),
-            )
-            new_children.append(panel)
+            new_children.append(ThinkingText(_tail_lines(text)))
             think_ctx["group"] = RichGroup(*new_children)
             # The Live was constructed with the original Group object; swapping
-            # think_ctx["group"] alone never reaches it, so the panel stayed
+            # think_ctx["group"] alone never reaches it, so the thinking stayed
             # invisible. Push the new Group explicitly.
             if think_ctx.get("live") is not None:
                 think_ctx["live"].update(think_ctx["group"])
@@ -2065,18 +2078,17 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(Text(text, style="italic magenta"))
 
     def log_tool_output(self, output, is_error=False, header=None, wall=None, artifact=None):
-        """Display a tool's command and its result in ONE merged Panel.
+        """Display a tool's command and its result as two boxes sharing one edge.
 
-        The deferred ``header`` (tool name + command) is rendered with syntax
-        highlighting, followed by the output and a meta footer (wall time,
-        timeout, artifact size). An empty command + empty output + no error
-        renders a blank line only, so degenerate calls stay invisible.
+        The deferred ``header`` (tool name + command) is the top box; the output
+        is the bottom box. The title (tool name) sits on the top border, left;
+        the meta footer (wall time, timeout, artifact) sits on the bottom border,
+        left. The two boxes share a single divider line (the input box's flat
+        bottom = the output box's flat top). An empty command + empty output + no
+        error renders a blank line only, so degenerate calls stay invisible.
         """
         from assistant.config import get_config
-        from rich.console import Group
-        from rich.panel import Panel
-        from rich.syntax import Syntax
-        from rich.text import Text
+        from assistant.ptk_shell.toolbox import build_tool_box
 
         header = header or {}
         tool_name = header.get("tool_name")
@@ -2100,26 +2112,7 @@ class AssistantShell(PromptToolkitShell):
             target = tool_name.replace("transfer_to_", "")
             title_text, style = f"Handoff → {target}", "cyan"
 
-        # (1) Command — syntax-highlighted for shell/code, bold text otherwise.
-        parts = []
-        if cmd_display:
-            try:
-                if tool_name == "xonsh":
-                    parts.append(
-                        Syntax(
-                            cmd_display,
-                            "python",
-                            theme="monokai",
-                            line_numbers=False,
-                            word_wrap=True,
-                        )
-                    )
-                else:
-                    parts.append(Text(cmd_display, style="bold"))
-            except Exception:
-                parts.append(Text(cmd_display, style="bold"))
-
-        # (2) Output — display-only truncation + surrogate sanitization.
+        # Output — display-only truncation + surrogate sanitization.
         if output:
             # Line-based cap first (more readable for very long outputs).
             try:
@@ -2142,17 +2135,13 @@ class AssistantShell(PromptToolkitShell):
             # A tool may return text with unpaired surrogates (e.g. ``cat`` of a
             # binary SQLite file decoded via surrogateescape). Rich would fail to
             # write those to a strict UTF-8 stream (UnicodeEncodeError) and crash
-            # the whole REPL — sanitize such bytes before building the panel.
+            # the whole REPL — sanitize such bytes before building the box.
             try:
                 output = output.encode("utf-8", "replace").decode("utf-8")
             except Exception:
                 pass
-        parts.append(Text("├─── Output ───", style="dim"))
-        parts.append(
-            Text(output, style="dim") if output else Text("(no output)", style="dim italic")
-        )
 
-        # (3) Footer — only the meta fields that are present.
+        # Footer — only the meta fields that are present.
         meta = []
         if wall is not None:
             meta.append(f"Wall: {wall}s")
@@ -2164,16 +2153,11 @@ class AssistantShell(PromptToolkitShell):
             meta.append(f"Timeout: {timeout}s")
         if artifact is not None:
             meta.append(f"Artifact: {artifact}")
-        if meta:
-            parts.append(Text("╰─── " + " · ".join(meta) + " ───", style="dim"))
+        footer = " · ".join(meta)
 
-        panel = Panel(
-            Group(*parts),
-            title=Text(title_text, style=f"bold {style}"),
-            border_style="red" if is_error else "green",
-            padding=(0, 1),
+        self.console.print(
+            build_tool_box(title_text, style, cmd_display, output, footer, is_error)
         )
-        self.console.print(panel)
 
     def log_search_conversation(self, results):
         """Render ``search_conversation`` results cleanly.
