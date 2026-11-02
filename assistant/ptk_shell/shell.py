@@ -248,7 +248,7 @@ def _get_rich_markdown():
 
 
 class ThinkingText:
-    """Renderable for agent thinking: italic dim gray text, out of any box.
+    """Renderable for agent thinking: italic dim gray Markdown, out of any box.
 
     Contrasts with the spoken response (cyan/default) per ISSUE 2.2. Identified
     by type so the streaming loop can replace (not accumulate) the thinking
@@ -259,9 +259,10 @@ class ThinkingText:
         self.text = text
 
     def __rich_console__(self, console, options):
-        from rich.text import Text
+        from rich.markdown import Markdown
+        from rich.styled import Styled
 
-        yield Text(self.text, style="italic dim")
+        yield Styled(Markdown(self.text), "italic dim")
 
 
 
@@ -2071,11 +2072,11 @@ class AssistantShell(PromptToolkitShell):
         print(content)
 
     def log_thinking(self, text):
-        """Display agent's inner thoughts: italic, out of any box, in a
-        contrasting (magenta) color."""
-        from rich.text import Text
+        """Display agent's inner thoughts: italic dim gray Markdown, out of any box."""
+        from rich.markdown import Markdown
+        from rich.styled import Styled
 
-        self.console.print(Text(text, style="italic dim"))
+        self.console.print(Styled(Markdown(text), "italic dim"))
 
     def log_tool_output(self, output, is_error=False, header=None, wall=None, artifact=None):
         """Display a tool's command and its result as two boxes sharing one edge.
