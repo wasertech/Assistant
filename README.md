@@ -421,6 +421,14 @@ The path to Assistant is defined as shown in this example.
 assistant_bin=${env_path}/bin/assistant
 ```
 
+You can also create a symbolic link to Assistant in `~/.local/bin` (or any other location in `$PATH`) so that Assistant is accessible easily.
+
+```bash
+ln -s $assistant_bin ~/.local/bin
+```
+
+Or you could add `${env_path}/bin` to your `$PATH`.
+
 ### Register Assistant as a Shell for the System
 > [!WARNING]
 > If you read the Xonsh installation guide correctly, you understand that **you shouldn't try this method** unless:
