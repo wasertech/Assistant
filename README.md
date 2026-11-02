@@ -421,7 +421,7 @@ The path to Assistant is defined as shown in this example.
 assistant_bin=${env_path}/bin/assistant
 ```
 
-You can also create a symbolic link to Assistant in `~/.local/bin` (or any other location in `$PATH`) so that Assistant is accessible easily.
+You can also create a symbolic link to Assistant in `~/.local/bin` (or any other location in `$PATH`) so that Assistant is easily accessible.
 
 ```bash
 ln -s $assistant_bin ~/.local/bin
