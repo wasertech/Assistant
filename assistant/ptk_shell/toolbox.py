@@ -28,12 +28,12 @@ FLAT_BOTTOM = Box(
 ╟─┼╢
 ╟─┼╢
 │ ││
-────"""
+│──│"""
 )
 # FLAT_TOP: flat (no) top border, normal bottom border.
 FLAT_TOP = Box(
     """\
-────
+│──│
 │ ││
 ╟─┼╢
 │ ││
