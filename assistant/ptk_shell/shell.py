@@ -536,7 +536,8 @@ class AssistantShell(PromptToolkitShell):
                 from assistant.memory import memory
 
                 if self._last_conversation:
-                    memory.end_of_conversation_reflection(self._last_conversation)
+                    agent_client = getattr(self.kernel_interface, "agent_client", None)
+                    memory.end_of_conversation_reflection(self._last_conversation, agent_client=agent_client)
                     if self.is_debug:
                         print("[DEBUG] End-of-conversation reflection triggered", file=sys.stderr)
             except Exception as e:

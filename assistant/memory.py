@@ -228,11 +228,21 @@ class SimpleJSONMemory:
         except Exception:
             pass
 
-    def end_of_conversation_reflection(self, conversation: List[Dict[str, Any]]) -> None:
+    def end_of_conversation_reflection(
+        self,
+        conversation: List[Dict[str, Any]],
+        agent_client=None,
+    ) -> None:
         """Trigger memory management + self-reflection at end of conversation.
 
         Called after a period of inactivity (3 min idle) to consolidate
-        what was learned. Stores a reflection entry in memory.
+        what was learned. Uses the memory agent to generate a meaningful
+        reflection and store it via memory_add.
+
+        Args:
+            conversation: The conversation history (list of message dicts).
+            agent_client: Optional AgentClient for invoking the memory agent.
+                If None, falls back to a simple heuristic summary.
         """
         if not conversation or len(conversation) < 2:
             return
@@ -249,14 +259,32 @@ class SimpleJSONMemory:
         if not conversation_summary:
             return
 
-        # Generate a self-reflection based on the conversation.
-        # This is a simple heuristic — in production, this would call the LLM.
+        # If we have an agent client, use the memory agent to generate
+        # and store a meaningful reflection.
+        if agent_client is not None:
+            try:
+                orch = agent_client.orchestrator
+                if orch and "memory" in orch.agents:
+                    memory_agent = orch.agents["memory"]
+                    prompt = (
+                        "Reflect on this conversation and store any important "
+                        "information, decisions, or learnings using memory_add.\n\n"
+                        f"Conversation summary:\n{conversation_summary}\n\n"
+                        "What should be remembered from this conversation?"
+                    )
+                    memory_agent.chat(prompt, user_id="anonymous")
+                    return
+            except Exception as e:
+                if _is_debug():
+                    sys.stderr.write(f"Memory agent reflection failed: {e}\n")
+                # Fall through to heuristic
+
+        # Fallback: simple heuristic summary (no LLM call).
         reflection = (
             f"Conversation reflection: {len(conversation)} messages exchanged. "
             f"Topics: {conversation_summary[:500]}"
         )
 
-        # Store the reflection in memory.
         try:
             self.add(
                 messages=[{"role": "system", "content": reflection}],
