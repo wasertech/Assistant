@@ -700,9 +700,10 @@ class AssistantShell(PromptToolkitShell):
                 file=sys.stderr,
             )
 
-        # 1.5: xonsh help/super-help returning None — route to the model so it
+        # 1.5: xonsh help/super-help resolving to None — route to the model so it
         # can help with context (the user may have mistyped or be asking about
         # something xonsh doesn't know).
+        # xonsh outputs "Resolved <name>: None" when the object doesn't exist.
         if (
             not cmd_failed
             and not error_msg
@@ -710,7 +711,11 @@ class AssistantShell(PromptToolkitShell):
             and self.kernel_interface is not None
         ):
             stripped = (raw_line or line).strip().rstrip("\n")
-            if stripped.startswith(("?", "??")) and "None" in (tee_out or ""):
+            # Syntax: obj? or obj?? (not ? obj)
+            is_help_cmd = stripped.endswith("?") or stripped.endswith("??")
+            # xonsh failure pattern: "Resolved <name>: None"
+            help_resolved_none = bool(re.search(r"Resolved\s+\S+:\s*None", tee_out or ""))
+            if is_help_cmd and help_resolved_none:
                 original_cmd = stripped
                 nlp_error = f"Help resolved to None: {stripped}"
                 try:
