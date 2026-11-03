@@ -261,8 +261,9 @@ class ThinkingText:
     def __rich_console__(self, console, options):
         from rich.markdown import Markdown
         from rich.styled import Styled
+        from assistant.display import get_display_config
 
-        yield Styled(Markdown(self.text), "italic dim")
+        yield Styled(Markdown(self.text), get_display_config().thinking_style)
 
 
 
@@ -2113,12 +2114,15 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(Text("─" * width, style=f"dim {color}"))
 
     def log_query(self, query, query_title=None):
+        from assistant.display import get_display_config
+
+        dc = get_display_config()
         if not query_title:
             query_title = os.environ.get("USERNAME", "user").capitalize()
         self._print_separator(query_title, "green")
         from rich.text import Text
 
-        self.console.print(Text(query, style="italic green"))
+        self.console.print(Text(query, style=dc.query_style))
         self._print_rule("green")
 
     def log_response(self, response):
@@ -2145,8 +2149,9 @@ class AssistantShell(PromptToolkitShell):
         """Display agent's inner thoughts: italic dim gray Markdown, out of any box."""
         from rich.markdown import Markdown
         from rich.styled import Styled
+        from assistant.display import get_display_config
 
-        self.console.print(Styled(Markdown(text), "italic dim"))
+        self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
     def log_tool_output(self, output, is_error=False, header=None, wall=None, artifact=None):
         """Display a tool's command and its result as two boxes sharing one edge.
@@ -2171,17 +2176,12 @@ class AssistantShell(PromptToolkitShell):
             self.console.print()
             return
 
-        # Tool-specific title (plain NL text; icons stripped in 2.3).
-        title_text, style = "Command", "yellow"
-        if tool_name == "xonsh":
-            title_text, style = "Shell", "yellow"
-        elif tool_name == "web_search":
-            title_text, style = "Web Search", "blue"
-        elif tool_name in ("memory_search", "memory_add", "memory_delete"):
-            title_text, style = "Memory", "magenta"
-        elif tool_name and tool_name.startswith("transfer_to_"):
-            target = tool_name.replace("transfer_to_", "")
-            title_text, style = f"Handoff → {target}", "cyan"
+        # Tool-specific title + color (from ASSISTANT_* env vars).
+        from assistant.display import get_display_config
+
+        dc = get_display_config()
+        title_text = dc.get_tool_title(tool_name)
+        style = dc.get_tool_color(tool_name)
 
         # Output — display-only truncation + surrogate sanitization.
         if output:
@@ -2269,10 +2269,12 @@ class AssistantShell(PromptToolkitShell):
         if len(results) > max_rows:
             parts.append(Text(f"... ({len(results) - max_rows} more results)", style="dim italic"))
 
+        from assistant.display import get_display_config
+
         panel = Panel(
             Group(*parts),
-            title=Text("Conversation Search", style="bold blue"),
-            border_style="blue",
+            title=Text("Conversation Search", style=f"bold {get_display_config().web_color}"),
+            border_style=get_display_config().web_color,
             padding=(0, 1),
         )
         self.console.print(panel)
@@ -2298,10 +2300,12 @@ class AssistantShell(PromptToolkitShell):
                 parts.append(Text(f"  [{meta}]", style="bold dim"))
             parts.append(Text(""))
 
+        from assistant.display import get_display_config
+
         panel = Panel(
             Group(*parts),
-            title=Text("Memory Search", style="bold magenta"),
-            border_style="magenta",
+            title=Text("Memory Search", style=f"bold {get_display_config().memory_color}"),
+            border_style=get_display_config().memory_color,
             padding=(0, 1),
         )
         self.console.print(panel)
@@ -2328,10 +2332,12 @@ class AssistantShell(PromptToolkitShell):
             parts.append(Text(f"  [{cat}]", style="bold dim"))
             parts.append(Text(""))
 
+        from assistant.display import get_display_config
+
         panel = Panel(
             Group(*parts),
-            title=Text("Command Search", style="bold cyan"),
-            border_style="cyan",
+            title=Text("Command Search", style=f"bold {get_display_config().handoff_color}"),
+            border_style=get_display_config().handoff_color,
             padding=(0, 1),
         )
         self.console.print(panel)

@@ -53,4 +53,51 @@
 The following modules depend on external repositories:
 - **listen/** - Audio listening functionality (separate repository)
 - **say/** - TTS voice output functionality (separate repository). Tests mock these imports to run without the full module installed.
-- NEVER pip install with --break-system-packages! Use the setup virtual environment.
+
+## Display Settings (`ASSISTANT_*` Environment Variables)
+
+Assistant exposes display settings as `ASSISTANT_*` environment variables, mirroring
+the `XONSH_*` convention. Users set these in their shell (e.g. `~/.xonshrc`) to
+customize the terminal UI without editing code or config files.
+
+### Current Variables
+
+| Variable | Default | Description |
+|:---------|:--------|:------------|
+| `ASSISTANT_SHELL_COLOR` | `yellow` | Border/title color for shell (xonsh) tool boxes |
+| `ASSISTANT_WEB_COLOR` | `blue` | Border/title color for web search boxes |
+| `ASSISTANT_MEMORY_COLOR` | `magenta` | Border/title color for memory tool boxes |
+| `ASSISTANT_HANDOFF_COLOR` | `cyan` | Border/title color for agent handoff boxes |
+| `ASSISTANT_ERROR_COLOR` | `red` | Border color for error states |
+| `ASSISTANT_OK_COLOR` | `green` | Border color for successful states |
+| `ASSISTANT_QUERY_STYLE` | `italic green` | Rich style for user query text |
+| `ASSISTANT_RESPONSE_STYLE` | `italic dim` | Rich style for assistant response text |
+| `ASSISTANT_THINKING_STYLE` | `italic dim` | Rich style for thinking/reasoning text |
+| `ASSISTANT_STREAMING_STYLE` | `dim` | Rich style for streaming (in-progress) content |
+
+### Adding New Variables
+
+1. Add the variable to `assistant/display.py` in the `DisplayConfig.__init__` method.
+2. Use `get_display_config()` in `shell.py` (or other rendering code) to read the value.
+3. Document the variable in the table above.
+4. The variable name SHOULD be descriptive and follow the `ASSISTANT_<SETTING>` pattern.
+
+### Example Usage
+
+```python
+from assistant.display import get_display_config
+
+dc = get_display_config()
+color = dc.shell_color  # "yellow" or user's custom value
+style = dc.thinking_style  # "italic dim" or user's custom value
+```
+
+### Runtime Changes
+
+Users can change these at runtime in xonsh:
+
+```python
+$ASSISTANT_SHELL_COLOR = "blue"
+from assistant.display import reset_display_config
+reset_display_config()  # Force re-read of environment variables
+```

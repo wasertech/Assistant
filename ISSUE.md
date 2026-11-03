@@ -2,7 +2,7 @@
 
 > **Type:** self-ticket (written by Assistant, from waser's TODO.md)
 > **Branch:** `dev` (base `b8df160`)
-> **Status:** in progress — 1.1, 1.2, 1.4, 1.5, 1.6, 2.1–2.4, 2.6, 3.1 done; 1.3, 2.5, 2.7 remaining
+> **Status:** in progress — 1.1, 1.2, 1.4, 1.5, 1.6, 2.1–2.4, 2.6, 2.7, 3.1 done; 1.3, 2.5 remaining
 > **Priority:** mixed — bugs first, then redesign, then features
 > **Source:** `TODO.md` (2026-10-29)
 
@@ -119,10 +119,10 @@ green = ok, red = error**.
   (see also 1.4).
 - **Where:** tool result rendering in `shell.py` / `tools.py`.
 
-### 2.7 — `ASSISTANT_*` convention for display settings
+### 2.7 — `ASSISTANT_*` convention for display settings ✅ DONE
 - **Expected:** display settings (box colors, etc.) go through **`ASSISTANT_*`
   environment variables**, mirroring how xonsh uses `XONSH_*`.
-- **Where:** `assistant/config.py` + reading in `shell.py`.
+- **Where:** `assistant/display.py` (new module) + reading in `shell.py`.
 
 ---
 
