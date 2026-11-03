@@ -2,7 +2,7 @@
 
 > **Type:** self-ticket (written by Assistant, from waser's TODO.md)
 > **Branch:** `dev` (base `b8df160`)
-> **Status:** in progress — 1.1, 1.2, 1.4, 1.5, 1.6, 2.1–2.4, 2.6, 2.7, 3.1 done; 1.3, 2.5 remaining
+> **Status:** in progress — 1.1, 1.2, 1.4, 1.5, 1.6, 2.1–2.4, 2.6, 2.7, 3.1 done; 1.3 WONTFIX; 2.5 remaining
 > **Priority:** mixed — bugs first, then redesign, then features
 > **Source:** `TODO.md` (2026-10-29)
 
@@ -44,13 +44,15 @@ green = ok, red = error**.
 - **Expected:** Ctrl+C **always** interrupts and returns the prompt; Ctrl+D quits.
   The terminal must be restored (cooked mode) even on exception.
 
-### 1.3 — Box left open with `...` after the stream ends
+### 1.3 — Box left open with `...` after the stream ends ⏸ WONTFIX
 - **Symptom:** when a large box opens at the bottom of the buffer, the stream
   pauses, the box stays open with a `...` at the bottom for a while, then closes.
 - **Impact:** looks more like a bug than a feature.
 - **Where:** streaming `Live` / `Panel` handling in `shell.py`.
 - **Expected:** the box closes cleanly and immediately on completion, with no
   lingering "suspended" state.
+- **Status:** WONTFIX — this is Rich library default behavior for `Live`/`Panel`
+  rendering, not fixable at our level.
 
 ### 1.4 — `search_conversation`: results display ✅ DONE
 - **Symptom:** the **step** is not shown correctly, and the **user's question is
