@@ -301,3 +301,98 @@ class TestTryBuiltinTerminalReset:
         finally:
             os.close(master)
             os.close(slave)
+
+
+class TestAssistantBuiltin:
+    """``assistant`` (no args) starts a new session or prints the intro."""
+
+    @pytest.fixture()
+    def assistant_shell(self, monkeypatch):
+        from unittest.mock import MagicMock
+
+        from xonsh.built_ins import XSH
+
+        fake = MagicMock()
+        monkeypatch.setattr(XSH, "shell", SimpleNamespace(shell=fake))
+        monkeypatch.setitem(XSH.env, "XONSH_INTERACTIVE", False)
+        return fake
+
+    def test_registered_as_builtin(self):
+        from assistant.builtin_cmds import BUILTIN_COMMANDS, assistant_fn
+
+        assert BUILTIN_COMMANDS["assistant"]["fn"] is assistant_fn
+
+    def test_interactive_starts_new_session(self, assistant_shell):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assistant_fn
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assert assistant_fn([]) == 0
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_called_once()
+        assistant_shell.generate_intro.assert_called_once()
+        assistant_shell.kernel_interface.get_intro.assert_not_called()
+
+    def test_interactive_survives_clear_failure(self, assistant_shell):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assistant_fn
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
+        assert assistant_fn([]) == 0
+        assistant_shell.generate_intro.assert_called_once()
+
+    def test_noninteractive_prints_intro(self, assistant_shell, capsys):
+        from assistant.builtin_cmds import assistant_fn
+
+        def _get_intro(on_event=None, **kwargs):
+            on_event({"type": "response_stream", "text": "Hello "})
+            on_event({"type": "response_stream", "text": "world"})
+            return [{"role": "assistant", "content": "Hello world"}]
+
+        assistant_shell.kernel_interface.get_intro.side_effect = _get_intro
+        assert assistant_fn([]) == 0
+        assert "Hello world" in capsys.readouterr().out
+        assistant_shell.say.assert_not_called()
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_not_called()
+
+    def test_noninteractive_no_chunks_no_output(self, assistant_shell, capsys):
+        from assistant.builtin_cmds import assistant_fn
+
+        def _get_intro(on_event=None, **kwargs):
+            on_event({"type": "status", "text": "thinking"})
+            return []
+
+        assistant_shell.kernel_interface.get_intro.side_effect = _get_intro
+        assert assistant_fn([]) == 0
+        assert capsys.readouterr().out.strip() == ""
+
+    def test_noninteractive_error_is_caught(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assistant_shell.kernel_interface.get_intro.side_effect = RuntimeError("boom")
+        assert assistant_fn([]) == 0
+        assistant_shell.log_error.assert_called_once()
+
+    def test_subcommand_sent_to_assistant(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assistant_shell.kernel_interface.assistant.return_value = "ok"
+        assert assistant_fn(["do", "thing"]) == 0
+        assistant_shell.kernel_interface.assistant.assert_called_once_with("assistant do thing")
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_version_subcommand(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assert assistant_fn(["version"]) == 0
+        assistant_shell.kernel_interface.assistant.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_help_subcommand(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assert assistant_fn(["-h"]) == 0
+        assistant_shell.kernel_interface.assistant.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()

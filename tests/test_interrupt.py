@@ -720,53 +720,45 @@ class TestSimulatedInterrupt:
 
 
 class TestIntroInterrupt:
-    """Verify that the intro flow in main.py catches KeyboardInterrupt
+    """Verify that the intro flow in shell.py catches KeyboardInterrupt
     and handles it properly."""
+
+    def _read_shell_source(self):
+        with open(
+            os.path.join(
+                os.path.dirname(__file__), "..", "assistant", "ptk_shell", "shell.py"
+            )
+        ) as f:
+            return f.read()
 
     def test_intro_keyboard_interrupt_catches_and_stops_live(self):
         """The intro flow must catch KeyboardInterrupt and stop the
         intro Live context."""
-        with open(
-            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
-        ) as f:
-            content = f.read()
+        content = self._read_shell_source()
 
         assert "except KeyboardInterrupt:" in content
-        assert "_intro_live[0].stop()" in content
-        assert "_intro_aborted[0] = True" in content
+        assert "intro_live[0].stop()" in content
 
     def test_intro_keyboard_interrupt_clears_display(self):
         """The intro flow must clear the display after KeyboardInterrupt."""
-        with open(
-            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
-        ) as f:
-            content = f.read()
+        content = self._read_shell_source()
 
         # Verify ANSI clear screen codes are sent (as a string literal in source)
         assert "2J" in content and "H" in content
 
     def test_intro_keyboard_interrupt_aborts_agent_client(self):
         """The intro flow must abort the agent client after KeyboardInterrupt."""
-        with open(
-            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
-        ) as f:
-            content = f.read()
+        content = self._read_shell_source()
 
         assert "agent_client.abort()" in content
 
     def test_intro_say_catches_keyboard_interrupt(self):
         """The say() call for intro text must catch KeyboardInterrupt
         and stop the Live context."""
-        with open(
-            os.path.join(os.path.dirname(__file__), "..", "assistant", "main.py")
-        ) as f:
-            content = f.read()
+        content = self._read_shell_source()
 
         # Verify the say() call is wrapped in try/except for KeyboardInterrupt
-        say_section = content[
-            content.find("shell_obj.say(intro_text") : content.find(
-                "shell_obj.say(intro_text"
-            )
-            + 500
-        ]
+        say_idx = content.find("self.say(intro_text")
+        assert say_idx != -1, "self.say(intro_text) not found in shell.py"
+        say_section = content[say_idx : say_idx + 500]
         assert "except (KeyboardInterrupt, SystemExit)" in say_section

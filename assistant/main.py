@@ -15,6 +15,13 @@ import builtins
 import signal
 
 
+# Builtin command names that should be treated as commands, not files.
+# Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
+_BUILTIN_NAMES = frozenset({
+    "help", "config", "memory", "traces", "reset",
+    "assistant", "listen", "say", "clear", "which", "pwd",
+})
+
 # Patch Execer.parse BEFORE any imports that might create Execer instances.
 # This must be imported early so that ALL Execer instances get the transformation.
 # For fast-path (non-interactive), we skip this import entirely since ?() syntax
@@ -33,13 +40,6 @@ def get_setup_wizard():
     from assistant.setup_wizard import run_setup_wizard
 
     return run_setup_wizard
-
-
-def get_random_thinking_sentence():
-    """Lazy load thinking sentences to avoid importing interface at startup."""
-    from assistant.nlp.interface import get_random_thinking_sentence as fn
-
-    return fn
 
 
 class XonshMode(enum.Enum):
@@ -329,6 +329,11 @@ def premain(argv=None):
         args.mode = XonshMode.single_command
         shell_kwargs["shell_type"] = "none"
         xonsh_mode = "single_command"
+    elif args.file is not None and args.file in _BUILTIN_NAMES:
+        args.mode = XonshMode.single_command
+        args.command = args.file
+        shell_kwargs["shell_type"] = "none"
+        xonsh_mode = "single_command"
     elif args.file is not None:
         args.mode = XonshMode.script_from_file
         shell_kwargs["shell_type"] = "none"
@@ -382,10 +387,6 @@ def main(argv=None):
 
 
 def main_assistant(args):
-    from rich.console import Console
-    from rich.live import Live
-    from rich.text import Text
-    from rich.markdown import Markdown
     from xonsh.built_ins import XSH
     from xonsh.events import events
     from xonsh.platform import ON_WINDOWS
@@ -460,132 +461,8 @@ def main_assistant(args):
             events.on_pre_cmdloop.fire()
             shell_obj = shell.shell
 
-            intro = None
-            _intro_live = [None]
-            _intro_chunks = []
-            _first_token = [True]
-            _intro_aborted = [False]
             if not args.no_intro:
-                events.on_timingprobe.fire(name="pre_intro")
-                try:
-                    shell_obj.kernel_interface.spinner.text = (
-                        "Model is warming up... (Press [CTRL] + [C] to skip)"
-                    )
-                    shell_obj.kernel_interface.spinner.start()
-
-                    def _on_event(event):
-                        etype = event.get("type", "")
-                        if etype == "status":
-                            _stext = (
-                                f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
-                            )
-                            if _stext != shell_obj.kernel_interface.spinner.text:
-                                shell_obj.kernel_interface.spinner.text = _stext
-                        elif etype == "response_stream" and _first_token[0]:
-                            _first_token[0] = False
-                            if _intro_live[0] is not None:
-                                _intro_live[0].stop()
-                            shell_obj.kernel_interface.spinner.stop()
-
-                    def _on_event_full(event):
-                        etype = event.get("type", "")
-                        _on_event(event)
-                        if etype == "response_stream":
-                            chunk = event.get("text", "")
-                            if chunk:
-                                _intro_chunks.append(chunk)
-                                if _intro_live[0] is None:
-                                    _console = (
-                                        getattr(shell_obj, "console", None) or Console()
-                                    )
-                                    _intro_live[0] = Live(
-                                        Markdown("".join(_intro_chunks)),
-                                        console=_console,
-                                        refresh_per_second=4,
-                                        transient=True,
-                                    )
-                                    _intro_live[0].start()
-                                else:
-                                    _intro_live[0].update(
-                                        Markdown("".join(_intro_chunks))
-                                    )
-
-                    intro = shell_obj.kernel_interface.get_intro(
-                        on_event=_on_event_full
-                    )
-
-                except KeyboardInterrupt:
-                    _intro_aborted[0] = True
-                    if shell_obj.is_debug:
-                        sys.stderr.write("[DEBUG] Intro aborted by Ctrl+C\n")
-                        sys.stderr.flush()
-                    # Stop the intro Live context so it doesn't linger on screen
-                    if _intro_live[0] is not None:
-                        # Replace content with empty text to ensure clean removal
-                        _intro_live[0].update(Text(""))
-                        _intro_live[0].stop()
-                        _intro_live[0] = None
-                    # Send ANSI clear screen codes to remove any lingering display
-                    shell_obj.console.print("\x1b[2J\x1b[H", end="")
-                    try:
-                        shell_obj.kernel_interface.agent_client.abort()
-                    except Exception:
-                        pass
-                    intro = None
-                except Exception as e:
-                    if _intro_live[0] is not None:
-                        _intro_live[0].stop()
-                        _intro_live[0] = None
-                    shell_obj.kernel_interface.spinner.stop()
-                    sys.stderr.write(f"[INTRO ERROR] {e}\n{type(e).__name__}\n")
-                    sys.stderr.flush()
-                    shell_obj.log_error(e)
-                    sorry = shell_obj.kernel_interface.get_random_sorry_sentence()
-                    if sorry:
-                        try:
-                            shell_obj.say(sorry)
-                        except Exception:
-                            shell_obj.log_response(sorry)
-                    intro = None
-                finally:
-                    shell_obj.kernel_interface.spinner.text = (
-                        get_random_thinking_sentence()()
-                    )
-                    shell_obj.kernel_interface.spinner.stop()
-                events.on_timingprobe.fire(name="post_intro")
-
-            if _intro_chunks and not _intro_aborted[0]:
-                intro_text = "".join(_intro_chunks)
-                if shell_obj.is_debug:
-                    sys.stderr.write(
-                        f"[DEBUG] Intro text len={len(intro_text)}, chunks={len(_intro_chunks)}\n"
-                    )
-                    sys.stderr.flush()
-                try:
-                    if shell_obj.is_debug:
-                        sys.stderr.write("[DEBUG] Calling say() for intro\n")
-                        sys.stderr.flush()
-                    shell_obj.say(intro_text, live=_intro_live[0])
-                    if shell_obj.is_debug:
-                        sys.stderr.write("[DEBUG] say() returned\n")
-                        sys.stderr.flush()
-                except (KeyboardInterrupt, SystemExit):
-                    if _intro_live[0] is not None:
-                        _intro_live[0].stop()
-                        _intro_live[0] = None
-                    # Ensure we don't continue with the intro text after interruption
-                    intro_text = ""
-                    # Don't re-raise - just return to the prompt instead of exiting
-                    if shell_obj.is_debug:
-                        sys.stderr.write(
-                            "[DEBUG] Intro TTS interrupted by Ctrl+C, returning to prompt\n"
-                        )
-                        sys.stderr.flush()
-                if _intro_live[0] is not None:
-                    _intro_live[0].stop()
-                    _intro_live[0] = None
-                if intro_text.strip():
-                    shell_obj.log_response(Markdown(intro_text.strip()))
+                shell_obj.generate_intro()
             if shell_obj.is_debug:
                 sys.stderr.write("[DEBUG] About to call cmdloop()\n")
                 sys.stderr.flush()

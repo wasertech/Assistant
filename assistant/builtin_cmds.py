@@ -8,7 +8,6 @@ from xonsh.tools import unthreadable
 
 from assistant.traces.cmd import TRACES_HELP, traces_fn
 
-
 # Byte-identical to what terminfo's `clear` emits for tmux-256color/xterm
 # (`\x1b[H` home + `\x1b[J` erase-below); no scrollback wipe, matching the
 # external binary's behaviour so `clear` still looks like `clear`.
@@ -152,8 +151,19 @@ def clear_fn(args, stdin=None):
 
 
 def assistant_fn(args, stdin=None):
-    import subprocess
+    """Start a new assistant session (no args) or run a direct command.
 
+    With no arguments the behaviour depends on the context:
+
+    - interactive: start a brand-new session (reset the conversation context)
+      and show the intro exactly like at startup (spinner + streamed panel +
+      TTS karaoke).
+    - non-interactive (``assistant assistant``): print the intro text in a
+      single chunk on stdout, with no streaming display, spinner, or TTS.
+
+    With a subcommand (``-h``/``version``/...) the matching command runs.
+    Any other argument is sent to the assistant as a query.
+    """
     shell = XSH.shell.shell
 
     if args is None:
@@ -163,9 +173,9 @@ def assistant_fn(args, stdin=None):
         output = """# Help for the `assistant` command
 ```text
 Usage: assistant [SUBCOMMAND]
-Direct assistant commands:
-  -h, --help      Show this help
-  version         Show version
+  (no args)   New session (interactive) / print the intro (non-interactive)
+  -h, --help  Show this help
+  version     Show version
 ```
 """
         _log_md(shell, output)
@@ -177,15 +187,37 @@ Direct assistant commands:
         _log_md(shell, f"Assistant version {__version__}")
         return 0
 
-    response = None
-    if not args:
-        response = shell.kernel_interface.assistant("Assistant?")
-
-    if response is None and args is not None:
+    if args:
+        # A real subcommand/query: send it to the assistant.
         response = shell.kernel_interface.assistant("assistant " + " ".join(args))
+        if response:
+            _log_md(shell, response)
+        return 0
 
-    if response:
-        _log_md(shell, response)
+    # No args: new session (interactive) or quick intro (non-interactive).
+    if XSH.env.get("XONSH_INTERACTIVE", False):
+        try:
+            shell.kernel_interface.agent_client.clear_context()
+        except Exception:
+            pass
+        shell.generate_intro()
+    else:
+        chunks = []
+
+        def _collect(event):
+            if event.get("type") == "response_stream":
+                c = event.get("text", "")
+                if c:
+                    chunks.append(c)
+
+        try:
+            shell.kernel_interface.get_intro(on_event=_collect)
+        except Exception as e:
+            shell.log_error(e)
+            return 0
+        intro_text = "".join(chunks).strip()
+        if intro_text:
+            print(intro_text)
     return 0
 
 
@@ -967,7 +999,7 @@ BUILTIN_COMMANDS = {
     },
     "assistant": {
         "fn": assistant_fn,
-        "description": "Direct assistant commands (start/stop/restart services, etc.)",
+        "description": "Start a new session (interactive) or print the intro (non-interactive); -h/version for info",
         "usage": "Usage: assistant [SUBCOMMAND]",
     },
     "listen": {

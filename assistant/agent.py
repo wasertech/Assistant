@@ -11,7 +11,7 @@ import types
 from typing import Any, Callable, Dict, List, Optional
 
 from assistant.config import DEFAULT_CONFIG_PATH, get_config
-from assistant.main import get_random_thinking_sentence
+from assistant.nlp.interface import get_random_thinking_sentence
 from assistant.memory import memory
 from assistant.nlp.providers import get_provider
 from assistant.nlp.xonsh import XONSH_INTRO
@@ -782,7 +782,7 @@ class Orchestrator:
                 self._emit(
                     {
                         "type": "status",
-                        "text": f"{agent.name}: {get_random_thinking_sentence()()}...",
+                        "text": f"{agent.name}: {get_random_thinking_sentence()}...",
                     }
                 )
                 if _is_debug:
