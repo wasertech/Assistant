@@ -646,6 +646,34 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     return _CapturedResult(combined, cp.returncode)
 
 
+# Session-exit commands that must terminate the shell, exactly like the user
+# typing them (``exit``, ``quit``, ``sys.exit()``, ``os._exit()``,
+# ``raise SystemExit``). Matched as a whole statement so that ``my_exit()``
+# or ``def exit():`` are not caught.
+_EXIT_CMD_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:exit|quit)(?:\s*\(\s*\d*\s*\)|\s+\d+)?"
+    r"|(?:sys\.exit|os\._exit)\s*\(\s*\d*\s*\)"
+    r"|raise\s+SystemExit"
+    r")\s*;?\s*$",
+    re.IGNORECASE,
+)
+
+# Commands that clear the terminal screen (like the user typing ``clear``).
+_CLEAR_CMDS = ("clear", "cls")
+
+
+def _extract_exit_code(code):
+    """Return the integer exit code embedded in an exit command, else 0."""
+    m = re.search(r"\d+", code)
+    return int(m.group()) if m else 0
+
+
+def _is_clear_command(code):
+    """True if *code* is a whole-statement terminal-clear command."""
+    return code.strip().rstrip(";").strip().lower() in _CLEAR_CMDS
+
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -660,6 +688,25 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     code = args.get("code", "")
     if not code:
         return {"content": "", "is_error": False}
+
+    # A session-exit command (exit, quit, sys.exit(), ...) must end the
+    # session exactly like the user typing it — not return a "SystemExit"
+    # tool error to the LLM and keep the shell alive. Raising SystemExit
+    # unwinds through the existing handlers in _route_to_nlp and cmdloop
+    # (TTS stop, agent abort, buffer reset, TTY restore), identical to the
+    # user typing ``sys.exit()``.
+    if _EXIT_CMD_RE.match(code.strip()):
+        raise SystemExit(_extract_exit_code(code.strip()))
+
+    # ``clear`` must clear the real terminal (like the user typing ``clear``),
+    # not have its escape sequence captured and ANSI-stripped by the exec loop.
+    if _is_clear_command(code):
+        from assistant.builtin_cmds import TERMINAL_CLEAR
+
+        out = sys.__stdout__ if sys.__stdout__ is not None else sys.stdout
+        out.write(TERMINAL_CLEAR)
+        out.flush()
+        return {"content": "Screen cleared.", "is_error": False}
 
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
@@ -777,6 +824,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             first_error_line = None
             statement_start = 1
 
+            # Capture the exit flag before running so the post-execution check
+            # only reacts to a change caused by this call (the exit/quit alias
+            # sets XSH.exit; the cmdloop's `while XSH.exit is None` is the
+            # canonical "should exit" signal).
+            old_exit_flag = getattr(XSH, "exit", None)
+
             for block in statements:
                 stripped = block.strip()
                 if not stripped or stripped.startswith("#"):
@@ -834,6 +887,17 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                         first_error_line = statement_start
                         break  # stop on first runtime error
                 statement_start += block.count("\n") + 1
+
+            # Propagate a session-exit request so the shell unwinds exactly as
+            # if the user had typed the command, instead of the LLM receiving a
+            # "SystemExit" tool error and the session living on. Catches the
+            # cases the pre-execution regex misses (e.g. ``import sys;
+            # sys.exit()``) and the exit/quit alias (which sets XSH.exit rather
+            # than raising).
+            if exc_info != (None, None, None) and isinstance(exc_info[1], SystemExit):
+                raise exc_info[1]
+            if old_exit_flag is None and getattr(XSH, "exit", None) is not None:
+                raise SystemExit(XSH.exit)
 
             output = stdout_capture.getvalue()
             errors = stderr_capture.getvalue()

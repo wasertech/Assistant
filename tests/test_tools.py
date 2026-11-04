@@ -678,6 +678,59 @@ cat tests/test_tools.py | head -n 1
         ), "subproc_captured_hiddenobject should remain callable after concurrent calls"
 
 
+    def test_execute_xonsh_exit_terminates_session(self):
+        """REGRESSION: ``exit``/``quit`` must terminate the session exactly as if
+        the user typed them — raising SystemExit — not return a tool error and
+        keep the shell alive.
+        """
+        with pytest.raises(SystemExit) as exc:
+            execute_xonsh({"code": "exit"})
+        assert exc.value.code == 0
+
+        with pytest.raises(SystemExit) as exc:
+            execute_xonsh({"code": "quit"})
+        assert exc.value.code == 0
+
+    def test_execute_xonsh_exit_code_propagated(self):
+        """REGRESSION: the exit code embedded in the command must be propagated to
+        SystemExit (``exit 3`` -> SystemExit(3), ``sys.exit(7)`` -> SystemExit(7)).
+        """
+        with pytest.raises(SystemExit) as exc:
+            execute_xonsh({"code": "exit 3"})
+        assert exc.value.code == 3
+
+        with pytest.raises(SystemExit) as exc:
+            execute_xonsh({"code": "sys.exit(7)"})
+        assert exc.value.code == 7
+
+    def test_execute_xonsh_sys_exit_safety_net(self):
+        """REGRESSION: a multi-statement exit (``import sys; sys.exit(5)``) that the
+        pre-execution regex does not match must still terminate the session via the
+        post-execution safety net (SystemExit captured into exc_info and re-raised).
+        """
+        with pytest.raises(SystemExit) as exc:
+            execute_xonsh({"code": "import sys; sys.exit(5)"})
+        assert exc.value.code == 5
+
+    def test_execute_xonsh_clear_returns_success(self):
+        """REGRESSION: ``clear`` must clear the real terminal and return a success
+        dict — not have its escape sequence captured and ANSI-stripped by the exec
+        loop.
+        """
+        result = execute_xonsh({"code": "clear"})
+        assert result["is_error"] is False
+        assert result["content"] == "Screen cleared."
+
+    def test_execute_xonsh_non_exit_not_caught(self):
+        """REGRESSION: commands that merely contain the word ``exit`` (``echo exit``,
+        ``print('exit')``) must NOT be treated as session-exit commands — they
+        execute normally.
+        """
+        for code in ("echo exit", "print('exit')"):
+            result = execute_xonsh({"code": code})
+            assert result["is_error"] is False, f"{code!r} raised: {result['content']!r}"
+
+
 class TestExecuteReadFile:
     """Tests for execute_read_file function."""
 
