@@ -1054,9 +1054,11 @@ def run_setup_wizard(config_path: Optional[str] = None) -> bool:
 
     if config_exists:
         console.print("[dim]Existing configuration loaded - entering edit mode[/dim]\n")
+        sys.stdout.flush()
         return run_main_menu()
     else:
         console.print("[dim]No configuration found - running initial setup[/dim]\n")
+        sys.stdout.flush()
         return run_initial_setup()
 
 
@@ -1064,6 +1066,7 @@ def run_initial_setup() -> bool:
     """Run the initial configuration wizard."""
     console.print("\n[bold cyan]Assistant TOML Configuration Wizard[/bold cyan]")
     console.print("Let's configure your multi-agent architecture.\n")
+    sys.stdout.flush()
 
     provider_choice = questionary.select(
         "Choose your primary LLM Provider:",
