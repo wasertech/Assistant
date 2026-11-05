@@ -183,8 +183,13 @@ Usage: assistant [SUBCOMMAND]
 
     if args and args[0] in ("version", "--version", "-V"):
         from assistant import __version__
-
-        _log_md(shell, f"Assistant version {__version__}")
+        # Here (in an interactive session), 
+        # we should try to feed the string version
+        # of Assistant to the LM has a system output
+        # like when an error happens and we feed it to the LM
+        # with the user input for context.
+        # TODO: Implement LM response to version
+        _log_md(shell, f"Version {__version__}")
         return 0
 
     if args:
