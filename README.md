@@ -385,7 +385,7 @@ Toggle shortcuts (Ctrl+O, Ctrl+Q) update the config automatically when pressed, 
 
 ## Use Assistant as Your Default Shell
 
-Assistant is a full Xonsh shell, so it reads the same RC files (`~/.config/xonsh/rc.xsh` or `~/.xonshrc`) which means your existing config carries over as-is.
+Assistant is a full Xonsh shell, so it reads the same RC files (`~/.config/xonsh/rc.xsh` or `~/.config/xonsh/rc.d/`) which means your existing config carries over as-is.
 
 Read more about Xonsh [Installation Guide](https://xon.sh/install.html) and its [Run Control Files](https://xon.sh/xonshrc.html).
 
