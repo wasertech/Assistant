@@ -247,6 +247,25 @@ def _get_rich_markdown():
     return RichMarkdown
 
 
+class ThinkingText:
+    """Renderable for agent thinking: italic dim gray Markdown, out of any box.
+
+    Contrasts with the spoken response (cyan/default) per ISSUE 2.2. Identified
+    by type so the streaming loop can replace (not accumulate) the thinking
+    renderable in the Live Group.
+    """
+
+    def __init__(self, text):
+        self.text = text
+
+    def __rich_console__(self, console, options):
+        from rich.markdown import Markdown
+        from rich.styled import Styled
+        from assistant.display import get_display_config
+
+        yield Styled(Markdown(self.text), get_display_config().thinking_style)
+
+
 def _dispose_stale_lives(console):
     """Stop any resident Rich Live on `console` so a new Live always starts with
     an empty _live_stack (Rich 3.14: a Live.start() while the stack is non-empty
@@ -256,7 +275,48 @@ def _dispose_stale_lives(console):
         return
     for live in list(stack):
         try:
-            live.stop()
+            _join_live(live)
+        except Exception:
+            pass
+
+
+def _join_live(live):
+    """Force-stop a Rich Live's refresh thread regardless of nesting.
+
+    ``Live.stop()`` only runs the full teardown (stopping ``_refresh_thread``,
+    unloading the render hook) when the live owns the console's live stack.
+    A nested live returns early, leaving the owner's refresh thread running —
+    the zombie spinner. This helper stops the thread first, then delegates to
+    ``stop()``.
+
+    ``console.clear_live()`` pops the top of ``_live_stack`` (LIFO), not the
+    live by identity, so if a stale live sits above this one it is popped
+    instead and this live is left in the stack. The next ``Live.start()``
+    would then see a non-empty stack and become nested (zombie again). We
+    therefore also remove this live from the stack explicitly.
+    """
+    thread = getattr(live, "_refresh_thread", None)
+    if thread is not None:
+        try:
+            thread.stop()
+        except Exception:
+            pass
+        try:
+            live._refresh_thread = None
+        except Exception:
+            pass
+    try:
+        live.stop()
+    except Exception:
+        pass
+    console = getattr(live, "console", None)
+    stack = getattr(console, "_live_stack", None)
+    if stack is not None:
+        try:
+            for i, entry in enumerate(stack):
+                if entry is live:
+                    del stack[i]
+                    break
         except Exception:
             pass
 
@@ -385,7 +445,7 @@ class AssistantShell(PromptToolkitShell):
                     key = (
                         document.text[: document.cursor_position + comp.start_position]
                         + comp.text.rstrip()
-                        + document.text[document.cursor_position:]
+                        + document.text[document.cursor_position :]
                     )
                     if key in seen:
                         continue
@@ -447,6 +507,11 @@ class AssistantShell(PromptToolkitShell):
             )
         )
 
+        # 3.1: End-of-conversation idle timer (3 min)
+        self._idle_timer = None
+        self._idle_timeout = 180  # 3 minutes
+        self._last_conversation = []
+
     @property
     def kernel_interface(self):
         """Lazy-loaded property for AssistantInterface to avoid warmup on startup."""
@@ -460,6 +525,40 @@ class AssistantShell(PromptToolkitShell):
             self._kernel_interface._shell = self  # Allow operators to access shell ctx
 
         return self._kernel_interface
+
+    def _start_idle_timer(self, conversation: list):
+        """Start the idle timer for end-of-conversation reflection (3.1)."""
+        self._cancel_idle_timer()
+        self._last_conversation = conversation
+
+        def _on_timeout():
+            try:
+                from assistant.memory import memory
+
+                if self._last_conversation:
+                    agent_client = getattr(self.kernel_interface, "agent_client", None)
+                    memory.end_of_conversation_reflection(
+                        self._last_conversation, agent_client=agent_client
+                    )
+                    if self.is_debug:
+                        print(
+                            "[DEBUG] End-of-conversation reflection triggered",
+                            file=sys.stderr,
+                        )
+            except Exception as e:
+                if self.is_debug:
+                    print(f"[DEBUG] Idle timer reflection error: {e}", file=sys.stderr)
+
+        self._idle_timer = threading.Timer(self._idle_timeout, _on_timeout)
+        self._idle_timer.daemon = True
+        self._idle_timer.start()
+
+    def _cancel_idle_timer(self):
+        """Cancel the idle timer if running."""
+        timer = getattr(self, "_idle_timer", None)
+        if timer is not None:
+            timer.cancel()
+            self._idle_timer = None
 
     @property
     def is_asr(self):
@@ -607,6 +706,37 @@ class AssistantShell(PromptToolkitShell):
                 file=sys.stderr,
             )
 
+        # 1.5: xonsh help/super-help resolving to None — route to the model so it
+        # can help with context (the user may have mistyped or be asking about
+        # something xonsh doesn't know).
+        # xonsh outputs "Resolved <name>: None" when the object doesn't exist.
+        if (
+            not cmd_failed
+            and not error_msg
+            and hasattr(self, "kernel_interface")
+            and self.kernel_interface is not None
+        ):
+            stripped = (raw_line or line).strip().rstrip("\n")
+            # Syntax: obj? or obj?? (not ? obj)
+            is_help_cmd = stripped.endswith("?") or stripped.endswith("??")
+            # xonsh failure pattern: "Resolved <name>: None"
+            help_resolved_none = bool(
+                re.search(r"Resolved\s+\S+:\s*None", tee_out or "")
+            )
+            if is_help_cmd and help_resolved_none:
+                original_cmd = stripped
+                nlp_error = f"Help resolved to None: {stripped}"
+                try:
+                    self._route_to_nlp(original_cmd, hist, error=nlp_error)
+                    return True
+                except Exception as e:
+                    if self.is_debug:
+                        print(
+                            f"[DEBUG default] _route_to_nlp (help None) failed: {e}",
+                            file=sys.stderr,
+                        )
+                    pass
+
         if (
             (cmd_failed or error_msg)
             and hasattr(self, "kernel_interface")
@@ -740,7 +870,15 @@ class AssistantShell(PromptToolkitShell):
             return "» (earlier output hidden)\n" + "\n".join(tail)
 
         def _add_thinking_panel(text):
-            """Add/update thinking panel in the Group."""
+            """Add/update the thinking text in the Group (italic, out of any box).
+
+            Per ISSUE 2.2 the agent's thoughts are rendered as italic dim gray
+            text (contrasting with the spoken response), not inside a box. The
+            Live Group is replaced with a single latest thinking renderable and
+            pushed to the Live explicitly (swapping think_ctx["group"] alone
+            never reaches the Live it was constructed with — the original
+            invisibility regression).
+            """
             if not text:
                 return
             # A streamed chunk can carry unpaired surrogates (a partial
@@ -750,30 +888,17 @@ class AssistantShell(PromptToolkitShell):
             # same crash class log_tool_output defends against. Sanitize before
             # render; no-op for well-formed text.
             text = text.encode("utf-8", "replace").decode("utf-8")
-            RichPanel = think_ctx["_RichPanel"]
-            RichText = think_ctx["_RichText"]
             RichGroup = think_ctx["_RichGroup"]
-
-            # Remove existing thinking panels (keep only latest)
+            # Replace any existing thinking renderable (keep only the latest).
             new_children = [
                 c
                 for c in think_ctx["group"].renderables
-                if not isinstance(c, RichPanel)
-                or "Thinking" not in str(getattr(c, "title", ""))
+                if not isinstance(c, ThinkingText)
             ]
-            # Render thinking as Markdown (code blocks, headers, lists, bold)
-            # rather than a raw string — the response body already does this.
-            RichMarkdown = think_ctx["_RichMarkdown"]
-            panel = RichPanel(
-                RichMarkdown(_tail_lines(text)),
-                title=RichText("🧠 Thinking", style="dim italic"),
-                border_style="dim",
-                padding=(0, 1),
-            )
-            new_children.append(panel)
+            new_children.append(ThinkingText(_tail_lines(text)))
             think_ctx["group"] = RichGroup(*new_children)
             # The Live was constructed with the original Group object; swapping
-            # think_ctx["group"] alone never reaches it, so the panel stayed
+            # think_ctx["group"] alone never reaches it, so the thinking stayed
             # invisible. Push the new Group explicitly.
             if think_ctx.get("live") is not None:
                 think_ctx["live"].update(think_ctx["group"])
@@ -858,8 +983,8 @@ class AssistantShell(PromptToolkitShell):
                 body = RichText(name or "…", style="bold")
             return RichPanel(
                 body,
-                title=RichText(f"⚙ Tool call {label_index + 1}", style="bold yellow"),
-                border_style="yellow",
+                title=RichText(f"Tool call {label_index + 1}", style="bold dim"),
+                border_style="dim",
                 padding=(0, 1),
             )
 
@@ -944,7 +1069,7 @@ class AssistantShell(PromptToolkitShell):
             _drop_response_markdown()
             live = think_ctx.get("live")
             if live is not None:
-                live.stop()
+                _join_live(live)
                 think_ctx["live"] = None
 
         def _finalize_response():
@@ -960,7 +1085,7 @@ class AssistantShell(PromptToolkitShell):
         def _stop_spinner():
             """Stop spinner live context."""
             if spinner_ctx.get("live") is not None:
-                spinner_ctx["live"].stop()
+                _join_live(spinner_ctx["live"])
                 spinner_ctx["live"] = None
 
         def _stop_thinking():
@@ -978,7 +1103,7 @@ class AssistantShell(PromptToolkitShell):
         def _stop_tool_output():
             """Stop tool output live context."""
             if live_ctx.get("live") is not None:
-                live_ctx["live"].stop()
+                _join_live(live_ctx["live"])
                 live_ctx["live"] = None
 
         def _stop_all():
@@ -996,7 +1121,7 @@ class AssistantShell(PromptToolkitShell):
             )
             think_ctx["current_phase"] = None
             if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
+                _join_live(think_ctx["live"])
                 think_ctx["live"] = None
             _stop_tool_output()
 
@@ -1331,7 +1456,7 @@ class AssistantShell(PromptToolkitShell):
             _drop_tool_call_panel()
             pre_tool_live = think_ctx.get("live")
             if pre_tool_live is not None:
-                pre_tool_live.stop()
+                _join_live(pre_tool_live)
                 think_ctx["live"] = None
 
             # If there was a pre-tool response, mark it logged.
@@ -1361,7 +1486,14 @@ class AssistantShell(PromptToolkitShell):
                 " " + command_text if command_text else ""
             )
 
-            self.log_tool_command(tool_name, event["command"], event.get("args"))
+            # Defer the command box to ``tool_output`` time so the command and
+            # its result render in ONE merged panel (2.1). The header is kept in
+            # the live context; the spinner below still shows "running" state.
+            live_ctx["pending_tool"] = {
+                "tool_name": tool_name,
+                "command": event["command"],
+                "args": event.get("args"),
+            }
 
             # Show a spinner while waiting for the next phase so it never looks frozen.
             from rich.live import Live as RichLive
@@ -1391,7 +1523,7 @@ class AssistantShell(PromptToolkitShell):
             # active (two Lives on one console corrupt each other's
             # erase/redraw). Stop it first; its last frame persists.
             if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
+                _join_live(think_ctx["live"])
                 think_ctx["live"] = None
 
             from rich.live import Live as RichLive
@@ -1406,8 +1538,8 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"] = RichLive(
                         RichPanel(
                             RichText(output_so_far, style="dim"),
-                            title=RichText("📤 Output", style="bold green"),
-                            border_style="green",
+                            title=RichText("Output", style="bold dim"),
+                            border_style="dim",
                             padding=(0, 1),
                         ),
                         console=self.console,
@@ -1419,8 +1551,8 @@ class AssistantShell(PromptToolkitShell):
                     live_ctx["live"].update(
                         RichPanel(
                             RichText(output_so_far, style="dim"),
-                            title=RichText("📤 Output", style="bold green"),
-                            border_style="green",
+                            title=RichText("Output", style="bold dim"),
+                            border_style="dim",
                             padding=(0, 1),
                         )
                     )
@@ -1431,17 +1563,39 @@ class AssistantShell(PromptToolkitShell):
             _stop_tool_output()
             # Stop live display if active
             if live_ctx.get("live") is not None:
-                live_ctx["live"].stop()
+                _join_live(live_ctx["live"])
                 live_ctx["live"] = None
             # Always show the static panel — even if streaming happened,
             # the final output should be displayed as a panel so the user
             # can see the complete tool result. This fixes the issue where
             # listen mode did not show tool output because the transient
             # Live context was stopped without displaying the final result.
-            self.log_tool_output(event["output"], event.get("is_error", False))
+            # Structured results (e.g. search_conversation) get a dedicated,
+            # cleaner rendering; everything else falls through to the generic
+            # output panel.
+            results = event.get("results")
+            if results:
+                kind = event.get("result_kind")
+                if kind == "memory":
+                    self.log_memory_results(results)
+                elif kind == "cmd":
+                    self.log_cmd_results(results)
+                else:
+                    self.log_search_conversation(results)
+            else:
+                self.log_tool_output(
+                    event["output"],
+                    event.get("is_error", False),
+                    header=live_ctx.get("pending_tool"),
+                    wall=event.get("wall"),
+                    artifact=event.get("artifact"),
+                )
+            live_ctx["pending_tool"] = None
 
     def _route_to_nlp(self, raw_line, hist=None, error=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
+        # 3.1: Cancel any pending idle timer — new interaction resets the clock
+        self._cancel_idle_timer()
         if self.is_debug:
             print(
                 f"[DEBUG _route_to_nlp] Called with raw_line={repr(raw_line)[:50]}, error={repr(error)[:50]}",
@@ -1466,13 +1620,13 @@ class AssistantShell(PromptToolkitShell):
         def _stop_all():
             """Stop all live contexts."""
             if spinner_ctx.get("live") is not None:
-                spinner_ctx["live"].stop()
+                _join_live(spinner_ctx["live"])
                 spinner_ctx["live"] = None
             if think_ctx.get("live") is not None:
-                think_ctx["live"].stop()
+                _join_live(think_ctx["live"])
                 think_ctx["live"] = None
             if live_ctx.get("live") is not None:
-                live_ctx["live"].stop()
+                _join_live(live_ctx["live"])
                 live_ctx["live"] = None
 
         # _ensure_live, _finalize_thinking, _finalize_response are now defined in _handle_nlp_event.
@@ -1602,7 +1756,16 @@ class AssistantShell(PromptToolkitShell):
         if hist is not None:
             hist.last_cmd_rtn = 0
 
+        # 3.1: Start idle timer for end-of-conversation reflection
+        if hist is not None:
+            conversation = [
+                {"role": "user", "content": raw_line},
+                {"role": "assistant", "content": response or ""},
+            ]
+            self._start_idle_timer(conversation)
+
         return response or ""
+
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
         stripped = line.strip()
@@ -1624,7 +1787,6 @@ class AssistantShell(PromptToolkitShell):
                 # state is not reset first.
                 try:
                     import sys
-                    import tty
                     import termios
 
                     fd = sys.stdin.fileno()
@@ -1632,10 +1794,13 @@ class AssistantShell(PromptToolkitShell):
                     sys.stdout.write("\x1b[>4;0m")
                     sys.stdout.flush()
                     # Reset terminal attributes to a known state (cooked mode,
-                    # echo on, etc.) so the nested app starts clean.
+                    # echo on, etc.) so the nested app starts clean. The stdlib
+                    # has no "setcooked" helper (only setraw/setcbreak, which do
+                    # the opposite), so lflag is restored explicitly.
                     try:
                         attrs = termios.tcgetattr(fd)
-                        tty.setcookes(fd)
+                        attrs[3] |= termios.ICANON | termios.ECHO | termios.ISIG
+                        termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
                     except Exception:
                         pass
                 except Exception:
@@ -1959,15 +2124,20 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(Text("─" * width, style=f"dim {color}"))
 
     def log_query(self, query, query_title=None):
+        from assistant.display import get_display_config
+
+        dc = get_display_config()
         if not query_title:
             query_title = os.environ.get("USERNAME", "user").capitalize()
         self._print_separator(query_title, "green")
         from rich.text import Text
 
-        self.console.print(Text(query, style="italic green"))
+        self.console.print(Text(query, style=dc.query_style))
         self._print_rule("green")
 
     def log_response(self, response):
+        if not response:
+            return
         self._print_separator("Assistant", "cyan")
 
         if isinstance(response, str):
@@ -1986,108 +2156,195 @@ class AssistantShell(PromptToolkitShell):
         print(content)
 
     def log_thinking(self, text):
-        """Display agent's inner thoughts in a dim Panel."""
-        from rich.panel import Panel
-        from rich.text import Text
+        """Display agent's inner thoughts: italic dim gray Markdown, out of any box."""
+        from rich.markdown import Markdown
+        from rich.styled import Styled
+        from assistant.display import get_display_config
 
-        panel = Panel(
-            Text(text, style="dim italic"),
-            title=Text("💭 Thinking", style="dim bold"),
-            border_style="dim",
-            padding=(0, 1),
-        )
-        self.console.print(panel)
+        self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
-    def log_tool_command(self, tool_name, command, args=None):
-        """Display the command/code being executed in a syntax-highlighted Panel."""
-        from rich.panel import Panel
-        from rich.text import Text
-        from rich.syntax import Syntax
+    def log_tool_output(
+        self, output, is_error=False, header=None, wall=None, artifact=None
+    ):
+        """Display a tool's command and its result as two boxes sharing one edge.
 
-        cmd_display = command.strip()
-        if not cmd_display:
+        The deferred ``header`` (tool name + command) is the top box; the output
+        is the bottom box. The title (tool name) sits on the top border, left;
+        the meta footer (wall time, timeout, artifact) sits on the bottom border,
+        left. The two boxes share a single divider line (the input box's flat
+        bottom = the output box's flat top). An empty command + empty output + no
+        error renders a blank line only, so degenerate calls stay invisible.
+        """
+        from assistant.config import get_config
+        from assistant.ptk_shell.toolbox import build_tool_box
+
+        header = header or {}
+        tool_name = header.get("tool_name")
+        cmd_display = (header.get("command") or "").strip()
+        output = (output or "").strip()
+
+        # BUG1 guard: nothing to show and no error → a blank line, no box.
+        if not cmd_display and not output and not is_error:
             self.console.print()
             return
-        title_text = "⚙ Command"
-        style = "yellow"
 
-        if tool_name == "xonsh":
-            title_text = "⚙ Shell"
-            style = "yellow"
-        elif tool_name == "web_search":
-            title_text = "🔍 Web Search"
-            style = "blue"
-        elif tool_name in ("memory_search", "memory_add", "memory_delete"):
-            title_text = "🧠 Memory"
-            style = "magenta"
-        elif tool_name.startswith("transfer_to_"):
-            target = tool_name.replace("transfer_to_", "")
-            title_text = f"🔀 Handoff → {target}"
-            style = "cyan"
+        # Tool-specific title + color (from ASSISTANT_* env vars).
+        from assistant.display import get_display_config
 
-        try:
-            if tool_name == "xonsh":
-                content = Syntax(
-                    cmd_display,
-                    "python",
-                    theme="monokai",
-                    line_numbers=False,
-                    word_wrap=True,
-                )
-            else:
-                content = Text(cmd_display, style="bold")
-        except Exception:
-            content = Text(cmd_display, style="bold")
+        dc = get_display_config()
+        title_text = dc.get_tool_title(tool_name)
+        style = dc.get_tool_color(tool_name)
 
-        panel = Panel(
-            content,
-            title=Text(title_text, style=f"bold {style}"),
-            border_style=style,
-            padding=(0, 1),
-        )
-        self.console.print(panel)
-
-    def log_tool_output(self, output, is_error=False):
-        """Display tool execution output in a Rich Panel."""
-        from rich.panel import Panel
-        from rich.text import Text
-
-        border = "red" if is_error else "green"
-        title_style = "bold red" if is_error else "bold green"
-        title_text = "❌ Error" if is_error else "📤 Output"
-        if not output and not is_error:
-            self.console.print()
-            return
-        # Display-only truncation: tool results stay integral in the context for the
-        # next turn (trace fidelity); only the rendered panel is cut. Stored data is
-        # never modified. The limit comes from max_command_output_length (default
-        # 10000) with a 4000 fallback if the config cannot be read.
+        # Output — surrogate sanitization only. Truncation is done once in
+        # agent.py so the model and user always see the same output (issue #10).
         if output:
-            try:
-                from assistant.config import get_config
-
-                limit = get_config().max_command_output_length or 4000
-            except Exception:
-                limit = 4000
-            if len(output) > limit:
-                output = output[:limit] + "\n...(truncated for display)..."
             # A tool may return text with unpaired surrogates (e.g. ``cat`` of a
             # binary SQLite file decoded via surrogateescape). Rich would fail to
             # write those to a strict UTF-8 stream (UnicodeEncodeError) and crash
-            # the whole REPL — sanitize such bytes before building the panel.
+            # the whole REPL — sanitize such bytes before building the box.
             try:
                 output = output.encode("utf-8", "replace").decode("utf-8")
             except Exception:
                 pass
-        content = (
-            Text(output.strip(), style="dim")
-            if output and output.strip()
-            else Text("(no output)", style="dim italic")
+
+        # Footer — only the meta fields that are present.
+        meta = []
+        if wall is not None:
+            meta.append(f"Wall: {wall}s")
+        try:
+            timeout = get_config().get_tool_timeout(tool_name or "xonsh")
+        except Exception:
+            timeout = None
+        if timeout is not None:
+            meta.append(f"Timeout: {timeout}s")
+        if artifact is not None:
+            meta.append(f"Artifact: {artifact}")
+        footer = " · ".join(meta)
+
+        self.console.print(
+            build_tool_box(title_text, style, cmd_display, output, footer, is_error)
         )
+
+    def log_search_conversation(self, results):
+        """Render ``search_conversation`` results cleanly.
+
+        The raw payload repeats the user's question on every step row; show it
+        once, then list each matched step as a distinct item with its assistant
+        reply.
+        """
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        if not results:
+            self.console.print()
+            return
+
+        question = next((r.get("user") for r in results if r.get("user")), None)
+        subject = next((r.get("subject") for r in results if r.get("subject")), None)
+
+        parts = []
+        if subject:
+            parts.append(Text(f"subject: {subject}", style="bold"))
+        if question:
+            parts.append(Text(f"question: {question}", style="bold cyan"))
+        if parts:
+            parts.append(Text(""))
+
+        max_rows = 10
+        for r in results[:max_rows]:
+            when = r.get("created_at") or ""
+            conv = r.get("conversation_id") or ""
+            step = r.get("step")
+            head = " · ".join(x for x in (f"step {step}", conv, when) if x)
+            parts.append(Text(head, style="bold dim"))
+            if r.get("assistant"):
+                parts.append(Text(f"  {r['assistant']}", style="dim"))
+            parts.append(Text(""))
+        if len(results) > max_rows:
+            parts.append(
+                Text(
+                    f"... ({len(results) - max_rows} more results)", style="dim italic"
+                )
+            )
+
+        from assistant.display import get_display_config
+
         panel = Panel(
-            content,
-            title=Text(title_text, style=title_style),
-            border_style=border,
+            Group(*parts),
+            title=Text(
+                "Conversation Search", style=f"bold {get_display_config().web_color}"
+            ),
+            border_style=get_display_config().web_color,
+            padding=(0, 1),
+        )
+        self.console.print(panel)
+
+    def log_memory_results(self, results):
+        """Render ``memory_search`` results as a clean list of memories."""
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        if not results:
+            self.console.print()
+            return
+
+        parts = []
+        for e in results:
+            content = e.get("content", "")
+            ts = e.get("ts") or ""
+            mid = e.get("id") or ""
+            meta = " · ".join(x for x in (str(mid), ts) if x)
+            parts.append(Text(content, style="dim"))
+            if meta:
+                parts.append(Text(f"  [{meta}]", style="bold dim"))
+            parts.append(Text(""))
+
+        from assistant.display import get_display_config
+
+        panel = Panel(
+            Group(*parts),
+            title=Text(
+                "Memory Search", style=f"bold {get_display_config().memory_color}"
+            ),
+            border_style=get_display_config().memory_color,
+            padding=(0, 1),
+        )
+        self.console.print(panel)
+
+    def log_cmd_results(self, results):
+        """Render ``cmd_search`` results as a clean list of commands."""
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        if not results:
+            self.console.print()
+            return
+
+        parts = []
+        for e in results:
+            name = e.get("name", "")
+            cat = e.get("category", "bin")
+            desc = (e.get("description") or "").strip()
+            if desc:
+                parts.append(Text(f"{name}: {desc}", style="dim"))
+            else:
+                parts.append(
+                    Text(f"{name}: use `{name} --help` / `man {name}`", style="dim")
+                )
+            parts.append(Text(f"  [{cat}]", style="bold dim"))
+            parts.append(Text(""))
+
+        from assistant.display import get_display_config
+
+        panel = Panel(
+            Group(*parts),
+            title=Text(
+                "Command Search", style=f"bold {get_display_config().handoff_color}"
+            ),
+            border_style=get_display_config().handoff_color,
             padding=(0, 1),
         )
         self.console.print(panel)
@@ -2224,7 +2481,7 @@ class AssistantShell(PromptToolkitShell):
         karaoke_live = None
         try:
             if live is not None:
-                live.stop()
+                _join_live(live)
                 live = None
 
             karaoke_live = RichLive(
@@ -2323,7 +2580,7 @@ class AssistantShell(PromptToolkitShell):
             pass
         finally:
             if karaoke_live is not None:
-                karaoke_live.stop()
+                _join_live(karaoke_live)
 
     def log_error(self, error):
         self.kernel_interface.spinner.stop()
@@ -2765,6 +3022,126 @@ class AssistantShell(PromptToolkitShell):
             self._start_streaming_tts_with_live(live, text)
         else:
             self._say_sync(text)
+
+    def generate_intro(self):
+        """Generate and display the assistant intro the same way as at startup.
+
+        Shows the "warming up" spinner, streams the intro with a transient Live
+        panel, then speaks it (TTS karaoke) and logs it. Used both at startup
+        and when the user starts a new session interactively (``assistant``).
+
+        Returns the intro text on success, or ``None`` if aborted or failed.
+        """
+        from rich.console import Console
+        from rich.live import Live
+        from rich.markdown import Markdown
+        from rich.text import Text
+
+        from assistant.nlp.interface import get_random_thinking_sentence
+
+        ki = self.kernel_interface
+        intro_chunks = []
+        intro_live = [None]
+        first_token = [True]
+
+        events.on_timingprobe.fire(name="pre_intro")
+        try:
+            ki.spinner.text = "Model is warming up... (Press [CTRL] + [C] to skip)"
+            ki.spinner.start()
+
+            def _on_event(event):
+                etype = event.get("type", "")
+                if etype == "status":
+                    _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
+                    if _stext != ki.spinner.text:
+                        ki.spinner.text = _stext
+                elif etype == "response_stream" and first_token[0]:
+                    first_token[0] = False
+                    if intro_live[0] is not None:
+                        intro_live[0].stop()
+                    ki.spinner.stop()
+
+            def _on_event_full(event):
+                etype = event.get("type", "")
+                _on_event(event)
+                if etype == "response_stream":
+                    chunk = event.get("text", "")
+                    if chunk:
+                        intro_chunks.append(chunk)
+                        if intro_live[0] is None:
+                            _console = getattr(self, "console", None) or Console()
+                            intro_live[0] = Live(
+                                Markdown("".join(intro_chunks)),
+                                console=_console,
+                                refresh_per_second=4,
+                                transient=True,
+                            )
+                            intro_live[0].start()
+                        else:
+                            intro_live[0].update(Markdown("".join(intro_chunks)))
+
+            ki.get_intro(on_event=_on_event_full)
+        except KeyboardInterrupt:
+            if self.is_debug:
+                sys.stderr.write("[DEBUG] Intro aborted by Ctrl+C\n")
+                sys.stderr.flush()
+            if intro_live[0] is not None:
+                intro_live[0].update(Text(""))
+                intro_live[0].stop()
+                intro_live[0] = None
+            self.console.print("\x1b[2J\x1b[H", end="")
+            try:
+                ki.agent_client.abort()
+            except Exception:
+                pass
+            return None
+        except Exception as e:
+            if intro_live[0] is not None:
+                intro_live[0].stop()
+                intro_live[0] = None
+            sys.stderr.write(f"[INTRO ERROR] {e}\n{type(e).__name__}\n")
+            sys.stderr.flush()
+            self.log_error(e)
+            sorry = ki.get_random_sorry_sentence()
+            if sorry:
+                try:
+                    self.say(sorry)
+                except Exception:
+                    self.log_response(sorry)
+            return None
+        finally:
+            ki.spinner.text = get_random_thinking_sentence()
+            ki.spinner.stop()
+        events.on_timingprobe.fire(name="post_intro")
+
+        if not intro_chunks:
+            return None
+        intro_text = "".join(intro_chunks)
+        if self.is_debug:
+            sys.stderr.write(
+                f"[DEBUG] Intro text len={len(intro_text)}, chunks={len(intro_chunks)}\n"
+            )
+            sys.stderr.flush()
+        try:
+            if self.is_debug:
+                sys.stderr.write("[DEBUG] Calling say() for intro\n")
+                sys.stderr.flush()
+            self.say(intro_text, live=intro_live[0])
+            if self.is_debug:
+                sys.stderr.write("[DEBUG] say() returned\n")
+                sys.stderr.flush()
+        except (KeyboardInterrupt, SystemExit):
+            if intro_live[0] is not None:
+                intro_live[0].stop()
+                intro_live[0] = None
+            intro_text = ""
+        if intro_live[0] is not None:
+            intro_live[0].stop()
+            intro_live[0] = None
+        if intro_text.strip():
+            self.log_response(Markdown(intro_text.strip()))
+            return intro_text.strip()
+        return None
 
     def stop_speaking(self):
         """Stop TTS playback immediately."""

@@ -248,6 +248,7 @@ class TestLayer3RollingSummary:
 
         class FakeAgent:
             context_length = 64000
+            max_tokens = 4096
 
         orch._manage_context(run_messages, ctx_msgs, FakeAgent())
         injected = [
@@ -470,6 +471,7 @@ class TestF2PreserveDynamicEnv:
 
         class FakeAgent:
             context_length = 60000
+            max_tokens = 4096
 
         orch._manage_context(run_messages, ctx_msgs, FakeAgent())
         # Both lead system messages survive the rebuild (dynamic_env included).
@@ -558,3 +560,115 @@ class TestF6LLMFailureStatus:
         texts = [e["text"] for e in events if e.get("type") == "status"]
         degrade = [t for t in texts if "Compaction LLM" in t and "heuristic" in t]
         assert degrade, f"expected degradation status, got {texts}"
+
+
+class TestOutputBudgetReservation:
+    """Verify that _manage_context always leaves room for model output."""
+
+    def test_input_capped_below_context_minus_reserve(self, patched_counter):
+        """After _manage_context, total tokens must be <= context_length - output_reserve."""
+        orch = object.__new__(Orchestrator)
+        orch._rolling_summary = ""
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: False
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        orch._cfg = SimpleNamespace(
+            compaction_threshold=0.5,
+            sliding_window_first=2,
+            sliding_window_last=8,
+            use_summarization=False,
+        )
+
+        context_length = 10000
+        max_tokens = 2000
+        output_reserve = max(4096, max_tokens)  # 4096
+        expected_limit = min(
+            int(context_length * 0.5), context_length - output_reserve
+        )  # min(5000, 5904) = 5000
+
+        class FakeAgent:
+            pass
+
+        fa = FakeAgent()
+        fa.context_length = context_length
+        fa.max_tokens = max_tokens
+
+        # Build a conversation large enough to trigger compaction.
+        # Each message is ~100 tokens (400 chars / 4).
+        sys_msg = {"role": "system", "content": "S" * 400}
+        msgs = []
+        for i in range(60):
+            msgs.append({"role": "user", "content": f"U{i} " + "x" * 390})
+            msgs.append({"role": "assistant", "content": f"A{i} " + "y" * 390})
+
+        run_messages = [sys_msg] + msgs
+        ctx_msgs = list(msgs)
+
+        orch._manage_context(run_messages, ctx_msgs, fa)
+
+        # The patched counter counts len(content)//4, so we can verify the cap.
+        total = patched_counter(run_messages)
+        assert total <= expected_limit, (
+            f"input tokens {total} exceed budget {expected_limit} "
+            f"(context={context_length}, reserve={output_reserve})"
+        )
+
+    def test_hard_truncate_when_compaction_insufficient(self, patched_counter):
+        """If compaction still leaves too many tokens, oldest non-system msgs are dropped."""
+        orch = object.__new__(Orchestrator)
+        orch._rolling_summary = ""
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: False
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        orch._cfg = SimpleNamespace(
+            compaction_threshold=0.5,
+            sliding_window_first=2,
+            sliding_window_last=8,
+            use_summarization=False,
+        )
+        # Make compaction a no-op so the hard-truncate path is exercised.
+        orch._compact_context = lambda *a, **k: None
+
+        context_length = 10000
+        max_tokens = 2000
+        output_reserve = max(4096, max_tokens)  # 4096
+        expected_limit = min(
+            int(context_length * 0.5), context_length - output_reserve
+        )  # min(5000, 5904) = 5000
+
+        class FakeAgent:
+            pass
+
+        fa = FakeAgent()
+        fa.context_length = context_length
+        fa.max_tokens = max_tokens
+
+        # 60 messages * ~100 tokens = ~6000 tokens > 5000 limit.
+        sys_msg = {"role": "system", "content": "S" * 400}
+        msgs = []
+        for i in range(60):
+            msgs.append({"role": "user", "content": f"U{i} " + "x" * 390})
+            msgs.append({"role": "assistant", "content": f"A{i} " + "y" * 390})
+
+        run_messages = [sys_msg] + msgs
+        ctx_msgs = list(msgs)
+
+        orch._manage_context(run_messages, ctx_msgs, fa)
+
+        # After hard-truncate, total must be within budget.
+        total = patched_counter(run_messages)
+        assert total <= expected_limit, (
+            f"hard-truncate failed: {total} tokens > {expected_limit} budget"
+        )
+        # System message must survive.
+        assert run_messages[0]["role"] == "system"
+        # Some messages must have been dropped.
+        assert len(run_messages) < 1 + len(msgs)

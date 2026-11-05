@@ -244,6 +244,27 @@ class Config:
         )
 
     @property
+    def tool_timeouts(self) -> dict:
+        """Per-tool timeout (seconds) overrides; falls back to command_timeout."""
+        return self.raw.get("execution", {}).get(
+            "tool_timeouts", DEFAULT_CONFIG["execution"]["tool_timeouts"]
+        )
+
+    def get_tool_timeout(self, tool_name: str) -> int:
+        """Resolve the timeout (seconds) for a tool, falling back to command_timeout.
+
+        An explicit per-tool value wins; a missing or invalid entry falls back
+        to the global ``command_timeout``.
+        """
+        timeouts = self.tool_timeouts
+        if tool_name in timeouts:
+            try:
+                return int(timeouts[tool_name])
+            except (TypeError, ValueError):
+                pass
+        return self.command_timeout
+
+    @property
     def memory_enabled(self) -> bool:
         return self.raw.get("memory", {}).get(
             "enabled", DEFAULT_CONFIG["memory"]["enabled"]
@@ -286,6 +307,14 @@ class Config:
         return self.raw.get("execution", {}).get(
             "max_command_output_length",
             DEFAULT_CONFIG["execution"]["max_command_output_length"],
+        )
+
+    @property
+    def max_tool_output_lines(self) -> int:
+        """Display-only line cap for tool output panels (0 = no line cap)."""
+        return self.raw.get("execution", {}).get(
+            "max_tool_output_lines",
+            DEFAULT_CONFIG["execution"]["max_tool_output_lines"],
         )
 
     @property
@@ -415,6 +444,23 @@ class Config:
             self.raw.get("context", {}).get(
                 "suggestions_budget",
                 DEFAULT_CONFIG["context"]["suggestions_budget"],
+            )
+        )
+
+    @property
+    def thinking_loop_enabled(self) -> bool:
+        """Toggle for thinking-loop detection (nudge model after N thinking turns)."""
+        return self.raw.get("context", {}).get(
+            "thinking_loop_enabled", DEFAULT_CONFIG["context"]["thinking_loop_enabled"]
+        )
+
+    @property
+    def thinking_loop_max_turns(self) -> int:
+        """Max consecutive thinking turns before a nudge (0 disables)."""
+        return int(
+            self.raw.get("context", {}).get(
+                "thinking_loop_max_turns",
+                DEFAULT_CONFIG["context"]["thinking_loop_max_turns"],
             )
         )
 

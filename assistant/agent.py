@@ -11,7 +11,7 @@ import types
 from typing import Any, Callable, Dict, List, Optional
 
 from assistant.config import DEFAULT_CONFIG_PATH, get_config
-from assistant.main import get_random_thinking_sentence
+from assistant.nlp.interface import get_random_thinking_sentence
 from assistant.memory import memory
 from assistant.nlp.providers import get_provider
 from assistant.nlp.xonsh import XONSH_INTRO
@@ -43,6 +43,10 @@ class Agent:
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
         self.context_length = model_cfg.get("context_length", 256000)
+        # NOTE: config key "max_token" is shared between the completer (wants 1 = single word)
+        # and the main agent (wants a full output budget). The clamp below enforces a minimum
+        # of 4096 tokens for the agent, so the completer's max_token=1 is safely overridden.
+        self.max_tokens = max(4096, int(model_cfg.get("max_token", 4096)))
         self.think = model_cfg.get("think", False)
 
         # Resolve Provider
@@ -143,6 +147,10 @@ class Orchestrator:
         self._summ_provider = None
         self._summ_model_id = None  # Resolved dedicated model id
         self._active_agent = None  # Agent of the current chat turn
+
+        # Thinking-loop detection (Phase 8): consecutive thinking turns + one-shot nudge flag.
+        self._consecutive_thinking_turns = 0
+        self._thinking_warned = False
 
         self._ensure_config()
 
@@ -661,6 +669,10 @@ class Orchestrator:
         total_turns = 0
         max_turns = self._cfg.max_turns or 50
 
+        # Reset thinking-loop detection state for this chat() call.
+        self._consecutive_thinking_turns = 0
+        self._thinking_warned = False
+
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
         while total_turns < max_turns:
@@ -774,6 +786,7 @@ class Orchestrator:
                     temperature=self._cfg.temperature,
                     think=use_think,
                     tools=use_tools,
+                    max_tokens=agent.max_tokens,
                 )
                 if _is_debug:
                     sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
@@ -782,7 +795,7 @@ class Orchestrator:
                 self._emit(
                     {
                         "type": "status",
-                        "text": f"{agent.name}: {get_random_thinking_sentence()()}...",
+                        "text": f"{agent.name}: {get_random_thinking_sentence()}...",
                     }
                 )
                 if _is_debug:
@@ -822,6 +835,10 @@ class Orchestrator:
                     ctx = context_messages or []
                     return ctx + [{"role": "assistant", "content": ""}]
                 raise e
+
+            # Thinking-loop detection (Phase 8): nudge the model after N consecutive
+            # thinking turns so it stops reasoning and answers directly.
+            self._detect_thinking_loop(think_text, context_messages)
 
             assistant_msg = {"role": "assistant", "content": visible}
             # Count tokens after adding reasoning - reasoning is preserved for trace
@@ -1137,6 +1154,42 @@ class Orchestrator:
 
         return visible, think_text, tool_calls, is_streamed, response_meta
 
+    def _detect_thinking_loop(self, think_text, context_messages):
+        """Detect a thinking loop and nudge the model to answer directly.
+
+        After ``thinking_loop_max_turns`` consecutive turns where the model
+        produced only reasoning (no visible content, no tool calls), inject a
+        one-shot user-role nudge into ``context_messages`` and emit a status
+        event. The nudge fires once per ``chat()`` call (``_thinking_warned``);
+        any turn with visible content or tool calls resets the counter.
+
+        Args:
+            think_text: The reasoning text from this turn (empty if none).
+            context_messages: The mutable message list to append the nudge to.
+        """
+        if think_text:
+            self._consecutive_thinking_turns += 1
+            loop_max = self._cfg.thinking_loop_max_turns
+            if (
+                self._cfg.thinking_loop_enabled
+                and loop_max > 0
+                and self._consecutive_thinking_turns >= loop_max
+                and not self._thinking_warned
+            ):
+                self._thinking_warned = True
+                context_messages.append(
+                    {"role": "user", "content": "Please stop reasoning and answer directly."}
+                )
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": "⚠️ detected thinking loop — nudging model to answer directly",
+                    }
+                )
+        else:
+            self._consecutive_thinking_turns = 0
+            self._thinking_warned = False
+
     def _get_summ_agent(self):
         """Resolve the LLM used by density-layer compaction (couches 1-3).
 
@@ -1189,7 +1242,10 @@ class Orchestrator:
         # Use config limit or a generous 64k default.
         # We no longer hard-cap at 32k to allow modern large-context models.
         effective_limit = int(agent.context_length or 64000)
-        context_limit = effective_limit * threshold
+        # Reserve a minimum output budget so the model always has room to respond.
+        # The input must never consume more than (context_length - output_reserve).
+        output_reserve = max(4096, int(agent.max_tokens or 4096))
+        context_limit = min(int(effective_limit * threshold), effective_limit - output_reserve)
 
         current_tokens = count_messages_tokens(run_messages)
         if current_tokens > context_limit:
@@ -1212,6 +1268,14 @@ class Orchestrator:
             run_messages.clear()
             run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+            # Hard safety net: if compaction still left us over the limit,
+            # drop oldest non-system messages until we fit.
+            while count_messages_tokens(run_messages) > context_limit:
+                non_system = [i for i, m in enumerate(run_messages) if m.get("role") != "system"]
+                if not non_system:
+                    break
+                oldest_idx = non_system[0]
+                run_messages.pop(oldest_idx)
         # Couche 3 rolling summary: injected as a trailing system block (the
         # lead system prompt is never mutated, keeping the KV-cache warm). It
         # lives outside the compaction branch so a summary produced earlier is
@@ -1331,35 +1395,24 @@ class Orchestrator:
                         if "sigint_pipe_w" in _params:
                             extra_kwargs["sigint_pipe_w"] = sigint_pipe_w
 
+                    _t0 = time.monotonic()
                     res = fn(args, **extra_kwargs)
+                    _wall = time.monotonic() - _t0
                 except KeyboardInterrupt as ke:
                     # Re-raise KeyboardInterrupt so parent loop can handle cleanup
                     raise ke
 
                 # Check for abort after tool execution
                 if self._abort_event.is_set():
-                    self._abort_event.clear()
                     return None
 
-                self._emit(
-                    {
-                        "type": "tool_output",
-                        "command": cmd_display,
-                        "output": res["content"],
-                        "is_error": res["is_error"],
-                    }
-                )
-
-                tool_msg = {
-                    "role": "tool",
-                    "tool_call_id": t.id,
-                    "name": fn_name,
-                    "content": res["content"] or "",
-                }
-                # Soft bound (rtk-like): if the output exceeds the context budget,
-                # compress it for the model context (deterministic, command-aware).
-                # The full output is kept on _full_output for trace storage.
-                content = tool_msg["content"]
+                # Structured display payload (e.g. search_conversation rows)
+                # rides the event for the shell; it never enters tool_msg, so
+                # the LLM context stays the flat ``content`` string.
+                # Compute the output ONCE, shared by the model context and the
+                # user display (issue #10: they must always be the same).
+                content = res["content"] or ""
+                display_output = content
                 if content:
                     bound = getattr(self._cfg, "max_tool_output_in_context", None)
                     if not bound:
@@ -1372,13 +1425,36 @@ class Orchestrator:
                     if bound and len(content) > bound:
                         from assistant.compress import compress_tool_output
 
-                        tool_msg["_full_output"] = content
-                        tool_msg["content"] = compress_tool_output(
+                        display_output = compress_tool_output(
                             content,
                             command=cmd_display if fn_name == "xonsh" else fn_name,
                             limit=bound,
                         )
-                        tool_msg["_compressed"] = True
+
+                event = {
+                    "type": "tool_output",
+                    "command": cmd_display,
+                    "tool": fn_name,
+                    "output": display_output,
+                    "is_error": res["is_error"],
+                    "wall": round(_wall, 3),
+                    "artifact": len(display_output or ""),
+                }
+                if res.get("results") is not None:
+                    event["results"] = res["results"]
+                if res.get("result_kind"):
+                    event["result_kind"] = res["result_kind"]
+                self._emit(event)
+
+                tool_msg = {
+                    "role": "tool",
+                    "tool_call_id": t.id,
+                    "name": fn_name,
+                    "content": display_output,
+                }
+                if display_output != content:
+                    tool_msg["_full_output"] = content
+                    tool_msg["_compressed"] = True
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)
                 context_messages.append(tool_msg)

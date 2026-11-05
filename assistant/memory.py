@@ -64,13 +64,18 @@ class SimpleJSONMemory:
         user_id: str = "anonymous",
         limit: int = 5,
         scope: str = "global",
+        offset: int = 0,
+        max_chars: int = 0,
     ) -> Dict[str, Any]:
         if scope == "project":
             return self._search_project(query, limit)
         if self._use_sqlite:
             try:
                 store = _get_mem_store()
-                results = store.memory_search(query, scope="global", limit=limit)
+                results = store.memory_search(
+                    query, scope="global", limit=limit,
+                    offset=offset, max_chars=max_chars,
+                )
                 return {
                     "results": [
                         {
@@ -222,6 +227,72 @@ class SimpleJSONMemory:
             self.filepath.write_text(json.dumps(data, indent=2))
         except Exception:
             pass
+
+    def end_of_conversation_reflection(
+        self,
+        conversation: List[Dict[str, Any]],
+        agent_client=None,
+    ) -> None:
+        """Trigger memory management + self-reflection at end of conversation.
+
+        Called after a period of inactivity (3 min idle) to consolidate
+        what was learned. Uses the memory agent to generate a meaningful
+        reflection and store it via memory_add.
+
+        Args:
+            conversation: The conversation history (list of message dicts).
+            agent_client: Optional AgentClient for invoking the memory agent.
+                If None, falls back to a simple heuristic summary.
+        """
+        if not conversation or len(conversation) < 2:
+            return
+
+        # Build a summary of the conversation for the reflection prompt.
+        summary_parts = []
+        for msg in conversation[-10:]:  # Last 10 messages for context
+            role = msg.get("role", "unknown")
+            content = msg.get("content", "")
+            if content:
+                summary_parts.append(f"{role}: {content[:200]}")
+        conversation_summary = "\n".join(summary_parts)
+
+        if not conversation_summary:
+            return
+
+        # If we have an agent client, use the memory agent to generate
+        # and store a meaningful reflection.
+        if agent_client is not None:
+            try:
+                orch = agent_client.orchestrator
+                if orch and "memory" in orch.agents:
+                    memory_agent = orch.agents["memory"]
+                    prompt = (
+                        "Reflect on this conversation and store any important "
+                        "information, decisions, or learnings using memory_add.\n\n"
+                        f"Conversation summary:\n{conversation_summary}\n\n"
+                        "What should be remembered from this conversation?"
+                    )
+                    memory_agent.chat(prompt, user_id="anonymous")
+                    return
+            except Exception as e:
+                if _is_debug():
+                    sys.stderr.write(f"Memory agent reflection failed: {e}\n")
+                # Fall through to heuristic
+
+        # Fallback: simple heuristic summary (no LLM call).
+        reflection = (
+            f"Conversation reflection: {len(conversation)} messages exchanged. "
+            f"Topics: {conversation_summary[:500]}"
+        )
+
+        try:
+            self.add(
+                messages=[{"role": "system", "content": reflection}],
+                scope="global",
+            )
+        except Exception as e:
+            if _is_debug():
+                sys.stderr.write(f"End-of-conversation reflection error: {e}\n")
 
     @staticmethod
     def _classify_source(messages: List[Dict[str, Any]]) -> str:

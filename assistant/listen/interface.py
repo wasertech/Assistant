@@ -44,23 +44,22 @@ class ListenInterface:
 
     def listen(self):
         """Listen for one utterance and return transcript."""
+        source = None
         try:
             source = mic.Microphone()
             self._current_mic = source
             source.record()
             query = source.transcribe_until_silence()
             source.stop_record()
-            try:
-                if hasattr(source, "vad_audio") and source.vad_audio is not None:
-                    if hasattr(source.vad_audio, "pa"):
-                        source.vad_audio.pa.terminate()
-                    source.vad_audio.destroy()
-            except Exception:
-                pass
             return query
         except (KeyboardInterrupt, EOFError) as e:
             raise e
         finally:
+            if source is not None:
+                try:
+                    source.destroy()
+                except Exception:
+                    pass
             self._current_mic = None
 
     def stop(self):

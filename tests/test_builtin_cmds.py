@@ -218,3 +218,181 @@ class TestMemorySearchLimitBuiltin:
 
         assert memory_fn(["search", "x", "--limit", "notanint"]) == 1
         assert "Invalid limit" in "\n".join(fake_shell[1])
+
+
+class TestClearBuiltin:
+    """`clear` must be in-process: no fork/exec through xonsh's pipeline."""
+
+    def test_registered_as_builtin(self):
+        from assistant.builtin_cmds import BUILTIN_COMMANDS, clear_fn
+
+        assert BUILTIN_COMMANDS["clear"]["fn"] is clear_fn
+
+    def test_writes_terminal_clear_sequence(self, capsys):
+        from assistant.builtin_cmds import TERMINAL_CLEAR, clear_fn
+
+        assert clear_fn([]) == 0
+        assert capsys.readouterr().out == TERMINAL_CLEAR
+
+    def test_no_help_does_not_clear(self, capsys):
+        from assistant.builtin_cmds import TERMINAL_CLEAR, clear_fn
+
+        assert clear_fn(["-h"]) == 0
+        out = capsys.readouterr().out
+        assert "Usage: clear" in out
+        assert TERMINAL_CLEAR not in out
+
+    def test_spawns_no_subprocess(self, monkeypatch):
+        import subprocess
+
+        from assistant.builtin_cmds import clear_fn
+
+        def boom(*args, **kwargs):
+            raise AssertionError("clear must not spawn a subprocess")
+
+        monkeypatch.setattr(subprocess, "run", boom)
+        monkeypatch.setattr(subprocess, "Popen", boom)
+        monkeypatch.setattr(subprocess, "call", boom)
+        assert clear_fn([]) == 0
+
+
+class TestTryBuiltinTerminalReset:
+    """`_try_builtin` must actually put the tty back into cooked mode."""
+
+    def test_restores_cooked_mode_and_dispatches(self, monkeypatch):
+        """Regression: `tty.setcooked` does not exist, so the reset was a no-op.
+
+        The old code called a non-existent attribute inside a bare `except`,
+        silently swallowing the AttributeError: ICANON/ECHO/ISIG stayed off and
+        nested prompt_toolkit apps (e.g. the wizard) mis-rendered.
+        """
+        import os
+        import pty
+        import termios
+
+        import assistant.ptk_shell.shell as shell_mod
+        from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+        master, slave = pty.openpty()
+        try:
+            # Start from raw-ish mode: canonical input, echo and ISIG off,
+            # exactly the state prompt_toolkit leaves behind.
+            attrs = termios.tcgetattr(slave)
+            attrs[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+            termios.tcsetattr(slave, termios.TCSADRAIN, attrs)
+
+            # `_try_builtin` uses sys.stdin/sys.stdout; feed it the pty slave.
+            monkeypatch.setattr("sys.stdin", os.fdopen(os.dup(slave), "r"))
+            monkeypatch.setattr("sys.stdout", os.fdopen(os.dup(slave), "w"))
+
+            calls = []
+            monkeypatch.setitem(
+                BUILTIN_COMMANDS,
+                "probe",
+                {"fn": lambda args: calls.append(args), "description": "p", "usage": ""},
+            )
+
+            assert shell_mod.AssistantShell._try_builtin(None, "probe") is True
+            assert calls == [[]]
+
+            restored = termios.tcgetattr(slave)
+            for flag in (termios.ICANON, termios.ECHO, termios.ISIG):
+                assert restored[3] & flag, f"lflag bit {flag} not restored"
+        finally:
+            os.close(master)
+            os.close(slave)
+
+
+class TestAssistantBuiltin:
+    """``assistant`` (no args) starts a new session or prints the intro."""
+
+    @pytest.fixture()
+    def assistant_shell(self, monkeypatch):
+        from unittest.mock import MagicMock
+
+        from xonsh.built_ins import XSH
+
+        fake = MagicMock()
+        monkeypatch.setattr(XSH, "shell", SimpleNamespace(shell=fake))
+        monkeypatch.setitem(XSH.env, "XONSH_INTERACTIVE", False)
+        return fake
+
+    def test_registered_as_builtin(self):
+        from assistant.builtin_cmds import BUILTIN_COMMANDS, assistant_fn
+
+        assert BUILTIN_COMMANDS["assistant"]["fn"] is assistant_fn
+
+    def test_interactive_starts_new_session(self, assistant_shell):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assistant_fn
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assert assistant_fn([]) == 0
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_called_once()
+        assistant_shell.generate_intro.assert_called_once()
+        assistant_shell.kernel_interface.get_intro.assert_not_called()
+
+    def test_interactive_survives_clear_failure(self, assistant_shell):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assistant_fn
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
+        assert assistant_fn([]) == 0
+        assistant_shell.generate_intro.assert_called_once()
+
+    def test_noninteractive_prints_intro(self, assistant_shell, capsys):
+        from assistant.builtin_cmds import assistant_fn
+
+        def _get_intro(on_event=None, **kwargs):
+            on_event({"type": "response_stream", "text": "Hello "})
+            on_event({"type": "response_stream", "text": "world"})
+            return [{"role": "assistant", "content": "Hello world"}]
+
+        assistant_shell.kernel_interface.get_intro.side_effect = _get_intro
+        assert assistant_fn([]) == 0
+        assert "Hello world" in capsys.readouterr().out
+        assistant_shell.say.assert_not_called()
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_not_called()
+
+    def test_noninteractive_no_chunks_no_output(self, assistant_shell, capsys):
+        from assistant.builtin_cmds import assistant_fn
+
+        def _get_intro(on_event=None, **kwargs):
+            on_event({"type": "status", "text": "thinking"})
+            return []
+
+        assistant_shell.kernel_interface.get_intro.side_effect = _get_intro
+        assert assistant_fn([]) == 0
+        assert capsys.readouterr().out.strip() == ""
+
+    def test_noninteractive_error_is_caught(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assistant_shell.kernel_interface.get_intro.side_effect = RuntimeError("boom")
+        assert assistant_fn([]) == 0
+        assistant_shell.log_error.assert_called_once()
+
+    def test_subcommand_sent_to_assistant(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assistant_shell.kernel_interface.assistant.return_value = "ok"
+        assert assistant_fn(["do", "thing"]) == 0
+        assistant_shell.kernel_interface.assistant.assert_called_once_with("assistant do thing")
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_version_subcommand(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assert assistant_fn(["version"]) == 0
+        assistant_shell.kernel_interface.assistant.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_help_subcommand(self, assistant_shell):
+        from assistant.builtin_cmds import assistant_fn
+
+        assert assistant_fn(["-h"]) == 0
+        assistant_shell.kernel_interface.assistant.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()

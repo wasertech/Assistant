@@ -5,7 +5,7 @@ import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
 warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
-__version__ = "2.2.0b1"
+__version__ = "2.2.1b1"
 
 USERNAME = os.environ.get("USER", "root")
 HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/root")
@@ -131,7 +131,9 @@ DEFAULT_CONFIG = {
         "max_turns": 50,
         "temperature": 0.1,
         "max_command_output_length": 10000,
+        "max_tool_output_lines": 50,
         "command_timeout": 180,
+        "tool_timeouts": {"xonsh": 180, "web_search": 15, "read_webpage": 20},
     },
     "memory": {
         "enabled": False,
@@ -161,6 +163,8 @@ DEFAULT_CONFIG = {
         # end of the system prompt, after the "Relevant commands" block.
         "suggestions_enabled": True,
         "suggestions_budget": 800,
+        "thinking_loop_enabled": True,
+        "thinking_loop_max_turns": 5,
     },
     "voice": {
         "tts_enabled": True,

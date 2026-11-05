@@ -1,11 +1,17 @@
 """Implements a simple echo command for xonsh."""
 
 import os
+import sys
 
 from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
 from assistant.traces.cmd import TRACES_HELP, traces_fn
+
+# Byte-identical to what terminfo's `clear` emits for tmux-256color/xterm
+# (`\x1b[H` home + `\x1b[J` erase-below); no scrollback wipe, matching the
+# external binary's behaviour so `clear` still looks like `clear`.
+TERMINAL_CLEAR = "\x1b[H\x1b[J"
 
 
 def _log_md(shell, content):
@@ -124,9 +130,40 @@ def pwd_fn(args, stdin=None):
     return 0
 
 
-def assistant_fn(args, stdin=None):
-    import subprocess
+CLEAR_HELP = """Usage: clear
+Clear the terminal screen.
 
+Runs in-process: the reset sequence is written straight to the terminal
+instead of spawning the external `clear` binary through xonsh's command
+pipeline (which costs a fork/exec plus the usual compile and capture pass)."""
+
+
+def clear_fn(args, stdin=None):
+    """Clear the terminal screen."""
+    if args is None:
+        args = []
+    if "-h" in args or "--help" in args:
+        print(CLEAR_HELP)
+        return 0
+    sys.stdout.write(TERMINAL_CLEAR)
+    sys.stdout.flush()
+    return 0
+
+
+def assistant_fn(args, stdin=None):
+    """Start a new assistant session (no args) or run a direct command.
+
+    With no arguments the behaviour depends on the context:
+
+    - interactive: start a brand-new session (reset the conversation context)
+      and show the intro exactly like at startup (spinner + streamed panel +
+      TTS karaoke).
+    - non-interactive (``assistant assistant``): print the intro text in a
+      single chunk on stdout, with no streaming display, spinner, or TTS.
+
+    With a subcommand (``-h``/``version``/...) the matching command runs.
+    Any other argument is sent to the assistant as a query.
+    """
     shell = XSH.shell.shell
 
     if args is None:
@@ -136,9 +173,9 @@ def assistant_fn(args, stdin=None):
         output = """# Help for the `assistant` command
 ```text
 Usage: assistant [SUBCOMMAND]
-Direct assistant commands:
-  -h, --help      Show this help
-  version         Show version
+  (no args)   New session (interactive) / print the intro (non-interactive)
+  -h, --help  Show this help
+  version     Show version
 ```
 """
         _log_md(shell, output)
@@ -146,19 +183,46 @@ Direct assistant commands:
 
     if args and args[0] in ("version", "--version", "-V"):
         from assistant import __version__
-
-        _log_md(shell, f"Assistant version {__version__}")
+        # Here (in an interactive session), 
+        # we should try to feed the string version
+        # of Assistant to the LM has a system output
+        # like when an error happens and we feed it to the LM
+        # with the user input for context.
+        # TODO: Implement LM response to version
+        _log_md(shell, f"Version {__version__}")
         return 0
 
-    response = None
-    if not args:
-        response = shell.kernel_interface.assistant("Assistant?")
-
-    if response is None and args is not None:
+    if args:
+        # A real subcommand/query: send it to the assistant.
         response = shell.kernel_interface.assistant("assistant " + " ".join(args))
+        if response:
+            _log_md(shell, response)
+        return 0
 
-    if response:
-        _log_md(shell, response)
+    # No args: new session (interactive) or quick intro (non-interactive).
+    if XSH.env.get("XONSH_INTERACTIVE", False):
+        try:
+            shell.kernel_interface.agent_client.clear_context()
+        except Exception:
+            pass
+        shell.generate_intro()
+    else:
+        chunks = []
+
+        def _collect(event):
+            if event.get("type") == "response_stream":
+                c = event.get("text", "")
+                if c:
+                    chunks.append(c)
+
+        try:
+            shell.kernel_interface.get_intro(on_event=_collect)
+        except Exception as e:
+            shell.log_error(e)
+            return 0
+        intro_text = "".join(chunks).strip()
+        if intro_text:
+            print(intro_text)
     return 0
 
 
@@ -940,7 +1004,7 @@ BUILTIN_COMMANDS = {
     },
     "assistant": {
         "fn": assistant_fn,
-        "description": "Direct assistant commands (start/stop/restart services, etc.)",
+        "description": "Start a new session (interactive) or print the intro (non-interactive); -h/version for info",
         "usage": "Usage: assistant [SUBCOMMAND]",
     },
     "listen": {
@@ -962,5 +1026,10 @@ BUILTIN_COMMANDS = {
         "fn": pwd_fn,
         "description": "Print the current working directory",
         "usage": PWD_HELP,
+    },
+    "clear": {
+        "fn": clear_fn,
+        "description": "Clear the terminal screen",
+        "usage": CLEAR_HELP,
     },
 }

@@ -240,6 +240,7 @@ XONSH_TOOL = {
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
             "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
             "- NEVER read binary files with `cat`/`head`/`tail`/`grep`. SQLite DBs (memory/traces, `~/.assistant/*.db`) are binary: `cat`-ing them dumps raw bytes and crashes. Use the dedicated tools — `memory_search`/`memory_add`, `read_file`, `cmd_search` — or a proper SQLite client (`sqlite3`) for schema/rows.\n"
+            "- DO NOT use heredoc syntax (`python - <<'EOF'`) — it does not work in xonsh. Use `with! Write(...)` (xontrib-macro) or `echo @(\"\"\"...\"\"\".strip())` for file writes and multiline strings.\n"
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
@@ -302,6 +303,19 @@ MEMORY_SEARCH_TOOL = {
                     "type": "integer",
                     "description": "Maximum number of results to return. Defaults to 5.",
                     "default": 5,
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Skip the first N matching results (pagination). Defaults to 0.",
+                    "default": 0,
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": (
+                        "Truncate each memory's content to at most this many "
+                        "characters (0 = no truncation). Defaults to 0."
+                    ),
+                    "default": 0,
                 },
             },
             "required": ["query"],
@@ -373,6 +387,20 @@ SEARCH_CONVERSATION_TOOL = {
                     "type": "integer",
                     "description": "Maximum number of matching exchanges to return. Defaults to 8.",
                     "default": 8,
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "Skip the first N matching exchanges (pagination). Defaults to 0.",
+                    "default": 0,
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": (
+                        "Truncate each user/assistant snippet to at most this "
+                        "many characters (0 = the default 400-char cap). "
+                        "Defaults to 0."
+                    ),
+                    "default": 0,
                 },
             },
             "required": ["query"],
@@ -618,6 +646,34 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     return _CapturedResult(combined, cp.returncode)
 
 
+# Session-exit commands that must terminate the shell, exactly like the user
+# typing them (``exit``, ``quit``, ``sys.exit()``, ``os._exit()``,
+# ``raise SystemExit``). Matched as a whole statement so that ``my_exit()``
+# or ``def exit():`` are not caught.
+_EXIT_CMD_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:exit|quit)(?:\s*\(\s*\d*\s*\)|\s+\d+)?"
+    r"|(?:sys\.exit|os\._exit)\s*\(\s*\d*\s*\)"
+    r"|raise\s+SystemExit"
+    r")\s*;?\s*$",
+    re.IGNORECASE,
+)
+
+# Commands that clear the terminal screen (like the user typing ``clear``).
+_CLEAR_CMDS = ("clear", "cls")
+
+
+def _extract_exit_code(code):
+    """Return the integer exit code embedded in an exit command, else 0."""
+    m = re.search(r"\d+", code)
+    return int(m.group()) if m else 0
+
+
+def _is_clear_command(code):
+    """True if *code* is a whole-statement terminal-clear command."""
+    return code.strip().rstrip(";").strip().lower() in _CLEAR_CMDS
+
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -632,6 +688,25 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     code = args.get("code", "")
     if not code:
         return {"content": "", "is_error": False}
+
+    # A session-exit command (exit, quit, sys.exit(), ...) must end the
+    # session exactly like the user typing it — not return a "SystemExit"
+    # tool error to the LLM and keep the shell alive. Raising SystemExit
+    # unwinds through the existing handlers in _route_to_nlp and cmdloop
+    # (TTS stop, agent abort, buffer reset, TTY restore), identical to the
+    # user typing ``sys.exit()``.
+    if _EXIT_CMD_RE.match(code.strip()):
+        raise SystemExit(_extract_exit_code(code.strip()))
+
+    # ``clear`` must clear the real terminal (like the user typing ``clear``),
+    # not have its escape sequence captured and ANSI-stripped by the exec loop.
+    if _is_clear_command(code):
+        from assistant.builtin_cmds import TERMINAL_CLEAR
+
+        out = sys.__stdout__ if sys.__stdout__ is not None else sys.stdout
+        out.write(TERMINAL_CLEAR)
+        out.flush()
+        return {"content": "Screen cleared.", "is_error": False}
 
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
@@ -749,6 +824,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             first_error_line = None
             statement_start = 1
 
+            # Capture the exit flag before running so the post-execution check
+            # only reacts to a change caused by this call (the exit/quit alias
+            # sets XSH.exit; the cmdloop's `while XSH.exit is None` is the
+            # canonical "should exit" signal).
+            old_exit_flag = getattr(XSH, "exit", None)
+
             for block in statements:
                 stripped = block.strip()
                 if not stripped or stripped.startswith("#"):
@@ -806,6 +887,17 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                         first_error_line = statement_start
                         break  # stop on first runtime error
                 statement_start += block.count("\n") + 1
+
+            # Propagate a session-exit request so the shell unwinds exactly as
+            # if the user had typed the command, instead of the LLM receiving a
+            # "SystemExit" tool error and the session living on. Catches the
+            # cases the pre-execution regex misses (e.g. ``import sys;
+            # sys.exit()``) and the exit/quit alias (which sets XSH.exit rather
+            # than raising).
+            if exc_info != (None, None, None) and isinstance(exc_info[1], SystemExit):
+                raise exc_info[1]
+            if old_exit_flag is None and getattr(XSH, "exit", None) is not None:
+                raise SystemExit(XSH.exit)
 
             output = stdout_capture.getvalue()
             errors = stderr_capture.getvalue()
@@ -910,15 +1002,19 @@ def execute_memory_search(args: dict) -> dict:
         else "global"
     )
     limit = int(args.get("limit", 5))
+    offset = int(args.get("offset", 0) or 0)
+    max_chars = int(args.get("max_chars", 0) or 0)
     from assistant.memory import memory
 
     try:
-        results = memory.search(query=query, limit=limit, scope=scope)
+        results = memory.search(
+            query=query, limit=limit, scope=scope, offset=offset, max_chars=max_chars
+        )
         entries = results.get("results", [])
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
         res_str = "\n".join(f"- {e['content']}" for e in entries)
-        return {"content": res_str, "is_error": False}
+        return {"content": res_str, "is_error": False, "results": entries, "result_kind": "memory"}
     except Exception as e:
         return {"content": f"Memory search error: {e}", "is_error": True}
 
@@ -950,8 +1046,12 @@ def execute_search_conversation(args: dict) -> dict:
     if not query or not query.strip():
         return {"content": "", "is_error": False}
     limit = int(args.get("limit", 8))
+    offset = int(args.get("offset", 0) or 0)
+    max_chars = int(args.get("max_chars", 0) or 0)
     try:
-        results = get_store().search_conversation(query=query, limit=limit)
+        results = get_store().search_conversation(
+            query=query, limit=limit, offset=offset, max_chars=max_chars
+        )
     except Exception as e:
         return {"content": f"Conversation search error: {e}", "is_error": True}
     if not results:
@@ -970,7 +1070,22 @@ def execute_search_conversation(args: dict) -> dict:
             lines.append(f"  user: {r['user']}")
         if r.get("assistant"):
             lines.append(f"  assistant: {r['assistant']}")
-    return {"content": "\n".join(lines), "is_error": False}
+    # ``content`` stays a flat string for the LLM context; ``results`` is the
+    # structured payload the shell renders cleanly (question once, steps
+    # distinct) instead of the repeated per-step ``user`` lines.
+    structured = []
+    for r in results:
+        structured.append(
+            {
+                "conversation_id": r.get("conversation_id"),
+                "created_at": (r.get("created_at") or "")[:16],
+                "step": r.get("step"),
+                "subject": r.get("subject"),
+                "user": r.get("user"),
+                "assistant": r.get("assistant"),
+            }
+        )
+    return {"content": "\n".join(lines), "is_error": False, "results": structured, "result_kind": "conversation"}
 
 
 def execute_memory_delete(args: dict) -> dict:
@@ -1007,7 +1122,7 @@ def execute_cmd_search(args: dict) -> dict:
         entries = results.get("results", [])
         if not entries:
             return {"content": f"No commands found for '{query}'.", "is_error": False}
-        return {"content": render_entries(entries), "is_error": False}
+        return {"content": render_entries(entries), "is_error": False, "results": entries, "result_kind": "cmd"}
     except Exception as e:
         return {"content": f"Command search error: {e}", "is_error": True}
 
@@ -1033,7 +1148,7 @@ def execute_web_search(args: dict) -> dict:
         url = f"{searxng_url}/search?{params}"
 
         req = urllib.request.Request(url, headers={"User-Agent": "Assistant/1.0"})
-        with urllib.request.urlopen(req, timeout=15) as response:
+        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("web_search")) as response:
             data = json.loads(response.read().decode("utf-8"))
 
         results = data.get("results", [])[:num_results]
@@ -1066,6 +1181,9 @@ def execute_web_search(args: dict) -> dict:
 
 def execute_read_webpage(args: dict) -> dict:
     """Fetch a web page and extract its readable text content."""
+    from assistant.config import get_config
+
+    cfg = get_config()
 
     url = args.get("url", "")
     max_length = min(max(args.get("max_length", 8000), 500), 50000)
@@ -1086,7 +1204,7 @@ def execute_read_webpage(args: dict) -> dict:
                 "Accept-Language": "en-US,en;q=0.5",
             },
         )
-        with urllib.request.urlopen(req, timeout=20) as response:
+        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("read_webpage")) as response:
             content_type = response.headers.get("Content-Type", "")
             charset = "utf-8"
             if "charset=" in content_type:

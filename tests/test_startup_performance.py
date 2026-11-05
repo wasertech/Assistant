@@ -3,6 +3,8 @@
 import time
 import pytest
 
+_MISSING = object()
+
 
 @pytest.fixture(autouse=True)
 def _cleanup_xsh():
@@ -23,12 +25,13 @@ def _cleanup_xsh():
 
     xsh = xonsh.built_ins.XSH
     # Only remove shell — env/history have background threads that will crash
-    if hasattr(xsh, "shell"):
-        try:
-            delattr(xsh, "shell")
-        except AttributeError:
-            pass
+    original_shell = getattr(xsh, "shell", _MISSING)
+    if original_shell is not _MISSING:
+        delattr(xsh, "shell")
     yield
+    # Restore shell so subsequent test files see a clean XSH
+    if original_shell is not _MISSING:
+        setattr(xsh, "shell", original_shell)
 
 
 def test_startup_without_intro_under_1s():

@@ -121,6 +121,7 @@ def run_main_menu() -> bool:
             "Memory Settings",
             "Completion Settings",
             "Execution Settings",
+            "Context Settings",
             "Voice Settings",
             "Reload Config",
             "Exit Without Saving ([Ctrl] + [C])",
@@ -148,6 +149,8 @@ def run_main_menu() -> bool:
             manage_completion(cfg)
         elif choice == "Execution Settings":
             manage_execution(cfg)
+        elif choice == "Context Settings":
+            manage_context(cfg)
         elif choice == "Voice Settings":
             manage_voice(cfg)
         elif choice == "Reload Config":
@@ -1002,6 +1005,59 @@ def manage_completion(cfg) -> None:
                     pass
 
 
+def manage_context(cfg) -> None:
+    """Manage context settings (thinking-loop, suggestions, summarization)."""
+    ctx = cfg.raw.setdefault("context", {})
+
+    # Thinking-loop detection
+    enabled = questionary.confirm(
+        "Enable thinking-loop detection (nudge model after N thinking turns)?",
+        default=ctx.get("thinking_loop_enabled", True),
+    ).ask()
+    if enabled is not None:
+        ctx["thinking_loop_enabled"] = enabled
+
+    if enabled:
+        max_turns = questionary.text(
+            "Max consecutive thinking turns before nudge (0 = disabled):",
+            default=str(ctx.get("thinking_loop_max_turns", 5)),
+        ).ask()
+        if max_turns is not None:
+            try:
+                ctx["thinking_loop_max_turns"] = int(max_turns)
+            except (ValueError, TypeError):
+                pass
+
+    # Suggestions
+    sugg_enabled = questionary.confirm(
+        "Enable contextual suggestions?",
+        default=ctx.get("suggestions_enabled", True),
+    ).ask()
+    if sugg_enabled is not None:
+        ctx["suggestions_enabled"] = sugg_enabled
+
+    if sugg_enabled:
+        budget = questionary.text(
+            "Suggestion budget (chars):",
+            default=str(ctx.get("suggestions_budget", 800)),
+        ).ask()
+        if budget is not None:
+            try:
+                ctx["suggestions_budget"] = int(budget)
+            except (ValueError, TypeError):
+                pass
+
+    # Summarization
+    summ_enabled = questionary.confirm(
+        "Use LLM summarization for compaction?",
+        default=ctx.get("use_summarization", True),
+    ).ask()
+    if summ_enabled is not None:
+        ctx["use_summarization"] = summ_enabled
+
+    console.print("[green]Context settings updated[/green]")
+
+
 def manage_voice(cfg) -> None:
     """Manage voice settings (TTS, STT, key bindings)."""
     voice_cfg = cfg.raw.setdefault("voice", {})
@@ -1054,9 +1110,11 @@ def run_setup_wizard(config_path: Optional[str] = None) -> bool:
 
     if config_exists:
         console.print("[dim]Existing configuration loaded - entering edit mode[/dim]\n")
+        sys.stdout.flush()
         return run_main_menu()
     else:
         console.print("[dim]No configuration found - running initial setup[/dim]\n")
+        sys.stdout.flush()
         return run_initial_setup()
 
 
@@ -1064,6 +1122,7 @@ def run_initial_setup() -> bool:
     """Run the initial configuration wizard."""
     console.print("\n[bold cyan]Assistant TOML Configuration Wizard[/bold cyan]")
     console.print("Let's configure your multi-agent architecture.\n")
+    sys.stdout.flush()
 
     provider_choice = questionary.select(
         "Choose your primary LLM Provider:",
