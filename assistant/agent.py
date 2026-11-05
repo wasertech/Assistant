@@ -43,6 +43,10 @@ class Agent:
         model_cfg = cfg.get_model_config(model_id)
         self.model_name = model_cfg.get("id", "qwen3.5:latest")
         self.context_length = model_cfg.get("context_length", 256000)
+        # NOTE: config key "max_token" is shared between the completer (wants 1 = single word)
+        # and the main agent (wants a full output budget). The clamp below enforces a minimum
+        # of 4096 tokens for the agent, so the completer's max_token=1 is safely overridden.
+        self.max_tokens = max(4096, int(model_cfg.get("max_token", 4096)))
         self.think = model_cfg.get("think", False)
 
         # Resolve Provider
@@ -774,6 +778,7 @@ class Orchestrator:
                     temperature=self._cfg.temperature,
                     think=use_think,
                     tools=use_tools,
+                    max_tokens=agent.max_tokens,
                 )
                 if _is_debug:
                     sys.stderr.write(f"[DEBUG] Calling API ({agent.model_name})...\n")
@@ -1189,7 +1194,10 @@ class Orchestrator:
         # Use config limit or a generous 64k default.
         # We no longer hard-cap at 32k to allow modern large-context models.
         effective_limit = int(agent.context_length or 64000)
-        context_limit = effective_limit * threshold
+        # Reserve a minimum output budget so the model always has room to respond.
+        # The input must never consume more than (context_length - output_reserve).
+        output_reserve = max(4096, int(agent.max_tokens or 4096))
+        context_limit = min(int(effective_limit * threshold), effective_limit - output_reserve)
 
         current_tokens = count_messages_tokens(run_messages)
         if current_tokens > context_limit:
@@ -1212,6 +1220,14 @@ class Orchestrator:
             run_messages.clear()
             run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+            # Hard safety net: if compaction still left us over the limit,
+            # drop oldest non-system messages until we fit.
+            while count_messages_tokens(run_messages) > context_limit:
+                non_system = [i for i, m in enumerate(run_messages) if m.get("role") != "system"]
+                if not non_system:
+                    break
+                oldest_idx = non_system[0]
+                run_messages.pop(oldest_idx)
         # Couche 3 rolling summary: injected as a trailing system block (the
         # lead system prompt is never mutated, keeping the KV-cache warm). It
         # lives outside the compaction branch so a summary produced earlier is
