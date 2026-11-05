@@ -1,114 +1,103 @@
-# Agent Guidelines for Assistant Project
+# Repository Guidelines
 
-## Build/Lint/Test Commands
-- **Test all**: `make test` (runs unittest + pytest)
-- **Test single**: `python -m pytest tests/test_filename.py::TestClass::test_method`
-- **Lint**: `flake8 assistant/`
-- **Format**: `black assistant/`
-- **Sort imports**: `isort assistant/`
-- **Type check**: `mypy assistant/`
-- **Build**: `python -m build`
+## Project Overview
 
-## Code Style Guidelines
-- **Formatting**: Black with default settings
-- **Imports**: isort with black profile, src_paths=["assistant"]
-- **Line length**: 180 characters (flake8)
-- **Indentation**: 4 spaces (Python standard)
-- **Encoding**: UTF-8, LF line endings
-- **Docstrings**: NumPy convention (pydocstyle)
-- **Naming**: snake_case for functions/variables, PascalCase for classes
-- **Error handling**: Use specific exceptions, avoid bare except
-- **Types**: Use type hints where possible, mypy for checking
-- **Trailing whitespace**: Trimmed automatically
-- **Final newlines**: Required in all files
-- When adding debug logs, make sure to only show them if the DEBUG env var is set to true. If you work inside AssistantShell you can use self.is_debug as a shortcut for that.
+Assistant is a Python terminal AI assistant built on **xonsh**: it embeds an LLM agent inside an interactive shell so users can mix shell commands and natural language in one session. It supports multi-agent hand-offs, tool calls (shell, web search, memory), streaming Markdown display, and voice I/O (TTS/STT).
 
-## Project Structure
-- Main package: `assistant/`
-- Tests: `tests/` with pytest/unittest
-- Cheat-Sheet for Xonsh: `.assistant/xonsh-cheatsheet.md`
+## Architecture & Data Flow
 
-## Dependencies
-- Core: Listed in setup.py
-- Test: pytest, xonsh (requirements_test.txt)
-- Build: setuptools, wheel
-- External Modules: `listen/` and `say/` are separate projects in their own repos. Install them separately via their respective repo requirements.
+Request flow (one turn, end-to-end):
 
-## Testing Interactive Mode
-- **Interactive shell**: `script -q -c "python -m assistant" /dev/null` — runs assistant in a pseudo-terminal, captures all output including Rich/Live rendering and prompt_toolkit ANSI codes. Use `timeout` to prevent hanging: `timeout 15 script -q -c "python -m assistant" /dev/null`. The output shows spinner → markdown streaming → TTS karaoke → final markdown response → prompt.
-- **Single command**: `python -m assistant -c "echo hello"` — fast path, no interactive shell.
-- **No intro**: `python -m assistant -n` — skips the intro message (model warmup).
-- **tmux interactive test**: Use the `tmux-assistant-test` skill for real terminal testing. Launch a tmux session, load the xontrib, send input, and verify the prompt cycle completes. This is the only way to truly validate interactive behavior (Rich Live rendering, prompt_toolkit cycles, NLP routing, single-quote SyntaxError handling). Example: `tmux_test_run syntax "T'es la?"`
-
-## Xontrib Interactive Testing
-- The xontrib (`xontrib/assistant.py`) loads Assistant as a proper xonsh xontrib via `xontrib load assistant`.
-- It replaces the inner `PromptToolkitShell` with `AssistantShell` and monkey-patches the running cmdloop to delegate methods (push, default, singleline, precmd, emptyline, reset_buffer) and attributes (prompter, key_bindings, _key_bindings_merge, is_debug, is_speaking, etc.) to the new shell.
-- The monkey-patching is wrapped in try/except to handle test mocks gracefully.
-- **Test xontrib load**: `tmux_test_run xontrib "xontrib load assistant"` then `tmux_test_run syntax "T'es la?"` to verify NLP routing.
-- **Test shell commands**: `tmux_test_run shell "echo hello"` then `tmux_test_run shell "ls /tmp"` to verify shell commands still work.
-- **Test single-quote SyntaxError**: `tmux_test_run syntax "c'est quoi?"` to verify SyntaxError → NLP routing.
-- **Test xontrib unload**: `tmux_test_run xontrib "xontrib unload assistant"` to verify cleanup.
-
-## Note on External Modules
-The following modules depend on external repositories:
-- **listen/** - Audio listening functionality (separate repository)
-- **say/** - TTS voice output functionality (separate repository). Tests mock these imports to run without the full module installed.
-- NEVER pip install with --break-system-packages! Use the setup virtual environment.
-
-## Adding Config Options
-
-When adding a new user-facing config option, register it in **all three** places so it is discoverable and consistent:
-
-1. **Defaults** — add the key to `DEFAULT_CONFIG["<section>"]` in `assistant/__init__.py`.
-2. **Accessor** — add a `@property` in `assistant/config.py` that reads `raw["<section>"]["<key>"]` with the default from `DEFAULT_CONFIG`.
-3. **Wizard** — surface the option in the setup wizard (`assistant/setup_wizard.py`) under the matching section (e.g. `[context]` options go in `manage_context` → "Context Settings"). The generic `config <section> <key> [value]` subcommand (`assistant/builtin_cmds.py`) is a fallback, but the wizard is the primary discovery path — do not skip it.
-
-Group related options into a section (e.g. "Context Settings" for `[context]`, "Execution Settings" for `[execution]`).
-
-## Display Settings (`ASSISTANT_*` Environment Variables)
-
-Assistant exposes display settings as `ASSISTANT_*` environment variables, mirroring
-the `XONSH_*` convention. Users set these in their shell (e.g. `~/.xonshrc`) to
-customize the terminal UI without editing code or config files.
-
-### Current Variables
-
-| Variable | Default | Description |
-|:---------|:--------|:------------|
-| `ASSISTANT_SHELL_COLOR` | `yellow` | Border/title color for shell (xonsh) tool boxes |
-| `ASSISTANT_WEB_COLOR` | `blue` | Border/title color for web search boxes |
-| `ASSISTANT_MEMORY_COLOR` | `magenta` | Border/title color for memory tool boxes |
-| `ASSISTANT_HANDOFF_COLOR` | `cyan` | Border/title color for agent handoff boxes |
-| `ASSISTANT_ERROR_COLOR` | `red` | Border color for error states |
-| `ASSISTANT_OK_COLOR` | `green` | Border color for successful states |
-| `ASSISTANT_QUERY_STYLE` | `italic green` | Rich style for user query text |
-| `ASSISTANT_RESPONSE_STYLE` | `italic dim` | Rich style for assistant response text |
-| `ASSISTANT_THINKING_STYLE` | `italic dim` | Rich style for thinking/reasoning text |
-| `ASSISTANT_STREAMING_STYLE` | `dim` | Rich style for streaming (in-progress) content |
-
-### Adding New Variables
-
-1. Add the variable to `assistant/display.py` in the `DisplayConfig.__init__` method.
-2. Use `get_display_config()` in `shell.py` (or other rendering code) to read the value.
-3. Document the variable in the table above.
-4. The variable name SHOULD be descriptive and follow the `ASSISTANT_<SETTING>` pattern.
-
-### Example Usage
-
-```python
-from assistant.display import get_display_config
-
-dc = get_display_config()
-color = dc.shell_color  # "yellow" or user's custom value
-style = dc.thinking_style  # "italic dim" or user's custom value
+```
+user input
+  → assistant/ptk_shell/shell.py (AssistantShell — prompt_toolkit REPL)
+      unrecognized command / syntax error → routed to the LLM
+  → assistant/agent.py (Orchestrator.chat → Agent loop)
+  → assistant/nlp/interface.py (BaseProvider) + assistant/nlp/providers/ (get_provider → Ollama/OpenAI/…)
+  → assistant/tools.py (TOOL_REGISTRY: xonsh, web_search, memory_*) — executed mid-loop
+  → events emitted via on_event(event_dict)  ← types: "status", "response_stream", …
+  → shell renders: Rich Live panels, spinner, TTS karaoke (assistant/say/)
 ```
 
-### Runtime Changes
+Key architectural patterns:
 
-Users can change these at runtime in xonsh:
+- **Provider abstraction** — providers inherit `BaseProvider` (`assistant/nlp/interface.py`); resolved by id through `get_provider()` (`assistant/nlp/providers/__init__.py`). Adding a provider = new subclass + id mapping, no core changes.
+- **Event-driven UI** — `Orchestrator` never renders; it emits `event_dict`s and the shell consumes them. Keep this boundary: agent code emits, shell code displays.
+- **Memory backends** — `SimpleJSONMemory` (`assistant/memory.py`) routes *global* scope to SQLite (`assistant/traces/store.py`, FTS5 + bm25) and *project* scope to TOML. Search supports `offset`/`max_chars`.
+- **Config access** — always `get_config()` from `assistant/config.py` (deep-merges user TOML over `DEFAULT_CONFIG`); never read the TOML file directly.
+- **Debug gating** — `_is_debug()` checks `DEBUG=true` env var; in the shell use `self.is_debug`. Debug logs MUST be gated this way.
 
-```python
-$ASSISTANT_SHELL_COLOR = "blue"
-from assistant.display import reset_display_config
-reset_display_config()  # Force re-read of environment variables
+## Key Directories
+
+| Path | Purpose |
+|:---|:---|
+| `assistant/` | Core package: agent loop, config, memory, tools, display |
+| `assistant/ptk_shell/` | Interactive shell (`shell.py`) + tool-box rendering (`toolbox.py`) |
+| `assistant/nlp/` | LLM provider abstraction; `providers/` = concrete clients |
+| `assistant/traces/` | SQLite trace store, FTS5 memory search, `traces` CLI command |
+| `assistant/listen/`, `assistant/say/` | Thin wrappers around the **external** `listen` (STT) and `say` (TTS) packages |
+| `xontrib/` | xonsh xontrib (`xontrib load assistant`) that swaps the inner `PromptToolkitShell` for `AssistantShell`; `xontrib_unload` restores it. Import errors are logged to `/tmp/assistant_xontrib_error.log` |
+| `tests/` | pytest suite + root `conftest.py` fixtures |
+| `.assistant/` | `xonsh-cheatsheet.md` (shell cheat sheet) |
+
+## Development Commands
+
+```bash
+pip install -e .                      # editable install (use the project .venv)
+make test                             # == .venv/bin/python -m pytest tests
+.venv/bin/python -m pytest tests/test_display.py::TestDisplay::test_env  # single test
+make release                          # python -m build + twine upload (CI/release only)
+npx leasot --reporter markdown $(find assistant -name '*.py') > TODO.md   # regenerate TODO.md
 ```
+
+Lint/format (config in `setup.cfg` / `pyproject.toml`):
+
+```bash
+flake8 assistant/                     # max-line-length = 180
+black assistant/
+isort assistant/                      # profile = "black"
+```
+
+## Code Conventions & Common Patterns
+
+- **Python ≥3.8,<4**, 4-space indent, snake_case functions / PascalCase classes, type hints where practical.
+- **Line length 180** (flake8); Black default formatting; isort black-profile.
+- **Docstrings**: NumPy convention (pydocstyle); flake8 ignores most D-codes, keep them anyway.
+- **Error handling**: specific exceptions, no bare `except` (except deliberate import guards in `xontrib/assistant.py` and `assistant/listen|say/__init__.py`).
+- **No async framework** — threaded UI (Rich Live, TTS) rather than asyncio; the only asyncio is inside the external `say` package.
+- **Display colors**: Rich ≥14.3.3 rejects plain `gray`/`grey` — use `dim`. All UI colors/styles go through `DisplayConfig` (`assistant/display.py`, `ASSISTANT_*` env vars); never hardcode Rich colors in new rendering code.
+- **xonsh captured results**: `&&` chains evaluate captured output as a bool — empty-stdout commands are falsy and short-circuit. Use the `_CapturedResult` wrapper (bool = `returncode == 0`) in `assistant/tools.py`.
+- **Rich Live cleanup**: always stop Live instances and join refresh threads (`_join_live` in `shell.py`); leaked `_RefreshThread`s outlive test scopes and produce zombie spinners.
+
+## Important Files
+
+| File | Role |
+|:---|:---|
+| `setup.py` | **Packaging authority**: `packaged_modules` list, deps, entry points (`assistant` console script, `assistant` xontrib) |
+| `assistant/entry_points/run_assistant.py` | Console-script entry point |
+| `assistant/main.py` | Bootstrap + mode dispatcher (`XonshMode`) |
+| `assistant/agent.py` | `Agent` + `Orchestrator`: LLM loop, tool execution, thinking-loop detection, compaction |
+| `assistant/config.py` | `DEFAULT_CONFIG`, `get_config()`, config accessors |
+| `assistant/display.py` | `DisplayConfig` — all `ASSISTANT_*` display settings |
+| `assistant/ptk_shell/shell.py` | `AssistantShell` — the interactive REPL, event consumption, idle reflection timer |
+| `assistant/builtin_cmds.py` | `assistant` and `clear` builtins, `traces` command |
+| `assistant/setup_wizard.py` | Interactive config wizard (primary discovery path for new options) |
+| `conftest.py` | Root pytest fixtures (leaked-Live teardown) |
+| `Makefile` | `test` / `tests` / `release` targets; venv-aware `PYTHON` |
+| `.gitlab-ci.yml` | CI pipeline |
+
+## Runtime/Tooling Preferences
+
+- **Always use the project virtualenv**: `.venv/bin/python` / `.venv/bin/python -m pytest`. System Python breaks xonsh module imports.
+- **Packaging gotcha (release-breaking)**: `setup.py` uses an **explicit** `packaged_modules` list — package discovery is NOT automatic. **Any new subdirectory under `assistant/` (e.g. `assistant/foo/`) MUST be added to `packaged_modules` in `setup.py`**, otherwise the wheel/editable install silently omits it and the release breaks at runtime. Current list: `assistant`, `assistant.ptk_shell`, `assistant.say`, `assistant.listen`, `assistant.entry_points`, `assistant.nlp`, `assistant.nlp.providers`, `assistant.traces`, `xontrib`.
+- **Voice deps are external**: `listen` (STT) and `say` (TTS) are separate repositories — install via their own requirements; `assistant/listen|say` are only import wrappers. Tests mock these imports.
+- **CI**: GitLab (`.gitlab-ci.yml`); releases via `make release` (build + twine).
+
+## Testing & QA
+
+- **Framework**: pytest (plus some unittest-style tests); run with `make test` or `.venv/bin/python -m pytest tests`.
+- **No coverage gate** — but new behavior ships with a test file (e.g. `tests/test_display.py`, `tests/test_thinking_loop.py`, `tests/test_compaction.py`); follow that convention.
+- **XSH isolation**: tests that touch `xonsh.built_ins.XSH` must back up/restore it (see `_cleanup_xsh` in `tests/test_startup_performance.py`) — background threads otherwise crash on teardown.
+- **Live cleanup**: the root `conftest.py` autouse fixture stops leaked `rich.live.Live` threads; if you add Live usage in tests, stop it explicitly.
+- **Integration over mocks where cheap**: `tests/test_tts_streaming.py` exercises real code paths (e.g. `_strip_markdown`) without mocks — prefer this for pure logic.
+- **External modules mocked**: `listen`/`say` imports are mocked in tests so the suite runs without the voice repos installed.
