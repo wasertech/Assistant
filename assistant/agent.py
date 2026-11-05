@@ -148,6 +148,10 @@ class Orchestrator:
         self._summ_model_id = None  # Resolved dedicated model id
         self._active_agent = None  # Agent of the current chat turn
 
+        # Thinking-loop detection (Phase 8): consecutive thinking turns + one-shot nudge flag.
+        self._consecutive_thinking_turns = 0
+        self._thinking_warned = False
+
         self._ensure_config()
 
         # Session setup: trace recording (Phase 1). Controlled by config
@@ -665,6 +669,10 @@ class Orchestrator:
         total_turns = 0
         max_turns = self._cfg.max_turns or 50
 
+        # Reset thinking-loop detection state for this chat() call.
+        self._consecutive_thinking_turns = 0
+        self._thinking_warned = False
+
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
         while total_turns < max_turns:
@@ -827,6 +835,10 @@ class Orchestrator:
                     ctx = context_messages or []
                     return ctx + [{"role": "assistant", "content": ""}]
                 raise e
+
+            # Thinking-loop detection (Phase 8): nudge the model after N consecutive
+            # thinking turns so it stops reasoning and answers directly.
+            self._detect_thinking_loop(think_text, context_messages)
 
             assistant_msg = {"role": "assistant", "content": visible}
             # Count tokens after adding reasoning - reasoning is preserved for trace
@@ -1141,6 +1153,42 @@ class Orchestrator:
         }
 
         return visible, think_text, tool_calls, is_streamed, response_meta
+
+    def _detect_thinking_loop(self, think_text, context_messages):
+        """Detect a thinking loop and nudge the model to answer directly.
+
+        After ``thinking_loop_max_turns`` consecutive turns where the model
+        produced only reasoning (no visible content, no tool calls), inject a
+        one-shot user-role nudge into ``context_messages`` and emit a status
+        event. The nudge fires once per ``chat()`` call (``_thinking_warned``);
+        any turn with visible content or tool calls resets the counter.
+
+        Args:
+            think_text: The reasoning text from this turn (empty if none).
+            context_messages: The mutable message list to append the nudge to.
+        """
+        if think_text:
+            self._consecutive_thinking_turns += 1
+            loop_max = self._cfg.thinking_loop_max_turns
+            if (
+                self._cfg.thinking_loop_enabled
+                and loop_max > 0
+                and self._consecutive_thinking_turns >= loop_max
+                and not self._thinking_warned
+            ):
+                self._thinking_warned = True
+                context_messages.append(
+                    {"role": "user", "content": "Please stop reasoning and answer directly."}
+                )
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": "⚠️ detected thinking loop — nudging model to answer directly",
+                    }
+                )
+        else:
+            self._consecutive_thinking_turns = 0
+            self._thinking_warned = False
 
     def _get_summ_agent(self):
         """Resolve the LLM used by density-layer compaction (couches 1-3).

@@ -163,6 +163,8 @@ DEFAULT_CONFIG = {
         # end of the system prompt, after the "Relevant commands" block.
         "suggestions_enabled": True,
         "suggestions_budget": 800,
+        "thinking_loop_enabled": True,
+        "thinking_loop_max_turns": 5,
     },
     "voice": {
         "tts_enabled": True,

@@ -54,6 +54,16 @@ The following modules depend on external repositories:
 - **listen/** - Audio listening functionality (separate repository)
 - **say/** - TTS voice output functionality (separate repository). Tests mock these imports to run without the full module installed.
 
+## Adding Config Options
+
+When adding a new user-facing config option, register it in **all three** places so it is discoverable and consistent:
+
+1. **Defaults** — add the key to `DEFAULT_CONFIG["<section>"]` in `assistant/__init__.py`.
+2. **Accessor** — add a `@property` in `assistant/config.py` that reads `raw["<section>"]["<key>"]` with the default from `DEFAULT_CONFIG`.
+3. **Wizard** — surface the option in the setup wizard (`assistant/setup_wizard.py`) under the matching section (e.g. `[context]` options go in `manage_context` → "Context Settings"). The generic `config <section> <key> [value]` subcommand (`assistant/builtin_cmds.py`) is a fallback, but the wizard is the primary discovery path — do not skip it.
+
+Group related options into a section (e.g. "Context Settings" for `[context]`, "Execution Settings" for `[execution]`).
+
 ## Display Settings (`ASSISTANT_*` Environment Variables)
 
 Assistant exposes display settings as `ASSISTANT_*` environment variables, mirroring

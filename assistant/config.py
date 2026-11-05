@@ -448,6 +448,23 @@ class Config:
         )
 
     @property
+    def thinking_loop_enabled(self) -> bool:
+        """Toggle for thinking-loop detection (nudge model after N thinking turns)."""
+        return self.raw.get("context", {}).get(
+            "thinking_loop_enabled", DEFAULT_CONFIG["context"]["thinking_loop_enabled"]
+        )
+
+    @property
+    def thinking_loop_max_turns(self) -> int:
+        """Max consecutive thinking turns before a nudge (0 disables)."""
+        return int(
+            self.raw.get("context", {}).get(
+                "thinking_loop_max_turns",
+                DEFAULT_CONFIG["context"]["thinking_loop_max_turns"],
+            )
+        )
+
+    @property
     def traces_enabled(self) -> bool:
         """Trace recording switch (Phase 1: on by default, explicit opt-out)."""
         return self.raw.get("traces", {}).get(
