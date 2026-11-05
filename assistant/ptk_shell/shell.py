@@ -2195,26 +2195,9 @@ class AssistantShell(PromptToolkitShell):
         title_text = dc.get_tool_title(tool_name)
         style = dc.get_tool_color(tool_name)
 
-        # Output — display-only truncation + surrogate sanitization.
+        # Output — surrogate sanitization only. Truncation is done once in
+        # agent.py so the model and user always see the same output (issue #10).
         if output:
-            # Line-based cap first (more readable for very long outputs).
-            try:
-                max_lines = get_config().max_tool_output_lines or 0
-            except Exception:
-                max_lines = 0
-            if max_lines:
-                lines = output.split("\n")
-                if len(lines) > max_lines:
-                    output = (
-                        "\n".join(lines[:max_lines])
-                        + f"\n... ({len(lines) - max_lines} more lines truncated) ..."
-                    )
-            try:
-                limit = get_config().max_command_output_length or 4000
-            except Exception:
-                limit = 4000
-            if len(output) > limit:
-                output = output[:limit] + "\n...(truncated for display)..."
             # A tool may return text with unpaired surrogates (e.g. ``cat`` of a
             # binary SQLite file decoded via surrogateescape). Rich would fail to
             # write those to a strict UTF-8 stream (UnicodeEncodeError) and crash

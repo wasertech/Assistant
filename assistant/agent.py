@@ -1345,31 +1345,10 @@ class Orchestrator:
                 # Structured display payload (e.g. search_conversation rows)
                 # rides the event for the shell; it never enters tool_msg, so
                 # the LLM context stays the flat ``content`` string.
-                event = {
-                    "type": "tool_output",
-                    "command": cmd_display,
-                    "tool": fn_name,
-                    "output": res["content"],
-                    "is_error": res["is_error"],
-                    "wall": round(_wall, 3),
-                    "artifact": len(res.get("content") or ""),
-                }
-                if res.get("results") is not None:
-                    event["results"] = res["results"]
-                if res.get("result_kind"):
-                    event["result_kind"] = res["result_kind"]
-                self._emit(event)
-
-                tool_msg = {
-                    "role": "tool",
-                    "tool_call_id": t.id,
-                    "name": fn_name,
-                    "content": res["content"] or "",
-                }
-                # Soft bound (rtk-like): if the output exceeds the context budget,
-                # compress it for the model context (deterministic, command-aware).
-                # The full output is kept on _full_output for trace storage.
-                content = tool_msg["content"]
+                # Compute the output ONCE, shared by the model context and the
+                # user display (issue #10: they must always be the same).
+                content = res["content"] or ""
+                display_output = content
                 if content:
                     bound = getattr(self._cfg, "max_tool_output_in_context", None)
                     if not bound:
@@ -1382,13 +1361,36 @@ class Orchestrator:
                     if bound and len(content) > bound:
                         from assistant.compress import compress_tool_output
 
-                        tool_msg["_full_output"] = content
-                        tool_msg["content"] = compress_tool_output(
+                        display_output = compress_tool_output(
                             content,
                             command=cmd_display if fn_name == "xonsh" else fn_name,
                             limit=bound,
                         )
-                        tool_msg["_compressed"] = True
+
+                event = {
+                    "type": "tool_output",
+                    "command": cmd_display,
+                    "tool": fn_name,
+                    "output": display_output,
+                    "is_error": res["is_error"],
+                    "wall": round(_wall, 3),
+                    "artifact": len(display_output or ""),
+                }
+                if res.get("results") is not None:
+                    event["results"] = res["results"]
+                if res.get("result_kind"):
+                    event["result_kind"] = res["result_kind"]
+                self._emit(event)
+
+                tool_msg = {
+                    "role": "tool",
+                    "tool_call_id": t.id,
+                    "name": fn_name,
+                    "content": display_output,
+                }
+                if display_output != content:
+                    tool_msg["_full_output"] = content
+                    tool_msg["_compressed"] = True
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)
                 context_messages.append(tool_msg)
