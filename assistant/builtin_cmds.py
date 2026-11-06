@@ -1,6 +1,7 @@
 """Implements a simple echo command for xonsh."""
 
 import os
+import re
 import sys
 
 from xonsh.built_ins import XSH
@@ -12,6 +13,40 @@ from assistant.traces.cmd import TRACES_HELP, traces_fn
 # (`\x1b[H` home + `\x1b[J` erase-below); no scrollback wipe, matching the
 # external binary's behaviour so `clear` still looks like `clear`.
 TERMINAL_CLEAR = "\x1b[H\x1b[J"
+
+
+# POSIX-style env var references: ${NAME} (braced) or $NAME (bare). A name
+# starts with a letter or underscore, so dynamic keys like $? and $! are
+# never matched and pass through unchanged.
+_ENVVAR_RE = re.compile(
+    r"\$\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|\$(?P<bare>[A-Za-z_][A-Za-z0-9_]*)"
+)
+
+
+def expand_envvars(text):
+    """Expand ``$VAR`` and ``${VAR}`` in *text* using xonsh's environment.
+
+    Unknown variables are left unchanged. xonsh's ``xonsh.tools.expandvars``
+    only matches the bare ``$VAR`` form — its ``${VAR}`` branch is broken
+    (see https://github.com/xonsh/xonsh/discussions/6661) — so the assistant
+    expands with its own POSIX regex.
+    """
+    if "$" not in text:
+        return text
+    env = XSH.env
+    if env is None:
+        return text
+
+    def _sub(match):
+        name = match.group("braced") or match.group("bare")
+        if name not in env:
+            return match.group(0)
+        detyper = env.get_detyper(name)
+        val = env[name]
+        value = detyper(val) if detyper is not None else val
+        return str(value) if value is not None else str(val)
+
+    return _ENVVAR_RE.sub(_sub, text)
 
 
 def _log_md(shell, content):

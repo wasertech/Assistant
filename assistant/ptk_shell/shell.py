@@ -99,7 +99,7 @@ from assistant import codecache
 # from assistant.procs.pipelines import AssistantCommandPipeline
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
-from assistant.builtin_cmds import BUILTIN_COMMANDS
+from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
 
 
 def _get_primary_tool_key(name):
@@ -1806,7 +1806,7 @@ class AssistantShell(PromptToolkitShell):
                 except Exception:
                     pass
 
-                rest = m.group(2).strip()
+                rest = expand_envvars(m.group(2).strip())
                 if rest:
                     fn(rest.split())
                 else:
