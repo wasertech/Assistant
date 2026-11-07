@@ -139,7 +139,7 @@ def _echo_parse_args(args):
 
 
 ECHO_HELP = """Usage: echo [OPTIONS]... [STRING]...
-Echo the STRING(s) to standard output.
+Output how the shell understood the input to standard output.
   -n             do not include the trailing newline
   -e             enable interpretation of backslash escapes
   -h  --help     display this message and exit
@@ -175,7 +175,7 @@ Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 @click.option("-e", "escape", is_flag=True, default=False, help="Interpret backslash escapes.")
 @click.argument("text", nargs=-1, type=click.UNPROCESSED)
 def interpret(n, escape, text):
-    """Interpret and repeat text to stdout.
+    """Output how the shell understood the input to stdout.
 
     If no arguments are given, a newline is printed.
     """
@@ -1133,7 +1133,7 @@ BUILTIN_COMMANDS = {
     },
     "echo": {
         "fn": _click_builtin(interpret),
-        "description": "Echo the STRING(s) to standard output",
+        "description": "Output how the shell understood the input",
         "usage": ECHO_HELP,
     },
     "printenv": {
