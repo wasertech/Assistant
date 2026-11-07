@@ -174,8 +174,8 @@ Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 @click.option("-n", is_flag=True, default=False, help="Do not output the trailing newline.")
 @click.option("-e", "escape", is_flag=True, default=False, help="Interpret backslash escapes.")
 @click.argument("text", nargs=-1, type=click.UNPROCESSED)
-def interpret_and_repeat(n, escape, text):
-    """Interpret and repeat text.
+def interpret(n, escape, text):
+    """Interpret and repeat text to stdout.
 
     If no arguments are given, a newline is printed.
     """
@@ -1132,7 +1132,7 @@ BUILTIN_COMMANDS = {
         "usage": SHUSH_HELP,
     },
     "echo": {
-        "fn": _click_builtin(interpret_and_repeat),
+        "fn": _click_builtin(interpret),
         "description": "Echo the STRING(s) to standard output",
         "usage": ECHO_HELP,
     },
