@@ -19,6 +19,7 @@ required_packages = [
     "questionary",
     # 'websockets',
     "colorama",
+    "click",
     "rich",
     "halo",
     "requests",

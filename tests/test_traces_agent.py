@@ -20,10 +20,10 @@ class TestSourceRegressions:
         assert "e['content']" in source
         assert "e['memory']" not in source
 
-    def test_memory_fn_reads_content_key(self):
-        from assistant.builtin_cmds import memory_fn
+    def test_interact_memory_reads_content_key(self):
+        from assistant.builtin_cmds import interact_memory
 
-        source = inspect.getsource(memory_fn)
+        source = inspect.getsource(interact_memory)
         assert 'entry.get("content", "")' in source
         assert 'entry.get("memory"' not in source
 
