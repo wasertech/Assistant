@@ -140,11 +140,15 @@ def _echo_parse_args(args):
 
 ECHO_HELP = """Usage: echo [OPTIONS]... [STRING]...
 Output how the shell understood the input to standard output.
+
+Options:
   -n             do not include the trailing newline
   -e             enable interpretation of backslash escapes
+  -U  --empty-unset  treat undefined variables as empty strings (bash-like)
   -h  --help     display this message and exit
+  
 This version of echo was written in Python for the xonsh project: http://xon.sh
-Based on echo from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+Loosely based on echo from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 """A pwd implementation for xonsh."""
 import os
@@ -164,31 +168,164 @@ def pwd(args, stdin, stdout, stderr, env):
 
 PWD_HELP = """Usage: pwd [OPTION]...
 Print the full filename of the current working directory.
+
+Options:
   -P, --physical   avoid all symlinks
       --help       display this help and exit
+
 This version of pwd was written in Python for the xonsh project: http://xon.sh
-Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+Loosely based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
-@click.command(name="echo")
-@click.option("-n", is_flag=True, default=False, help="Do not output the trailing newline.")
-@click.option("-e", "escape", is_flag=True, default=False, help="Interpret backslash escapes.")
-@click.argument("text", nargs=-1, type=click.UNPROCESSED)
-def interpret(n, escape, text):
+def interpret(args, stdin=None):
     """Output how the shell understood the input to stdout.
 
-    If no arguments are given, a newline is printed.
+    Evaluates the argument as a xonsh expression and displays the
+    resulting object with type-aware, colorized output.
+
+    Options:
+      -n             do not include the trailing newline
+      -e             enable interpretation of backslash escapes
+      -U, --empty-unset  treat undefined variables as empty strings (bash-like)
+      -h, --help     display this help and exit
     """
-    parts = []
-    for t in text:
-        if escape:
-            t = t.encode().decode("unicode_escape")
-        parts.append(t)
-    line = " ".join(parts) if text else ""
-    if n:
-        print(line, end="")
+    # Parse flags from args (can be a string or list)
+    no_newline = False
+    interpret_escapes = False
+    empty_unset = False
+
+    if isinstance(args, (list, tuple)):
+        flags = set(args)
+        no_newline = "-n" in flags
+        interpret_escapes = "-e" in flags
+        empty_unset = "-U" in flags or "--empty-unset" in flags
+        # Remove flags from args
+        args = [a for a in args if a not in ("-n", "-e", "-U", "--empty-unset", "-h", "--help")]
+        raw = " ".join(str(a) for a in args)
     else:
-        print(line)
+        # args is a raw string like "-n hello"
+        parts = args.split()
+        flags = set(parts)
+        no_newline = "-n" in flags
+        interpret_escapes = "-e" in flags
+        empty_unset = "-U" in flags or "--empty-unset" in flags
+        # Remove flags from parts
+        parts = [a for a in parts if a not in ("-n", "-e", "-U", "--empty-unset", "-h", "--help")]
+        raw = " ".join(parts)
+
+    raw = raw.strip()
+    if raw in ("-h", "--help") or (not raw and ("-h" in str(args) or "--help" in str(args))):
+        print(ECHO_HELP)
+        return 0
+
+    if not raw:
+        # Just flags, no content
+        print("", end="" if no_newline else "\n")
+        return 0
+
+    try:
+        from xonsh.built_ins import XSH
+        ctx = dict(XSH.ctx) if not isinstance(XSH.ctx, dict) else XSH.ctx
+        code = XSH.execer.compile(raw, mode="eval", glbs=ctx, locs=ctx)
+        value = eval(code, ctx)
+        # A subprocess pipeline (e.g. "hello world") is not a Python
+        # expression — fall back to printing the raw string.
+        try:
+            from xonsh.procs.pipelines import CommandPipeline
+
+            if isinstance(value, CommandPipeline):
+                output = expand_envvars(raw)
+                if interpret_escapes:
+                    output = output.encode().decode("unicode_escape")
+                print(output, end="" if no_newline else "\n")
+                return 0
+        except ImportError:
+            pass
+        value = _convert_paths(value)
+        _display_value(value, end="" if no_newline else "\n", escape=interpret_escapes)
+        return 0
+    except (NameError, KeyError):
+        if empty_unset:
+            print("", end="" if no_newline else "\n")
+        else:
+            output = expand_envvars(raw)
+            if interpret_escapes:
+                output = output.encode().decode("unicode_escape")
+            print(output, end="" if no_newline else "\n")
+        return 0
+    except Exception:
+        output = expand_envvars(raw)
+        if interpret_escapes:
+            output = output.encode().decode("unicode_escape")
+        print(output, end="" if no_newline else "\n")
+        return 0
+
+
+def _clean_repr(value):
+    """Create a clean representation of a value, stripping quotes from list elements.
+
+    For lists/tuples of strings, returns [elem1, elem2] (no quotes).
+    For other values, falls back to str(value).
+    """
+    if isinstance(value, (list, tuple)):
+        parts = [_clean_repr(x) if isinstance(x, (list, tuple)) else str(x) for x in value]
+        inner = ", ".join(parts)
+        if isinstance(value, tuple):
+            return f"({inner})" if len(value) != 1 else f"({inner},)"
+        return f"[{inner}]"
+    return str(value)
+
+
+def _display_value(value, end="\n", escape=False):
+    """Display a value with type-aware output.
+
+    Scalars (str, int, float, bool, None) print cleanly without quotes.
+    Containers are rendered with clean repr (no quotes on elements) and
+    colorized when a shell is available.
+    """
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        text = str(value)
+    else:
+        text = _clean_repr(value)
+    if escape:
+        text = text.encode().decode("unicode_escape")
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        print(text, end=end)
+    else:
+        _print_colorized(text, end=end)
+
+
+def _print_colorized(text, end="\n"):
+    """Print text with pygments colorization, falling back to plain text."""
+    try:
+        from xonsh.built_ins import XSH
+        from xonsh.lib.lazyimps import pyghooks, pygments
+        from xonsh.platform import HAS_PYGMENTS
+
+        if not HAS_PYGMENTS or XSH.shell is None:
+            raise ImportError("no shell or pygments")
+        tokens = list(pygments.lex(text, lexer=pyghooks.XonshLexer()))
+        # Drop trailing whitespace tokens (the formatter renders them as a literal \n)
+        while tokens and tokens[-1][1].strip() == "":
+            tokens.pop()
+        XSH.shell.print_color(tokens)
+        if end == "":
+            sys.stdout.flush()
+    except Exception:
+        print(text, end=end)
+
+
+def _convert_paths(obj):
+    """Recursively convert pathlib.Path instances to str."""
+    import pathlib
+    if isinstance(obj, pathlib.Path):
+        return str(obj)
+    if isinstance(obj, (list, tuple)):
+        converted = [_convert_paths(x) for x in obj]
+        return type(obj)(converted) if isinstance(obj, tuple) else converted
+    if isinstance(obj, dict):
+        return {k: _convert_paths(v) for k, v in obj.items()}
+    return obj
 
 
 PRINTENV_HELP = """Usage: printenv [NAME]
@@ -1132,7 +1269,8 @@ BUILTIN_COMMANDS = {
         "usage": SHUSH_HELP,
     },
     "echo": {
-        "fn": _click_builtin(interpret),
+        "fn": interpret,
+        "raw": True,
         "description": "Output how the shell understood the input",
         "usage": ECHO_HELP,
     },
