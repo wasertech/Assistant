@@ -4,10 +4,45 @@ import os
 import re
 import sys
 
+import click
 from xonsh.built_ins import XSH
 from xonsh.tools import unthreadable
 
 from assistant.traces.cmd import TRACES_HELP, traces_fn
+
+
+def _(s):
+    """No-op i18n placeholder — swap for gettext when catalogs exist."""
+    return s
+
+
+def _env_value(env, key, default):
+    """Return the detyper'd printable value of ``env[key]`` (or *default* if absent)."""
+    if key not in env:
+        return default
+    val = env[key]
+    detyper = env.get_detyper(key)
+    if detyper is not None:
+        val = detyper(val)
+    return str(val) if val is not None else default
+
+
+def _click_builtin(cmd):
+    """Wrap a click.Command into the builtin ``fn(args, stdin=None) -> int`` contract."""
+
+    def wrapper(args, stdin=None):
+        try:
+            return cmd.main(args=args or [], prog_name=cmd.name, standalone_mode=False)
+        except click.ClickException as e:
+            e.show()
+            return e.exit_code
+        except click.Abort:
+            return 1
+        except SystemExit as e:
+            return e.code if e.code is not None else 0
+
+    return wrapper
+
 
 # Byte-identical to what terminfo's `clear` emits for tmux-256color/xterm
 # (`\x1b[H` home + `\x1b[J` erase-below); no scrollback wipe, matching the
@@ -104,13 +139,16 @@ def _echo_parse_args(args):
 
 
 ECHO_HELP = """Usage: echo [OPTIONS]... [STRING]...
-Echo the STRING(s) to standard output.
+Output how the shell understood the input to standard output.
+
+Options:
   -n             do not include the trailing newline
   -e             enable interpretation of backslash escapes
-  -E             disable interpretation of backslash escapes (default)
+  -U  --empty-unset  treat undefined variables as empty strings (bash-like)
   -h  --help     display this message and exit
+  
 This version of echo was written in Python for the xonsh project: http://xon.sh
-Based on echo from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+Loosely based on echo from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 """A pwd implementation for xonsh."""
 import os
@@ -130,28 +168,186 @@ def pwd(args, stdin, stdout, stderr, env):
 
 PWD_HELP = """Usage: pwd [OPTION]...
 Print the full filename of the current working directory.
+
+Options:
   -P, --physical   avoid all symlinks
       --help       display this help and exit
+
 This version of pwd was written in Python for the xonsh project: http://xon.sh
-Based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+Loosely based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
-def echo_fn(args, stdin=None):
-    """Echo the STRING(s) to standard output."""
-    if args is None:
-        args = []
-    if "-h" in args or "--help" in args:
+def interpret(args, stdin=None):
+    """Output how the shell understood the input to stdout.
+
+    Evaluates the argument as a xonsh expression and displays the
+    resulting object with type-aware, colorized output.
+
+    Options:
+      -n             do not include the trailing newline
+      -e             enable interpretation of backslash escapes
+      -U, --empty-unset  treat undefined variables as empty strings (bash-like)
+      -h, --help     display this help and exit
+    """
+    # Parse flags from args (can be a string or list)
+    no_newline = False
+    interpret_escapes = False
+    empty_unset = False
+
+    if isinstance(args, (list, tuple)):
+        flags = set(args)
+        no_newline = "-n" in flags
+        interpret_escapes = "-e" in flags
+        empty_unset = "-U" in flags or "--empty-unset" in flags
+        # Remove flags from args
+        args = [a for a in args if a not in ("-n", "-e", "-U", "--empty-unset", "-h", "--help")]
+        raw = " ".join(str(a) for a in args)
+    else:
+        # args is a raw string like "-n hello"
+        parts = args.split()
+        flags = set(parts)
+        no_newline = "-n" in flags
+        interpret_escapes = "-e" in flags
+        empty_unset = "-U" in flags or "--empty-unset" in flags
+        # Remove flags from parts
+        parts = [a for a in parts if a not in ("-n", "-e", "-U", "--empty-unset", "-h", "--help")]
+        raw = " ".join(parts)
+
+    raw = raw.strip()
+    if raw in ("-h", "--help") or (not raw and ("-h" in str(args) or "--help" in str(args))):
         print(ECHO_HELP)
         return 0
-    ender = "\n"
-    if "-n" in args:
-        args.remove("-n")
-        ender = ""
-    print(*args, end=ender)
-    return 0
+
+    if not raw:
+        # Just flags, no content
+        print("", end="" if no_newline else "\n")
+        return 0
+
+    try:
+        from xonsh.built_ins import XSH
+        ctx = dict(XSH.ctx) if not isinstance(XSH.ctx, dict) else XSH.ctx
+        code = XSH.execer.compile(raw, mode="eval", glbs=ctx, locs=ctx)
+        value = eval(code, ctx)
+        # A subprocess pipeline (e.g. "hello world") is not a Python
+        # expression — fall back to printing the raw string.
+        try:
+            from xonsh.procs.pipelines import CommandPipeline
+
+            if isinstance(value, CommandPipeline):
+                output = expand_envvars(raw)
+                if interpret_escapes:
+                    output = output.encode().decode("unicode_escape")
+                print(output, end="" if no_newline else "\n")
+                return 0
+        except ImportError:
+            pass
+        value = _convert_paths(value)
+        _display_value(value, end="" if no_newline else "\n", escape=interpret_escapes)
+        return 0
+    except (NameError, KeyError):
+        if empty_unset:
+            print("", end="" if no_newline else "\n")
+        else:
+            output = expand_envvars(raw)
+            if interpret_escapes:
+                output = output.encode().decode("unicode_escape")
+            print(output, end="" if no_newline else "\n")
+        return 0
+    except Exception:
+        output = expand_envvars(raw)
+        if interpret_escapes:
+            output = output.encode().decode("unicode_escape")
+        print(output, end="" if no_newline else "\n")
+        return 0
 
 
-def pwd_fn(args, stdin=None):
+def _clean_repr(value):
+    """Create a clean representation of a value, stripping quotes from list elements.
+
+    For lists/tuples of strings, returns [elem1, elem2] (no quotes).
+    For other values, falls back to str(value).
+    """
+    if isinstance(value, (list, tuple)):
+        parts = [_clean_repr(x) if isinstance(x, (list, tuple)) else str(x) for x in value]
+        inner = ", ".join(parts)
+        if isinstance(value, tuple):
+            return f"({inner})" if len(value) != 1 else f"({inner},)"
+        return f"[{inner}]"
+    return str(value)
+
+
+def _display_value(value, end="\n", escape=False):
+    """Display a value with type-aware output.
+
+    Scalars (str, int, float, bool, None) print cleanly without quotes.
+    Containers are rendered with clean repr (no quotes on elements) and
+    colorized when a shell is available.
+    """
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        text = str(value)
+    else:
+        text = _clean_repr(value)
+    if escape:
+        text = text.encode().decode("unicode_escape")
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        print(text, end=end)
+    else:
+        _print_colorized(text, end=end)
+
+
+def _print_colorized(text, end="\n"):
+    """Print text with pygments colorization, falling back to plain text."""
+    try:
+        from xonsh.built_ins import XSH
+        from xonsh.lib.lazyimps import pyghooks, pygments
+        from xonsh.platform import HAS_PYGMENTS
+
+        if not HAS_PYGMENTS or XSH.shell is None:
+            raise ImportError("no shell or pygments")
+        tokens = list(pygments.lex(text, lexer=pyghooks.XonshLexer()))
+        # Drop trailing whitespace tokens (the formatter renders them as a literal \n)
+        while tokens and tokens[-1][1].strip() == "":
+            tokens.pop()
+        XSH.shell.print_color(tokens)
+        if end == "":
+            sys.stdout.flush()
+    except Exception:
+        print(text, end=end)
+
+
+def _convert_paths(obj):
+    """Recursively convert pathlib.Path instances to str."""
+    import pathlib
+    if isinstance(obj, pathlib.Path):
+        return str(obj)
+    if isinstance(obj, (list, tuple)):
+        converted = [_convert_paths(x) for x in obj]
+        return type(obj)(converted) if isinstance(obj, tuple) else converted
+    if isinstance(obj, dict):
+        return {k: _convert_paths(v) for k, v in obj.items()}
+    return obj
+
+
+PRINTENV_HELP = """Usage: printenv [NAME]
+Print the value of the environment variable NAME.
+With no NAME, print all environment variables as NAME=VALUE lines."""
+
+
+@click.command(name="printenv")
+@click.argument("name", required=False)
+def print_environment(name):
+    """Print environment variable(s)."""
+    env = XSH.env
+    if env is None:
+        return
+    if name is None:
+        for key in sorted(env):
+            print(f"{key}={_env_value(env, key, '')}")
+    else:
+        print(_env_value(env, name, ""))
+
+
+def print_working_directory(args, stdin=None):
     """Print the full filename of the current working directory."""
     if args is None:
         args = []
@@ -173,7 +369,7 @@ instead of spawning the external `clear` binary through xonsh's command
 pipeline (which costs a fork/exec plus the usual compile and capture pass)."""
 
 
-def clear_fn(args, stdin=None):
+def clear_screen(args, stdin=None):
     """Clear the terminal screen."""
     if args is None:
         args = []
@@ -185,7 +381,7 @@ def clear_fn(args, stdin=None):
     return 0
 
 
-def assistant_fn(args, stdin=None):
+def assist(args, stdin=None):
     """Start a new assistant session (no args) or run a direct command.
 
     With no arguments the behaviour depends on the context:
@@ -262,7 +458,7 @@ Usage: assistant [SUBCOMMAND]
 
 
 # @unthreadable
-def listen_fn(args, stdin=None):
+def capture_speech_input(args, stdin=None):
     """Listen for assistant: listen only one sentence by default
     You can type listen to listen for one sentence.
     To listen continuously, type listen start (or stop to stop).
@@ -414,7 +610,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
     return 0
 
 
-def say_fn(args, stdin=None):
+def synthesize_speech(args, stdin=None):
     """say something"""
     shell = XSH.shell.shell
     if args is None:
@@ -445,7 +641,22 @@ stop: stop speaking
         return 1, None
 
 
-def memory_fn(args, stdin=None):
+SHUSH_HELP = """Usage: shush
+Stop the current TTS playback immediately."""
+
+
+def stop_speaking(args, stdin=None):
+    """Stop the current TTS playback immediately."""
+    if args and args[0] in ("-h", "--help"):
+        print(SHUSH_HELP)
+        return 0
+    shell = XSH.shell.shell
+    if shell is not None and hasattr(shell, "stop_speaking"):
+        shell.stop_speaking()
+    return 0
+
+
+def interact_memory(args, stdin=None):
     """Interact with assistant memory."""
     from assistant.memory import memory
 
@@ -633,7 +844,7 @@ Subcommands:
   help                 Show this help"""
 
 
-def config_fn(args, stdin=None):
+def configure_settings(args, stdin=None):
     """Run the configuration wizard or update config directly."""
     from assistant.config import get_config
     from assistant.setup_wizard import run_setup_wizard
@@ -975,7 +1186,7 @@ Examples:
         return 1
 
 
-def help_fn(args, stdin=None):
+def show_help(args, stdin=None):
     """Show available built-in commands."""
     shell = XSH.shell.shell
     if args is None:
@@ -998,7 +1209,7 @@ def help_fn(args, stdin=None):
     return 0
 
 
-def reset_fn(args, stdin=None):
+def reset_conversation(args, stdin=None):
     """Reset the agent conversation context."""
     shell = XSH.shell.shell
     try:
@@ -1013,17 +1224,17 @@ def reset_fn(args, stdin=None):
 # TODO(mcp): built-in mcp/acp server command to expose Assistant to other agents
 BUILTIN_COMMANDS = {
     "help": {
-        "fn": help_fn,
+        "fn": show_help,
         "description": "Show available commands",
         "usage": "Usage: help [command]",
     },
     "config": {
-        "fn": config_fn,
+        "fn": configure_settings,
         "description": "Run the configuration wizard",
         "usage": "Usage: config",
     },
     "memory": {
-        "fn": memory_fn,
+        "fn": interact_memory,
         "description": "Interact with assistant memory (list/search/add/clear/count)",
         "usage": MEMORY_HELP,
     },
@@ -1033,37 +1244,48 @@ BUILTIN_COMMANDS = {
         "usage": TRACES_HELP,
     },
     "reset": {
-        "fn": reset_fn,
+        "fn": reset_conversation,
         "description": "Reset the agent conversation context",
         "usage": "Usage: reset",
     },
     "assistant": {
-        "fn": assistant_fn,
+        "fn": assist,
         "description": "Start a new session (interactive) or print the intro (non-interactive); -h/version for info",
         "usage": "Usage: assistant [SUBCOMMAND]",
     },
     "listen": {
-        "fn": listen_fn,
+        "fn": capture_speech_input,
         "description": "Listen for speech input (requires ASR module)",
         "usage": "Usage: listen [start|stop|INT]",
     },
     "say": {
-        "fn": say_fn,
+        "fn": synthesize_speech,
         "description": "Text-to-speech output (requires TTS module)",
         "usage": "Usage: say [stop|STRING...]",
     },
+    "shush": {
+        "fn": stop_speaking,
+        "description": "Stop the current TTS playback",
+        "usage": SHUSH_HELP,
+    },
     "echo": {
-        "fn": echo_fn,
-        "description": "Echo the STRING(s) to standard output",
+        "fn": interpret,
+        "raw": True,
+        "description": "Output how the shell understood the input",
         "usage": ECHO_HELP,
     },
+    "printenv": {
+        "fn": _click_builtin(print_environment),
+        "description": "Print environment variable(s)",
+        "usage": PRINTENV_HELP,
+    },
     "pwd": {
-        "fn": pwd_fn,
+        "fn": print_working_directory,
         "description": "Print the current working directory",
         "usage": PWD_HELP,
     },
     "clear": {
-        "fn": clear_fn,
+        "fn": clear_screen,
         "description": "Clear the terminal screen",
         "usage": CLEAR_HELP,
     },

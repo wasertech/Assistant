@@ -1806,11 +1806,15 @@ class AssistantShell(PromptToolkitShell):
                 except Exception:
                     pass
 
-                rest = expand_envvars(m.group(2).strip())
-                if rest:
-                    fn(rest.split())
+                rest = m.group(2).strip()
+                if cmd_info.get("raw"):
+                    fn(rest)
                 else:
-                    fn([])
+                    rest = expand_envvars(rest)
+                    if rest:
+                        fn(rest.split())
+                    else:
+                        fn([])
                 return True
         return False
 

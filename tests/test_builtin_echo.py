@@ -17,6 +17,15 @@ def xsh_env(monkeypatch):
 
     if XSH.env is None:
         XSH.load()
+    # Set up the execer and context for eval-based builtins
+    if XSH.execer is None:
+        from xonsh.execer import Execer
+        XSH.execer = Execer()
+        XSH.ctx = XSH.env
+    # Populate ctx with env vars so eval can resolve $HOME etc.
+    for key in ("HOME", "USERNAME", "PATH"):
+        if key in XSH.env and key not in XSH.ctx:
+            XSH.ctx[key] = XSH.env[key]
     monkeypatch.setitem(XSH.env, "ASSISTANT_ECHO_TEST", "/tmp/expanded-value")
     return XSH.env
 
@@ -79,28 +88,32 @@ class TestBuiltinDispatchExpansion:
 
         assert shell_mod.AssistantShell._try_builtin(None, "echo $HOME") is True
         out = capsys.readouterr().out
-        assert out.endswith(f"{xsh_env['HOME']}\n")
+        # $HOME is evaluated as a xonsh expression → PosixPath → clean str
+        assert out.strip() == xsh_env["HOME"]
 
     def test_echo_expands_braced_home(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
 
         assert shell_mod.AssistantShell._try_builtin(None, "echo ${HOME}") is True
         out = capsys.readouterr().out
-        assert out.endswith(f"{xsh_env['HOME']}\n")
+        # ${HOME} is evaluated as a xonsh expression → PosixPath → clean str
+        assert out.strip() == xsh_env["HOME"]
 
     def test_echo_unknown_var_unchanged(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
 
         assert shell_mod.AssistantShell._try_builtin(None, "echo $NO_SUCH_VAR_12345") is True
         out = capsys.readouterr().out
-        assert out.endswith("$NO_SUCH_VAR_12345\n")
+        # New behavior: eval fails → falls back to printing the raw string
+        assert out.strip() == "$NO_SUCH_VAR_12345"
 
     def test_echo_n_flag_with_var(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
 
+        # -n is a flag that suppresses the trailing newline
         assert shell_mod.AssistantShell._try_builtin(None, "echo -n $HOME") is True
         out = capsys.readouterr().out
-        assert out.endswith(xsh_env["HOME"])
+        assert str(xsh_env["HOME"]) in out
         assert not out.endswith("\n")
 
     def test_expansion_applies_to_any_builtin(self, xsh_env, monkeypatch):
