@@ -708,31 +708,6 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         out.flush()
         return {"content": "Screen cleared.", "is_error": False}
 
-    # Builtin commands (echo, printenv, shush, etc.) should be called
-    # directly to avoid the signal handler setup that fails in non-main
-    # threads. This also avoids the LLM trigger for non-expression input.
-    _cmd_parts = code.strip().split()
-    if _cmd_parts:
-        _cmd_name = _cmd_parts[0]
-        try:
-            from assistant.builtin_cmds import BUILTIN_COMMANDS
-
-            _cmd_info = BUILTIN_COMMANDS.get(_cmd_name)
-            if _cmd_info and _cmd_info.get("fn"):
-                _fn = _cmd_info["fn"]
-                _fn_args = _cmd_parts[1:] if len(_cmd_parts) > 1 else None
-                import io as _io
-                from contextlib import redirect_stdout
-
-                _stdout_capture = _io.StringIO()
-                with redirect_stdout(_stdout_capture):
-                    _result = _fn(_fn_args)
-                _output = _stdout_capture.getvalue()
-                if isinstance(_result, int) and _result != 0:
-                    return {"content": _output, "is_error": True}
-                return {"content": _output, "is_error": False}
-        except ImportError:
-            pass
 
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
