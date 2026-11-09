@@ -191,6 +191,25 @@ def interpret(args, stdin=None):
         print("", end="" if no_newline else "\n")
         return 0
 
+    # Check if raw is a valid Python expression before calling eval.
+    # Subprocess commands (e.g. "hello world") and xonsh subprocess
+    # expressions (e.g. "@(1+1)") are not valid Python expressions —
+    # skip eval entirely and print the raw string.
+    import ast
+
+    try:
+        ast.parse(raw, mode="eval")
+        is_expression = True
+    except SyntaxError:
+        is_expression = False
+
+    if not is_expression:
+        output = expand_envvars(raw)
+        if interpret_escapes:
+            output = output.encode().decode("unicode_escape")
+        print(output, end="" if no_newline else "\n")
+        return 0
+
     try:
         from xonsh.built_ins import XSH
         ctx = dict(XSH.ctx) if not isinstance(XSH.ctx, dict) else XSH.ctx
