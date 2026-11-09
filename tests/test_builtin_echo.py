@@ -129,3 +129,33 @@ class TestBuiltinDispatchExpansion:
         )
         assert shell_mod.AssistantShell._try_builtin(None, "probe ${ASSISTANT_ECHO_TEST}") is True
         assert calls == [["/tmp/expanded-value"]]
+
+
+class TestEchoEscapeFlags:
+    """-e/-E control backslash-escape interpretation (GNU echo semantics)."""
+
+    def test_e_interprets_escapes(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r"echo -e a\nb") is True
+        assert capsys.readouterr().out == "a\nb\n"
+
+    def test_E_disables_escapes(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r"echo -E a\nb") is True
+        assert capsys.readouterr().out == "a\\nb\n"
+
+    def test_default_is_no_interpretation(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r"echo a\nb") is True
+        assert capsys.readouterr().out == "a\\nb\n"
+
+    def test_last_escape_flag_wins(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r"echo -e -E a\nb") is True
+        assert capsys.readouterr().out == "a\\nb\n"
+        assert shell_mod.AssistantShell._try_builtin(None, r"echo -E -e a\nb") is True
+        assert capsys.readouterr().out == "a\nb\n"
