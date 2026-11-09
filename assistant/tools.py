@@ -708,6 +708,32 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         out.flush()
         return {"content": "Screen cleared.", "is_error": False}
 
+    # Builtin commands (echo, printenv, shush, etc.) should be called
+    # directly to avoid the signal handler setup that fails in non-main
+    # threads. This also avoids the LLM trigger for non-expression input.
+    _cmd_parts = code.strip().split()
+    if _cmd_parts:
+        _cmd_name = _cmd_parts[0]
+        try:
+            from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+            _cmd_info = BUILTIN_COMMANDS.get(_cmd_name)
+            if _cmd_info and _cmd_info.get("fn"):
+                _fn = _cmd_info["fn"]
+                _fn_args = _cmd_parts[1:] if len(_cmd_parts) > 1 else None
+                import io as _io
+                from contextlib import redirect_stdout
+
+                _stdout_capture = _io.StringIO()
+                with redirect_stdout(_stdout_capture):
+                    _result = _fn(_fn_args)
+                _output = _stdout_capture.getvalue()
+                if isinstance(_result, int) and _result != 0:
+                    return {"content": _output, "is_error": True}
+                return {"content": _output, "is_error": False}
+        except ImportError:
+            pass
+
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
     # Set to False for interactive commands (vim, nvim, copilot, etc.)
@@ -785,6 +811,9 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             XSH.env["COLOR_INPUT"] = False
 
         # Set up signal handler for interruptible blocking operations (Python 3.14+)
+        # signal.signal() can only be called from the main thread — if we're in
+        # a worker thread (e.g. LLM agent tool execution), skip it gracefully.
+        old_handler = None
         if sigint_pipe_r >= 0:
             import signal as _sig
 
@@ -804,8 +833,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     pass
                 raise KeyboardInterrupt("Interrupted by user")
 
-            # Install handler only for this function's scope
-            old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
+            # Install handler only for this function's scope.
+            # Fails with ValueError in non-main threads — that's OK, we just
+            # lose the SIGINT interruption feature for this call.
+            try:
+                old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
+            except ValueError:
+                pass
 
         try:
             # The LLM writes shell code, which can be multi-line: quoted
@@ -977,8 +1011,8 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             return {"content": f"{str(e)}\n{tb}", "is_error": True}
 
         finally:
-            # Restore old signal handler
-            if sigint_pipe_r >= 0:
+            # Restore old signal handler (only if we successfully set one)
+            if sigint_pipe_r >= 0 and old_handler is not None:
                 try:
                     _sig.signal(_sig.SIGINT, old_handler)
                 except ValueError:
