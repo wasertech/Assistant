@@ -106,44 +106,13 @@ def _log_plain(shell, content):
         print(content)
 
 
-def echo(args, stdin, stdout, stderr, env):
-    """A simple echo command."""
-    opts = _echo_parse_args(args)
-    if opts is None:
-        return
-    if opts["help"]:
-        print(ECHO_HELP, file=stdout)
-        return 0
-    ender = opts["end"]
-    args = map(str, args)
-    if opts["escapes"]:
-        args = map(lambda x: x.encode().decode("unicode_escape"), args)
-    print(*args, end=ender, file=stdout)
-    return 0, None
-
-
-def _echo_parse_args(args):
-    out = {"escapes": False, "end": "\n", "help": False}
-    if "-e" in args:
-        args.remove("-e")
-        out["escapes"] = True
-    if "-E" in args:
-        args.remove("-E")
-        out["escapes"] = False
-    if "-n" in args:
-        args.remove("-n")
-        out["end"] = ""
-    if "-h" in args or "--help" in args:
-        out["help"] = True
-    return out
-
-
 ECHO_HELP = """Usage: echo [OPTIONS]... [STRING]...
 Output how the shell understood the input to standard output.
 
 Options:
   -n             do not include the trailing newline
   -e             enable interpretation of backslash escapes
+  -E             disable interpretation of backslash escapes (default)
   -U  --empty-unset  treat undefined variables as empty strings (bash-like)
   -h  --help     display this message and exit
   
@@ -186,32 +155,31 @@ def interpret(args, stdin=None):
     Options:
       -n             do not include the trailing newline
       -e             enable interpretation of backslash escapes
+      -E             disable interpretation of backslash escapes (default)
       -U, --empty-unset  treat undefined variables as empty strings (bash-like)
       -h, --help     display this help and exit
     """
-    # Parse flags from args (can be a string or list)
-    no_newline = False
-    interpret_escapes = False
-    empty_unset = False
+    # Normalize to tokens (dispatch passes either a list or a raw string)
+    if args is None:
+        args = []
+    tokens = [str(a) for a in args] if isinstance(args, (list, tuple)) else args.split()
 
-    if isinstance(args, (list, tuple)):
-        flags = set(args)
-        no_newline = "-n" in flags
-        interpret_escapes = "-e" in flags
-        empty_unset = "-U" in flags or "--empty-unset" in flags
-        # Remove flags from args
-        args = [a for a in args if a not in ("-n", "-e", "-U", "--empty-unset", "-h", "--help")]
-        raw = " ".join(str(a) for a in args)
-    else:
-        # args is a raw string like "-n hello"
-        parts = args.split()
-        flags = set(parts)
-        no_newline = "-n" in flags
-        interpret_escapes = "-e" in flags
-        empty_unset = "-U" in flags or "--empty-unset" in flags
-        # Remove flags from parts
-        parts = [a for a in parts if a not in ("-n", "-e", "-U", "--empty-unset", "-h", "--help")]
-        raw = " ".join(parts)
+    no_newline = "-n" in tokens
+    empty_unset = "-U" in tokens or "--empty-unset" in tokens
+    # -e enables backslash-escape interpretation, -E disables it (the default);
+    # when both are given, the last one wins (GNU echo semantics).
+    interpret_escapes = False
+    for tok in tokens:
+        if tok == "-e":
+            interpret_escapes = True
+        elif tok == "-E":
+            interpret_escapes = False
+    tokens = [
+        a
+        for a in tokens
+        if a not in ("-n", "-e", "-E", "-U", "--empty-unset", "-h", "--help")
+    ]
+    raw = " ".join(tokens)
 
     raw = raw.strip()
     if raw in ("-h", "--help") or (not raw and ("-h" in str(args) or "--help" in str(args))):
