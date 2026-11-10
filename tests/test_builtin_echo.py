@@ -159,3 +159,52 @@ class TestEchoEscapeFlags:
         assert capsys.readouterr().out == "a\\nb\n"
         assert shell_mod.AssistantShell._try_builtin(None, r"echo -E -e a\nb") is True
         assert capsys.readouterr().out == "a\nb\n"
+
+
+class TestEchoBareWord:
+    """A single bare word must print literally, not run as a subprocess command.
+
+    Regression: ``interpret`` used to ``eval`` a bare identifier (a valid
+    Python name) as a xonsh expression. xonsh treats a bare name that is not
+    a context variable as a subprocess command, so ``echo hello`` ran
+    ``hello`` and raised ``command not found`` (which the shell then routed
+    to the LLM). Now a bare word resolves from the context if it is a
+    variable, otherwise it prints literally.
+    """
+
+    def test_bare_word_not_a_variable_prints_literal(self, xsh_env, capsys):
+        from assistant.builtin_cmds import interpret
+
+        # 'hello' is not a context variable → must print literally, not run
+        assert "hello" not in xsh_env
+        assert interpret(["hello"]) == 0
+        out = capsys.readouterr().out
+        assert out == "hello\n"
+        assert "command not found" not in out
+
+    def test_bare_word_that_is_a_variable_resolves(self, xsh_env, capsys):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import interpret
+
+        XSH.ctx["MYVAR"] = "my-value"
+        try:
+            assert interpret(["MYVAR"]) == 0
+            out = capsys.readouterr().out
+            assert out == "my-value\n"
+        finally:
+            XSH.ctx.pop("MYVAR", None)
+
+    def test_expression_still_evaluates(self, xsh_env, capsys):
+        from assistant.builtin_cmds import interpret
+
+        assert interpret(["1+1"]) == 0
+        out = capsys.readouterr().out
+        assert out == "2\n"
+
+    def test_quoted_bare_word_prints_literal(self, xsh_env, capsys):
+        from assistant.builtin_cmds import interpret
+
+        # Quoted single word is still a bare identifier after tokenization
+        assert interpret(["hello"]) == 0
+        assert capsys.readouterr().out == "hello\n"
