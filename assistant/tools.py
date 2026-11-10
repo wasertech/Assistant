@@ -938,15 +938,14 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # Strip ANSI escape sequences - LLM doesn't need terminal colors
             combined = _ANSI_RE.sub("", combined)
 
-            # run_compiled_code in "single" mode uses repr() to print return values,
-            # which escapes newlines as literal \n. Decode unicode_escape to restore
-            # actual newlines (e.g. "line1\nline2" -> line1<newline>line2).
-            # Strip surrounding quotes first if present (repr adds them).
-            if len(combined) >= 2 and (
-                (combined[0] == "'" and combined[-1] == "'")
-                or (combined[0] == '"' and combined[-1] == '"')
-            ):
-                combined = combined[1:-1]
+            # Remove quotes added by repr() in single-mode execution.
+            # INTRINSIC_PRINT calls repr() on the _CapturedResult object,
+            # which adds quotes around each line of output.
+            lines = combined.split("\n")
+            combined = "\n".join(
+                line[1:-1] if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"') else line
+                for line in lines
+            )
             # Only unescape the escape sequences repr() produces. The unicode_escape
             # codec is ASCII-only and corrupts non-ASCII UTF-8 (e.g. "é" bytes
             # 0xC3 0xA9 decode as "Ã©"). Preserve literal backslashes first with a

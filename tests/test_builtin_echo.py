@@ -208,3 +208,19 @@ class TestEchoBareWord:
         # Quoted single word is still a bare identifier after tokenization
         assert interpret(["hello"]) == 0
         assert capsys.readouterr().out == "hello\n"
+
+
+class TestExecuteXonshMultiline:
+    """Multi-line echo must produce clean output without spurious quotes.
+
+    Regression: single-mode execution calls ``repr()`` on the captured
+    result, adding quotes around each line. ``execute_xonsh`` must strip
+    them so the LLM sees clean text.
+    """
+
+    def test_multiline_echo_no_quotes(self, xsh_env):
+        from assistant.tools import execute_xonsh
+
+        res = execute_xonsh({"code": "echo a\necho b"})
+        assert res["content"] == "a\nb"
+        assert res["is_error"] is False
