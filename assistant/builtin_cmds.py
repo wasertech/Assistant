@@ -191,25 +191,16 @@ def interpret(args, stdin=None):
         print("", end="" if no_newline else "\n")
         return 0
 
-    # Check if raw is a valid Python expression before calling eval.
-    # Subprocess commands (e.g. "hello world") and xonsh subprocess
-    # expressions (e.g. "@(1+1)") are not valid Python expressions —
-    # skip eval entirely and print the raw string.
     import ast
 
+    # Detect a single bare identifier via pure-Python ast.parse. xonsh-specific
+    # syntax (e.g. $HOME inside a larger expression) is not valid Python, so
+    # ast.parse rejects it — that's fine, we fall through to xonsh's own
+    # compiler below, which understands $VAR.
     try:
-        tree = ast.parse(raw, mode="eval")
-        is_expression = True
+        ptree = ast.parse(raw, mode="eval")
     except SyntaxError:
-        tree = None
-        is_expression = False
-
-    if not is_expression:
-        output = expand_envvars(raw)
-        if interpret_escapes:
-            output = output.encode().decode("unicode_escape")
-        print(output, end="" if no_newline else "\n")
-        return 0
+        ptree = None
 
     # A single bare identifier (e.g. "hello") is either a variable reference
     # or a literal word. Resolve it directly from the context instead of via
@@ -217,12 +208,10 @@ def interpret(args, stdin=None):
     # a subprocess command, so ``echo hello`` would run ``hello`` and raise
     # "command not found" (which the shell then routes to the LLM). Print the
     # variable's value if it exists, otherwise the literal word.
-    if isinstance(tree.body, ast.Name):
-        from xonsh.built_ins import XSH
-
+    if ptree is not None and isinstance(ptree.body, ast.Name):
         _ctx = XSH.ctx if isinstance(XSH.ctx, dict) else {}
-        if tree.body.id in _ctx:
-            value = _convert_paths(_ctx[tree.body.id])
+        if ptree.body.id in _ctx:
+            value = _convert_paths(_ctx[ptree.body.id])
             _display_value(value, end="" if no_newline else "\n", escape=interpret_escapes)
         else:
             output = expand_envvars(raw)
@@ -231,9 +220,27 @@ def interpret(args, stdin=None):
             print(output, end="" if no_newline else "\n")
         return 0
 
+    # Parse with xonsh (understands $VAR and other xonsh-specific syntax that
+    # pure-Python ast.parse rejects). If parsing fails, or the input is a
+    # subprocess command (which xonsh would execute — a side effect echo must
+    # avoid), print the raw string (env-expanded) instead.
+    ctx = dict(XSH.ctx) if not isinstance(XSH.ctx, dict) else XSH.ctx
     try:
-        from xonsh.built_ins import XSH
-        ctx = dict(XSH.ctx) if not isinstance(XSH.ctx, dict) else XSH.ctx
+        xtree = XSH.execer.parse(raw, ctx)
+    except Exception:
+        xtree = None
+    if xtree is None or _contains_subproc(xtree):
+        if empty_unset:
+            print("", end="" if no_newline else "\n")
+        else:
+            output = expand_envvars(raw)
+            if interpret_escapes:
+                output = output.encode().decode("unicode_escape")
+            print(output, end="" if no_newline else "\n")
+        return 0
+
+    # Valid xonsh expression (no subprocess commands) — compile and eval.
+    try:
         code = XSH.execer.compile(raw, mode="eval", glbs=ctx, locs=ctx)
         value = eval(code, ctx)
         # A subprocess pipeline (e.g. "hello world") is not a Python
@@ -267,6 +274,22 @@ def interpret(args, stdin=None):
             output = output.encode().decode("unicode_escape")
         print(output, end="" if no_newline else "\n")
         return 0
+
+
+def _contains_subproc(node):
+    """Return True if an AST node contains a xonsh subprocess command.
+
+    xonsh represents subprocess commands (e.g. ``ls -la``, ``hello world``)
+    as ``Call`` nodes whose ``func`` references ``__xonsh__.subproc_*``.
+    Detecting these lets ``echo`` avoid compiling/evaluating input that
+    would execute a command (a side effect echo must not cause).
+    """
+    import ast
+
+    for child in ast.walk(node):
+        if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == "__xonsh__" and child.attr.startswith("subproc"):
+            return True
+    return False
 
 
 def _clean_repr(value):
