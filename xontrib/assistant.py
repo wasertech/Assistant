@@ -298,9 +298,10 @@ try:
 
                 _debug(f"Found {len(BUILTIN_COMMANDS)} builtin commands")
 
-                for name, func in BUILTIN_COMMANDS.items():
-                    if name not in xsh.aliases:
-                        xsh.aliases[name] = func
+                for name, cmd_info in BUILTIN_COMMANDS.items():
+                    fn = cmd_info.get("fn")
+                    if fn is not None:
+                        xsh.aliases[name] = fn
                 _debug("Builtin commands registered")
             except ImportError as e:
                 _debug(f"BUILTIN_COMMANDS import failed: {e}")

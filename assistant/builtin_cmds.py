@@ -191,6 +191,46 @@ def interpret(args, stdin=None):
         print("", end="" if no_newline else "\n")
         return 0
 
+    # Check if raw is a valid Python expression before calling eval.
+    # Subprocess commands (e.g. "hello world") and xonsh subprocess
+    # expressions (e.g. "@(1+1)") are not valid Python expressions —
+    # skip eval entirely and print the raw string.
+    import ast
+
+    try:
+        tree = ast.parse(raw, mode="eval")
+        is_expression = True
+    except SyntaxError:
+        tree = None
+        is_expression = False
+
+    if not is_expression:
+        output = expand_envvars(raw)
+        if interpret_escapes:
+            output = output.encode().decode("unicode_escape")
+        print(output, end="" if no_newline else "\n")
+        return 0
+
+    # A single bare identifier (e.g. "hello") is either a variable reference
+    # or a literal word. Resolve it directly from the context instead of via
+    # xonsh's eval: xonsh treats a bare name that is NOT a context variable as
+    # a subprocess command, so ``echo hello`` would run ``hello`` and raise
+    # "command not found" (which the shell then routes to the LLM). Print the
+    # variable's value if it exists, otherwise the literal word.
+    if isinstance(tree.body, ast.Name):
+        from xonsh.built_ins import XSH
+
+        _ctx = XSH.ctx if isinstance(XSH.ctx, dict) else {}
+        if tree.body.id in _ctx:
+            value = _convert_paths(_ctx[tree.body.id])
+            _display_value(value, end="" if no_newline else "\n", escape=interpret_escapes)
+        else:
+            output = expand_envvars(raw)
+            if interpret_escapes:
+                output = output.encode().decode("unicode_escape")
+            print(output, end="" if no_newline else "\n")
+        return 0
+
     try:
         from xonsh.built_ins import XSH
         ctx = dict(XSH.ctx) if not isinstance(XSH.ctx, dict) else XSH.ctx

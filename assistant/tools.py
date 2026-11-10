@@ -708,6 +708,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         out.flush()
         return {"content": "Screen cleared.", "is_error": False}
 
+
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
     # Set to False for interactive commands (vim, nvim, copilot, etc.)
@@ -785,6 +786,9 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             XSH.env["COLOR_INPUT"] = False
 
         # Set up signal handler for interruptible blocking operations (Python 3.14+)
+        # signal.signal() can only be called from the main thread — if we're in
+        # a worker thread (e.g. LLM agent tool execution), skip it gracefully.
+        old_handler = None
         if sigint_pipe_r >= 0:
             import signal as _sig
 
@@ -804,8 +808,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     pass
                 raise KeyboardInterrupt("Interrupted by user")
 
-            # Install handler only for this function's scope
-            old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
+            # Install handler only for this function's scope.
+            # Fails with ValueError in non-main threads — that's OK, we just
+            # lose the SIGINT interruption feature for this call.
+            try:
+                old_handler = _sig.signal(_sig.SIGINT, _check_sigint)
+            except ValueError:
+                pass
 
         try:
             # The LLM writes shell code, which can be multi-line: quoted
@@ -929,15 +938,14 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # Strip ANSI escape sequences - LLM doesn't need terminal colors
             combined = _ANSI_RE.sub("", combined)
 
-            # run_compiled_code in "single" mode uses repr() to print return values,
-            # which escapes newlines as literal \n. Decode unicode_escape to restore
-            # actual newlines (e.g. "line1\nline2" -> line1<newline>line2).
-            # Strip surrounding quotes first if present (repr adds them).
-            if len(combined) >= 2 and (
-                (combined[0] == "'" and combined[-1] == "'")
-                or (combined[0] == '"' and combined[-1] == '"')
-            ):
-                combined = combined[1:-1]
+            # Remove quotes added by repr() in single-mode execution.
+            # INTRINSIC_PRINT calls repr() on the _CapturedResult object,
+            # which adds quotes around each line of output.
+            lines = combined.split("\n")
+            combined = "\n".join(
+                line[1:-1] if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"') else line
+                for line in lines
+            )
             # Only unescape the escape sequences repr() produces. The unicode_escape
             # codec is ASCII-only and corrupts non-ASCII UTF-8 (e.g. "é" bytes
             # 0xC3 0xA9 decode as "Ã©"). Preserve literal backslashes first with a
@@ -977,8 +985,8 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             return {"content": f"{str(e)}\n{tb}", "is_error": True}
 
         finally:
-            # Restore old signal handler
-            if sigint_pipe_r >= 0:
+            # Restore old signal handler (only if we successfully set one)
+            if sigint_pipe_r >= 0 and old_handler is not None:
                 try:
                     _sig.signal(_sig.SIGINT, old_handler)
                 except ValueError:

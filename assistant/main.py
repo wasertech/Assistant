@@ -19,7 +19,7 @@ import signal
 # Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
 _BUILTIN_NAMES = frozenset({
     "help", "config", "memory", "traces", "reset",
-    "assistant", "listen", "say", "clear", "which", "pwd",
+    "assistant", "listen", "say", "clear", "which", "pwd", "echo", "printenv", "shush",
 })
 
 # Patch Execer.parse BEFORE any imports that might create Execer instances.
@@ -331,7 +331,7 @@ def premain(argv=None):
         xonsh_mode = "single_command"
     elif args.file is not None and args.file in _BUILTIN_NAMES:
         args.mode = XonshMode.single_command
-        args.command = args.file
+        args.command = " ".join([args.file] + args.args)
         shell_kwargs["shell_type"] = "none"
         xonsh_mode = "single_command"
     elif args.file is not None:
@@ -471,35 +471,55 @@ def main_assistant(args):
             finally:
                 events.on_post_cmdloop.fire()
         elif args.mode == XonshMode.single_command:
-            try:
-                from assistant.ptk_shell.operators import _assistant_call, Message
+            # If the command is a builtin, call it directly (avoids xonsh parsing issues)
+            _cmd_parts = args.command.split()
+            _cmd_name = _cmd_parts[0] if _cmd_parts else ""
+            _handled_builtin = False
+            if _cmd_name in _BUILTIN_NAMES:
+                try:
+                    from assistant.builtin_cmds import BUILTIN_COMMANDS
 
-                shell.ctx["_assistant_call"] = _assistant_call
-                shell.ctx["Message"] = Message
-            except Exception:
-                pass
-            try:
-                exc_info = run_code_with_cache(
-                    args.command.lstrip(),
-                    "<string>",
-                    shell.execer,
-                    glb=shell.ctx,
-                    mode="single",
-                )
-
-                if history is not None and history.last_cmd_rtn is not None:
-                    exit_code = history.last_cmd_rtn
-            except SyntaxError:
-                # Natural language input - route to NLP instead of failing
-                user_input = args.command.strip()
-                if hasattr(shell, "_route_to_nlp"):
-                    try:
-                        shell._route_to_nlp(user_input, history)
-                    except Exception as e:
-                        sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
-                        exit_code = 1
-                else:
+                    _cmd_info = BUILTIN_COMMANDS.get(_cmd_name)
+                    if _cmd_info and _cmd_info.get("fn"):
+                        _fn = _cmd_info["fn"]
+                        _fn_args = _cmd_parts[1:] if len(_cmd_parts) > 1 else None
+                        _result = _fn(_fn_args)
+                        if isinstance(_result, int):
+                            exit_code = _result
+                        _handled_builtin = True
+                except Exception as e:
+                    sys.stderr.write(f"[DEBUG] Builtin '{_cmd_name}' failed: {e}\n")
                     exit_code = 1
+            if not _handled_builtin:
+                try:
+                    from assistant.ptk_shell.operators import _assistant_call, Message
+
+                    shell.ctx["_assistant_call"] = _assistant_call
+                    shell.ctx["Message"] = Message
+                except Exception:
+                    pass
+                try:
+                    exc_info = run_code_with_cache(
+                        args.command.lstrip(),
+                        "<string>",
+                        shell.execer,
+                        glb=shell.ctx,
+                        mode="single",
+                    )
+
+                    if history is not None and history.last_cmd_rtn is not None:
+                        exit_code = history.last_cmd_rtn
+                except SyntaxError:
+                    # Natural language input - route to NLP instead of failing
+                    user_input = args.command.strip()
+                    if hasattr(shell, "_route_to_nlp"):
+                        try:
+                            shell._route_to_nlp(user_input, history)
+                        except Exception as e:
+                            sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
+                            exit_code = 1
+                    else:
+                        exit_code = 1
 
         elif args.mode == XonshMode.script_from_file:
             path = os.path.abspath(os.path.expanduser(args.file))
