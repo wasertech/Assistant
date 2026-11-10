@@ -1311,6 +1311,12 @@ BUILTIN_COMMANDS = {
         "description": "Evaluate xonsh expressions and print the resulting objects",
         "usage": INTERPRET_HELP("echo"),
     },
+    "interpret": {
+        "fn": interpret,
+        "raw": True,
+        "description": "Evaluate xonsh expressions and print the resulting objects",
+        "usage": INTERPRET_HELP("interpret"),
+    },
     "printenv": {
         "fn": _click_builtin(print_environment),
         "description": "Print environment variable(s)",
