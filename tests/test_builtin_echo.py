@@ -220,11 +220,13 @@ class TestEchoXonshExpression:
     handles it, and the result is displayed with type-aware rendering.
     """
 
-    def test_list_of_env_vars_evaluates(self, xsh_env, capsys):
+    def test_list_of_env_vars_evaluates(self, xsh_env, capsys, monkeypatch):
         from xonsh.built_ins import XSH
 
         from assistant.builtin_cmds import interpret
 
+        # Ensure USERNAME is set (may be absent in CI/root environments)
+        monkeypatch.setitem(XSH.env, "USERNAME", "testuser")
         # Force the plain-print fallback so capsys can capture the output
         # (XSH.shell.print_color writes via prompt-toolkit, bypassing stdout).
         orig_shell = XSH.shell
