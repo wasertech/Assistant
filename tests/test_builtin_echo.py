@@ -210,6 +210,50 @@ class TestEchoBareWord:
         assert capsys.readouterr().out == "hello\n"
 
 
+class TestEchoXonshExpression:
+    """xonsh expressions with $VAR must evaluate, not print raw.
+
+    Regression: ``interpret`` used to gate on pure-Python ``ast.parse``,
+    which rejects xonsh-specific syntax like ``$VAR`` inside a larger
+    expression. ``echo list(($HOME, $USERNAME))`` therefore printed the raw
+    string instead of evaluating to the list. Now xonsh's own parser/compiler
+    handles it, and the result is displayed with type-aware rendering.
+    """
+
+    def test_list_of_env_vars_evaluates(self, xsh_env, capsys, monkeypatch):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import interpret
+
+        # Ensure USERNAME is set (may be absent in CI/root environments)
+        monkeypatch.setitem(XSH.env, "USERNAME", "testuser")
+        # Force the plain-print fallback so capsys can capture the output
+        # (XSH.shell.print_color writes via prompt-toolkit, bypassing stdout).
+        orig_shell = XSH.shell
+        XSH.shell = None
+        try:
+            assert interpret(["list(($HOME, $USERNAME))"]) == 0
+            out = capsys.readouterr().out
+            # Must be a rendered list, not the raw string
+            assert out.startswith("[")
+            assert out.endswith("]\n")
+            assert "list(" not in out  # not the raw string
+        finally:
+            XSH.shell = orig_shell
+
+    def test_subprocess_command_not_executed(self, xsh_env, capsys, tmp_path):
+        import os
+
+        from assistant.builtin_cmds import interpret
+
+        target = str(tmp_path / "echo_sideeffect")
+        # Must print the command, NOT execute it (no file created)
+        assert interpret([f"touch {target}"]) == 0
+        out = capsys.readouterr().out
+        assert out == f"touch {target}\n"
+        assert not os.path.exists(target)
+
+
 class TestExecuteXonshMultiline:
     """Multi-line echo must produce clean output without spurious quotes.
 
