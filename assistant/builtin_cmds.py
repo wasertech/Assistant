@@ -106,8 +106,13 @@ def _log_plain(shell, content):
         print(content)
 
 
-ECHO_HELP = """Usage: echo [OPTIONS]... [STRING]...
-Output how the shell understood the input to standard output.
+def INTERPRET_HELP(cmd_name="echo"):
+    return f"""Usage: {cmd_name} [OPTIONS]... [EXPRESSION]...
+
+Evaluate EXPRESSION as a xonsh expression and print the resulting object
+with type-aware, colorized output. If EXPRESSION is not a valid xonsh
+expression (or contains a subprocess command), print it as a literal
+string instead.
 
 Options:
   -n             do not include the trailing newline
@@ -115,9 +120,10 @@ Options:
   -E             disable interpretation of backslash escapes (default)
   -U  --empty-unset  treat undefined variables as empty strings (bash-like)
   -h  --help     display this message and exit
-  
-This version of echo was written in Python for the xonsh project: http://xon.sh
+
+This version of {cmd_name} was written in Python for the xonsh project: http://xon.sh
 Loosely based on echo from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+
 
 """A pwd implementation for xonsh."""
 import os
@@ -146,7 +152,7 @@ This version of pwd was written in Python for the xonsh project: http://xon.sh
 Loosely based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
-def interpret(args, stdin=None):
+def interpret(args, stdin=None, cmd_name="echo"):
     """Output how the shell understood the input to stdout.
 
     Evaluates the argument as a xonsh expression and displays the
@@ -183,7 +189,7 @@ def interpret(args, stdin=None):
 
     raw = raw.strip()
     if raw in ("-h", "--help") or (not raw and ("-h" in str(args) or "--help" in str(args))):
-        print(ECHO_HELP)
+        print(INTERPRET_HELP(cmd_name))
         return 0
 
     if not raw:
@@ -1302,8 +1308,14 @@ BUILTIN_COMMANDS = {
     "echo": {
         "fn": interpret,
         "raw": True,
-        "description": "Output how the shell understood the input",
-        "usage": ECHO_HELP,
+        "description": "Evaluate xonsh expressions and print the resulting objects",
+        "usage": INTERPRET_HELP("echo"),
+    },
+    "interpret": {
+        "fn": interpret,
+        "raw": True,
+        "description": "Evaluate xonsh expressions and print the resulting objects",
+        "usage": INTERPRET_HELP("interpret"),
     },
     "printenv": {
         "fn": _click_builtin(print_environment),

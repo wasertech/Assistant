@@ -1808,7 +1808,7 @@ class AssistantShell(PromptToolkitShell):
 
                 rest = m.group(2).strip()
                 if cmd_info.get("raw"):
-                    fn(rest)
+                    fn(rest, cmd_name=cmd_name)
                 else:
                     rest = expand_envvars(rest)
                     if rest:
