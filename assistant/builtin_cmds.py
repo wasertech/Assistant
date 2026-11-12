@@ -106,12 +106,12 @@ def _log_plain(shell, content):
         print(content)
 
 
-def INTERPRET_HELP(cmd_name="echo"):
+def INTERPRET_HELP(cmd_name="interpret"):
     return f"""Usage: {cmd_name} [OPTIONS]... [EXPRESSION]...
 
 Evaluate EXPRESSION as a xonsh expression and print the resulting object
 with type-aware, colorized output. If EXPRESSION is not a valid xonsh
-expression (or contains a subprocess command), print it as a literal
+expression (or would run a subprocess command), print it as a literal
 string instead.
 
 Options:
@@ -121,8 +121,97 @@ Options:
   -U  --empty-unset  treat undefined variables as empty strings (bash-like)
   -h  --help     display this message and exit
 
-This version of {cmd_name} was written in Python for the xonsh project: http://xon.sh
-Loosely based on echo from GNU coreutils: http://www.gnu.org/software/coreutils/"""
+This is the Assistant builtin {cmd_name} (echo/interpret).
+Backslash-escape handling follows GNU coreutils echo."""
+
+
+def _strip_single_quoted(raw):
+    """Return the inner text if ``raw`` is exactly one quoted string literal.
+
+    Accepts a single ``"..."`` or ``'...'`` literal (double quotes preferred
+    for GNU-echo style). Handles escaped quotes (``\\\"`` / ``\\\\'``) inside
+    the literal. Returns None when ``raw`` is not a single quoted literal.
+
+    Used by ``interpret`` to treat quoted strings as literal text, bypassing
+    xonsh's parser — which pre-expands ``\\n``/``\\t`` inside quotes regardless
+    of -e/-E, making it impossible to print them literally otherwise.
+    """
+    if len(raw) < 2:
+        return None
+    q = raw[0]
+    if q not in ('"', "'") or raw[-1] != q:
+        return None
+    out = []
+    i = 1
+    while i < len(raw) - 1:
+        ch = raw[i]
+        if ch == "\\" and i + 1 < len(raw) - 1 and raw[i + 1] == q:
+            out.append("\\" + q)  # keep the escaped quote verbatim
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _interpret_escapes(s):
+    """Interpret GNU-echo backslash escapes in ``s`` (non-ASCII preserved).
+
+    Handles \\a \\b \\c \\e \\f \\n \\r \\t \\v \\\\ \\0ooo \\xHH. Unknown
+    escapes are kept verbatim; ``\\c`` suppresses all output after it. This is
+    a hand-written replacement for the buggy ``s.encode().decode("unicode_escape")``
+    which mis-decoded non-ASCII text (mojibake) and lacked \\c.
+    """
+    out = []
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch != "\\" or i + 1 >= n:
+            out.append(ch)
+            i += 1
+            continue
+        nxt = s[i + 1]
+        mapping = {
+            "a": "\a", "b": "\b", "e": "\x1b", "f": "\f",
+            "n": "\n", "r": "\r", "t": "\t", "v": "\v",
+            "\\": "\\",
+        }
+        if nxt in mapping:
+            out.append(mapping[nxt])
+            i += 2
+        elif nxt == "c":
+            break  # \c: suppress the remainder of the line
+        elif nxt == "0":
+            # \0ooo — up to three octal digits
+            j = i + 2
+            digits = []
+            while j < n and len(digits) < 3 and s[j] in "01234567":
+                digits.append(s[j])
+                j += 1
+            if digits:
+                out.append(chr(int("".join(digits), 8)))
+                i = j
+            else:
+                out.append("\\0")
+                i += 2
+        elif nxt == "x":
+            # \xHH — one or two hex digits
+            j = i + 2
+            digits = []
+            while j < n and len(digits) < 2 and s[j] in "0123456789abcdefABCDEF":
+                digits.append(s[j])
+                j += 1
+            if digits:
+                out.append(chr(int("".join(digits), 16)))
+                i = j
+            else:
+                out.append("\\x")
+                i += 2
+        else:
+            out.append(nxt)  # unknown escape: keep the escaped char verbatim
+            i += 2
+    return "".join(out)
 
 
 """A pwd implementation for xonsh."""
@@ -152,7 +241,7 @@ This version of pwd was written in Python for the xonsh project: http://xon.sh
 Loosely based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
-def interpret(args, stdin=None, cmd_name="echo"):
+def interpret(args, stdin=None, cmd_name="interpret"):
     """Output how the shell understood the input to stdout.
 
     Evaluates the argument as a xonsh expression and displays the
@@ -165,6 +254,10 @@ def interpret(args, stdin=None, cmd_name="echo"):
       -U, --empty-unset  treat undefined variables as empty strings (bash-like)
       -h, --help     display this help and exit
     """
+    if not isinstance(cmd_name, str):
+        # xonsh alias dispatch calls (args, stdin, cmd_name) positionally, so
+        # cmd_name can receive the stdin stream. Recover a usable name.
+        cmd_name = "interpret"
     # Normalize to tokens (dispatch passes either a list or a raw string)
     if args is None:
         args = []
@@ -197,6 +290,19 @@ def interpret(args, stdin=None, cmd_name="echo"):
         print("", end="" if no_newline else "\n")
         return 0
 
+    # A single fully-quoted string literal ("..." or '...') is literal text:
+    # strip the quotes, expand env vars, and apply -e/-E escapes manually.
+    # This bypasses xonsh's parser, which pre-expands \n \t inside quoted
+    # strings regardless of -e/-E — making -E/default unable to print them
+    # literally, and corrupting non-ASCII text via unicode_escape.
+    inner = _strip_single_quoted(raw)
+    if inner is not None:
+        output = expand_envvars(inner)
+        if interpret_escapes:
+            output = _interpret_escapes(output)
+        print(output, end="" if no_newline else "\n")
+        return 0
+
     import ast
 
     # Detect a single bare identifier via pure-Python ast.parse. xonsh-specific
@@ -215,14 +321,20 @@ def interpret(args, stdin=None, cmd_name="echo"):
     # "command not found" (which the shell then routes to the LLM). Print the
     # variable's value if it exists, otherwise the literal word.
     if ptree is not None and isinstance(ptree.body, ast.Name):
-        _ctx = XSH.ctx if isinstance(XSH.ctx, dict) else {}
+        from collections.abc import MutableMapping
+
+        # XSH.ctx is xonsh.environ.Env, a MutableMapping but NOT a dict; only
+        # resolve it via the mapping interface so bare identifiers (e.g.
+        # ``user_config``) resolve to context variables instead of printing
+        # literally.
+        _ctx = XSH.ctx if isinstance(XSH.ctx, MutableMapping) else {}
         if ptree.body.id in _ctx:
             value = _convert_paths(_ctx[ptree.body.id])
             _display_value(value, end="" if no_newline else "\n", escape=interpret_escapes)
         else:
             output = expand_envvars(raw)
             if interpret_escapes:
-                output = output.encode().decode("unicode_escape")
+                output = _interpret_escapes(output)
             print(output, end="" if no_newline else "\n")
         return 0
 
@@ -241,7 +353,7 @@ def interpret(args, stdin=None, cmd_name="echo"):
         else:
             output = expand_envvars(raw)
             if interpret_escapes:
-                output = output.encode().decode("unicode_escape")
+                output = _interpret_escapes(output)
             print(output, end="" if no_newline else "\n")
         return 0
 
@@ -257,7 +369,7 @@ def interpret(args, stdin=None, cmd_name="echo"):
             if isinstance(value, CommandPipeline):
                 output = expand_envvars(raw)
                 if interpret_escapes:
-                    output = output.encode().decode("unicode_escape")
+                    output = _interpret_escapes(output)
                 print(output, end="" if no_newline else "\n")
                 return 0
         except ImportError:
@@ -271,31 +383,49 @@ def interpret(args, stdin=None, cmd_name="echo"):
         else:
             output = expand_envvars(raw)
             if interpret_escapes:
-                output = output.encode().decode("unicode_escape")
+                output = _interpret_escapes(output)
             print(output, end="" if no_newline else "\n")
         return 0
     except Exception:
         output = expand_envvars(raw)
         if interpret_escapes:
-            output = output.encode().decode("unicode_escape")
+            output = _interpret_escapes(output)
         print(output, end="" if no_newline else "\n")
         return 0
 
 
 def _contains_subproc(node):
-    """Return True if an AST node contains a xonsh subprocess command.
+    """Return True if the AST runs a subprocess command echo must not execute.
 
-    xonsh represents subprocess commands (e.g. ``ls -la``, ``hello world``)
-    as ``Call`` nodes whose ``func`` references ``__xonsh__.subproc_*``.
-    Detecting these lets ``echo`` avoid compiling/evaluating input that
-    would execute a command (a side effect echo must not cause).
+    xonsh represents subprocess commands as ``Call`` nodes whose ``func``
+    references ``__xonsh__.subproc_*``. Explicit captures — ``$(cmd)``
+    (``subproc_captured_stdout``), ``!(cmd)`` (``subproc_captured_object``),
+    ``@$(cmd)`` (``subproc_captured_inject``) — are safe to evaluate: they
+    return the captured value, which is what ``interpret $(cmd).method()``
+    wants. Bare commands (``touch x``), ``$[cmd]`` and ``![cmd]`` have no
+    explicit capture attribute and would run a command with terminal output —
+    echo must not cause that side effect.
     """
     import ast
 
-    for child in ast.walk(node):
-        if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name) and child.value.id == "__xonsh__" and child.attr.startswith("subproc"):
-            return True
-    return False
+    subproc_attrs = {
+        child.attr
+        for child in ast.walk(node)
+        if isinstance(child, ast.Attribute)
+        and isinstance(child.value, ast.Name)
+        and child.value.id == "__xonsh__"
+        and child.attr.startswith("subproc")
+    }
+    if not subproc_attrs:
+        return False
+    safe_captures = {
+        "subproc_captured_stdout",  # $(cmd)
+        "subproc_captured_object",  # !(cmd)
+        "subproc_captured_inject",  # @$(cmd)
+    }
+    if subproc_attrs & safe_captures:
+        return False
+    return True
 
 
 def _clean_repr(value):
@@ -325,7 +455,7 @@ def _display_value(value, end="\n", escape=False):
     else:
         text = _clean_repr(value)
     if escape:
-        text = text.encode().decode("unicode_escape")
+        text = _interpret_escapes(text)
     if isinstance(value, (str, int, float, bool)) or value is None:
         print(text, end=end)
     else:
