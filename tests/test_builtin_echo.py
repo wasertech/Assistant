@@ -132,7 +132,10 @@ class TestBuiltinDispatchExpansion:
 
 
 class TestEchoEscapeFlags:
-    """-e/-E control backslash-escape interpretation (GNU echo semantics)."""
+    """-e/-E control backslash-escape interpretation (zsh echo semantics).
+
+    Escapes are interpreted by default; -e re-affirms, -E disables.
+    """
 
     def test_e_interprets_escapes(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
@@ -146,11 +149,11 @@ class TestEchoEscapeFlags:
         assert shell_mod.AssistantShell._try_builtin(None, r"echo -E a\nb") is True
         assert capsys.readouterr().out == "a\\nb\n"
 
-    def test_default_is_no_interpretation(self, xsh_env, capsys):
+    def test_default_interprets_escapes(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
 
         assert shell_mod.AssistantShell._try_builtin(None, r"echo a\nb") is True
-        assert capsys.readouterr().out == "a\\nb\n"
+        assert capsys.readouterr().out == "a\nb\n"
 
     def test_last_escape_flag_wins(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
@@ -211,11 +214,12 @@ class TestEchoBareWord:
 
 
 class TestEchoQuotedEscapes:
-    """Quoted strings must honor -e/-E literally (GNU echo semantics).
+    """Quoted strings must honor escape flags (zsh echo semantics).
 
-    xonsh's parser pre-expands \\n / \\t inside double quotes regardless of
-    -e/-E, so -E/default previously printed real tabs. interpret now
-    intercepts a single fully-quoted literal and applies escapes manually.
+    Backslash escapes are interpreted by default (like -e); only -E prints
+    them literally. xonsh's parser pre-expands \\n / \\t inside double quotes
+    regardless of flags, so interpret intercepts a single fully-quoted literal
+    and applies escapes manually.
     """
 
     def test_e_quoted_interprets_escapes(self, xsh_env, capsys):
@@ -230,11 +234,11 @@ class TestEchoQuotedEscapes:
         assert shell_mod.AssistantShell._try_builtin(None, r'echo -E "a\tb"') is True
         assert capsys.readouterr().out == "a\\tb\n"
 
-    def test_default_quoted_prints_literal(self, xsh_env, capsys):
+    def test_default_quoted_interprets_escapes(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod
 
         assert shell_mod.AssistantShell._try_builtin(None, r'echo "a\tb"') is True
-        assert capsys.readouterr().out == "a\\tb\n"
+        assert capsys.readouterr().out == "a\tb\n"
 
     def test_single_quoted_e_interprets(self, xsh_env, capsys):
         import assistant.ptk_shell.shell as shell_mod

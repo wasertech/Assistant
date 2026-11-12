@@ -116,13 +116,14 @@ string instead.
 
 Options:
   -n             do not include the trailing newline
-  -e             enable interpretation of backslash escapes
-  -E             disable interpretation of backslash escapes (default)
+  -e             enable interpretation of backslash escapes (default)
+  -E             disable interpretation of backslash escapes
   -U  --empty-unset  treat undefined variables as empty strings (bash-like)
   -h  --help     display this message and exit
 
 This is the Assistant builtin {cmd_name} (echo/interpret).
-Backslash-escape handling follows GNU coreutils echo."""
+Backslash escapes are interpreted by default (zsh echo semantics);
+-E prints them literally."""
 
 
 def _strip_single_quoted(raw):
@@ -249,8 +250,8 @@ def interpret(args, stdin=None, cmd_name="interpret"):
 
     Options:
       -n             do not include the trailing newline
-      -e             enable interpretation of backslash escapes
-      -E             disable interpretation of backslash escapes (default)
+      -e             enable interpretation of backslash escapes (default)
+      -E             disable interpretation of backslash escapes
       -U, --empty-unset  treat undefined variables as empty strings (bash-like)
       -h, --help     display this help and exit
     """
@@ -265,9 +266,9 @@ def interpret(args, stdin=None, cmd_name="interpret"):
 
     no_newline = "-n" in tokens
     empty_unset = "-U" in tokens or "--empty-unset" in tokens
-    # -e enables backslash-escape interpretation, -E disables it (the default);
-    # when both are given, the last one wins (GNU echo semantics).
-    interpret_escapes = False
+    # Backslash escapes are interpreted by default (zsh echo semantics); -e
+    # re-affirms it, -E disables it. When both are given the last one wins.
+    interpret_escapes = True
     for tok in tokens:
         if tok == "-e":
             interpret_escapes = True
