@@ -19,7 +19,7 @@ import signal
 # Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
 _BUILTIN_NAMES = frozenset({
     "help", "config", "memory", "traces", "reset",
-    "assistant", "listen", "say", "clear", "which", "pwd", "echo", "printenv", "shush",
+    "assistant", "listen", "say", "clear", "which", "pwd", "echo", "interpret", "printenv", "shush",
 })
 
 # Patch Execer.parse BEFORE any imports that might create Execer instances.
@@ -483,7 +483,12 @@ def main_assistant(args):
                     if _cmd_info and _cmd_info.get("fn"):
                         _fn = _cmd_info["fn"]
                         _fn_args = _cmd_parts[1:] if len(_cmd_parts) > 1 else None
-                        _result = _fn(_fn_args)
+                        # Raw builtins (echo/interpret/...) receive the invoked
+                        # name so ``assistant interpret -h`` shows "interpret".
+                        if _cmd_info.get("raw"):
+                            _result = _fn(_fn_args, cmd_name=_cmd_name)
+                        else:
+                            _result = _fn(_fn_args)
                         if isinstance(_result, int):
                             exit_code = _result
                         _handled_builtin = True

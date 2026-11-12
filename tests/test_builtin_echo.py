@@ -210,6 +210,116 @@ class TestEchoBareWord:
         assert capsys.readouterr().out == "hello\n"
 
 
+class TestEchoQuotedEscapes:
+    """Quoted strings must honor -e/-E literally (GNU echo semantics).
+
+    xonsh's parser pre-expands \\n / \\t inside double quotes regardless of
+    -e/-E, so -E/default previously printed real tabs. interpret now
+    intercepts a single fully-quoted literal and applies escapes manually.
+    """
+
+    def test_e_quoted_interprets_escapes(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r'echo -e "a\tb"') is True
+        assert capsys.readouterr().out == "a\tb\n"
+
+    def test_E_quoted_prints_literal(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r'echo -E "a\tb"') is True
+        assert capsys.readouterr().out == "a\\tb\n"
+
+    def test_default_quoted_prints_literal(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r'echo "a\tb"') is True
+        assert capsys.readouterr().out == "a\\tb\n"
+
+    def test_single_quoted_e_interprets(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, r"echo -e 'a\tb'") is True
+        assert capsys.readouterr().out == "a\tb\n"
+
+    def test_non_ascii_no_mojibake(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        # -e on non-ASCII text must NOT corrupt it (unicode_escape misdecoded
+        # latin-1 → cafÃ©). Our scanner preserves non-ASCII verbatim.
+        assert shell_mod.AssistantShell._try_builtin(None, "echo -e café") is True
+        assert capsys.readouterr().out == "café\n"
+
+
+class TestEchoContextObjects:
+    """Bare identifiers must resolve to context objects, not print raw.
+
+    Regression: XSH.ctx is xonsh.environ.Env — a MutableMapping, not a dict —
+    so ``isinstance(XSH.ctx, dict)`` was False and even context variables fell
+    back to printing literally. Now any MutableMapping context resolves.
+    """
+
+    def test_dict_variable_resolves(self, xsh_env, capsys, monkeypatch):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import interpret
+
+        XSH.ctx["user_config"] = {"name": "assistant", "level": 3}
+        orig_shell = XSH.shell
+        XSH.shell = None
+        try:
+            assert interpret(["user_config"]) == 0
+            out = capsys.readouterr().out
+            assert "assistant" in out
+            assert "user_config" not in out.splitlines()[0] if out else True
+        finally:
+            XSH.shell = orig_shell
+            XSH.ctx.pop("user_config", None)
+
+    def test_subprocess_capture_evaluates(self, xsh_env, capsys):
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import interpret
+
+        # $(...) is an explicit capture → safe to evaluate (returns the value).
+        orig_shell = XSH.shell
+        XSH.shell = None
+        try:
+            assert interpret([r'$(echo -e "a\nb").splitlines()']) == 0
+            out = capsys.readouterr().out
+            # Rendered list (plain-print form strips string quotes)
+            assert out == "[a, b]\n"
+        finally:
+            XSH.shell = orig_shell
+
+    def test_fstring_evaluates(self, xsh_env, capsys):
+        from assistant.builtin_cmds import interpret
+
+        assert interpret([r'f"hello {1+1}"']) == 0
+        assert capsys.readouterr().out == "hello 2\n"
+
+
+class TestEchoHelpName:
+    """-h must show the invoked command name, not a hardcoded one.
+
+    Bug 2: ``interpret`` defaulted cmd_name to "echo", so ``assistant
+    interpret -h`` advertised "echo". The default is now "interpret" and the
+    shell passes the real invoked name.
+    """
+
+    def test_interpret_help_shows_interpret(self, xsh_env, capsys):
+        from assistant.builtin_cmds import interpret
+
+        assert interpret(["-h"]) == 0
+        assert "interpret" in capsys.readouterr().out
+
+    def test_echo_help_shows_echo(self, xsh_env, capsys):
+        from assistant.builtin_cmds import interpret
+
+        assert interpret(["-h"], cmd_name="echo") == 0
+        assert "echo" in capsys.readouterr().out
+
+
 class TestEchoXonshExpression:
     """xonsh expressions with $VAR must evaluate, not print raw.
 
