@@ -146,16 +146,26 @@ def _is_simple_subprocess(line):
         return False
     for elt in cmd_list.elts:
         # every token must be a plain literal (__xonsh__.expand_path("..."))
-        # or an env access (__xonsh__.env.get("...")); anything else is a
-        # redirect tuple, e.g. `echo a > f`, or a command substitution,
+        # or an env access (__xonsh__.env.<getter>("...", ...)); anything else
+        # is a redirect tuple, e.g. `echo a > f`, or a command substitution,
         # e.g. `echo $(date)`.
         if not isinstance(elt, ast.Call):
             return False
         func = elt.func
         if not isinstance(func, ast.Attribute):
             return False
-        if func.attr not in ("expand_path", "get"):
-            return False
+        if func.attr == "expand_path":
+            continue  # plain arg / glob / $VAR path expansion
+        # Env access receiver: __xonsh__.env. The getter name has drifted
+        # across xonsh versions (get → get_stringified in 0.25.0); match the
+        # receiver, not the method name.
+        value = func.value
+        if (isinstance(value, ast.Attribute)
+                and value.attr == "env"
+                and isinstance(value.value, ast.Name)
+                and value.value.id == "__xonsh__"):
+            continue  # ${VAR} env expansion
+        return False
     return True
 
 
