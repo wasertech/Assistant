@@ -445,11 +445,12 @@ def _clean_repr(value):
 
 
 def _display_value(value, end="\n", escape=False):
-    """Display a value with type-aware output.
+    """Display a value with type-aware, colorized output.
 
-    Scalars (str, int, float, bool, None) print cleanly without quotes.
-    Containers are rendered with clean repr (no quotes on elements) and
-    colorized when a shell is available.
+    Scalars (str, int, float, bool, None) print cleanly without quotes;
+    containers are rendered with clean repr (no quotes on elements). Both are
+    colorized through the xonsh lexer when a shell is available, matching how
+    xonsh colors typed values (e.g. ``echo 40+2`` shows ``42`` as a number).
     """
     if isinstance(value, (str, int, float, bool)) or value is None:
         text = str(value)
@@ -457,10 +458,7 @@ def _display_value(value, end="\n", escape=False):
         text = _clean_repr(value)
     if escape:
         text = _interpret_escapes(text)
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        print(text, end=end)
-    else:
-        _print_colorized(text, end=end)
+    _print_colorized(text, end=end)
 
 
 def _print_colorized(text, end="\n"):
