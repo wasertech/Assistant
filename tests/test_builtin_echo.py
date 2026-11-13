@@ -191,19 +191,29 @@ class TestEchoBareWord:
         from assistant.builtin_cmds import interpret
 
         XSH.ctx["MYVAR"] = "my-value"
+        orig_shell = XSH.shell
+        XSH.shell = None
         try:
             assert interpret(["MYVAR"]) == 0
             out = capsys.readouterr().out
             assert out == "my-value\n"
         finally:
+            XSH.shell = orig_shell
             XSH.ctx.pop("MYVAR", None)
 
     def test_expression_still_evaluates(self, xsh_env, capsys):
+        from xonsh.built_ins import XSH
+
         from assistant.builtin_cmds import interpret
 
-        assert interpret(["1+1"]) == 0
-        out = capsys.readouterr().out
-        assert out == "2\n"
+        orig_shell = XSH.shell
+        XSH.shell = None
+        try:
+            assert interpret(["1+1"]) == 0
+            out = capsys.readouterr().out
+            assert out == "2\n"
+        finally:
+            XSH.shell = orig_shell
 
     def test_quoted_bare_word_prints_literal(self, xsh_env, capsys):
         from assistant.builtin_cmds import interpret
@@ -297,10 +307,17 @@ class TestEchoContextObjects:
             XSH.shell = orig_shell
 
     def test_fstring_evaluates(self, xsh_env, capsys):
+        from xonsh.built_ins import XSH
+
         from assistant.builtin_cmds import interpret
 
-        assert interpret([r'f"hello {1+1}"']) == 0
-        assert capsys.readouterr().out == "hello 2\n"
+        orig_shell = XSH.shell
+        XSH.shell = None
+        try:
+            assert interpret([r'f"hello {1+1}"']) == 0
+            assert capsys.readouterr().out == "hello 2\n"
+        finally:
+            XSH.shell = orig_shell
 
 
 class TestEchoHelpName:
