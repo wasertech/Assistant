@@ -382,3 +382,104 @@ class TestExecuteXonshMultiline:
         res = execute_xonsh({"code": "echo a\necho b"})
         assert res["content"] == "a\nb"
         assert res["is_error"] is False
+
+
+class TestEchoPipesRedirection:
+    """Shell operators must fall through to xonsh's parser, not be swallowed
+    by the builtin. Regression: ``_try_builtin`` passed the whole ``rest`` to
+    the builtin, so ``echo Hello | cat`` printed "Hello | cat" verbatim and
+    ``echo "hello" > echo.txt; cat echo.txt`` echoed the literal text. The
+    dispatch now declines any line that parses as a non-simple subprocess
+    (pipes, redirects, chains, sequences, backgrounds, substitutions), so
+    xonsh executes them for real.
+    """
+
+    @staticmethod
+    def _register_aliases():
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import BUILTIN_COMMANDS
+
+        for name, cmd_info in BUILTIN_COMMANDS.items():
+            fn = cmd_info.get("fn")
+            if fn is not None:
+                XSH.aliases[name] = fn
+
+    def test_pipe_declines(self, xsh_env):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, "echo Hello | cat") is False
+
+    def test_redirect_declines(self, xsh_env):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, 'echo "hello" > echo.txt') is False
+
+    def test_chain_declines(self, xsh_env):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, "echo a && echo b") is False
+
+    def test_sequence_declines(self, xsh_env):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, "echo a; echo b") is False
+
+    def test_background_declines(self, xsh_env):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, "echo a &") is False
+
+    def test_substitution_declines(self, xsh_env):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, "echo $(echo hi)") is False
+
+    def test_quoted_pipe_stays_builtin(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        # A pipe inside quotes is literal text, not a shell operator.
+        assert shell_mod.AssistantShell._try_builtin(None, 'echo "a | b"') is True
+        assert capsys.readouterr().out == "a | b\n"
+
+    def test_plain_stays_builtin(self, xsh_env, capsys):
+        import assistant.ptk_shell.shell as shell_mod
+
+        assert shell_mod.AssistantShell._try_builtin(None, "echo plain") is True
+        assert capsys.readouterr().out == "plain\n"
+
+    def test_pipe_end_to_end(self, xsh_env, capsys):
+        """The declined line must actually execute through xonsh with aliases."""
+        import sys
+
+        from xonsh.built_ins import XSH
+
+        import assistant.ptk_shell.shell as shell_mod
+
+        self._register_aliases()
+
+        def cat_alias(args, stdin=None, spec=None, stacker=None):
+            data = stdin.read() if stdin is not None else b""
+            if isinstance(data, bytes):
+                data = data.decode()
+            sys.stdout.write(data)
+            return None
+
+        XSH.aliases["cat"] = cat_alias
+        assert shell_mod.AssistantShell._try_builtin(None, "echo Hello | cat") is False
+        XSH.execer.exec("echo Hello | cat", glbs=dict(XSH.ctx), mode="exec")
+        assert capsys.readouterr().out == "Hello\n"
+
+    def test_redirect_end_to_end(self, xsh_env, tmp_path):
+        """The declined line must actually write the file via xonsh."""
+        from xonsh.built_ins import XSH
+
+        import assistant.ptk_shell.shell as shell_mod
+
+        self._register_aliases()
+        target = str(tmp_path / "echo.txt")
+        line = f'echo "hello" > {target}'
+        assert shell_mod.AssistantShell._try_builtin(None, line) is False
+        XSH.execer.exec(line, glbs=dict(XSH.ctx), mode="exec")
+        with open(target) as f:
+            assert f.read() == "hello\n"

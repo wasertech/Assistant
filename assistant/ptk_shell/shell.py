@@ -51,6 +51,7 @@ from prompt_toolkit.completion import merge_completers
 # from prompt_toolkit.keys import Keys
 
 # from prompt_toolkit.filters import Condition
+import ast
 import re
 from xonsh.events import events
 from xonsh.platform import HAS_PYGMENTS
@@ -100,6 +101,62 @@ from assistant import codecache
 from assistant.nlp.exit import exit_please
 from assistant.nlp.clear import clear_please
 from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+
+
+def _is_simple_subprocess(line):
+    """Return True if ``line`` is a single plain subprocess command with no
+    shell operators.
+
+    A "plain" command is exactly one ``<cmd> <arg> ...`` invocation: no
+    pipes (``|``), redirections (``>``/``<``/``>>``/``2>&1``), chaining
+    (``&&``/``||``), sequences (``;``), backgrounds (``&``) or command
+    substitutions (``$(...)``/``...``). Detected via xonsh's own AST so
+    quoting is handled correctly (e.g. ``echo "a | b"`` stays literal).
+
+    Used by ``_try_builtin``: a line that is *not* simple must fall through to
+    xonsh's parser so the real pipeline executes, instead of the builtin
+    swallowing the rest of the line verbatim.
+
+    Returns True for anything the parser rejects, keeping the builtin's
+    previous (lenient) behavior for inputs xonsh cannot parse.
+    """
+    try:
+        tree = XSH.execer.parse(line, XSH.ctx)
+    except Exception:
+        return True
+
+    body = getattr(tree, "body", None)
+    if not isinstance(body, list) or len(body) != 1:
+        return False  # sequence: `echo a; echo b`
+    stmt = body[0]
+    if not isinstance(stmt, ast.Expr):
+        return False
+    call = stmt.value
+    # outer wrapper: __xonsh__.subproc_check_boolop(<inner>)
+    if not isinstance(call, ast.Call) or len(call.args) != 1:
+        return False  # boolop: `echo a && echo b`
+    inner = call.args[0]
+    if not isinstance(inner, ast.Call):
+        return False
+    # inner: __xonsh__.subproc_captured_hiddenobject(<cmd-list>)
+    if len(inner.args) != 1:
+        return False  # pipe / background: `echo a | cat`, `echo a &`
+    cmd_list = inner.args[0]
+    if not isinstance(cmd_list, ast.List):
+        return False
+    for elt in cmd_list.elts:
+        # every token must be a plain literal (__xonsh__.expand_path("..."))
+        # or an env access (__xonsh__.env.get("...")); anything else is a
+        # redirect tuple, e.g. `echo a > f`, or a command substitution,
+        # e.g. `echo $(date)`.
+        if not isinstance(elt, ast.Call):
+            return False
+        func = elt.func
+        if not isinstance(func, ast.Attribute):
+            return False
+        if func.attr not in ("expand_path", "get"):
+            return False
+    return True
 
 
 def _get_primary_tool_key(name):
@@ -1779,6 +1836,13 @@ class AssistantShell(PromptToolkitShell):
             cmd_info = BUILTIN_COMMANDS[cmd_name]
             fn = cmd_info.get("fn")
             if fn is not None:
+                # Shell operators (pipes, redirects, chains, sequences,
+                # backgrounds, substitutions) must be executed by xonsh's
+                # parser, not dispatched raw to the builtin — otherwise
+                # `echo Hello | cat` prints "Hello | cat" verbatim. Only a
+                # plain simple subprocess call is fast-pathed here.
+                if not _is_simple_subprocess(stripped):
+                    return False
                 # Reset terminal to a clean state before running the builtin.
                 # prompt_toolkit's Application leaves the cursor at the prompt
                 # position and may have the terminal in raw mode or with
