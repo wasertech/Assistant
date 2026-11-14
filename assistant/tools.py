@@ -11,6 +11,9 @@ from assistant.nlp.xonsh import XONSH_HINT
 
 from xonsh.built_ins import XSH
 
+from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+from assistant.ptk_shell.shell import _is_simple_subprocess
+
 # Regex to strip ANSI escape sequences from terminal output
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -750,6 +753,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
 
         stdout_capture = _io.StringIO()
         stderr_capture = _io.StringIO()
+        # Raw-builtin output (echo/interpret) is plain text, NOT repr-encoded
+        # like compiled single-mode output. Keep it in a separate stream so it
+        # can skip the repr()-undo post-processing, which would otherwise turn
+        # a literal `\n`/`\t` into a real newline/tab and break `echo -E`.
+        raw_capture = _io.StringIO()
 
         # Execute directly in the live xonsh context (XSH.ctx), NOT a copy.
         # A shallow copy (dict(XSH.ctx)) made every variable assignment vanish
@@ -844,6 +852,55 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 if not stripped or stripped.startswith("#"):
                     statement_start += block.count("\n") + 1
                     continue  # skip empty lines and comments
+
+                # Fast-path simple builtin subprocess calls (echo/interpret)
+                # through raw dispatch, mirroring shell.py:_try_builtin. xonsh's
+                # tokenizer pre-expands \n \t inside double-quoted string
+                # literals at compile time, destroying the escape info before
+                # the builtin sees its args — so `echo -E "a\nb"` (literal
+                # backslash-n) would arrive as a real newline and -E could not
+                # restore it. Raw dispatch hands interpret() the un-parsed
+                # rest string, where its own -e/-E escape handling works.
+                m = re.match(r"^(\S+)\s*(.*)", stripped, re.DOTALL)
+                if m:
+                    cmd_name = m.group(1).lower()
+                    cmd_info = BUILTIN_COMMANDS.get(cmd_name)
+                    fn = cmd_info.get("fn") if cmd_info else None
+                    if fn is not None and _is_simple_subprocess(stripped):
+                        rest = m.group(2).strip()
+                        with redirect_stdout(raw_capture), redirect_stderr(
+                            stderr_capture
+                        ):
+                            try:
+                                if cmd_info.get("raw"):
+                                    fn(rest, cmd_name=cmd_name)
+                                else:
+                                    rest = expand_envvars(rest)
+                                    if rest:
+                                        fn(rest.split())
+                                    else:
+                                        fn([])
+                            except SystemExit:
+                                raise
+                            except Exception as builtin_err:
+                                import traceback
+
+                                tb = "".join(
+                                    traceback.format_exception(
+                                        type(builtin_err),
+                                        builtin_err,
+                                        builtin_err.__traceback__,
+                                    )
+                                ).strip()
+                                return {
+                                    "content": (
+                                        f"Error running {cmd_name} at line "
+                                        f"{statement_start}:\n{tb}"
+                                    ),
+                                    "is_error": True,
+                                }
+                        statement_start += block.count("\n") + 1
+                        continue
 
                 try:
                     line_obj = XSH.execer.compile(
@@ -968,6 +1025,16 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # to the LLM, or printed to a strict UTF-8 stream without raising
             # UnicodeEncodeError.
             combined = _to_printable(combined)
+
+            # Append raw-builtin output (echo/interpret) verbatim. It was
+            # captured separately so the repr()-undo above never touched it.
+            raw_output = raw_capture.getvalue()
+            if raw_output:
+                raw_output = raw_output.strip()
+                if combined:
+                    combined = combined + "\n" + raw_output
+                else:
+                    combined = raw_output
 
             return {"content": combined, "is_error": False}
 
