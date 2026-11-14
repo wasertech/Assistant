@@ -401,6 +401,55 @@ class TestExecuteXonshMultiline:
         assert res["is_error"] is False
 
 
+class TestExecuteXonshEscapeSemantics:
+    """echo -e/-E escape handling must survive the execute_xonsh compiled path.
+
+    Regression: execute_xonsh compiled statements through xonsh's tokenizer,
+    which pre-expands \\n \\t inside double-quoted literals at parse time,
+    before interpret() ever saw the args. ``-E`` (literal) could not restore
+    the escapes, so ``echo -E "backslash \\n literal"`` returned a real
+    newline instead of the literal backslash-n. execute_xonsh now routes
+    simple builtin subprocess calls through raw dispatch (mirroring
+    ``_try_builtin``), bypassing the tokenizer so -e/-E work end-to-end.
+    """
+
+    def test_echo_E_keeps_backslash_n_literal(self, xsh_env):
+        from assistant.tools import execute_xonsh
+
+        res = execute_xonsh({"code": 'echo -E "backslash \\n literal"'})
+        assert res["content"] == "backslash \\n literal"
+        assert res["is_error"] is False
+
+    def test_echo_E_keeps_tab_literal(self, xsh_env):
+        from assistant.tools import execute_xonsh
+
+        res = execute_xonsh({"code": 'echo -E "a\\tb"'})
+        assert res["content"] == "a\\tb"
+        assert res["is_error"] is False
+
+    def test_echo_default_interpret_tab(self, xsh_env):
+        from assistant.tools import execute_xonsh
+
+        res = execute_xonsh({"code": 'echo "a\\tb"'})
+        assert res["content"] == "a\tb"
+        assert res["is_error"] is False
+
+    def test_echo_e_interpret_tab(self, xsh_env):
+        from assistant.tools import execute_xonsh
+
+        res = execute_xonsh({"code": 'echo -e "a\\tb"'})
+        assert res["content"] == "a\tb"
+        assert res["is_error"] is False
+
+    def test_echo_E_multiline_quoted_command_intact(self, xsh_env):
+        """Multi-line quoted commands must not regress from raw dispatch."""
+        from assistant.tools import execute_xonsh
+
+        res = execute_xonsh({"code": 'echo "line one\\nline two"'})
+        assert res["content"] == "line one\nline two"
+        assert res["is_error"] is False
+
+
 class TestEchoPipesRedirection:
     """Shell operators must fall through to xonsh's parser, not be swallowed
     by the builtin. Regression: ``_try_builtin`` passed the whole ``rest`` to

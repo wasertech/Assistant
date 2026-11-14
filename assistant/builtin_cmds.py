@@ -468,8 +468,16 @@ def _print_colorized(text, end="\n"):
         from xonsh.lib.lazyimps import pyghooks, pygments
         from xonsh.platform import HAS_PYGMENTS
 
-        if not HAS_PYGMENTS or XSH.shell is None:
-            raise ImportError("no shell or pygments")
+        if (
+            not HAS_PYGMENTS
+            or XSH.shell is None
+            or not sys.stdout.isatty()
+        ):
+            # No shell/pygments, or stdout redirected (e.g. tool capture):
+            # write plain text to sys.stdout so redirect_stdout can catch it.
+            # XSH.shell.print_color writes to fd 1 directly, bypassing
+            # redirect_stdout and leaking output outside the tool box.
+            raise ImportError("no shell or pygments or redirected stdout")
         tokens = list(pygments.lex(text, lexer=pyghooks.XonshLexer()))
         # Drop trailing whitespace tokens (the formatter renders them as a literal \n)
         while tokens and tokens[-1][1].strip() == "":
