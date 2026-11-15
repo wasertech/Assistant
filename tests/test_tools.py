@@ -613,6 +613,43 @@ cat tests/test_tools.py | head -n 1
         )
         assert result["is_error"] is False
 
+    def test_execute_xonsh_chain_captures_all_output(self):
+        """REGRESSION: ``cmd1 && cmd2 && cmd3`` must capture ALL outputs.
+
+        xonsh compiles ``&&`` into a Python ``and`` over captured results whose
+        VALUE is only the last operand; previously only the last command's
+        output reached the tool result (user report: "ca affiche que la
+        derniere commande").
+        """
+        result = execute_xonsh({"code": 'echo "AAA" && echo "BBB" && echo "CCC"'})
+        assert result["is_error"] is False, result["content"]
+        assert "AAA" in result["content"], result["content"]
+        assert "BBB" in result["content"], result["content"]
+        assert "CCC" in result["content"], result["content"]
+        assert "AAA" in result["content"].splitlines()[0], result["content"]
+
+    def test_execute_xonsh_chain_short_circuits(self):
+        """REGRESSION: ``&&`` / ``||`` chain short-circuit semantics preserved.
+
+        A failing first operand must skip the right side (``test -z x && echo X``
+        prints nothing); a succeeding first operand must skip the right side of
+        ``||`` (``test -z "" || echo Y`` prints nothing). Uses real subprocess
+        ``test`` so the chain short-circuit logic itself is exercised.
+        """
+        result = execute_xonsh({"code": "test -z x && echo X"})
+        assert result["is_error"] is False, result["content"]
+        assert "X" not in result["content"], result["content"]
+
+        result = execute_xonsh({"code": 'test -z "" || echo Y'})
+        assert result["is_error"] is False, result["content"]
+        assert "Y" not in result["content"], result["content"]
+
+    def test_execute_xonsh_chain_or_runs_right_on_failure(self):
+        """REGRESSION: ``||`` runs the right operand when the left fails."""
+        result = execute_xonsh({"code": "test -z x || echo EMPTY"})
+        assert result["is_error"] is False, result["content"]
+        assert "EMPTY" in result["content"], result["content"]
+
     def test_execute_xonsh_defensive_reinit_if_needed(self):
         """Test that execute_xonsh defensively reinitializes XSH if partially corrupted.
 

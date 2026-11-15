@@ -658,7 +658,17 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     err = (cp.err or "").rstrip("\n")
     combined = out if not err else (out + "\n" + err if out else err)
     combined = _to_printable(combined)
-    return _CapturedResult(combined, cp.returncode)
+    # ``cmd1 && cmd2 && cmd3`` compiles to a Python ``and`` whose VALUE is only
+    # the last operand's result; the single-mode displayhook prints just that
+    # value, so intermediate operands' outputs (held in their own
+    # _CapturedResult) would be discarded. Write repr(combined) straight to
+    # the already-redirected stdout so every operand's output accumulates, and
+    # return an empty _CapturedResult so the displayhook prints nothing extra.
+    # repr() (not raw text) is required: the post-processing pipeline undoes
+    # repr-formatted output, so raw writes would corrupt quoted/backslash text.
+    if combined:
+        print(repr(combined))
+    return _CapturedResult("", cp.returncode)
 
 
 # Session-exit commands that must terminate the shell, exactly like the user

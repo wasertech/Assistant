@@ -519,6 +519,7 @@ class TestEchoPipesRedirection:
         import sys
 
         from xonsh.built_ins import XSH
+        from xonsh.execer import Execer
 
         import assistant.ptk_shell.shell as shell_mod
 
@@ -533,6 +534,13 @@ class TestEchoPipesRedirection:
 
         XSH.aliases["cat"] = cat_alias
         assert shell_mod.AssistantShell._try_builtin(None, "echo Hello | cat") is False
+        # Recreate the execer after capsys is active: when the suite is run from
+        # inside an interactive assistant session, XSH.execer was built before
+        # pytest swapped sys.stdout, so it keeps writing to the assistant's real
+        # stdout and bypasses capsys. Rebuilding here binds it to the current
+        # sys.stdout, making the capture assertion meaningful in any context.
+        XSH.execer = Execer()
+        XSH.ctx = XSH.env
         XSH.execer.exec("echo Hello | cat", glbs=dict(XSH.ctx), mode="exec")
         assert capsys.readouterr().out == "Hello\n"
 
