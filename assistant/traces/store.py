@@ -365,6 +365,21 @@ class TraceStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def memory_get_by_id(
+        self, memory_id: int, scope: str = "global"
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch a single memory row by id (full, untruncated content).
+
+        Returns ``None`` when no row matches ``(id, scope)``.
+        """
+        self._ensure_open()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, content, ts FROM memory WHERE id = ? AND scope = ?",
+                (int(memory_id), scope),
+            ).fetchone()
+        return dict(row) if row else None
+
     def memory_count(self, scope: str = "global") -> int:
         """Total non-deleted rows of a scope (exact, ignores any soft cap)."""
         self._ensure_open()
@@ -674,6 +689,25 @@ class TraceStore:
                 continue
             user_msg = payload.get("user_msg") or {}
             assistant = payload.get("assistant") or {}
+            # Tool-call-only steps carry no assistant content but still match
+            # FTS5 (their args are indexed). Surface the calls so the row is
+            # informative instead of blank.
+            assistant_text = _snippet(assistant.get("content"), limit=snippet_limit)
+            tool_calls = assistant.get("tool_calls") or []
+            if not assistant_text and tool_calls:
+                call_texts = []
+                for tc in tool_calls:
+                    fn = tc.get("function") or {}
+                    name = fn.get("name", "")
+                    raw_args = fn.get("arguments", "") or ""
+                    try:
+                        parsed = json.loads(raw_args) if raw_args.strip() else {}
+                    except (ValueError, TypeError):
+                        parsed = {}
+                    call_texts.append(f"tool: {name}({parsed})")
+                assistant_text = _snippet(
+                    "; ".join(call_texts), limit=snippet_limit
+                )
             results.append(
                 {
                     "id": r["id"],
@@ -682,7 +716,7 @@ class TraceStore:
                     "step": r["step"],
                     "subject": r["subject"],
                     "user": _snippet(user_msg.get("content"), limit=snippet_limit),
-                    "assistant": _snippet(assistant.get("content"), limit=snippet_limit),
+                    "assistant": assistant_text,
                 }
             )
         return results

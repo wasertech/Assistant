@@ -220,6 +220,7 @@ class TestExecuteSearchConversation:
         assert res["is_error"] is False
         assert "conv_" in res["content"]
         assert "dotfiles" in res["content"]
+        assert res["result_kind"] == "conversation"
 
     def test_no_match_and_empty_query(self, tmp_path, monkeypatch):
         self._seed(tmp_path, monkeypatch)
@@ -230,6 +231,21 @@ class TestExecuteSearchConversation:
         res2 = execute_search_conversation({"query": ""})
         assert res2["content"] == ""
         assert res2["is_error"] is False
+
+    def test_injects_conversation_object(self, tmp_path, monkeypatch):
+        """A non-empty search injects a ConversationSearchResult into XSH.ctx."""
+        from unittest.mock import patch
+
+        from assistant.search_objects import ConversationSearchResult
+
+        self._seed(tmp_path, monkeypatch)
+        ctx = {}
+        with patch("xonsh.built_ins.XSH.ctx", ctx):
+            execute_search_conversation({"query": "config bare repo zsh"})
+        obj = ctx.get("__conversation__")
+        assert isinstance(obj, ConversationSearchResult)
+        assert obj.query == "config bare repo zsh"
+        assert obj.total > 0
 
 
 class TestExecuteXonsh:
@@ -960,6 +976,25 @@ class TestExecuteMemorySearch:
         assert isinstance(result["content"], str)
         assert result["is_error"] is False
 
+    def test_execute_memory_search_injects_object(self, monkeypatch):
+        """A non-empty search injects a MemorySearchResult into XSH.ctx."""
+        from unittest.mock import patch
+
+        from assistant.search_objects import MemorySearchResult
+
+        class FakeMemory:
+            def search(self, query, **kwargs):
+                return {"results": [{"content": "mem"}]}
+
+        monkeypatch.setattr("assistant.memory.memory", FakeMemory())
+        ctx = {}
+        with patch("xonsh.built_ins.XSH.ctx", ctx):
+            res = execute_memory_search({"query": "test"})
+        assert res["result_kind"] == "memory"
+        obj = ctx.get("__memory__")
+        assert isinstance(obj, MemorySearchResult)
+        assert obj.query == "test"
+
     def test_execute_memory_search_empty_query(self):
         """Test execute_memory_search with empty query."""
         result = execute_memory_search({"query": ""})
@@ -1068,14 +1103,12 @@ class TestExecuteMemoryDelete:
         execute_memory_delete({"rowid": 7, "scope": "global"})
         assert calls["delete"][0] == (7, "global")
 
-    def test_execute_memory_delete_rejects_project_scope(self, monkeypatch):
-        """Phase 4: delete only supports the global scope."""
+    def test_execute_memory_delete_passes_project_scope(self, monkeypatch):
+        """Delete now supports the project scope; the scope must be forwarded."""
         calls = self._fake_memory(monkeypatch)
         result = execute_memory_delete({"rowid": 7, "scope": "project"})
-        assert result["is_error"] is True
-        assert "global" in result["content"]
-        # The store's delete must never be called for the project scope.
-        assert calls["delete"] == []
+        assert result["is_error"] is False
+        assert calls["delete"][0] == (7, "project")
 
 
 class TestExecuteCmdSearch:

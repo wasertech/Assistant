@@ -805,7 +805,7 @@ class TestToolCallStreamVisibility:
         last_group = live.updates[-1]
         titles = [str(getattr(c, "title", "")) for c in last_group.renderables]
         assert (
-            sum("Tool call" in t for t in titles) == 1
+            sum(t == "xonsh" for t in titles) == 1
         ), f"exactly one tool-call panel expected, got {titles}"
         assert (
             len(_thinking_texts(last_group.renderables)) == 1
@@ -985,9 +985,7 @@ class TestToolCallStreamVisibility:
         live = think_ctx["live"]
         assert live is None, "persistent Live must be stopped at tool_command"
         titles = [str(getattr(c, "title", "")) for c in think_ctx["group"].renderables]
-        assert "Tool call" not in " ".join(
-            titles
-        ), f"tool-call panel must be dropped, got {titles}"
+        assert "xonsh" not in titles, f"tool-call panel must be dropped, got {titles}"
         assert (
             len(_thinking_texts(think_ctx["group"].renderables)) == 1
         ), f"thinking must stay, got {think_ctx['group'].renderables}"
@@ -1040,9 +1038,7 @@ class TestToolCallStreamVisibility:
         assert captured_live.updates, "expected live.update() calls"
         final_group = captured_live.updates[-1]
         titles = [str(getattr(c, "title", "")) for c in final_group.renderables]
-        assert "Tool call" not in " ".join(
-            titles
-        ), f"persisted frame must drop tool panel, got {titles}"
+        assert "xonsh" not in titles, f"persisted frame must drop tool panel, got {titles}"
 
         shell._handle_nlp_event(
             {
@@ -1057,9 +1053,7 @@ class TestToolCallStreamVisibility:
             {},
         )
         titles = [str(getattr(c, "title", "")) for c in think_ctx["group"].renderables]
-        assert "Tool call" not in " ".join(
-            titles
-        ), f"tool-call panel must be dropped, got {titles}"
+        assert "xonsh" not in titles, f"tool-call panel must be dropped, got {titles}"
         assert (
             len(_thinking_texts(think_ctx["group"].renderables)) == 1
         ), f"thinking must stay, got {think_ctx['group'].renderables}"

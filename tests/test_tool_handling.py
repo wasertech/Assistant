@@ -82,3 +82,50 @@ def test_xonsh_receives_sigint_pipes(monkeypatch):
     orch._process_tool_calls([_FakeTC("xonsh", '{"code": "echo hi"}')], [])
     assert calls["r"] == 7
     assert calls["w"] == 8
+
+
+def test_search_hint_appended_to_tool_output(monkeypatch):
+    """Search tools append a hint and set _full_output only when compressed."""
+    orch = _orchestrator()
+    from assistant import tools as tools_mod
+    from assistant.agent import MEMORY_SEARCH_HINT
+
+    def _spy(args, **kwargs):
+        return {"content": "mem", "is_error": False, "result_kind": "memory"}
+
+    monkeypatch.setitem(tools_mod.TOOL_REGISTRY["memory_search"], "fn", _spy)
+    ctx = []
+    orch._process_tool_calls([_FakeTC("memory_search", '{"query": "x"}')], ctx)
+    assert len(ctx) == 1
+    tool_msg = ctx[0]
+    assert tool_msg["role"] == "tool"
+    # hint rides the content; not compressed, so no _full_output/_compressed
+    assert MEMORY_SEARCH_HINT in tool_msg["content"]
+    assert "_full_output" not in tool_msg
+    assert tool_msg.get("_compressed") is not True
+
+
+def test_search_hint_sets_full_output_when_compressed(monkeypatch):
+    """Compressed search output restores full content + hint via _full_output."""
+    orch = _orchestrator()
+    from assistant import tools as tools_mod
+    from assistant.agent import MEMORY_SEARCH_HINT
+
+    orch._cfg = type("Cfg", (), {"max_tool_output_in_context": 5})()
+
+    def _spy(args, **kwargs):
+        return {
+            "content": "m" * 100,
+            "is_error": False,
+            "result_kind": "memory",
+        }
+
+    monkeypatch.setitem(tools_mod.TOOL_REGISTRY["memory_search"], "fn", _spy)
+    ctx = []
+    orch._process_tool_calls([_FakeTC("memory_search", '{"query": "x"}')], ctx)
+    tool_msg = ctx[-1]
+    assert tool_msg.get("_compressed") is True
+    assert tool_msg["_full_output"] == ("m" * 100) + MEMORY_SEARCH_HINT
+    # the visible content is the compressed form plus the hint
+    assert MEMORY_SEARCH_HINT in tool_msg["content"]
+    assert tool_msg["content"] != ("m" * 100) + MEMORY_SEARCH_HINT

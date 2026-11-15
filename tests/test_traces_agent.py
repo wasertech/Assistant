@@ -440,14 +440,21 @@ class TestToolDisplayName:
         orch = self._orchestrator()
         assert (
             orch._get_tool_display_name("memory_search", {"query": "setup notes"})
-            == 'memory_search("setup notes")'
+            == "setup notes"
         )
 
     def test_web_search_shows_query(self):
         orch = self._orchestrator()
         assert (
             orch._get_tool_display_name("web_search", {"query": "llama.cpp"})
-            == 'web_search("llama.cpp")'
+            == "llama.cpp"
+        )
+
+    def test_memory_add_shows_text(self):
+        orch = self._orchestrator()
+        assert (
+            orch._get_tool_display_name("memory_add", {"text": "remember this"})
+            == "remember this"
         )
 
     def test_xonsh_returns_raw_code(self):
@@ -463,5 +470,6 @@ class TestToolDisplayName:
 
     def test_search_tools_handle_missing_query(self):
         orch = self._orchestrator()
-        assert orch._get_tool_display_name("memory_search", {}) == 'memory_search("")'
-        assert orch._get_tool_display_name("web_search", {}) == 'web_search("")'
+        assert orch._get_tool_display_name("memory_search", {}) == "memory_search"
+        assert orch._get_tool_display_name("web_search", {}) == "web_search"
+        assert orch._get_tool_display_name("memory_add", {}) == "memory_add"

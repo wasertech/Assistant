@@ -37,6 +37,7 @@ packaged_modules = [
     "assistant.nlp",
     "assistant.nlp.providers",
     "assistant.traces",
+    "assistant.search_objects",
     "xontrib",
 ]
 

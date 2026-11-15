@@ -263,6 +263,26 @@ class TestProjectScope:
         assert proj_memory.count(scope="project") == 0
         assert proj_memory.search(query="a", scope="project") == {"results": []}
 
+    def test_delete_newest_by_rowid_zero(self, proj_memory):
+        """rowid 0 is the newest entry (rows() returns the reversed list)."""
+        proj_memory.add([{"role": "assistant", "content": "a"}], scope="project")
+        proj_memory.add([{"role": "assistant", "content": "b"}], scope="project")
+        assert proj_memory.delete(0, scope="project") is True
+        assert proj_memory.get_all(scope="project") == ["a"]
+
+    def test_delete_oldest_by_rowid(self, proj_memory):
+        proj_memory.add([{"role": "assistant", "content": "a"}], scope="project")
+        proj_memory.add([{"role": "assistant", "content": "b"}], scope="project")
+        # rows(scope="project"): id 0 -> "b", id 1 -> "a".
+        assert proj_memory.delete(1, scope="project") is True
+        assert proj_memory.get_all(scope="project") == ["b"]
+
+    def test_delete_out_of_range_returns_false(self, proj_memory):
+        proj_memory.add([{"role": "assistant", "content": "a"}], scope="project")
+        assert proj_memory.delete(5, scope="project") is False
+        assert proj_memory.delete(-1, scope="project") is False
+        assert proj_memory.get_all(scope="project") == ["a"]
+
     def test_add_raises_when_tomli_w_missing(self, tmp_path, proj_memory, monkeypatch):
         """Bug 13 regression: a project memory add that cannot write must
         surface the error (e.g. missing tomli_w), never swallow it silently."""
