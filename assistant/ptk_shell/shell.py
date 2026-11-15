@@ -1050,7 +1050,7 @@ class AssistantShell(PromptToolkitShell):
                 body = RichText(name or "…", style="bold")
             return RichPanel(
                 body,
-                title=RichText(f"Tool call {label_index + 1}", style="bold dim"),
+                title=RichText(name or "Tool call", style="bold dim"),
                 border_style="dim",
                 padding=(0, 1),
             )
@@ -1080,15 +1080,20 @@ class AssistantShell(PromptToolkitShell):
                 return
             RichPanel = think_ctx["_RichPanel"]
             RichGroup = think_ctx["_RichGroup"]
-            # Drop any existing tool-call panels (matched by title, so the
-            # body-accumulator can never re-append a stale duplicate), then
-            # re-create one panel per cached index — sorted by true index and
-            # labelled by display position (raw indexes may be sparse).
+            # Drop any existing tool-call panels (matched by title — the tool
+            # name, or the "Tool call" fallback — so the body-accumulator can
+            # never re-append a stale duplicate), then re-create one panel
+            # per cached index — sorted by true index and labelled by display
+            # position (raw indexes may be sparse).
+            tool_titles = {
+                str(entry["name"] or "Tool call")
+                for entry in think_ctx["tool_calls"].values()
+            }
             new_children = [
                 c
                 for c in think_ctx["group"].renderables
                 if not isinstance(c, RichPanel)
-                or "Tool call" not in str(getattr(c, "title", ""))
+                or str(getattr(c, "title", "")) not in tool_titles
             ]
             for pos, idx in enumerate(sorted(think_ctx["tool_calls"])):
                 entry = think_ctx["tool_calls"][idx]
@@ -1102,6 +1107,10 @@ class AssistantShell(PromptToolkitShell):
         def _drop_tool_call_panel():
             """Remove the live tool-call panels from the Group (the static
             Shell/Command panel printed by tool_command replaces them)."""
+            tool_titles = {
+                str(entry["name"] or "Tool call")
+                for entry in think_ctx.get("tool_calls", {}).values()
+            }
             think_ctx.pop("tool_calls", None)
             if (
                 "_RichPanel" not in think_ctx
@@ -1115,7 +1124,7 @@ class AssistantShell(PromptToolkitShell):
                 c
                 for c in think_ctx["group"].renderables
                 if not isinstance(c, RichPanel)
-                or "Tool call" not in str(getattr(c, "title", ""))
+                or str(getattr(c, "title", "")) not in tool_titles
             ]
             if len(new_children) != len(think_ctx["group"].renderables):
                 think_ctx["group"] = RichGroup(*new_children)
@@ -2326,8 +2335,6 @@ class AssistantShell(PromptToolkitShell):
             parts.append(Text(f"subject: {subject}", style="bold"))
         if question:
             parts.append(Text(f"question: {question}", style="bold cyan"))
-        if parts:
-            parts.append(Text(""))
 
         max_rows = 10
         for r in results[:max_rows]:
@@ -2338,13 +2345,20 @@ class AssistantShell(PromptToolkitShell):
             parts.append(Text(head, style="bold dim"))
             if r.get("assistant"):
                 parts.append(Text(f"  {r['assistant']}", style="dim"))
-            parts.append(Text(""))
         if len(results) > max_rows:
             parts.append(
                 Text(
                     f"... ({len(results) - max_rows} more results)", style="dim italic"
                 )
             )
+        parts.append(Text(""))
+        parts.append(
+            Text(
+                "Results available via `__conversation__` "
+                "(try `__conversation__?` in xonsh)",
+                style="dim italic",
+            )
+        )
 
         from assistant.display import get_display_config
 
@@ -2354,6 +2368,7 @@ class AssistantShell(PromptToolkitShell):
                 "Conversation Search", style=f"bold {get_display_config().web_color}"
             ),
             border_style=get_display_config().web_color,
+            title_align="left",
             padding=(0, 1),
         )
         self.console.print(panel)
@@ -2368,16 +2383,26 @@ class AssistantShell(PromptToolkitShell):
             self.console.print()
             return
 
+        RichMarkdown = _get_rich_markdown()
         parts = []
         for e in results:
             content = e.get("content", "")
             ts = e.get("ts") or ""
             mid = e.get("id") or ""
             meta = " · ".join(x for x in (str(mid), ts) if x)
-            parts.append(Text(content, style="dim"))
+            if content:
+                parts.append(RichMarkdown(content))
             if meta:
                 parts.append(Text(f"  [{meta}]", style="bold dim"))
             parts.append(Text(""))
+        parts.append(Text(""))
+        parts.append(
+            Text(
+                "Results available via `__memory__` "
+                "(try `__memory__?` in xonsh)",
+                style="dim italic",
+            )
+        )
 
         from assistant.display import get_display_config
 
@@ -2387,6 +2412,7 @@ class AssistantShell(PromptToolkitShell):
                 "Memory Search", style=f"bold {get_display_config().memory_color}"
             ),
             border_style=get_display_config().memory_color,
+            title_align="left",
             padding=(0, 1),
         )
         self.console.print(panel)
@@ -2423,6 +2449,7 @@ class AssistantShell(PromptToolkitShell):
                 "Command Search", style=f"bold {get_display_config().handoff_color}"
             ),
             border_style=get_display_config().handoff_color,
+            title_align="left",
             padding=(0, 1),
         )
         self.console.print(panel)

@@ -68,7 +68,7 @@ class SimpleJSONMemory:
         max_chars: int = 0,
     ) -> Dict[str, Any]:
         if scope == "project":
-            return self._search_project(query, limit)
+            return self._search_project(query, limit, max_chars)
         if self._use_sqlite:
             try:
                 store = _get_mem_store()
@@ -170,7 +170,9 @@ class SimpleJSONMemory:
             return None
         return Path(ASSISTANT_PATH) / "memory.json"
 
-    def _search_project(self, query: str, limit: int) -> Dict[str, Any]:
+    def _search_project(
+        self, query: str, limit: int, max_chars: int = 0
+    ) -> Dict[str, Any]:
         memories = projectfile.project_memories()
         if not memories:
             return {"results": []}
@@ -184,6 +186,8 @@ class SimpleJSONMemory:
                 if any(t in low for t in tokens):
                     matches.append(m)
         matches = matches[-limit:] if limit and len(matches) > limit else matches
+        if max_chars and max_chars > 0:
+            matches = [m[:max_chars] for m in matches]
         return {"results": [{"content": m} for m in matches]}
 
     def add(
@@ -372,6 +376,15 @@ class SimpleJSONMemory:
         For the JSON backend (tests only) this is a best-effort removal by
         list index (no-op if out of range).
         """
+        if scope == "project":
+            memories = projectfile.project_memories()
+            # rows(scope="project") maps id = index over the REVERSED list, so
+            # rowid 0 is the newest entry (the last element).
+            if rowid < 0 or rowid >= len(memories):
+                return False
+            memories.pop(len(memories) - 1 - rowid)
+            projectfile.set_project_memories(None, memories)
+            return True
         if scope != "global":
             raise ValueError("delete() only supports scope='global'")
         if self._use_sqlite:

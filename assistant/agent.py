@@ -19,6 +19,19 @@ from assistant.tools import TOOL_REGISTRY
 from assistant.traces.store import store as trace_store
 from assistant.utils import count_message_tokens, count_messages_tokens
 
+# Appended to a search tool's output so the model knows the structured result
+# object landed in the session (see _process_tool_calls).
+CONVERSATION_SEARCH_HINT = (
+    "\n\nResults assigned to __conversation__ in the session environment. "
+    "You can interact with them using the xonsh tool. Use `__conversation__?` "
+    "to get more information about them."
+)
+MEMORY_SEARCH_HINT = (
+    "\n\nResults assigned to __memory__ in the session environment. "
+    "You can interact with them using the xonsh tool. Use `__memory__?` "
+    "to get more information about them."
+)
+
 
 # Handoff exception to break the tool loop and switch agents
 class AgentHandoff(Exception):
@@ -262,7 +275,15 @@ class Orchestrator:
         try:
             from xonsh.built_ins import XSH
 
-            vital = {k: v for k, v in XSH.ctx.items() if k.startswith("__")}
+            # Stale search results across a reset would mislead the next
+            # session — drop them (they start with __ and would otherwise
+            # survive the vital filter).
+            stale_search = ("__conversation__", "__memory__")
+            vital = {
+                k: v
+                for k, v in XSH.ctx.items()
+                if k.startswith("__") and k not in stale_search
+            }
             XSH.ctx.clear()
             XSH.ctx.update(vital)
         except Exception:
@@ -1413,6 +1434,7 @@ class Orchestrator:
                 # user display (issue #10: they must always be the same).
                 content = res["content"] or ""
                 display_output = content
+                compressed = False
                 if content:
                     bound = getattr(self._cfg, "max_tool_output_in_context", None)
                     if not bound:
@@ -1430,6 +1452,22 @@ class Orchestrator:
                             command=cmd_display if fn_name == "xonsh" else fn_name,
                             limit=bound,
                         )
+                        compressed = True
+
+                # Search tools inject a structured result object into the
+                # session (__conversation__ / __memory__); surface that to the
+                # model so it can refine/display them via the xonsh tool. The
+                # hint rides both the display output and (when compressed) the
+                # restored full output.
+                result_kind = res.get("result_kind")
+                if result_kind == "conversation":
+                    hint = CONVERSATION_SEARCH_HINT
+                elif result_kind == "memory":
+                    hint = MEMORY_SEARCH_HINT
+                else:
+                    hint = ""
+                if hint:
+                    display_output += hint
 
                 event = {
                     "type": "tool_output",
@@ -1452,8 +1490,8 @@ class Orchestrator:
                     "name": fn_name,
                     "content": display_output,
                 }
-                if display_output != content:
-                    tool_msg["_full_output"] = content
+                if compressed:
+                    tool_msg["_full_output"] = content + hint
                     tool_msg["_compressed"] = True
                 # Optimization: populate cache immediately
                 tool_msg["_tokens"] = count_message_tokens(tool_msg)
@@ -1470,12 +1508,25 @@ class Orchestrator:
         return handoff_target
 
     def _get_tool_display_name(self, name, args):
+        """Return the user-facing display text for a tool call.
+
+        Always shows the tool's primary argument value (when given) so the
+        input box never repeats the ``tool_name(...)`` wrapper the title
+        already provides. Falls back to the bare tool name when no argument
+        is meaningful.
+        """
         if name == "xonsh":
             return args.get("code", "")
         if name == "web_search":
-            return f'web_search("{args.get("query", "")}")'
+            return args.get("query", "") or name
         if name == "memory_search":
-            return f'memory_search("{args.get("query", "")}")'
+            return args.get("query", "") or name
+        if name == "memory_add":
+            return args.get("text", "") or name
+        if name == "cmd_search":
+            return args.get("query", "") or name
+        if name == "search_conversation":
+            return args.get("query", "") or name
         return name
 
     def _handle_handoff_return(self, agent_name, response, context_messages, agent_id):

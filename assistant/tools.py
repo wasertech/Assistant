@@ -13,6 +13,11 @@ from xonsh.built_ins import XSH
 
 from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
 from assistant.ptk_shell.shell import _is_simple_subprocess
+from assistant.search_objects import (
+    ConversationSearchResult,
+    MemorySearchResult,
+    _inject as _inject_search_result,
+)
 
 # Regex to strip ANSI escape sequences from terminal output
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -278,13 +283,14 @@ MEMORY_SCOPE_PROP = {
     }
 }
 
-# memory_delete only supports the global (SQLite) store; the project scope
-# (.Assistant.toml) has no stable rowid, so the LLM spec must not advertise it.
+# memory_delete supports both stores. The global (SQLite) store uses a stable
+# rowid; the project scope (.Assistant.toml) resolves the rowid to an index
+# over the newest-first list (see memory.rows).
 MEMORY_DELETE_SCOPE_PROP = {
     "scope": {
         "type": "string",
-        "description": "Which store to delete from. Only 'global' is supported.",
-        "enum": ["global"],
+        "description": "Which store to delete from: 'global' or 'project'.",
+        "enum": ["global", "project"],
         "default": "global",
     }
 }
@@ -293,7 +299,11 @@ MEMORY_SEARCH_TOOL = {
     "type": "function",
     "function": {
         "name": "memory_search",
-        "description": "Search the persistent memory database for relevant information.",
+        "description": (
+            "Search the persistent memory database for relevant information. "
+            "Results are also assigned to `__memory__` in the session "
+            "environment (use the xonsh tool to inspect/refine them)."
+        ),
         "parameters": {
             "type": "object",
             "properties": {
@@ -374,7 +384,9 @@ SEARCH_CONVERSATION_TOOL = {
             "and the user discussed before — memory_search only finds curated "
             "memory rows, not past conversations. Returns snippets of matching "
             "exchanges (user prompt + assistant reply) with their date and "
-            "conversation id."
+            "conversation id. Results are also assigned to `__conversation__` "
+            "in the session environment (use the xonsh tool to "
+            "inspect/refine them)."
         ),
         "parameters": {
             "type": "object",
@@ -646,7 +658,17 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     err = (cp.err or "").rstrip("\n")
     combined = out if not err else (out + "\n" + err if out else err)
     combined = _to_printable(combined)
-    return _CapturedResult(combined, cp.returncode)
+    # ``cmd1 && cmd2 && cmd3`` compiles to a Python ``and`` whose VALUE is only
+    # the last operand's result; the single-mode displayhook prints just that
+    # value, so intermediate operands' outputs (held in their own
+    # _CapturedResult) would be discarded. Write repr(combined) straight to
+    # the already-redirected stdout so every operand's output accumulates, and
+    # return an empty _CapturedResult so the displayhook prints nothing extra.
+    # repr() (not raw text) is required: the post-processing pipeline undoes
+    # repr-formatted output, so raw writes would corrupt quoted/backslash text.
+    if combined:
+        print(repr(combined))
+    return _CapturedResult("", cp.returncode)
 
 
 # Session-exit commands that must terminate the shell, exactly like the user
@@ -1089,6 +1111,17 @@ def execute_memory_search(args: dict) -> dict:
         if not entries:
             return {"content": "No matching memories found.", "is_error": False}
         res_str = "\n".join(f"- {e['content']}" for e in entries)
+        _inject_search_result(
+            "__memory__",
+            MemorySearchResult(
+                {
+                    "query": query,
+                    "results": entries,
+                    "offset": offset,
+                    "scope": scope,
+                }
+            ),
+        )
         return {"content": res_str, "is_error": False, "results": entries, "result_kind": "memory"}
     except Exception as e:
         return {"content": f"Memory search error: {e}", "is_error": True}
@@ -1160,18 +1193,18 @@ def execute_search_conversation(args: dict) -> dict:
                 "assistant": r.get("assistant"),
             }
         )
+    _inject_search_result(
+        "__conversation__",
+        ConversationSearchResult(
+            {"query": query, "results": structured, "offset": offset}
+        ),
+    )
     return {"content": "\n".join(lines), "is_error": False, "results": structured, "result_kind": "conversation"}
 
 
 def execute_memory_delete(args: dict) -> dict:
     rowid = args.get("rowid")
     scope = args.get("scope", "global")
-    # Only the global store supports rowid delete (project has no stable id).
-    if scope != "global":
-        return {
-            "content": "Memory delete only supports scope 'global'.",
-            "is_error": True,
-        }
     from assistant.memory import memory
 
     try:

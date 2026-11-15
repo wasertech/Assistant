@@ -220,6 +220,7 @@ class TestExecuteSearchConversation:
         assert res["is_error"] is False
         assert "conv_" in res["content"]
         assert "dotfiles" in res["content"]
+        assert res["result_kind"] == "conversation"
 
     def test_no_match_and_empty_query(self, tmp_path, monkeypatch):
         self._seed(tmp_path, monkeypatch)
@@ -230,6 +231,21 @@ class TestExecuteSearchConversation:
         res2 = execute_search_conversation({"query": ""})
         assert res2["content"] == ""
         assert res2["is_error"] is False
+
+    def test_injects_conversation_object(self, tmp_path, monkeypatch):
+        """A non-empty search injects a ConversationSearchResult into XSH.ctx."""
+        from unittest.mock import patch
+
+        from assistant.search_objects import ConversationSearchResult
+
+        self._seed(tmp_path, monkeypatch)
+        ctx = {}
+        with patch("xonsh.built_ins.XSH.ctx", ctx):
+            execute_search_conversation({"query": "config bare repo zsh"})
+        obj = ctx.get("__conversation__")
+        assert isinstance(obj, ConversationSearchResult)
+        assert obj.query == "config bare repo zsh"
+        assert obj.total > 0
 
 
 class TestExecuteXonsh:
@@ -597,6 +613,43 @@ cat tests/test_tools.py | head -n 1
         )
         assert result["is_error"] is False
 
+    def test_execute_xonsh_chain_captures_all_output(self):
+        """REGRESSION: ``cmd1 && cmd2 && cmd3`` must capture ALL outputs.
+
+        xonsh compiles ``&&`` into a Python ``and`` over captured results whose
+        VALUE is only the last operand; previously only the last command's
+        output reached the tool result (user report: "ca affiche que la
+        derniere commande").
+        """
+        result = execute_xonsh({"code": 'echo "AAA" && echo "BBB" && echo "CCC"'})
+        assert result["is_error"] is False, result["content"]
+        assert "AAA" in result["content"], result["content"]
+        assert "BBB" in result["content"], result["content"]
+        assert "CCC" in result["content"], result["content"]
+        assert "AAA" in result["content"].splitlines()[0], result["content"]
+
+    def test_execute_xonsh_chain_short_circuits(self):
+        """REGRESSION: ``&&`` / ``||`` chain short-circuit semantics preserved.
+
+        A failing first operand must skip the right side (``test -z x && echo X``
+        prints nothing); a succeeding first operand must skip the right side of
+        ``||`` (``test -z "" || echo Y`` prints nothing). Uses real subprocess
+        ``test`` so the chain short-circuit logic itself is exercised.
+        """
+        result = execute_xonsh({"code": "test -z x && echo X"})
+        assert result["is_error"] is False, result["content"]
+        assert "X" not in result["content"], result["content"]
+
+        result = execute_xonsh({"code": 'test -z "" || echo Y'})
+        assert result["is_error"] is False, result["content"]
+        assert "Y" not in result["content"], result["content"]
+
+    def test_execute_xonsh_chain_or_runs_right_on_failure(self):
+        """REGRESSION: ``||`` runs the right operand when the left fails."""
+        result = execute_xonsh({"code": "test -z x || echo EMPTY"})
+        assert result["is_error"] is False, result["content"]
+        assert "EMPTY" in result["content"], result["content"]
+
     def test_execute_xonsh_defensive_reinit_if_needed(self):
         """Test that execute_xonsh defensively reinitializes XSH if partially corrupted.
 
@@ -960,6 +1013,25 @@ class TestExecuteMemorySearch:
         assert isinstance(result["content"], str)
         assert result["is_error"] is False
 
+    def test_execute_memory_search_injects_object(self, monkeypatch):
+        """A non-empty search injects a MemorySearchResult into XSH.ctx."""
+        from unittest.mock import patch
+
+        from assistant.search_objects import MemorySearchResult
+
+        class FakeMemory:
+            def search(self, query, **kwargs):
+                return {"results": [{"content": "mem"}]}
+
+        monkeypatch.setattr("assistant.memory.memory", FakeMemory())
+        ctx = {}
+        with patch("xonsh.built_ins.XSH.ctx", ctx):
+            res = execute_memory_search({"query": "test"})
+        assert res["result_kind"] == "memory"
+        obj = ctx.get("__memory__")
+        assert isinstance(obj, MemorySearchResult)
+        assert obj.query == "test"
+
     def test_execute_memory_search_empty_query(self):
         """Test execute_memory_search with empty query."""
         result = execute_memory_search({"query": ""})
@@ -1068,14 +1140,12 @@ class TestExecuteMemoryDelete:
         execute_memory_delete({"rowid": 7, "scope": "global"})
         assert calls["delete"][0] == (7, "global")
 
-    def test_execute_memory_delete_rejects_project_scope(self, monkeypatch):
-        """Phase 4: delete only supports the global scope."""
+    def test_execute_memory_delete_passes_project_scope(self, monkeypatch):
+        """Delete now supports the project scope; the scope must be forwarded."""
         calls = self._fake_memory(monkeypatch)
         result = execute_memory_delete({"rowid": 7, "scope": "project"})
-        assert result["is_error"] is True
-        assert "global" in result["content"]
-        # The store's delete must never be called for the project scope.
-        assert calls["delete"] == []
+        assert result["is_error"] is False
+        assert calls["delete"][0] == (7, "project")
 
 
 class TestExecuteCmdSearch:
