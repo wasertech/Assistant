@@ -62,6 +62,7 @@ DEFAULT_CONFIG = {
             "provider": "ollama",
             "context_length": 256000,
             "think": False,
+            "reasoning_effort": None,
             "temperature": 0.1,
             "max_token": 1,
         },

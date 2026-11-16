@@ -61,7 +61,7 @@ class Agent:
         # of 4096 tokens for the agent, so the completer's max_token=1 is safely overridden.
         self.max_tokens = max(4096, int(model_cfg.get("max_token", 4096)))
         self.think = model_cfg.get("think", False)
-
+        self.reasoning_effort = model_cfg.get("reasoning_effort", None)
         # Resolve Provider
         provider_id = model_cfg.get("provider", "ollama")
         provider_cfg = cfg.get_provider_config(provider_id)
@@ -800,12 +800,16 @@ class Orchestrator:
                     None if self._is_intro else (agent.tools if agent.tools else None)
                 )
                 use_think = False if self._is_intro else agent.think
+                use_reasoning_effort = (
+                    None if self._is_intro else agent.reasoning_effort
+                )
 
                 kwargs = agent.provider.build_chat_kwargs(
                     model=agent.model_name,
                     messages=api_messages,
                     temperature=self._cfg.temperature,
                     think=use_think,
+                    reasoning_effort=use_reasoning_effort,
                     tools=use_tools,
                     max_tokens=agent.max_tokens,
                 )

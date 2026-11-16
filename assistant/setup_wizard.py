@@ -234,7 +234,7 @@ def add_provider(cfg) -> None:
     default_key = "ollama"
 
     if provider_type == "llama.cpp":
-        default_url = "http://localhost:8080/v1"
+        default_url = "http://localhost:9931/v1"
         default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
     elif provider_type == "lmstudio":
         default_url = "http://localhost:1234/v1"
@@ -358,6 +358,24 @@ def manage_models(cfg) -> None:
             edit_model(cfg, m_id)
 
 
+def _ask_reasoning_effort(default_value=None):
+    """Prompt for a model's reasoning effort; returns None or an effort string."""
+    labels = ["Default (model default)", "low", "medium", "high", "max"]
+    values = [None, "low", "medium", "high", "max"]
+    try:
+        idx = values.index(default_value)
+    except ValueError:
+        idx = 0
+    selected_label = questionary.select(
+        "Reasoning effort (Default = model default):",
+        choices=labels,
+        default=labels[idx],
+    ).ask()
+    if selected_label is None:
+        return None
+    return values[labels.index(selected_label)]
+
+
 def add_model(cfg) -> None:
     """Add a new model with interactive provider selection and autocomplete."""
     while True:
@@ -439,10 +457,12 @@ def add_model(cfg) -> None:
 
     think = questionary.confirm("Enable Reasoning (think mode)?", default=False).ask()
 
+    reasoning_effort = _ask_reasoning_effort(None)
+
     if "model" not in cfg.raw:
         cfg.raw["model"] = {}
 
-    cfg.raw["model"][model_id] = {
+    model_entry = {
         "id": model_id,
         "name": name,
         "provider": provider,
@@ -450,6 +470,10 @@ def add_model(cfg) -> None:
         "think": think,
         "temperature": temperature,
     }
+    if reasoning_effort is not None:
+        model_entry["reasoning_effort"] = reasoning_effort
+
+    cfg.raw["model"][model_id] = model_entry
     console.print(f"[green]Model '{model_id}' added[/green]")
 
 
@@ -465,7 +489,7 @@ def edit_model(cfg, model_id: str) -> None:
         "Edit Provider",
         "Edit Context Length",
         "Edit Temperature",
-        "Edit Thinking",
+        "Edit Reasoning",
     ]
     choice = questionary.select(f"Edit {model_id}", choices=choices).ask()
 
@@ -511,11 +535,17 @@ def edit_model(cfg, model_id: str) -> None:
         except (ValueError, TypeError):
             pass
 
-    elif choice == "Edit Thinking":
+    elif choice == "Edit Reasoning":
         think = questionary.confirm(
             "Enable Reasoning (think mode)?", default=current.get("think", False)
         ).ask()
         cfg.raw["model"][model_id]["think"] = think
+
+        reasoning_effort = _ask_reasoning_effort(current.get("reasoning_effort"))
+        if reasoning_effort is None:
+            cfg.raw["model"][model_id].pop("reasoning_effort", None)
+        else:
+            cfg.raw["model"][model_id]["reasoning_effort"] = reasoning_effort
 
     elif choice == "Remove Model":
         confirm = questionary.confirm(
@@ -1148,7 +1178,7 @@ def run_initial_setup() -> bool:
     default_key = "ollama"
 
     if provider_type == "llama.cpp":
-        default_url = "http://localhost:8080/v1"
+        default_url = "http://localhost:9931/v1"
         default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
     elif provider_type == "lmstudio":
         default_url = "http://localhost:1234/v1"
@@ -1256,6 +1286,8 @@ def run_initial_setup() -> bool:
         "Enable reasoning (think mode)?", default=False
     ).ask()
 
+    reasoning_effort = _ask_reasoning_effort(None)
+
     completion_enabled = questionary.confirm(
         "Enable AI-powered CLI text completion? (suggests next words as you type)",
         default=True,
@@ -1312,17 +1344,19 @@ def run_initial_setup() -> bool:
     except (ValueError, TypeError):
         context_length = 128000
 
-    cfg.raw["model"] = {
-        "default": {
-            "id": model_name,
-            "name": model_name,
-            "provider": provider_type,
-            "context_length": context_length,
-            "temperature": temperature,
-            "think": should_think,
-            "max_token": max_token,
-        }
+    default_model = {
+        "id": model_name,
+        "name": model_name,
+        "provider": provider_type,
+        "context_length": context_length,
+        "temperature": temperature,
+        "think": should_think,
+        "max_token": max_token,
     }
+    if reasoning_effort is not None:
+        default_model["reasoning_effort"] = reasoning_effort
+
+    cfg.raw["model"] = {"default": default_model}
 
     for a_id in cfg.raw.get("agent", {}):
         cfg.raw["agent"][a_id]["model"] = "default"

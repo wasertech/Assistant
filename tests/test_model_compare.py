@@ -23,7 +23,7 @@ from assistant.config import get_config, DEFAULT_CONFIG_PATH
 
 print(f"✅ Loaded real Assistant from: {os.path.dirname(__file__)}", file=sys.stderr)
 
-BASE_URL = "http://localhost:8080/v1"
+BASE_URL = "http://localhost:9931/v1"
 API_KEY = "not-needed"
 
 # ── Build REAL system prompt (exact same as agent.py line 475) ────────────

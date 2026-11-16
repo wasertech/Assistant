@@ -14,6 +14,7 @@ class BaseProvider(ABC):
         messages: list,
         temperature: float,
         think: bool,
+        reasoning_effort: Optional[str] = None,
         max_tokens: Optional[int] = None,
         tools: Optional[list] = None,
         n: int = 1,
