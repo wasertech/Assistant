@@ -470,6 +470,42 @@ class AssistantShell(PromptToolkitShell):
             self._error_console = Console(stderr=True, style="bold red")
         return self._error_console
 
+    def _register_shell_predictor(self):
+        """Teach the outer REPL that the assistant is an interactive shell.
+
+        When this assistant runs nested inside another assistant session, the
+        outer REPL decides whether to pty-capture the inner `assistant -n`
+        based on xonsh's threadable predictor.  Without an entry, the launcher
+        (a text script with no binary markers) is predicted threadable, so the
+        outer captures its stdout into a pipe and the inner loses the real
+        terminal (TUI children like nvtop can no longer quit on F10).
+
+        Registering ``predict_shell`` — the exact mechanism xonsh already uses
+        for python/bash/xonsh/zsh — makes an interactive run (no ``-c`` or
+        filename) non-threadable, so the outer passes the real terminal through.
+        Register all invocation forms: basename, typed argv[0], and resolved
+        absolute path (``cached_name`` keys on the raw path when the basename
+        is not on the outer's PATH).
+        """
+        try:
+            from xonsh.commands_cache import predict_shell
+
+            cache = XSH.commands_cache
+            predictors = getattr(cache, "threadable_predictors", None)
+            if predictors is None:
+                return
+            launcher = os.path.realpath(sys.argv[0])
+            for name in {
+                os.path.basename(launcher),
+                sys.argv[0],
+                os.path.abspath(sys.argv[0]),
+                launcher,
+            }:
+                predictors[name] = predict_shell
+        except Exception:
+            # Idempotent; never break REPL startup over predictor registration.
+            pass
+
     def __init__(self, **kwargs):
         if not XSH.env.get("XONSH_DEBUG", False):
             __import__("warnings").filterwarnings(
@@ -481,6 +517,7 @@ class AssistantShell(PromptToolkitShell):
 
         ptk_args = kwargs.pop("ptk_args", {})
         super().__init__(**kwargs)
+        self._register_shell_predictor()
         if ON_WINDOWS:
             winutils.enable_virtual_terminal_processing()
         self._first_prompt = True
