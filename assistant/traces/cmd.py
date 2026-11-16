@@ -423,6 +423,7 @@ def regenerate_step(
         messages=messages,
         temperature=getattr(cfg, "temperature", 0.1),
         think=bool(model_cfg.get("think", False)),
+        reasoning_effort=model_cfg.get("reasoning_effort", None),
         tools=old_step.tools,
     )
     kwargs["stream"] = False
