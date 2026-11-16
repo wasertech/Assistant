@@ -234,7 +234,7 @@ def add_provider(cfg) -> None:
     default_key = "ollama"
 
     if provider_type == "llama.cpp":
-        default_url = "http://localhost:8080/v1"
+        default_url = "http://localhost:9931/v1"
         default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
     elif provider_type == "lmstudio":
         default_url = "http://localhost:1234/v1"
@@ -1148,7 +1148,7 @@ def run_initial_setup() -> bool:
     default_key = "ollama"
 
     if provider_type == "llama.cpp":
-        default_url = "http://localhost:8080/v1"
+        default_url = "http://localhost:9931/v1"
         default_key = os.environ.get("LLAMA_CPP_API_KEY", "")
     elif provider_type == "lmstudio":
         default_url = "http://localhost:1234/v1"
