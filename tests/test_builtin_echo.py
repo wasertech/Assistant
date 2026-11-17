@@ -519,7 +519,6 @@ class TestEchoPipesRedirection:
         import sys
 
         from xonsh.built_ins import XSH
-        from xonsh.execer import Execer
 
         import assistant.ptk_shell.shell as shell_mod
 
@@ -534,14 +533,18 @@ class TestEchoPipesRedirection:
 
         XSH.aliases["cat"] = cat_alias
         assert shell_mod.AssistantShell._try_builtin(None, "echo Hello | cat") is False
-        # Recreate the execer after capsys is active: when the suite is run from
-        # inside an interactive assistant session, XSH.execer was built before
-        # pytest swapped sys.stdout, so it keeps writing to the assistant's real
-        # stdout and bypasses capsys. Rebuilding here binds it to the current
-        # sys.stdout, making the capture assertion meaningful in any context.
-        XSH.execer = Execer()
+        # xonsh 0.25 runs alias workers in ProcProxyThread.run(), which globally
+        # swaps sys.stdout to STDOUT_DISPATCHER for the worker's lifetime; if the
+        # main thread's tee_stdout() resolves out_target = sys.stdout during that
+        # window, output routes through the dispatcher and unregistered threads
+        # fall back to its import-time-pinned `default` (the real terminal),
+        # bypassing capsys. Registering this thread in the dispatcher makes every
+        # resolution land on the current sys.stdout deterministically.
+        from xonsh.procs.proxies import STDOUT_DISPATCHER
+
         XSH.ctx = XSH.env
-        XSH.execer.exec("echo Hello | cat", glbs=dict(XSH.ctx), mode="exec")
+        with STDOUT_DISPATCHER.register(sys.stdout):
+            XSH.execer.exec("echo Hello | cat", glbs=dict(XSH.ctx), mode="exec")
         assert capsys.readouterr().out == "Hello\n"
 
     def test_redirect_end_to_end(self, xsh_env, tmp_path):

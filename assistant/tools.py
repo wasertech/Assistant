@@ -760,6 +760,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         from xonsh.built_ins import XSH
         from xonsh.codecache import run_compiled_code
         from xonsh.execer import Execer
+        from xonsh.procs.proxies import STDOUT_DISPATCHER
 
         # Defensive: a partially corrupted session (execer/env None, e.g. after
         # test cleanup) is rebuilt via the canonical loader — NOT by hand
@@ -890,9 +891,16 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     fn = cmd_info.get("fn") if cmd_info else None
                     if fn is not None and _is_simple_subprocess(stripped):
                         rest = m.group(2).strip()
+                        # xonsh 0.25 race guard: alias workers (ProcProxyThread.run)
+                        # globally swap sys.stdout to STDOUT_DISPATCHER for their
+                        # lifetime; if this thread's write resolves its target
+                        # during that window, unregistered threads fall back to the
+                        # dispatcher's import-time-pinned `default` (the real
+                        # terminal) and captured output is silently lost. Registering
+                        # this thread pins every resolution to raw_capture.
                         with redirect_stdout(raw_capture), redirect_stderr(
                             stderr_capture
-                        ):
+                        ), STDOUT_DISPATCHER.register(raw_capture):
                             try:
                                 if cmd_info.get("raw"):
                                     fn(rest, cmd_name=cmd_name)
@@ -953,7 +961,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                             return {"content": tb, "is_error": True}
                         with redirect_stdout(stdout_capture), redirect_stderr(
                             stderr_capture
-                        ):
+                        ), STDOUT_DISPATCHER.register(stdout_capture):
                             run_compiled_code(block_obj, ctx, ctx, "exec")
                         statement_start += block.count("\n") + 1
                         continue
@@ -968,7 +976,9 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                         )
                         return {"content": tb, "is_error": True}
 
-                with redirect_stdout(stdout_capture), redirect_stderr(stderr_capture):
+                with redirect_stdout(stdout_capture), redirect_stderr(
+                    stderr_capture
+                ), STDOUT_DISPATCHER.register(stdout_capture):
                     line_exc = run_compiled_code(line_obj, ctx, ctx, "single")
                     if line_exc != (None, None, None):
                         exc_info = line_exc

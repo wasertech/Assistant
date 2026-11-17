@@ -437,6 +437,47 @@ print("error message", file=sys.stderr)
             "test_tools.py" in result["content"]
         ), f"Expected 'test_tools.py' in ls output, got: {result['content']!r}"
 
+    def test_execute_xonsh_pipe_capture_under_dispatcher_swap(self):
+        """INTEGRATION TEST: piped alias output must stay in the capture buffer
+        even while an alias worker holds xonsh 0.25's stdout dispatcher swap.
+
+        Regression: xonsh 0.25 runs alias workers (e.g. ``cat`` in
+        ``echo Hello | cat``) inside ``ProcProxyThread.run()``, which globally
+        swaps ``sys.stdout`` to ``STDOUT_DISPATCHER`` for the worker's lifetime.
+        If the main thread's ``tee_stdout()`` resolves its output target during
+        that window, unregistered threads fall through to the dispatcher's
+        import-time-pinned ``default`` (the real terminal) and the captured
+        output is silently lost — the LLM sees ``(no output)``. This test forces
+        that exact window with a holder thread performing the same swap, so it
+        fails deterministically without the ``STDOUT_DISPATCHER.register(...)``
+        guard in ``execute_xonsh``.
+        """
+        import threading
+        import time
+
+        import xonsh.tools as xt
+        from xonsh.procs.proxies import STDOUT_DISPATCHER
+
+        stop = threading.Event()
+
+        def holder():
+            while not stop.is_set():
+                with xt.redirect_stdout(STDOUT_DISPATCHER):
+                    time.sleep(0.001)
+
+        t = threading.Thread(target=holder, daemon=True)
+        t.start()
+        time.sleep(0.05)  # let the holder enter its swap window
+        try:
+            result = execute_xonsh({"code": "echo Hello | cat"})
+        finally:
+            stop.set()
+            t.join(5)
+        assert result["is_error"] is False
+        assert (
+            result["content"].strip() == "Hello"
+        ), f"Expected 'Hello' in piped output, got: {result['content']!r}"
+
     def test_execute_xonsh_capture_false_no_capture(self):
         """Test execute_xonsh with capture=False does not capture subprocess output.
 
