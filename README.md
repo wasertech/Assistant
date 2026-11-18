@@ -2,45 +2,59 @@
 
 <div align="center">
 
-  [![assistant](https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d)](https://gitlab.com/waser-technologies/technologies/assistant)
+  <!-- [![assistant](https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d)](https://gitlab.com/waser-technologies/technologies/assistant) -->
 
-  # Assistant
+  [![assistant](https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.gif)](https://youtu.be/mWdy7iUIeRw?si=zh-70u-i9jmwdq22)
 
+  <!-- # [Assistant](https://gitlab.com/waser-technologies/technologies/assistant) -->
+  
   *Your very own Assistant. Because you deserve it.*
 
   [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
   [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
   [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant)
 
+  # [Assistant](https://gitlab.com/waser-technologies/technologies/assistant)
+
 </div>
 
----
+<!-- --- -->
 
-## What is Assistant?
+## 🌌 What is Assistant?
 
-**Assistant** is an AI-powered shell that blends a full [Xonsh](https://github.com/xonsh/xonsh) terminal with a multi-agent LLM system. Talk to it in natural language, run shell commands, browse the web, read and edit files — all from the same prompt.
+**Assistant** is a [natural language](https://en.wikipedia.org/wiki/Natural_language) [shell](https://en.wikipedia.org/wiki/Shell) that merges a full-featured [Xonsh](https://github.com/xonsh/xonsh) [command line interface](https://en.wikipedia.org/wiki/Command-line_interface) with a multi-agent [generative language model](https://en.wikipedia.org/wiki/Large_language_model) system. More than just a command interface, it functions as a true collaborative *Meta-Shell*: an integrated co-process that shares the same execution environment and namespace as the user.
 
-Under the hood it uses a **multi-agent orchestrator**: a main agent receives your input and can delegate tasks to specialised agents (system operations, web research, etc.). Every agent, model, and provider is declared in a single TOML configuration file.
+By breaking through the plain-text barrier typical of traditional shells (such as [Bash](https://en.wikipedia.org/wiki/Bash_(Unix_shell))), Assistant [enables humans and information to engage in dialogue](https://en.wikipedia.org/wiki/Human%E2%80%93computer_interaction), as well as to directly inspect and manipulate rich, typed Python objects in real time to [implement natural langauge](https://en.wikipedia.org/wiki/Natural_language_programming) as a [Turing-complete programming languge](https://en.wikipedia.org/wiki/Turing_completeness) to [manipulate logic](https://powerlisting.fandom.com/wiki/Data_Manipulation).
 
-### Key Features
+### ⚙️ The Architectural Pillars
 
 | Feature | Description |
 |---|---|
-| 🤖 **Multi-Agent Architecture** | Orchestrator + specialised agents (system, web researcher, memory, completer) |
-| 🔌 **Multi-Provider Support** | Ollama, vLLM, LM Studio, OpenRouter, Google, NVIDIA, OpenAI — or any OpenAI-compatible API |
-| 🛠️ **Rich Tool Set** | Shell execution, web search (SearXNG), read/edit/write files, read web pages |
-| 🧙 **Setup Wizard** | Interactive wizard generates the TOML config on first launch |
-| 🗂️ **TOML Configuration** | One file (`~/.assistant/config.toml`) to manage providers, models and agents |
-| 💬 **Natural Language Shell** | Type plain English (or French, etc.) alongside regular commands — SyntaxError lines are auto-routed to NLP |
-| 🧠 **Context Management** | Automatic conversation compaction with sliding window and summarisation |
-| 🔍 **Web Search** | Integrated SearXNG web search with a dedicated research agent |
-| 📁 **File Operations** | Agents can read, write and edit files directly |
-| 🖥️ **TUI Passthrough** | Full-screen apps (vim, htop, less, etc.) run without hijacking |
-| 🗣️ **Voice (optional)** | TTS via [say](https://gitlab.com/waser-technologies/technologies/say) and STT via [listen](https://gitlab.com/waser-technologies/technologies/listen) |
-| ⚡ **Fast Startup** | Ultra-fast path for simple commands (< 200ms), lazy NLP init, deferred imports |
-| 🎙️ **Streaming TTS** | Karaoke-style TTS playback with sentence-by-sentence streaming during response generation |
+| 🤖 **Multi-Agent Architecture** | A central orchestrator analyzes your intent and dynamically delegates tasks to specialized agents (a system agent for local operations, a web agent for research). |
+| 🧠 **Shared Runtime (*Live Python Heap*)** | The agent has direct access to variables and data structures in memory (DataFrames, models, Python objects), eliminating unnecessary serialization steps and reducing token consumption. |
+| 🔌 **Multi-Provider Support** | Compatible with Ollama, vLLM, OpenAI, or any other OpenAI-compatible API; fully configurable via a single configuration file (`~/.assistant/config.toml`). |
+| 🛠 **Native and Intelligent Commands** | Includes advanced commands such as `interpret` — a typed, color-coded expression evaluator that serves as a superior alternative to the traditional `echo` for linking system streams with Python objects. |
+| 🔍 **Integrated Web Search** | Augmented search via SearXNG, powered by a dedicated research agent capable of extracting information and synthesizing reports with citations. |
+| 📁 **Autonomous File Operations** | The agent can read, write, and edit code or configuration files directly within your working environment. |
+| 🖥 **TUI Passthrough** | Seamless execution of interactive full-screen applications (`vim`, `htop`, `less`, etc.) without hijacking the session's TTY stream. |
+| 🗣 **Voice Interface (Optional)** | Text-to-speech (TTS) via [say](https://www.google.com/search?q=https://gitlab.com/waser-technologies/technologies/say) and speech-to-text (STT) via [listen](https://www.google.com/search?q=https://gitlab.com/waser-technologies/technologies/listen). |
 
----
+<!-- --- -->
+
+### 🚀 Philosophy: From Shell to Meta-Shell
+
+While a traditional terminal limits interaction to the interpretation of text strings, the *xonsh* and *Assistant* ecosystem transforms the terminal into a **shared space for reasoning**:
+
+* **Zero Friction:** Switch instantly from a standard shell command to a natural-language query, or execute Python code and list comprehensions on the fly.
+
+
+* **Reduced Cognitive Load:** The agent handles syntactic complexity and information retrieval, allowing you to focus on architecture and high-level decision-making.
+
+
+* **Security and Control:** Managed autonomy, where every change to a file or system state is validated within the same interactive workspace.
+
+
+> *Assistant* redefines the text-based interface for the era of contextual intelligence. Welcome to the future of your terminal.
 
 ## Quick Start
 
@@ -106,23 +120,22 @@ assistant
 
 That's it: you're in. Type commands, ask questions, or mix both.
 
----
+<!-- --- -->
 
 ## Requirements
 
 - **Python 3.9+**
 - An **LLM backend** — one of:
-  - [Ollama](https://ollama.com/) running locally *(recommended)*
-  - [vLLM](https://docs.vllm.ai/) running locally
-  - [LM Studio](https://lmstudio.ai/) running locally
+  - [Llama C++](https://github.com/ggml-org/llama.cpp) *(recommended)*
+  - [Ollama](https://ollama.com/)
+  - [vLLM](https://docs.vllm.ai/)
+  - [LM Studio](https://lmstudio.ai/)
   - Any OpenAI-compatible API (OpenAI, Together, Groq, OpenRouter, etc.)
 - *(optional)* [SearXNG](https://docs.searxng.org/) instance for web search
 - *(optional)* [`say`](https://gitlab.com/waser-technologies/technologies/say) for text-to-speech
 - *(optional)* [`listen`](https://gitlab.com/waser-technologies/technologies/listen) for speech-to-text
 
-> **Note:** Unlike v1, there is **no local model to download and host yourself**. Assistant connects to whichever LLM endpoint you configure. The RAM/VRAM requirements depend entirely on your chosen model and provider.
-
----
+<!-- --- -->
 
 ## Usage
 
@@ -141,21 +154,21 @@ assistant                      # interactive mode
 ### Interactive Mode
 
 <!-- [![](https://markdown-videos-api.jorgenkh.no/youtube/OAgLgq0aGhI)](https://youtu.be/OAgLgq0aGhI?si=8kIrj24neGD8sWec) -->
-[![Loading interactive demo preview... (Click to open in full)](assets/assistant_v2_flashdemo.gif)](https://youtu.be/OAgLgq0aGhI?si=8kIrj24neGD8sWec)
+[![Loading interactive demo preview... (Click to open in full)](assets/assistant.gif)](https://youtu.be/mWdy7iUIeRw?si=zh-70u-i9jmwdq22)
 
 ```text
 waser@host ~ 
-❯ Hi Assistant.
+? Hi Assistant.
 Hello! How can I assist you today?
 waser@host ~ 
-❯ What is the current working directory?
+? What is the current working directory?
 
 ℹ Executing: echo $PWD
 /home/waser
 
 You are currently in your home directory.
 waser@host ~ 
-❯ How many moons does Saturn have?
+? How many moons does Saturn have?
 
 ℹ Searching the Web for: How many moons does Saturn have?
 
@@ -168,9 +181,9 @@ You can run any valid shell command or Python expression, and when Assistant
 does not recognise a command it treats your input as a question:
 
 ```text
-❯ ls -la
-❯ echo $USER
-❯ Can you count the files in this directory?
+? ls -la
+? echo $USER
+? Can you count the files in this directory?
 
 ℹ Executing: ls -1 | wc -l
 20
@@ -314,7 +327,7 @@ import keyring
 keyring.set_password("assistant", "openai", "sk-...")
 ```
 
----
+<!-- --- -->
 
 ## Available Tools
 
@@ -329,7 +342,7 @@ keyring.set_password("assistant", "openai", "sk-...")
 | `memory_search` | Search persistent memory *(when memory is enabled)* |
 | `memory_add` | Add entries to persistent memory *(when memory is enabled)* |
 
----
+<!-- --- -->
 
 ## Using Voice
 
@@ -353,10 +366,10 @@ Install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) an
 
 | Shortcut | Action |
 |---|---|
-| **Ctrl+O** | Toggle TTS on/off (enable or disable text-to-speech) |
-| **Ctrl+Q** | Toggle STT on/off (enable or disable speech-to-text) |
-| **Ctrl+Space** | Trigger one-shot speech recognition (listen for a sentence) |
-| **Ctrl+C** | Stop TTS playback immediately |
+| **`[Ctrl]+[O]`** | Toggle TTS on/off (enable or disable text-to-speech) |
+| **`[Ctrl]+[Q]`** | Toggle STT on/off (enable or disable speech-to-text) |
+| **`[Ctrl]+[Space]`** | Trigger one-shot speech recognition (listen for a sentence) |
+| **`[Ctrl]+[C]`** | Stop TTS playback immediately |
 
 > **Note:** These shortcuts require a terminal that supports the Kitty keyboard protocol or xterm `modifyOtherKeys` mode (enabled automatically by Assistant).
 
@@ -379,19 +392,19 @@ You can configure voice settings in three ways:
 2. **Direct CLI** — `config voice <key> <value>` (e.g., `config voice tts_enabled false`)
 3. **Manual edit** — edit `~/.assistant/config.toml` directly
 
-Toggle shortcuts (Ctrl+O, Ctrl+Q) update the config automatically when pressed, so the runtime state persists across sessions.
+Toggle shortcuts (`[Ctrl]+[O]`, `[Ctrl]+[Q]`) update the config automatically when pressed, so the runtime state persists across sessions.
 
----
+<!-- --- -->
 
 ## Use Assistant as Your Default Shell
 
-Assistant is a full Xonsh shell, so it reads the same RC files (`~/.config/xonsh/rc.xsh` or `~/.config/xonsh/rc.d/`) which means your existing config carries over as-is.
+Assistant is a full Xonsh shell, so it reads the same RC files which means your existing config carries over as-is.
 
 Read more about Xonsh [Installation Guide](https://xon.sh/install.html) and its [Run Control Files](https://xon.sh/xonshrc.html).
 
 ### Install Assistant in a Stable, Isolated Environment
 
-(so a system Python upgrade can't break your shell)
+> so a system Python upgrade can't break your shell
 
 **Example with `uv`**
 
@@ -444,22 +457,23 @@ chsh -s $assistant_bin
 
 Log out and back in, Assistant is now your default shell.
 
----
+<!-- --- -->
 
 ## Performance Optimizations
 
 Assistant includes several performance optimizations:
 
-- **Lazy NLP init**: The LLM interface is deferred until first use, avoiding ~4s warmup on startup
-- **Deferred imports**: Heavy ASR/TTS dependencies (numpy, scipy, pyaudio) are only loaded when voice features are actually used
+- **Lazy NLP initialization** of the natural language interface 
+- **Deferred imports** of heavy ASR/TTS dependencies (numpy, scipy, pyaudio)
+- **Fast-path** for built-in commands
 
----
+<!-- --- -->
 
 ## Contributions
 
 Want to improve the project? Check out [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
----
+<!-- --- -->
 
 ## Credits
 
@@ -467,4 +481,5 @@ Thanks to all the projects that make this possible:
 
 - [Xonsh](https://github.com/xonsh/xonsh) — the best snail in the jungle
 - [Rich](https://github.com/Textualize/rich) and [Halo](https://github.com/manrajgrover/halo) — beautiful terminal output
+- [Llama.cpp](https://github.com/ggml-org/llama.cpp) — my favorite personal LM inference server
 - And many, many more.
