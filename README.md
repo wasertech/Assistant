@@ -2,6 +2,8 @@
 
 <div align="center">
 
+  # [Assistant](https://gitlab.com/waser-technologies/technologies/assistant)
+
   <!-- [![assistant](https://images.weserv.nl/?url=https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.jpeg?ref_type=heads?v=4&h=300&w=300&fit=cover&mask=circle&maxage=7d)](https://gitlab.com/waser-technologies/technologies/assistant) -->
 
   [![assistant](https://gitlab.com/waser-technologies/technologies/assistant/-/raw/main/assets/assistant.gif)](https://youtu.be/mWdy7iUIeRw?si=zh-70u-i9jmwdq22)
@@ -13,8 +15,6 @@
   [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
   [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
   [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant)
-
-  # [Assistant](https://gitlab.com/waser-technologies/technologies/assistant)
 
 </div>
 
