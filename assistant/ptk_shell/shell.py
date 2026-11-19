@@ -3156,6 +3156,7 @@ class AssistantShell(PromptToolkitShell):
                                 pass
                     return
 
+    # TODO(fix): shell.say() duplicates TTS logic (assistant/say/__init__.py TTS.say/_say_sync) instead of delegating to the Say project builtin (say.TTS.as_client._say, same path as the say CLI) - unify so shell.say(), the say builtin and the standalone say CLI all share one code path; also surface a clear error/fallback when is_tts=False instead of silently no-oping
     def say(self, text, live=None):
         """Speak text with optional Live display for karaoke."""
         if not self.kernel_interface.is_tts:
