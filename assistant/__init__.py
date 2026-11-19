@@ -48,6 +48,13 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
 # TODO: improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly)
 # TODO(plan): trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard)
+# TODO(vision): neo-meta-shell — document the concept in README (Philosophy section): shell -> meta-shell (xonsh) -> neo-meta-shell (Assistant: shell + natural language + shared live Python heap)
+# TODO(vision): explore fine-tuning a LM natively on Assistant session traces (human prompt -> command -> output -> reasoning), so shell/NL is one language, no tool-call translation layer
+# TODO(vision): design native guardrails for the neo-meta-shell paradigm (action scope, integrated audit, sandbox) — when conversation/execution blur, the human must stay the explicit arbiter
+# TODO(vision): benchmark grafted LLM vs paradigm-native LM (latency/quality) to quantify the translation-layer cost
+# TODO(vision): online intent adaptation - small head updated per turn (SGD) predicting next user action (command/question/edit), trained on session traces; fast weights for intent without touching the LM
+# TODO(vision): test-time training - distill each session into a per-project LoRA adapter (base frozen, async at session end, versioned) so the LM accumulates the user's dialect; assistant/traces/ already provides the data, Ollama/llama.cpp support adapters
+# TODO(wisdom): built-in `wisdom` command with subcommands - `wisdom teach "<intent>" -> "<behavior>"` stores a behavioral rule; `wisdom list [--scope global|project]`; `wisdom forget <id>`; `wisdom edit <id>`; storage: global (~/.assistant/wisdom.toml) and project (.Assistant.toml [wisdom]); all teachings injected into system prompt at session start, optional per-turn FTS5 retrieval for targeted injection; level-0 conditioning (explicit, auditable, reversible) complementing the LoRA level-1 (implicit, deep)
 DEFAULT_CONFIG = {
     "provider": {
         "ollama": {

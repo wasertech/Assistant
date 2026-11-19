@@ -209,17 +209,17 @@ Hand-offs happen automatically based on the query context.
 
 Type any exit-like command and Assistant will understand:
 
-```text
-❯ exit
-❯ Q
-❯ :q
-❯ quit
-❯ stop()
-❯ terminate
-❯ This conversation is over.
+```shell
+? exit
+? Q
+? :q
+? quit
+? stop()
+? terminate
+? This conversation is over.
 ```
 
----
+<!-- --- -->
 
 ## Configuration
 
