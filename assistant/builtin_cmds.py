@@ -3,10 +3,12 @@
 import os
 import re
 import sys
+import threading
 
 import click
+
 from xonsh.built_ins import XSH
-from xonsh.tools import unthreadable
+# from xonsh.tools import unthreadable
 
 from assistant.traces.cmd import TRACES_HELP, traces_fn
 
@@ -216,16 +218,13 @@ def _interpret_escapes(s):
 
 
 """A pwd implementation for xonsh."""
-import os
-
-
 def pwd(args, stdin, stdout, stderr, env):
     """A pwd implementation"""
     e = env["PWD"]
     if "-h" in args or "--help" in args:
         print(PWD_HELP, file=stdout)
         return 0
-    if "-P" in args:
+    if "-P" in args or "--physical" in args:
         e = os.path.realpath(e)
     print(e, file=stdout)
     return 0, None
@@ -236,7 +235,7 @@ Print the full filename of the current working directory.
 
 Options:
   -P, --physical   avoid all symlinks
-      --help       display this help and exit
+  -h, --help       display this help and exit
 
 This version of pwd was written in Python for the xonsh project: http://xon.sh
 Loosely based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
@@ -736,7 +735,6 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
         worker_thread = None
 
         def _listen_worker():
-            nonlocal worker_thread
             try:
                 query = shell.kernel_interface.listen_interface.listen()
                 result["query"] = query
