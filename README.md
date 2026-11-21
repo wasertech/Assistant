@@ -459,11 +459,9 @@ Log out and back in, Assistant is now your default shell.
 
 ## Security Notice & Disclaimer
 
-**Assistant** is an interactive natural language shell. By definition, a shell executes commands and interacts with your local environment, files, and processes. Adding natural language delegation and autonomous agents expands convenience — not the fundamental nature of having a shell prompt.
+**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does.
 
-Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"* — that is literally what a shell does. Run it with appropriate user permissions, review agent actions when working on sensitive systems, and treat any prompt or external content it reads as untrusted input.
-
-This project is open-source software provided **"AS IS"**, without warranty of any kind, and is intended for research, experimentation, and personal productivity purposes. **You are solely responsible** for ensuring your use complies with all applicable laws, regulations, and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any damage, data loss, policy violation, or misuse resulting from the use or inability to use this software.
+This open-source project is provided **"AS IS"** without warranty of any kind, for research, experimentation, and personal productivity. Connecting uncensored, abliterated, or locally hosted untrustworthy models removes upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
 
 <!-- --- -->
 
