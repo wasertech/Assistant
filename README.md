@@ -37,7 +37,7 @@ By breaking through the plain-text barrier typical of traditional shells (such a
 | 🔍 **Integrated Web Search** | Augmented search via SearXNG, powered by a dedicated research agent capable of extracting information and synthesizing reports with citations. |
 | 📁 **Autonomous File Operations** | The agent can read, write, and edit code or configuration files directly within your working environment. |
 | 🖥 **TUI Passthrough** | Seamless execution of interactive full-screen applications (`vim`, `htop`, `less`, etc.) without hijacking the session's TTY stream. |
-| 🗣 **Voice Interface (Optional)** | Text-to-speech (TTS) via [say](https://www.google.com/search?q=https://gitlab.com/waser-technologies/technologies/say) and speech-to-text (STT) via [listen](https://www.google.com/search?q=https://gitlab.com/waser-technologies/technologies/listen). |
+| 🗣 **Voice Interface (Optional)** | Text-to-speech (TTS) via [say](https://gitlab.com/waser-technologies/technologies/say) and speech-to-text (STT) via [listen](https://gitlab.com/waser-technologies/technologies/listen). |
 
 <!-- --- -->
 
@@ -461,7 +461,7 @@ Log out and back in, Assistant is now your default shell.
 
 **Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does.
 
-This open-source project is provided **"AS IS"** without warranty of any kind, for research, experimentation, and personal productivity. Connecting uncensored, abliterated, or locally hosted untrustworthy models removes upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
+This open-source project is provided **"AS IS"** without warranty of any kind, for research, experimentation, and personal productivity. Connecting uncensored, abliterated, or locally hosted untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
 
 <!-- --- -->
 
