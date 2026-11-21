@@ -457,6 +457,14 @@ chsh -s $assistant_bin
 
 Log out and back in, Assistant is now your default shell.
 
+## Security Notice & Disclaimer
+
+**Assistant** is an interactive natural language shell. By definition, a shell executes commands and interacts with your local environment, files, and processes. Adding natural language delegation and autonomous agents expands convenience — not the fundamental nature of having a shell prompt.
+
+Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"* — that is literally what a shell does. Run it with appropriate user permissions, review agent actions when working on sensitive systems, and treat any prompt or external content it reads as untrusted input.
+
+This project is open-source software provided **"AS IS"**, without warranty of any kind, and is intended for research, experimentation, and personal productivity purposes. **You are solely responsible** for ensuring your use complies with all applicable laws, regulations, and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any damage, data loss, policy violation, or misuse resulting from the use or inability to use this software.
+
 <!-- --- -->
 
 ## Performance Optimizations
