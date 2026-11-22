@@ -720,6 +720,32 @@ cat tests/test_tools.py | head -n 1
             if old_env is not None:
                 XSH.env = old_env
 
+    def test_execute_xonsh_assistant_starts_clean_session(self, monkeypatch):
+        """REGRESSION (work item #20): the agent's ``assistant`` tool call
+        starts a proper new session WITHOUT the self-intro and returns a
+        clean one-line confirmation; the ASSISTANT_TOOL_CALL sentinel is
+        restored to its previous value afterwards.
+        """
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from xonsh.built_ins import XSH
+
+        fake = MagicMock()
+        monkeypatch.setattr(XSH, "shell", SimpleNamespace(shell=fake))
+        # Pre-set the sentinel so the restore path (not the pop path) is
+        # exercised: execute_xonsh must preserve this previous value.
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", "prior")
+
+        result = execute_xonsh({"code": "assistant"})
+
+        assert result["is_error"] is False, result["content"]
+        assert result["content"].strip() == "New session started.", result["content"]
+        fake.kernel_interface.agent_client.clear_context.assert_called_once()
+        fake.generate_intro.assert_not_called()
+        fake.kernel_interface.get_intro.assert_not_called()
+        assert XSH.env.get("ASSISTANT_TOOL_CALL") == "prior"
+
     def test_execute_xonsh_concurrent_calls_safe(self):
         """Test that concurrent calls to execute_xonsh are race-condition safe.
 

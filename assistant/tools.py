@@ -847,6 +847,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             except ValueError:
                 pass
 
+        # Mark this run as an agent xonsh-tool call so builtins can adapt to
+        # the context — ``assistant`` then starts a proper new session WITHOUT
+        # the self-intro and returns a clean one-line confirmation. Restored
+        # (or popped) in the finally below; previous value is preserved.
+        old_tool_call = XSH.env.get("ASSISTANT_TOOL_CALL")
+        XSH.env["ASSISTANT_TOOL_CALL"] = True
         try:
             # The LLM writes shell code, which can be multi-line: quoted
             # arguments spanning physical lines (e.g. a ``git commit -m``
@@ -1096,6 +1102,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                     XSH.subproc_captured_hiddenobject = old_hiddenobject
                 XSH.env["COLOR_RESULTS"] = old_color_style
                 XSH.env["COLOR_INPUT"] = old_input_color
+            # Restore the tool-call marker (set before the try above).
+            if old_tool_call is None:
+                XSH.env.pop("ASSISTANT_TOOL_CALL", None)
+            else:
+                XSH.env["ASSISTANT_TOOL_CALL"] = old_tool_call
 
     except Exception as e:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}
