@@ -343,6 +343,84 @@ class TestAssistantBuiltin:
         assert assist([]) == 0
         assistant_shell.generate_intro.assert_called_once()
 
+    def test_tool_call_starts_new_session_without_intro(self, assistant_shell, monkeypatch, capsys):
+        """Agent xonsh-tool call: new session, no intro, one-line confirmation."""
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assist
+
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", True)
+        XSH.env["XONSH_INTERACTIVE"] = True  # sentinel must take precedence
+        assert assist([]) == 0
+        out = capsys.readouterr().out
+        assert "New session started." in out
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_called_once()
+        assistant_shell.generate_intro.assert_not_called()
+        assistant_shell.kernel_interface.get_intro.assert_not_called()
+
+    def test_tool_call_survives_clear_failure(self, assistant_shell, monkeypatch, capsys):
+        """A failing clear_context must not break the tool-call confirmation."""
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assist
+
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", True)
+        assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
+        assert assist([]) == 0
+        assert "New session started." in capsys.readouterr().out
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_tool_call_wins_over_noninteractive(self, assistant_shell, monkeypatch, capsys):
+        """The sentinel takes precedence over the non-interactive intro path."""
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assist
+
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", True)
+        # XONSH_INTERACTIVE is False (fixture default): get_intro must not run.
+        assert assist([]) == 0
+        assert "New session started." in capsys.readouterr().out
+        assistant_shell.kernel_interface.get_intro.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_no_intro_flag_starts_new_session(self, assistant_shell, capsys):
+        """``assistant -n``: quick new session without the self-intro."""
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assist
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assert assist(["-n"]) == 0
+        assert "New session started." in capsys.readouterr().out
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_called_once()
+        assistant_shell.generate_intro.assert_not_called()
+        assistant_shell.kernel_interface.get_intro.assert_not_called()
+        assistant_shell.kernel_interface.assistant.assert_not_called()
+
+    def test_no_intro_long_flag_skips_noninteractive_intro(self, assistant_shell, capsys):
+        """``assistant --no-intro``: same behavior in a non-interactive context."""
+        from assistant.builtin_cmds import assist
+
+        # XONSH_INTERACTIVE is False (fixture default) and no sentinel: the
+        # flag must still skip get_intro and start a clean session.
+        assert assist(["--no-intro"]) == 0
+        assert "New session started." in capsys.readouterr().out
+        assistant_shell.kernel_interface.agent_client.clear_context.assert_called_once()
+        assistant_shell.kernel_interface.get_intro.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_no_intro_flag_survives_clear_failure(self, assistant_shell, capsys):
+        """A failing clear_context must not break the -n confirmation."""
+        from xonsh.built_ins import XSH
+
+        from assistant.builtin_cmds import assist
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
+        assert assist(["-n"]) == 0
+        assert "New session started." in capsys.readouterr().out
+        assistant_shell.generate_intro.assert_not_called()
+
     def test_noninteractive_prints_intro(self, assistant_shell, capsys):
         from assistant.builtin_cmds import assist
 
@@ -378,15 +456,43 @@ class TestAssistantBuiltin:
     def test_subcommand_sent_to_assistant(self, assistant_shell):
         from assistant.builtin_cmds import assist
 
-        assistant_shell.kernel_interface.assistant.return_value = "ok"
         assert assist(["do", "thing"]) == 0
-        assistant_shell.kernel_interface.assistant.assert_called_once_with("assistant do thing")
+        # Routed through the normal NLP path (spinner + streamed panel), not a bare blocking call.
+        assistant_shell._route_to_nlp.assert_called_once()
+        assert assistant_shell._route_to_nlp.call_args[0][0] == "do thing"
+        assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
 
-    def test_version_subcommand(self, assistant_shell):
+    def test_subcommand_error_is_caught(self, assistant_shell):
+        """A failing NLP route must be logged, not crash the builtin."""
         from assistant.builtin_cmds import assist
 
+        assistant_shell._route_to_nlp.side_effect = RuntimeError("boom")
+        assert assist(["do", "thing"]) == 0
+        assistant_shell.kernel_interface.spinner.stop.assert_called()
+        assistant_shell.log_error.assert_called_once()
+
+    def test_version_subcommand(self, assistant_shell, monkeypatch):
+        import assistant.builtin_cmds as bi
+        from assistant.builtin_cmds import assist
+
+        captured = []
+        monkeypatch.setattr(bi, "_log_md", lambda shell, content: captured.append(content))
         assert assist(["version"]) == 0
+        # The version must be rendered locally (via _log_md), not sent to the LLM.
+        assert any("Version" in c for c in captured)
+        assistant_shell.kernel_interface.assistant.assert_not_called()
+        assistant_shell.generate_intro.assert_not_called()
+
+    def test_version_short_flag(self, assistant_shell, monkeypatch):
+        """``assistant -v`` must show the version instantly, not hang as an LLM query."""
+        import assistant.builtin_cmds as bi
+        from assistant.builtin_cmds import assist
+
+        captured = []
+        monkeypatch.setattr(bi, "_log_md", lambda shell, content: captured.append(content))
+        assert assist(["-v"]) == 0
+        assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
 
