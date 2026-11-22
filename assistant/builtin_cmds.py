@@ -559,14 +559,20 @@ def assist(args, stdin=None):
 
     With no arguments the behaviour depends on the context:
 
+    - agent xonsh-tool call (``ASSISTANT_TOOL_CALL`` set by ``execute_xonsh``):
+      start a proper new session (reset the conversation context) WITHOUT the
+      self-intro, and print a one-line confirmation that becomes the tool
+      result.
     - interactive: start a brand-new session (reset the conversation context)
       and show the intro exactly like at startup (spinner + streamed panel +
       TTS karaoke).
     - non-interactive (``assistant assistant``): print the intro text in a
       single chunk on stdout, with no streaming display, spinner, or TTS.
 
-    With a subcommand (``-h``/``version``/...) the matching command runs.
-    Any other argument is sent to the assistant as a query.
+    Subcommands: ``-n``/``--no-intro`` starts a new session WITHOUT the
+    self-intro (quick reset, like the CLI's ``assistant -n``); ``-v``/``-V``/``--version``
+    show the version; ``-h`` shows this help. Any other argument is sent to the assistant
+    as a query.
     """
     shell = XSH.shell.shell
 
@@ -577,15 +583,16 @@ def assist(args, stdin=None):
         output = """# Help for the `assistant` command
 ```text
 Usage: assistant [SUBCOMMAND]
-  (no args)   New session (interactive) / print the intro (non-interactive)
-  -h, --help  Show this help
-  version     Show version
+  (no args)       New session; from the agent's xonsh tool it confirms without the intro
+  -n, --no-intro  New session without the self-intro (quick reset)
+  -h, --help      Show this help
+  -v, -V, --version  Show version
 ```
 """
         _log_md(shell, output)
         return 0
 
-    if args and args[0] in ("version", "--version", "-V"):
+    if args and args[0] in ("-v", "-V", "--version", "version"):
         from assistant import __version__
         # Here (in an interactive session), 
         # we should try to feed the string version
@@ -596,14 +603,41 @@ Usage: assistant [SUBCOMMAND]
         _log_md(shell, f"Version {__version__}")
         return 0
 
+    if args and args[0] in ("-n", "--no-intro"):
+        # Quick new session without the self-intro (like the CLI's -n flag):
+        # reset the conversation context, no spinner/streamed panel/TTS.
+        try:
+            shell.kernel_interface.agent_client.clear_context()
+        except Exception:
+            pass
+        print("New session started.")
+        return 0
+
     if args:
-        # A real subcommand/query: send it to the assistant.
-        response = shell.kernel_interface.assistant("assistant " + " ".join(args))
-        if response:
-            _log_md(shell, response)
+        # A real query: route it through the normal NLP path so the user gets
+        # the spinner + streamed panel, exactly like typing the query directly
+        # (same pattern as the ``listen`` builtin and the CLI's ``assistant <query>``).
+        try:
+            shell._route_to_nlp(" ".join(args), XSH.history)
+        except Exception as e:
+            shell.kernel_interface.spinner.stop()
+            shell.log_error(e)
         return 0
 
     # No args: new session (interactive) or quick intro (non-interactive).
+    if XSH.env.get("ASSISTANT_TOOL_CALL"):
+        # Invoked by the agent through the xonsh tool (execute_xonsh sets
+        # ASSISTANT_TOOL_CALL): start a proper new session — clear the
+        # conversation context — WITHOUT the self-intro (spinner, streamed
+        # panel, TTS). The printed confirmation is captured as the tool
+        # result; the user's next message starts in the fresh session.
+        try:
+            shell.kernel_interface.agent_client.clear_context()
+        except Exception:
+            pass
+        print("New session started.")
+        return 0
+
     if XSH.env.get("XONSH_INTERACTIVE", False):
         try:
             shell.kernel_interface.agent_client.clear_context()
@@ -1422,7 +1456,7 @@ BUILTIN_COMMANDS = {
     },
     "assistant": {
         "fn": assist,
-        "description": "Start a new session (interactive) or print the intro (non-interactive); -h/version for info",
+        "description": "Start a new assistant session (resets the conversation context); -n skips the intro; -v for version, -h for help",
         "usage": "Usage: assistant [SUBCOMMAND]",
     },
     "listen": {
