@@ -333,6 +333,33 @@ class ThinkingText:
         yield Styled(Markdown(self.text), get_display_config().thinking_style)
 
 
+class _StatusTicker:
+    """Renderable that animates a status line over time.
+
+    A plain ``Spinner`` shows static text, so a long single call (e.g. a
+    compaction summarization that can take many seconds) looks frozen. This
+    renderable recomputes its label at every Live refresh — the elapsed clock
+    counts up ("… · 12s") — while the dot frame keeps advancing on one persistent
+    Spinner, so a slow operation visibly lives instead of appearing hung.
+    """
+
+    def __init__(self, text: str):
+        self.text = text
+        self._start = time.time()
+        from rich.spinner import Spinner as _Spinner
+
+        self._spinner = _Spinner("dots", text, speed=0.8)
+
+    def __rich_console__(self, console, options):
+        elapsed = int(time.time() - self._start)
+        label = f"{self.text} · {elapsed}s" if elapsed >= 1 else self.text
+        # Reuse the same Spinner instance so its start_time persists and the dot
+        # frame keeps advancing across Live refreshes (a fresh Spinner each render
+        # would always show frame 0 and never animate).
+        self._spinner.update(text=label)
+        yield self._spinner
+
+
 def _dispose_stale_lives(console):
     """Stop any resident Rich Live on `console` so a new Live always starts with
     an empty _live_stack (Rich 3.14: a Live.start() while the stack is non-empty
@@ -1361,9 +1388,11 @@ class AssistantShell(PromptToolkitShell):
             _stop_response()
 
             from rich.live import Live as RichLive
-            from rich.spinner import Spinner as RichSpinner
 
-            spinner = RichSpinner("dots", event["text"], speed=0.8)
+            # Animate the wait: a persistent Spinner whose label counts up the
+            # elapsed seconds so a slow compaction call visibly lives instead of
+            # looking frozen (see _StatusTicker).
+            spinner = _StatusTicker(event["text"])
             spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
@@ -1610,10 +1639,9 @@ class AssistantShell(PromptToolkitShell):
 
             # Show a spinner while waiting for the next phase so it never looks frozen.
             from rich.live import Live as RichLive
-            from rich.spinner import Spinner as RichSpinner
 
             _stop_all()  # ensure clean state before starting status spinner
-            spinner = RichSpinner("dots", status_msg, speed=0.8)
+            spinner = _StatusTicker(status_msg)
             spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )
@@ -1746,10 +1774,9 @@ class AssistantShell(PromptToolkitShell):
 
         def _start_spinner(text="Recalling memories..."):
             from rich.live import Live as RichLive
-            from rich.spinner import Spinner as RichSpinner
 
             _stop_all()
-            spinner = RichSpinner("dots", text, speed=0.8)
+            spinner = _StatusTicker(text)
             spinner_ctx["live"] = RichLive(
                 spinner, refresh_per_second=2, transient=True, console=self.console
             )

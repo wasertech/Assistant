@@ -13,6 +13,7 @@ following four strategies:
 """
 
 from assistant.compress import (
+    _llm_summarize,
     compress_skeleton_round,
     compress_think,
     compress_tool_output,
@@ -276,3 +277,28 @@ class TestSummarizeOldest:
             [], prev_summary="just this", llm_client=None, budget=500
         )
         assert "just this" in summary
+
+
+class TestLLMSummarizeTimeout:
+    """The per-request ``timeout`` must reach ``create()`` so a slow summarization
+    endpoint can't block compaction for minutes (session default is a 300s read)."""
+
+    def _rounds(self):
+        return [
+            [
+                {"role": "user", "content": "Install postgres?"},
+                {"role": "assistant", "content": "Use apt install postgresql."},
+            ],
+        ]
+
+    def test_default_timeout_passed_into_create(self):
+        client = _FakeClient(return_content="Set up postgres.")
+        summarize_oldest(
+            self._rounds(), prev_summary="", llm_client=client, model="test-model", budget=500
+        )
+        assert client.chat.completions.calls[0]["timeout"] == 30
+
+    def test_custom_timeout_passed_into_create(self):
+        client = _FakeClient(return_content="ok")
+        _llm_summarize(client, "test-model", "system", "user text", timeout=7)
+        assert client.chat.completions.calls[0]["timeout"] == 7

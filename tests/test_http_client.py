@@ -105,3 +105,50 @@ def test_finalize_payload_merges_extra_body():
 def test_finalize_payload_without_extra_body():
     payload = HTTPChatClient._finalize_payload({"model": "m"})
     assert payload == {"model": "m"}
+
+
+def _install_fake_post(client):
+    """Replace ``client._session.post`` with a capture stub returning a canned
+    non-streaming response; return the dict of captured call kwargs."""
+    captured = {}
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"role": "assistant", "content": "ok"}}]}
+
+    def post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return _Resp()
+
+    client._session.post = post
+    return captured
+
+
+def test_create_honors_per_request_timeout_and_keeps_it_out_of_body():
+    """A per-request ``timeout`` must reach ``Session.post`` and NOT leak into the JSON body."""
+    import json
+
+    client = HTTPChatClient(base_url="http://x")
+    captured = _install_fake_post(client)
+    client.chat.completions.create(model="m", messages=[], stream=False, timeout=5)
+    assert captured["timeout"] == 5
+    body = json.loads(captured["data"])
+    assert "timeout" not in body
+
+
+def test_create_uses_default_timeout_when_not_given():
+    """Without a per-request timeout the client's default (10.0, 300.0) applies."""
+    client = HTTPChatClient(base_url="http://x")
+    captured = _install_fake_post(client)
+    client.chat.completions.create(model="m", messages=[], stream=False)
+    assert captured["timeout"] == (10.0, 300.0)

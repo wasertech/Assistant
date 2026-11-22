@@ -1274,7 +1274,7 @@ class Orchestrator:
 
         current_tokens = count_messages_tokens(run_messages)
         if current_tokens > context_limit:
-            self._emit({"type": "status", "text": "Compacting conversation context..."})
+            self._emit({"type": "status", "text": "Context is nearly full — compacting older messages to keep the conversation going…"})
             # Defensive: ensure window params are valid integers
             window_first = int(self._cfg.sliding_window_first or 2)
             window_last = int(self._cfg.sliding_window_last or 8)
@@ -1791,7 +1791,7 @@ class Orchestrator:
                 self._emit(
                     {
                         "type": "status",
-                        "text": f"Compacting… ({si + 1}/{len(spans)} messages: layer {layer})",
+                        "text": f"Tidying up detailed reasoning in older turns… ({si + 1}/{len(spans)})",
                     }
                 )
                 out_segments.append(
@@ -1801,7 +1801,7 @@ class Orchestrator:
                 self._emit(
                     {
                         "type": "status",
-                        "text": f"Compacting… ({si + 1}/{len(spans)} messages: layer {layer})",
+                        "text": f"Collapsing older turns into brief summaries… ({si + 1}/{len(spans)})",
                     }
                 )
                 out_segments.append(self._skeleton_round(seg, summ_client, summ_model))
@@ -1830,7 +1830,7 @@ class Orchestrator:
                 new_summary = None
                 degradation_status = {
                     "type": "status",
-                    "text": "Compaction LLM unreachable, using heuristic",
+                    "text": "Compaction LLM unreachable — using a fast built-in heuristic instead",
                 }
                 reported = {"sent": llm_unreachable_emitted}
 
@@ -1840,7 +1840,7 @@ class Orchestrator:
                         reported["sent"] = True
 
                 self._emit(
-                    {"type": "status", "text": "Summarizing conversation history…"}
+                    {"type": "status", "text": "Summarizing the earliest part of the conversation…"}
                 )
                 try:
                     from assistant.compress import summarize_oldest
@@ -1887,7 +1887,7 @@ class Orchestrator:
         self._emit(
             {
                 "type": "status",
-                "text": f"Compacted {dropped_total} messages (density layers)",
+                "text": f"Context compacted — {dropped_total} older messages condensed to free up space",
             }
         )
         return {
