@@ -207,7 +207,11 @@ def _llm_summarize(client, model, system, user, timeout: int = 30) -> str | None
         completions = getattr(target, "completions", None)
         if completions is None:
             return None
-        response = completions.create(**kwargs, stream=False)
+        # Pass the per-request ``timeout`` explicitly so a slow/unresponsive
+        # summarization endpoint can't block compaction for minutes (the session
+        # default is a 300s read timeout). HTTPChatClient applies it to the HTTP
+        # request and keeps it out of the JSON body.
+        response = completions.create(**kwargs, stream=False, timeout=timeout)
         if not getattr(response, "choices", None):
             return None
         message = getattr(response.choices[0], "message", None)

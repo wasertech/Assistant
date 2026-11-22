@@ -146,11 +146,16 @@ class ChatCompletions:
         return self
 
     def create(self, **kwargs) -> Any:
+        # A per-request ``timeout`` is a transport-level override (like the OpenAI
+        # SDK's ``create(timeout=...)``), NOT a body field. Pop it before the JSON
+        # payload is built so it never leaks into the request body where servers
+        # would ignore or reject it; it is applied to the underlying HTTP request.
+        timeout = kwargs.pop("timeout", None)
         stream = kwargs.get("stream", False)
         if stream:
-            return self._client._make_request(kwargs)
+            return self._client._make_request(kwargs, timeout=timeout)
         else:
-            return self._client._make_non_streaming_request(kwargs)
+            return self._client._make_non_streaming_request(kwargs, timeout=timeout)
 
 
 class HTTPChatClient:
@@ -190,7 +195,7 @@ class HTTPChatClient:
             payload.update(extra)
         return payload
 
-    def _make_request(self, kwargs: dict) -> Generator[StreamChunk, None, None]:
+    def _make_request(self, kwargs: dict, timeout=None) -> Generator[StreamChunk, None, None]:
         base = self.base_url.rstrip("/")
         if not base.endswith("/chat/completions"):
             base = f"{base}/chat/completions"
@@ -200,10 +205,11 @@ class HTTPChatClient:
             "Authorization": f"Bearer {self.api_key}",
         }
         data = json.dumps(self._finalize_payload(kwargs))
+        effective = timeout if timeout is not None else self.timeout
 
         try:
             with self._session.post(
-                url, data=data, headers=headers, timeout=self.timeout, stream=True
+                url, data=data, headers=headers, timeout=effective, stream=True
             ) as resp:
                 self._active_response = resp
                 resp.raise_for_status()
@@ -224,7 +230,7 @@ class HTTPChatClient:
         finally:
             self._active_response = None
 
-    def _make_non_streaming_request(self, kwargs: dict) -> ChatCompletion:
+    def _make_non_streaming_request(self, kwargs: dict, timeout=None) -> ChatCompletion:
         base = self.base_url.rstrip("/")
         if not base.endswith("/chat/completions"):
             base = f"{base}/chat/completions"
@@ -234,9 +240,10 @@ class HTTPChatClient:
             "Authorization": f"Bearer {self.api_key}",
         }
         data = json.dumps(self._finalize_payload(kwargs))
+        effective = timeout if timeout is not None else self.timeout
 
         with self._session.post(
-            url, data=data, headers=headers, timeout=self.timeout, stream=False
+            url, data=data, headers=headers, timeout=effective, stream=False
         ) as resp:
             resp.raise_for_status()
             response_data = resp.json()
