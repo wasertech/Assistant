@@ -74,11 +74,16 @@ def get_random_thinking_sentence():
     return random.choice(let_me_think_about_it)
 
 
-def get_random_sorry_sentence():
+def get_random_sorry_sentence(error=None):
     """
     Returns a random sentence to indicate that the assistant is unable to think about a response.
+    If ``error`` is given (a provider error message), it is appended so the
+    user can see why the model could not be reached.
     """
-    return random.choice(sorry_unable_to_think)
+    sentence = random.choice(sorry_unable_to_think)
+    if error:
+        sentence = f"{sentence} Reason: {error}"
+    return sentence
 
 
 class AssistantInterface:
@@ -253,8 +258,8 @@ class AssistantInterface:
         """
         return get_random_thinking_sentence()
 
-    def get_random_sorry_sentence(self):
+    def get_random_sorry_sentence(self, error=None):
         """
         Returns a random sentence to indicate that the assistant is unable to think about a response.
         """
-        return get_random_sorry_sentence()
+        return get_random_sorry_sentence(error)

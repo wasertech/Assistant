@@ -1865,7 +1865,7 @@ class AssistantShell(PromptToolkitShell):
         except Exception as e:
             _stop_all()
             self.log_error(e)
-            sorry = self.kernel_interface.get_random_sorry_sentence()
+            sorry = self.kernel_interface.get_random_sorry_sentence(str(e))
             if sorry:
                 self.log_response(_get_rich_markdown()(sorry))
         finally:
@@ -3272,7 +3272,7 @@ class AssistantShell(PromptToolkitShell):
             sys.stderr.write(f"[INTRO ERROR] {e}\n{type(e).__name__}\n")
             sys.stderr.flush()
             self.log_error(e)
-            sorry = ki.get_random_sorry_sentence()
+            sorry = ki.get_random_sorry_sentence(str(e))
             if sorry:
                 try:
                     self.say(sorry)
