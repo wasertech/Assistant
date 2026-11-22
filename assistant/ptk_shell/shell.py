@@ -1612,23 +1612,26 @@ class AssistantShell(PromptToolkitShell):
             }
 
             # Show the pending tool box (command + live elapsed footer) while
-            # waiting for output, so a long command visibly ticks.
-            from rich.live import Live as RichLive
+            # waiting for output, so a long command visibly ticks. An empty
+            # command renders nothing — ticket #7 forbids empty Shell panels
+            # and there is no command to display anyway.
+            if (event.get("command") or "").strip():
+                from rich.live import Live as RichLive
 
-            from assistant.display import get_display_config
-            from assistant.ptk_shell.toolbox import PendingToolBox
+                from assistant.display import get_display_config
+                from assistant.ptk_shell.toolbox import PendingToolBox
 
-            dc = get_display_config()
-            pending_box = PendingToolBox(
-                dc.get_tool_title(tool_name),
-                dc.get_tool_color(tool_name),
-                event["command"],
-            )
-            spinner_ctx["live"] = RichLive(
-                pending_box, refresh_per_second=2, transient=True, console=self.console
-            )
-            _dispose_stale_lives(self.console)
-            spinner_ctx["live"].start()
+                dc = get_display_config()
+                pending_box = PendingToolBox(
+                    dc.get_tool_title(tool_name),
+                    dc.get_tool_color(tool_name),
+                    event["command"],
+                )
+                spinner_ctx["live"] = RichLive(
+                    pending_box, refresh_per_second=2, transient=True, console=self.console
+                )
+                _dispose_stale_lives(self.console)
+                spinner_ctx["live"].start()
 
         elif etype == "tool_output_stream":
             _stop_spinner()
