@@ -388,7 +388,7 @@ try:
                     _intro_live[0] = None
                 shell_obj.kernel_interface.spinner.stop()
                 shell_obj.log_error(e)
-                sorry = shell_obj.kernel_interface.get_random_sorry_sentence()
+                sorry = shell_obj.kernel_interface.get_random_sorry_sentence(str(e))
                 if sorry:
                     try:
                         shell_obj._say_bg(sorry)

@@ -195,6 +195,29 @@ class HTTPChatClient:
             payload.update(extra)
         return payload
 
+    @staticmethod
+    def _raise_for_status(resp):
+        """Raise an HTTPError that carries the provider's response body.
+
+        ``resp.raise_for_status()`` alone only reports the status line
+        (e.g. "400 Client Error: Bad Request for url: ..."); the actual
+        reason lives in the response body, which we append so callers can
+        see why the request failed.
+        """
+        try:
+            resp.raise_for_status()
+        except requests.HTTPError as e:
+            detail = ""
+            try:
+                detail = (resp.text or "").strip()
+            except Exception:
+                pass
+            if len(detail) > 500:
+                detail = detail[:500] + "…"
+            if detail:
+                raise requests.HTTPError(f"{e}: {detail}") from e
+            raise
+
     def _make_request(self, kwargs: dict, timeout=None) -> Generator[StreamChunk, None, None]:
         base = self.base_url.rstrip("/")
         if not base.endswith("/chat/completions"):
@@ -212,7 +235,7 @@ class HTTPChatClient:
                 url, data=data, headers=headers, timeout=effective, stream=True
             ) as resp:
                 self._active_response = resp
-                resp.raise_for_status()
+                HTTPChatClient._raise_for_status(resp)
 
                 line_buffer = ""
                 for line in resp.iter_lines():
@@ -245,6 +268,6 @@ class HTTPChatClient:
         with self._session.post(
             url, data=data, headers=headers, timeout=effective, stream=False
         ) as resp:
-            resp.raise_for_status()
+            HTTPChatClient._raise_for_status(resp)
             response_data = resp.json()
             return ChatCompletion(response_data)
