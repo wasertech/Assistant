@@ -6,6 +6,7 @@ index instead of the chunk-relative list position (always 0 for single-entry
 chunks), otherwise distinct tool calls collapse into one.
 """
 
+import pytest
 from assistant.nlp.http_client import (
     ChatCompletion,
     HTTPChatClient,
@@ -152,3 +153,78 @@ def test_create_uses_default_timeout_when_not_given():
     captured = _install_fake_post(client)
     client.chat.completions.create(model="m", messages=[], stream=False)
     assert captured["timeout"] == (10.0, 300.0)
+
+
+class _ErrResp:
+    """Canned error response with a provider body and status-line HTTPError."""
+
+    def __init__(self, body):
+        self.text = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def raise_for_status(self):
+        import requests
+
+        raise requests.HTTPError(
+            "400 Client Error: Bad Request for url: http://x/v1/chat/completions"
+        )
+
+
+def test_raise_for_status_includes_provider_body():
+    """HTTP errors must carry the provider's response body so users see *why* (issue #22)."""
+    import requests
+
+    resp = _ErrResp('{"error": {"message": "model \'qwen3\' not found"}}')
+    with pytest.raises(requests.HTTPError, match="not found"):
+        HTTPChatClient._raise_for_status(resp)
+
+
+def test_raise_for_status_keeps_status_line():
+    """The original status-line message stays in the enriched error."""
+    import requests
+
+    resp = _ErrResp('{"error": "boom"}')
+    with pytest.raises(requests.HTTPError, match="400 Client Error"):
+        HTTPChatClient._raise_for_status(resp)
+
+
+def test_raise_for_status_plain_error_when_body_empty():
+    """No body → re-raise the plain HTTPError unchanged."""
+    import requests
+
+    resp = _ErrResp("")
+    with pytest.raises(requests.HTTPError) as exc_info:
+        HTTPChatClient._raise_for_status(resp)
+    assert str(exc_info.value) == "400 Client Error: Bad Request for url: http://x/v1/chat/completions"
+
+
+def test_raise_for_status_truncates_long_body():
+    import requests
+
+    resp = _ErrResp("x" * 5000)
+    with pytest.raises(requests.HTTPError) as exc_info:
+        HTTPChatClient._raise_for_status(resp)
+    assert len(str(exc_info.value)) < 600
+
+
+def test_raise_for_status_ok_response_passes_through():
+    class _Ok:
+        def raise_for_status(self):
+            return None
+
+    assert HTTPChatClient._raise_for_status(_Ok()) is None
+
+
+def test_non_streaming_request_error_includes_provider_reason():
+    """End-to-end: a 4xx from the provider surfaces its body in the raised error."""
+    import requests
+
+    client = HTTPChatClient(base_url="http://x")
+    client._session.post = lambda url, **kw: _ErrResp('{"error": "context_length_exceeded"}')
+    with pytest.raises(requests.HTTPError, match="context_length_exceeded"):
+        client.chat.completions.create(model="m", messages=[])
