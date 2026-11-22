@@ -182,6 +182,28 @@ class HTTPChatClient:
     def completions(self) -> ChatCompletions:
         return ChatCompletions(self)
 
+    def close(self):
+        """Abort any in-flight request and release the underlying socket.
+
+        Closing the active response closes its socket, which unblocks a
+        ``recv`` that another thread (or this one via the signal handler)
+        is waiting on — making Ctrl+C abort deterministic instead of
+        relying solely on SIGINT interrupting the blocking read.
+        Idempotent and exception-safe.
+        """
+        resp = self._active_response
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
+            self._active_response = None
+        if getattr(self, "_session", None) is not None:
+            try:
+                self._session.close()
+            except Exception:
+                pass
+
     @staticmethod
     def _finalize_payload(kwargs: dict) -> dict:
         """Build the JSON payload: the OpenAI SDK merges ``extra_body`` into
@@ -218,7 +240,9 @@ class HTTPChatClient:
                 raise requests.HTTPError(f"{e}: {detail}") from e
             raise
 
-    def _make_request(self, kwargs: dict, timeout=None) -> Generator[StreamChunk, None, None]:
+    def _make_request(
+        self, kwargs: dict, timeout=None
+    ) -> Generator[StreamChunk, None, None]:
         base = self.base_url.rstrip("/")
         if not base.endswith("/chat/completions"):
             base = f"{base}/chat/completions"

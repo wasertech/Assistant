@@ -11,6 +11,9 @@ Both boxes use the same border style (green = ok, red = error) and plain
 text content (no syntax background), so the input and output backgrounds are
 consistent and span the full box width.
 """
+
+import time
+
 from rich.box import Box
 from rich.panel import Panel
 from rich.segment import Segment
@@ -19,8 +22,7 @@ from rich.text import Text
 # Box grid layout (8 lines x 4 cols):
 #   top / head / head_row / mid / row / foot_row / foot / bottom
 # FLAT_BOTTOM: normal top border, flat (no) bottom border.
-FLAT_BOTTOM = Box(
-    """\
+FLAT_BOTTOM = Box("""\
 ╭─┬╮
 │ ││
 ╟─┼╢
@@ -28,11 +30,9 @@ FLAT_BOTTOM = Box(
 ╟─┼╢
 ╟─┼╢
 │ ││
-│──│"""
-)
+│──│""")
 # FLAT_TOP: flat (no) top border, normal bottom border.
-FLAT_TOP = Box(
-    """\
+FLAT_TOP = Box("""\
 │──│
 │ ││
 ╟─┼╢
@@ -40,8 +40,18 @@ FLAT_TOP = Box(
 ╟─┼╢
 ╟─┼╢
 │ ││
-╰─┴╯"""
-)
+╰─┴╯""")
+
+# ROUNDED: full rounded border for the pending (running) tool box.
+ROUNDED = Box("""\
+╭─┬╮
+│ ││
+╟─┼╢
+│ ││
+╟─┼╢
+╟─┼╢
+│ ││
+╰─┴╯""")
 
 
 def _to_lines(segments):
@@ -110,9 +120,11 @@ def build_tool_box(title, title_style, command, output, footer, is_error=False):
     """
     border = "red" if is_error else "green"
     top = Panel(
-        Text(command, style="bold")
-        if command
-        else Text("(no command)", style="dim italic"),
+        (
+            Text(command, style="bold")
+            if command
+            else Text("(no command)", style="dim italic")
+        ),
         title=Text(title, style=f"bold {title_style}"),
         title_align="left",
         box=FLAT_BOTTOM,
@@ -120,9 +132,11 @@ def build_tool_box(title, title_style, command, output, footer, is_error=False):
         padding=(0, 1),
     )
     bottom = Panel(
-        Text(output, style="dim")
-        if output
-        else Text("(no output)", style="dim italic"),
+        (
+            Text(output, style="dim")
+            if output
+            else Text("(no output)", style="dim italic")
+        ),
         subtitle=Text(footer, style="dim") if footer else None,
         subtitle_align="left",
         box=FLAT_TOP,
@@ -130,3 +144,45 @@ def build_tool_box(title, title_style, command, output, footer, is_error=False):
         padding=(0, 1),
     )
     return StackedToolBox(top, bottom)
+
+
+class PendingToolBox:
+    """The tool box in its "running" state, shown while the command executes.
+
+    Mirrors the header half of ``build_tool_box`` — title (tool name) on the
+    top border, command as content — with a full rounded border and the live
+    elapsed time in the footer (bottom border, left-aligned). The clock is
+    recomputed at every Live refresh so a long command visibly ticks instead
+    of looking frozen.
+    """
+
+    def __init__(self, title, title_style, command):
+        self.title = title
+        self.title_style = title_style
+        self.command = command
+        self._start = time.monotonic()
+
+    @staticmethod
+    def _format_elapsed(secs: int) -> str:
+        if secs < 60:
+            return f"{secs}s"
+        mins, s = divmod(secs, 60)
+        return f"{mins}m {s:02d}s"
+
+    def __rich_console__(self, console, options):
+        secs = int(time.monotonic() - self._start)
+        command = (self.command or "").strip()
+        yield Panel(
+            (
+                Text(command, style="bold")
+                if command
+                else Text("(no command)", style="dim italic")
+            ),
+            title=Text(self.title, style=f"bold {self.title_style}"),
+            title_align="left",
+            box=ROUNDED,
+            border_style="green",
+            subtitle=Text(self._format_elapsed(secs), style="dim"),
+            subtitle_align="left",
+            padding=(0, 1),
+        )

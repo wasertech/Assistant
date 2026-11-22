@@ -1,16 +1,17 @@
 # import warnings
 # warnings.filterwarnings("ignore", category="DeprecationWarning", module="prompt_toolkit.eventloop.utils", lineno=118)
 
-# from symtable import Symbol
-import traceback
-import time
-import subprocess
-import threading
 import asyncio
 import os
-import sys
 import queue
 import select
+import subprocess
+import sys
+import threading
+import time
+
+# from symtable import Symbol
+import traceback
 from types import MethodType
 
 # Pipe FDs for SIGINT signal delivery workaround.
@@ -18,9 +19,15 @@ from types import MethodType
 _sigint_pipe_r = -1
 _sigint_pipe_w = -1
 
+# from prompt_toolkit.filters import Condition
+import ast
+import re
+from types import MethodType
+
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory, Suggestion
 from prompt_toolkit.clipboard import InMemoryClipboard
+from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.document import Document
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.history import ThreadedHistory
@@ -28,50 +35,38 @@ from prompt_toolkit.key_binding.bindings.emacs import (
     load_emacs_shift_selection_bindings,
 )
 from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
-from prompt_toolkit.shortcuts.prompt import PromptSession
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.shortcuts.prompt import PromptSession
 
+# from xonsh.base_shell import Tee  # removed in newer xonsh
 from xonsh.built_ins import XSH
+from xonsh.codecache import run_compiled_code
 from xonsh.events import events
 from xonsh.lib.lazyimps import pyghooks, pygments, winutils
 from xonsh.platform import HAS_PYGMENTS, ON_POSIX, ON_WINDOWS
 from xonsh.shell import transform_command
-from xonsh.shells.ptk_shell import disable_copy_on_deletion
+from xonsh.shells.base_shell import Tee
+
+# from xonsh.jobs import jobs  # removed in newer xonsh
+from xonsh.shells.ptk_shell import (
+    EditingMode,
+    PromptToolkitShell,
+    disable_copy_on_deletion,
+)
 from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
 from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
-from xonsh.tools import print_exception
-
-# Rich imports are lazy to keep startup < 1s.
-# They are imported inside functions where used (log_response, log_tool_output, etc.)
-
-from prompt_toolkit.completion import merge_completers
-
-# from prompt_toolkit.key_binding import KeyBindings
-# from prompt_toolkit.keys import Keys
-
-# from prompt_toolkit.filters import Condition
-import ast
-import re
-from xonsh.events import events
-from xonsh.platform import HAS_PYGMENTS
-from types import MethodType
-from xonsh.shell import transform_command
-from xonsh.shells.base_shell import Tee
-from xonsh.codecache import run_compiled_code
 from xonsh.tools import (
     XonshError,
     print_exception,
 )
 
-# from xonsh.jobs import jobs  # removed in newer xonsh
-from xonsh.shells.ptk_shell import PromptToolkitShell, EditingMode
-from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
-from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
-from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
+# Rich imports are lazy to keep startup < 1s.
+# They are imported inside functions where used (log_response, log_tool_output, etc.)
 
-# from xonsh.base_shell import Tee  # removed in newer xonsh
-from xonsh.built_ins import XSH
+
+# from prompt_toolkit.key_binding import KeyBindings
+# from prompt_toolkit.keys import Keys
 
 try:
     from prompt_toolkit.clipboard import DummyClipboard
@@ -82,26 +77,22 @@ except ImportError:
     HAVE_SYS_CLIPBOARD = False
 
 
-from assistant import ASSISTANT_PATH, I18N
-
-# AssistantInterface is imported lazily inside kernel_interface property to keep startup < 1s.
-
-from assistant.ptk_shell.completer import AssistantCompleter
-from assistant.ptk_shell.bindings import (
-    load_assistant_bindings,
-    load_assistant_emacs_bindings,
-)
-
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
-from assistant import codecache
+from assistant import ASSISTANT_PATH, I18N, codecache
+from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+from assistant.nlp.clear import clear_please
 
 # from assistant.procs.specs import AssistantSubprocSpec
 # from assistant.procs.pipelines import AssistantCommandPipeline
 from assistant.nlp.exit import exit_please
-from assistant.nlp.clear import clear_please
-from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+from assistant.ptk_shell.bindings import (
+    load_assistant_bindings,
+    load_assistant_emacs_bindings,
+)
+from assistant.ptk_shell.completer import AssistantCompleter
 
+# AssistantInterface is imported lazily inside kernel_interface property to keep startup < 1s.
 
 def _is_simple_subprocess(line):
     """Return True if ``line`` is a single plain subprocess command with no
@@ -160,10 +151,12 @@ def _is_simple_subprocess(line):
         # across xonsh versions (get → get_stringified in 0.25.0); match the
         # receiver, not the method name.
         value = func.value
-        if (isinstance(value, ast.Attribute)
-                and value.attr == "env"
-                and isinstance(value.value, ast.Name)
-                and value.value.id == "__xonsh__"):
+        if (
+            isinstance(value, ast.Attribute)
+            and value.attr == "env"
+            and isinstance(value.value, ast.Name)
+            and value.value.id == "__xonsh__"
+        ):
             continue  # ${VAR} env expansion
         return False
     return True
@@ -328,6 +321,7 @@ class ThinkingText:
     def __rich_console__(self, console, options):
         from rich.markdown import Markdown
         from rich.styled import Styled
+
         from assistant.display import get_display_config
 
         yield Styled(Markdown(self.text), get_display_config().thinking_style)
@@ -486,7 +480,13 @@ class AssistantShell(PromptToolkitShell):
         if self._console is None:
             from rich.console import Console
 
-            self._console = Console()
+            # Pin the file at creation time. Rich resolves `file` dynamically
+            # (sys.stdout / sys.stderr) on every access, and execute_xonsh
+            # redirects both globally while capturing tool output — an unpinned
+            # console would render Live frames into the capture buffer: the
+            # pending box becomes invisible AND spinner frames leak into the
+            # captured tool output.
+            self._console = Console(file=sys.stdout)
         return self._console
 
     @property
@@ -494,7 +494,7 @@ class AssistantShell(PromptToolkitShell):
         if self._error_console is None:
             from rich.console import Console
 
-            self._error_console = Console(stderr=True, style="bold red")
+            self._error_console = Console(stderr=True, file=sys.stderr, style="bold red")
         return self._error_console
 
     def _register_shell_predictor(self):
@@ -1246,25 +1246,6 @@ class AssistantShell(PromptToolkitShell):
                 _join_live(live_ctx["live"])
                 live_ctx["live"] = None
 
-        def _stop_all():
-            """Stop all live contexts (used by tool_command to avoid leftover spinners)."""
-            _stop_spinner()
-            (
-                _finalize_thinking()
-                if think_ctx.get("current_phase") == "thinking"
-                else None
-            )
-            (
-                _finalize_response()
-                if think_ctx.get("current_phase") == "response"
-                else None
-            )
-            think_ctx["current_phase"] = None
-            if think_ctx.get("live") is not None:
-                _join_live(think_ctx["live"])
-                think_ctx["live"] = None
-            _stop_tool_output()
-
         def _try_streaming_tts():
             """Speak each complete sentence as it arrives during streaming.
 
@@ -1620,30 +1601,31 @@ class AssistantShell(PromptToolkitShell):
                     break
 
             tool_name = event.get("tool", "unknown") or "unknown"
-            command_raw = (event.get("command") or "").strip()
-            command_text = (
-                command_raw.splitlines()[0].strip()[:120] if command_raw else ""
-            )
-            status_msg = f"Running {tool_name}..." + (
-                " " + command_text if command_text else ""
-            )
 
             # Defer the command box to ``tool_output`` time so the command and
             # its result render in ONE merged panel (2.1). The header is kept in
-            # the live context; the spinner below still shows "running" state.
+            # the live context; the pending box below shows the running state.
             live_ctx["pending_tool"] = {
                 "tool_name": tool_name,
                 "command": event["command"],
                 "args": event.get("args"),
             }
 
-            # Show a spinner while waiting for the next phase so it never looks frozen.
+            # Show the pending tool box (command + live elapsed footer) while
+            # waiting for output, so a long command visibly ticks.
             from rich.live import Live as RichLive
 
-            _stop_all()  # ensure clean state before starting status spinner
-            spinner = _StatusTicker(status_msg)
+            from assistant.display import get_display_config
+            from assistant.ptk_shell.toolbox import PendingToolBox
+
+            dc = get_display_config()
+            pending_box = PendingToolBox(
+                dc.get_tool_title(tool_name),
+                dc.get_tool_color(tool_name),
+                event["command"],
+            )
             spinner_ctx["live"] = RichLive(
-                spinner, refresh_per_second=2, transient=True, console=self.console
+                pending_box, refresh_per_second=2, transient=True, console=self.console
             )
             _dispose_stale_lives(self.console)
             spinner_ctx["live"].start()
@@ -2310,6 +2292,7 @@ class AssistantShell(PromptToolkitShell):
         """Display agent's inner thoughts: italic dim gray Markdown, out of any box."""
         from rich.markdown import Markdown
         from rich.styled import Styled
+
         from assistant.display import get_display_config
 
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
@@ -2326,6 +2309,7 @@ class AssistantShell(PromptToolkitShell):
         bottom = the output box's flat top). An empty command + empty output + no
         error renders a blank line only, so degenerate calls stay invisible.
         """
+        from assistant import DEFAULT_CONFIG
         from assistant.config import get_config
         from assistant.ptk_shell.toolbox import build_tool_box
 
@@ -2364,9 +2348,14 @@ class AssistantShell(PromptToolkitShell):
             meta.append(f"Wall: {wall}s")
         try:
             timeout = get_config().get_tool_timeout(tool_name or "xonsh")
+            default_timeout = DEFAULT_CONFIG["execution"]["tool_timeouts"].get(
+                tool_name or "xonsh", DEFAULT_CONFIG["execution"]["command_timeout"]
+            )
         except Exception:
-            timeout = None
-        if timeout is not None:
+            timeout, default_timeout = None, None
+        # Show the timeout only when it differs from this tool's default —
+        # the stock value is noise in the footer.
+        if timeout is not None and timeout != default_timeout:
             meta.append(f"Timeout: {timeout}s")
         if artifact is not None:
             meta.append(f"Artifact: {artifact}")
@@ -2462,8 +2451,7 @@ class AssistantShell(PromptToolkitShell):
         parts.append(Text(""))
         parts.append(
             Text(
-                "Results available via `__memory__` "
-                "(try `__memory__?` in xonsh)",
+                "Results available via `__memory__` " "(try `__memory__?` in xonsh)",
                 style="dim italic",
             )
         )
