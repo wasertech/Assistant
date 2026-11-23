@@ -53,6 +53,14 @@ While a traditional terminal limits interaction to the interpretation of text st
 
 * **Security and Control:** Managed autonomy, where every change to a file or system state is validated within the same interactive workspace.
 
+#### Expressiveness vs. Determinism
+
+Treating natural language alongside Xonsh and Python as a **Turing-complete programming medium** speaks to **computational expressiveness** — the ability to describe conditional logic, iteration, state transitions, and multi-step orchestration over live runtime objects and tools — not **deterministic reliability**.
+
+- **Natural language & multi-agent orchestration** excel at high-level intent, exploratory workflows, and adapting to live system or object state in real time, but remain probabilistic and sensitive to ambiguity or edge cases.
+- **Python & Xonsh expressions** provide deterministic execution, explicit control flow, and strict type/logic guarantees when repeatability and precision matter most.
+
+In practice, **Assistant** lets you move fluidly between both: express intent at a high level when exploring or delegating, and drop down into explicit Python or shell primitives whenever deterministic behavior is required.
 
 > *Assistant* redefines the text-based interface for the era of contextual intelligence. Welcome to the future of your terminal.
 
