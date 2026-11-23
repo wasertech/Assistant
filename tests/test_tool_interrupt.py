@@ -180,12 +180,12 @@ class TestPendingToolBox:
     @pytest.mark.parametrize(
         ("secs", "expected"),
         [
-            (0, "0s"),
-            (45, "45s"),
-            (59, "59s"),
-            (60, "1m 00s"),
-            (125, "2m 05s"),
-            (3661, "61m 01s"),
+            (0, "0s elapsed"),
+            (45, "45s elapsed"),
+            (59, "59s elapsed"),
+            (60, "1m 0s elapsed"),
+            (125, "2m 5s elapsed"),
+            (3661, "1h 1m 1s elapsed"),
         ],
     )
     def test_format_elapsed(self, secs, expected):

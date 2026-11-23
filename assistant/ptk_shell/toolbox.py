@@ -164,14 +164,24 @@ class PendingToolBox:
 
     @staticmethod
     def _format_elapsed(secs: int) -> str:
-        if secs < 60:
-            return f"{secs}s"
-        mins, s = divmod(secs, 60)
-        return f"{mins}m {s:02d}s"
+        secs = max(0, int(secs))
+        h, rem = divmod(secs, 3600)
+        m, s = divmod(rem, 60)
+        parts = []
+        if h:
+            parts.append(f"{h}h")
+        if m or h:
+            parts.append(f"{m}m")
+        parts.append(f"{s}s")
+        return " ".join(parts) + " elapsed"
 
     def __rich_console__(self, console, options):
         secs = int(time.monotonic() - self._start)
         command = (self.command or "").strip()
+        # Render 2 cols narrower than the console so the cursor never rests on the right edge after the last frame.
+        # A full-width frame leaves the cursor at the right margin; an echoed Ctrl+C (^C) then wraps to the next line,
+        # and Live's relative position_cursor() erase starts one line too low, stranding the top border above the final box.
+        # The 2-col slack absorbs the ^C echo without wrapping, so the erase hits the right lines. See shell._join_live.
         yield Panel(
             (
                 Text(command, style="bold")
@@ -181,8 +191,9 @@ class PendingToolBox:
             title=Text(self.title, style=f"bold {self.title_style}"),
             title_align="left",
             box=ROUNDED,
-            border_style="green",
+            border_style="dim",
             subtitle=Text(self._format_elapsed(secs), style="dim"),
             subtitle_align="left",
             padding=(0, 1),
+            width=max(options.max_width - 2, 1),
         )

@@ -180,6 +180,10 @@ class Orchestrator:
         self._summ_provider = None
         self._summ_model_id = None  # Resolved dedicated model id
         self._active_agent = None  # Agent of the current chat turn
+        # Shell-failure trigger for the current chat() call (#3): set when a shell
+        # command failed and was routed to the LLM. _record_step reads it to skip
+        # mirroring the step into xonsh history (the command is already recorded).
+        self._nlp_trigger = None
 
         # Thinking-loop detection (Phase 8): consecutive thinking turns + one-shot nudge flag.
         self._consecutive_thinking_turns = 0
@@ -587,6 +591,8 @@ class Orchestrator:
         user_id: str = "anonymous",
         context_messages: List[Dict[str, Any]] = None,
         on_event: Callable[[dict], None] = None,
+        trigger: str = None,
+        interpreted: str = None,
     ) -> List[Dict[str, Any]]:
         _is_debug = self._is_debug()
         if _is_debug:
@@ -607,6 +613,9 @@ class Orchestrator:
 
         # Clear abort event at start of new request
         self._abort_event.clear()
+        # Shell-failure trigger (#3) for this turn; _record_step reads it to skip
+        # the xonsh-history mirror (the command is already recorded by the shell).
+        self._nlp_trigger = trigger
 
         # Install signal handler only right before streaming
         # Only works in main thread; ignore in thread workers
@@ -694,6 +703,17 @@ class Orchestrator:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
                 )
+        # Shell-failure context (#2 interpreted + #3 trigger): when a shell command
+        # failed and was routed here, explain WHY this call is happening as labeled
+        # system context — separate from the user's typed input (#1, the user message).
+        shell_ctx_str = ""
+        if trigger:
+            shell_ctx_str = "\nShell execution context (why you are being called):\n"
+            if interpreted and interpreted != user_input:
+                shell_ctx_str += f"- You typed: {user_input}\n"
+                shell_ctx_str += f"- Shell interpreted as: {interpreted}\n"
+            shell_ctx_str += f"- Trigger (shell error): {trigger}\n"
+            shell_ctx_str += "Diagnose the failure and help the user fix it."
 
         self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
@@ -762,6 +782,8 @@ class Orchestrator:
 
             if memory_str:
                 sys_prompt += memory_str
+            if shell_ctx_str:
+                sys_prompt += shell_ctx_str
 
             sys_msg = {"role": "system", "content": sys_prompt}
             _s_t0 = time.perf_counter()
@@ -1705,14 +1727,18 @@ class Orchestrator:
             )
             trace_store.record_step(step)
             # XSH.history is the canonical history struct: mirror the step
-            # into the xonsh history (best-effort, never breaks the loop).
-            try:
-                from assistant.history import append_step
+            # into the xonsh history (best-effort, never breaks the loop). For
+            # shell-failure routings a trigger is set and the command itself is
+            # already recorded by the shell's own _append_history — mirroring
+            # here would duplicate it, so skip the mirror for those.
+            if not getattr(self, "_nlp_trigger", None):
+                try:
+                    from assistant.history import append_step
 
-                append_step(step)
-            except Exception:
-                if self._is_debug():
-                    sys.stderr.write("[DEBUG] history mirror failed\n")
+                    append_step(step)
+                except Exception:
+                    if self._is_debug():
+                        sys.stderr.write("[DEBUG] history mirror failed\n")
         except Exception as e:
             if self._is_debug():
                 sys.stderr.write(f"[DEBUG] _record_step failed: {e}\n")

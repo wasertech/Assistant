@@ -880,7 +880,7 @@ class AssistantShell(PromptToolkitShell):
                 else f"Command returned non-zero exit code {cmd_rtn}"
             )
             try:
-                self._route_to_nlp(original_cmd, hist, error=nlp_error)
+                self._route_to_nlp(original_cmd, hist, error=nlp_error, interpreted=src)
                 return True
             except Exception as e:
                 if self.is_debug:
@@ -1684,23 +1684,20 @@ class AssistantShell(PromptToolkitShell):
                     )
 
         elif etype == "tool_output":
-            _stop_spinner()
             _stop_thinking()
             _stop_tool_output()
             # Stop live display if active
             if live_ctx.get("live") is not None:
                 _join_live(live_ctx["live"])
                 live_ctx["live"] = None
-            # Always show the static panel — even if streaming happened,
-            # the final output should be displayed as a panel so the user
-            # can see the complete tool result. This fixes the issue where
-            # listen mode did not show tool output because the transient
-            # Live context was stopped without displaying the final result.
             # Structured results (e.g. search_conversation) get a dedicated,
             # cleaner rendering; everything else falls through to the generic
-            # output panel.
+            # output box below.
             results = event.get("results")
             if results:
+                # Stop the pending box normally — its running frame is replaced
+                # by the static panel that follows.
+                _stop_spinner()
                 kind = event.get("result_kind")
                 if kind == "memory":
                     self.log_memory_results(results)
@@ -1709,16 +1706,28 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     self.log_search_conversation(results)
             else:
-                self.log_tool_output(
+                pending_live = spinner_ctx.get("live")
+                renderable = self._build_tool_box_renderable(
                     event["output"],
                     event.get("is_error", False),
                     header=live_ctx.get("pending_tool"),
                     wall=event.get("wall"),
                     artifact=event.get("artifact"),
                 )
+                if pending_live is not None and renderable is not None:
+                    pending_live.update(renderable)
+                    pending_live.transient = False
+                    _join_live(pending_live)
+                    spinner_ctx["live"] = None
+                else:
+                    _stop_spinner()
+                    if renderable is not None:
+                        self.console.print(renderable)
+                    else:
+                        self.console.print()
             live_ctx["pending_tool"] = None
 
-    def _route_to_nlp(self, raw_line, hist=None, error=None):
+    def _route_to_nlp(self, raw_line, hist=None, error=None, interpreted=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         # 3.1: Cancel any pending idle timer — new interaction resets the clock
         self._cancel_idle_timer()
@@ -1769,11 +1778,12 @@ class AssistantShell(PromptToolkitShell):
             spinner_ctx["live"].start()
 
         def _on_event(event):
-            if self.is_debug:
-                print(
-                    f"[DEBUG _on_event] type={event.get('type', '')}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
-                    file=sys.stderr,
-                )
+            # Handle the event FIRST, then emit the debug line. The debug write
+            # goes to stderr only AFTER the handler runs so it never lands while a
+            # transient Live (e.g. the pending tool box) is still active: a direct
+            # stderr write at that moment desyncs the terminal cursor, and Rich's
+            # restore_cursor() then under-erases on stop(), leaving a leftover top
+            # border on interrupt (a doubled "Shell" panel).
             self._handle_nlp_event(
                 event,
                 think_ctx,
@@ -1781,6 +1791,11 @@ class AssistantShell(PromptToolkitShell):
                 live_ctx,
                 spinner_ctx,
             )
+            if self.is_debug:
+                print(
+                    f"[DEBUG _on_event] type={event.get('type', '')}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
+                    file=sys.stderr,
+                )
 
         _start_spinner("Recalling memories...")
 
@@ -1794,15 +1809,19 @@ class AssistantShell(PromptToolkitShell):
             _on_event(event)
 
         try:
-            # Build query with optional error context for better NLP interpretation
+            # The query is EXACTLY what the user typed (#1). The shell error
+            # (#3 trigger) and the interpreted form (#2) are passed separately so
+            # the LLM sees "what was typed" vs. "why it's being called" as distinct
+            # facts — never conflated into one string. This keeps the traced step's
+            # user_msg clean (no synthetic error baked into the user input).
             query = raw_line.strip()
-            if error:
-                joined = "\n@ ".join(query.split("\n")).strip("\n")
-                query = f"{joined}\n\nXonsh: Error: {error}"
 
             # Execution loop
             response = self.kernel_interface.assistant(
-                query, on_event=_on_event_wrapper
+                query,
+                on_event=_on_event_wrapper,
+                trigger=error,
+                interpreted=interpreted,
             )
 
             # Finalize the block with the rule if it was started
@@ -2300,17 +2319,17 @@ class AssistantShell(PromptToolkitShell):
 
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
-    def log_tool_output(
+    def _build_tool_box_renderable(
         self, output, is_error=False, header=None, wall=None, artifact=None
     ):
-        """Display a tool's command and its result as two boxes sharing one edge.
+        """Build the merged command+output box renderable for a tool result.
 
-        The deferred ``header`` (tool name + command) is the top box; the output
-        is the bottom box. The title (tool name) sits on the top border, left;
-        the meta footer (wall time, timeout, artifact) sits on the bottom border,
-        left. The two boxes share a single divider line (the input box's flat
-        bottom = the output box's flat top). An empty command + empty output + no
-        error renders a blank line only, so degenerate calls stay invisible.
+        Returns the ``build_tool_box`` renderable, or ``None`` when there is
+        nothing to show (empty command + empty output + no error) — the caller
+        renders a blank line in that case. Split out from ``log_tool_output`` so
+        the same box can be pushed into an already-running Live (the pending
+        tool box) instead of being printed as a separate static frame, which is
+        what left a stray top border on interrupt.
         """
         from assistant import DEFAULT_CONFIG
         from assistant.config import get_config
@@ -2321,10 +2340,9 @@ class AssistantShell(PromptToolkitShell):
         cmd_display = (header.get("command") or "").strip()
         output = (output or "").strip()
 
-        # BUG1 guard: nothing to show and no error → a blank line, no box.
+        # BUG1 guard: nothing to show and no error → the caller prints a blank line.
         if not cmd_display and not output and not is_error:
-            self.console.print()
-            return
+            return None
 
         # Tool-specific title + color (from ASSISTANT_* env vars).
         from assistant.display import get_display_config
@@ -2364,9 +2382,27 @@ class AssistantShell(PromptToolkitShell):
             meta.append(f"Artifact: {artifact}")
         footer = " · ".join(meta)
 
-        self.console.print(
-            build_tool_box(title_text, style, cmd_display, output, footer, is_error)
+        return build_tool_box(title_text, style, cmd_display, output, footer, is_error)
+
+    def log_tool_output(
+        self, output, is_error=False, header=None, wall=None, artifact=None
+    ):
+        """Display a tool's command and its result as two boxes sharing one edge.
+
+        The deferred ``header`` (tool name + command) is the top box; the output
+        is the bottom box. The title (tool name) sits on the top border, left;
+        the meta footer (wall time, timeout, artifact) sits on the bottom border,
+        left. The two boxes share a single divider line (the input box's flat
+        bottom = the output box's flat top). An empty command + empty output + no
+        error renders a blank line only, so degenerate calls stay invisible.
+        """
+        renderable = self._build_tool_box_renderable(
+            output, is_error=is_error, header=header, wall=wall, artifact=artifact
         )
+        if renderable is None:
+            self.console.print()
+            return
+        self.console.print(renderable)
 
     def log_search_conversation(self, results):
         """Render ``search_conversation`` results cleanly.

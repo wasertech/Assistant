@@ -64,7 +64,7 @@ class AgentClient:
         except requests.exceptions.RequestException:
             self._service_available = False
 
-    def chat(self, message: str, user_id: str = "anonymous", on_event=None) -> str:
+    def chat(self, message: str, user_id: str = "anonymous", on_event=None, trigger=None, interpreted=None) -> str:
         if self.orchestrator:
             try:
                 self.context = self.orchestrator.chat(
@@ -72,6 +72,8 @@ class AgentClient:
                     user_id=user_id,
                     context_messages=self.context,
                     on_event=on_event,
+                    trigger=trigger,
+                    interpreted=interpreted,
                 )
                 if self.context and isinstance(self.context, list):
                     if isinstance(self.context[-1], dict):
