@@ -618,6 +618,14 @@ class _CapturedResult(str):
         return self.returncode == 0
 
 
+# Set by _capturing_hiddenobject when a subprocess dies from SIGINT — the user's
+# Ctrl+C. xonsh's Popen installs its own SIGINT handler for the duration of a
+# subprocess (forwarding the signal to the child, then swallowing it), so no
+# KeyboardInterrupt ever reaches execute_xonsh while a command runs; the child's
+# exit status (returncode == -SIGINT) is the only reliable trace of the interrupt.
+_subproc_sigint_detected = False
+
+
 def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     """Capture subprocess output like ``subproc_captured_stdout`` while keeping
     shell ``&&``/``||`` semantics: chain operands must be truthy on the exit
@@ -641,21 +649,40 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     Many tools (``git push``, ``git clone``, ``rsync``…) write all their
     progress to stderr; ``captured="stdout"`` would drop it, leaking it to
     are concatenated so progress surfaces in the tool result.
+    A child killed by SIGINT (the user's Ctrl+C) sets ``_subproc_sigint_detected``
+    so execute_xonsh can abort the turn — xonsh swallows the signal itself while
+    a subprocess runs, so no KeyboardInterrupt reaches the caller.
     """
     from xonsh.built_ins import XSH
     from xonsh.procs.specs import run_subproc
+
+    def _mark_sigint(returncode):
+        # A child killed by SIGINT (returncode == -SIGINT) is the user's Ctrl+C.
+        global _subproc_sigint_detected
+
+        if returncode == -signal.SIGINT:
+            _subproc_sigint_detected = True
 
     try:
         cp = run_subproc(cmds, captured="object", envs=envs, in_boolop=in_boolop)
     except TypeError:
         # xonsh < 0.23: run_subproc has no in_boolop kwarg.
         cp = run_subproc(cmds, captured="object", envs=envs)
-    if isinstance(cp, str) or not hasattr(cp, "out"):
-        # Non-pipeline return (defensive) — fall back to a plain wrapped str.
-        rc = getattr(XSH.lastcmd, "returncode", None)
-        return _CapturedResult(str(cp), rc if rc is not None else 0)
-    out = (cp.out or "").rstrip("\n")
-    err = (cp.err or "").rstrip("\n")
+    try:
+        if isinstance(cp, str) or not hasattr(cp, "out"):
+            # Non-pipeline return (defensive) — fall back to a plain wrapped str.
+            rc = getattr(XSH.lastcmd, "returncode", None)
+            _mark_sigint(rc)
+            return _CapturedResult(str(cp), rc if rc is not None else 0)
+        out = (cp.out or "").rstrip("\n")
+        err = (cp.err or "").rstrip("\n")
+    except subprocess.CalledProcessError as e:
+        # XONSH_SUBPROC_CMD_RAISE_ERROR=True: a non-zero exit raises on the
+        # first .out access. Mark a SIGINT-killed child — xonsh swallowed the
+        # signal while the subprocess ran — and let the error propagate;
+        # execute_xonsh's finally turns the flag into a KeyboardInterrupt.
+        _mark_sigint(e.returncode)
+        raise
     combined = out if not err else (out + "\n" + err if out else err)
     combined = _to_printable(combined)
     # ``cmd1 && cmd2 && cmd3`` compiles to a Python ``and`` whose VALUE is only
@@ -668,6 +695,7 @@ def _capturing_hiddenobject(*cmds, envs=None, in_boolop=False):
     # repr-formatted output, so raw writes would corrupt quoted/backslash text.
     if combined:
         print(repr(combined))
+    _mark_sigint(cp.returncode)
     return _CapturedResult("", cp.returncode)
 
 
@@ -706,6 +734,8 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         args: Arguments dict containing 'code' key and optional 'capture' boolean
         sigint_pipe_r: File descriptor for SIGINT signal pipe (for interrupting blocking ops)
     """
+    global _subproc_sigint_detected
+
     import io as _io
     import os
     from contextlib import redirect_stderr, redirect_stdout
@@ -820,13 +850,23 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         # signal.signal() can only be called from the main thread — if we're in
         # a worker thread (e.g. LLM agent tool execution), skip it gracefully.
         old_handler = None
+        # Set by the SIGINT handler below. xonsh's pipeline wait loop can
+        # swallow the KI it raises (child killed by SIGINT -> CalledProcessError
+        # or a silent empty result), so the finally block re-raises from this
+        # flag to guarantee the abort reaches Orchestrator._process_tool_calls.
+        sigint_raised = False
+        # Reset from any previous call — a stale True would abort an unrelated
+        # turn (the flag must only ever reflect THIS execution).
+        _subproc_sigint_detected = False
         if sigint_pipe_r >= 0:
             import signal as _sig
 
             pipe_fd = {"fd": sigint_pipe_r}
 
             def _check_sigint(signum, frame):
-                """Check SIGINT pipe and raise KeyboardInterrupt."""
+                """Record the interrupt and raise KeyboardInterrupt."""
+                nonlocal sigint_raised
+                sigint_raised = True
                 # Write to pipe so other select.select() loops can detect it
                 if sigint_pipe_w is not None:
                     try:
@@ -969,6 +1009,8 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                             stderr_capture
                         ), STDOUT_DISPATCHER.register(stdout_capture):
                             run_compiled_code(block_obj, ctx, ctx, "exec")
+                        if _subproc_sigint_detected:
+                            break
                         statement_start += block.count("\n") + 1
                         continue
                     else:
@@ -990,6 +1032,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                         exc_info = line_exc
                         first_error_line = statement_start
                         break  # stop on first runtime error
+                # User interrupted: a subprocess died from SIGINT. In
+                # XONSH_SUBPROC_CMD_RAISE_ERROR=False mode (the real app's
+                # setting) that produces no exception, so stop running further
+                # statements here; the finally below raises KI.
+                if _subproc_sigint_detected:
+                    break
                 statement_start += block.count("\n") + 1
 
             # Propagate a session-exit request so the shell unwinds exactly as
@@ -1107,7 +1155,17 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 XSH.env.pop("ASSISTANT_TOOL_CALL", None)
             else:
                 XSH.env["ASSISTANT_TOOL_CALL"] = old_tool_call
-
+            # A SIGINT arrived while xonsh was running the command. xonsh's own
+            # per-subprocess SIGINT handler swallows it — no KI ever reaches us
+            # mid-execution — so detect the interrupt two ways and re-raise
+            # here: sigint_raised (handler fired on non-subproc code) or
+            # _subproc_sigint_detected (child killed by SIGINT). Raising in
+            # finally replaces any in-flight return/exception; KI is a
+            # BaseException, so neither `except Exception` clause can catch it.
+            # The abort then reaches Orchestrator._process_tool_calls (agent.py)
+            # and the pending box renders as an "Aborted" error box.
+            if sigint_raised or _subproc_sigint_detected:
+                raise KeyboardInterrupt("Interrupted by user")
     except Exception as e:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}
 

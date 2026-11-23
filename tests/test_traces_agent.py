@@ -166,6 +166,11 @@ class TestRecordStep:
         # Inject a temp trace store before the orchestrator uses it.
         store = TraceStore(db_path=str(tmp_path / "assistant.db"))
         monkeypatch.setattr("assistant.agent.trace_store", store)
+        # Isolate the xonsh-history mirror: _record_step calls append_step, whose
+        # history=None fallback resolves to XSH.history (the REAL user sqlite when a
+        # prior test loaded XSH). Patch it so these fixture steps never leak into the
+        # user's actual history.
+        monkeypatch.setattr("assistant.history.append_step", lambda step: None)
 
         orch = Orchestrator(on_event=lambda e: None)
         # Fresh conversation regardless of what __init__ did with the real config.
@@ -224,6 +229,31 @@ class TestRecordStep:
         # Step counter increments per call.
         orch._record_step(agent, kwargs, run_messages, response_meta, [])
         assert orch._step_counter == 2
+
+    def test_triggered_routing_skips_history_mirror(self, tmp_path, monkeypatch):
+        """A shell-failure routing (``_nlp_trigger`` set) must NOT mirror into xonsh
+        history — the failed command is already recorded by the shell's own
+        ``_append_history``. A prose routing (no trigger) still mirrors what the
+        user typed."""
+        orch = self._orchestrator(tmp_path, monkeypatch)
+
+        calls = []
+        # Override the helper's no-op mirror with a spy to observe the call.
+        monkeypatch.setattr("assistant.history.append_step", lambda step: calls.append(step))
+
+        agent = SimpleNamespace(model_name="qwen3.5:latest")
+        kwargs = {"model": "qwen3.5:latest", "temperature": 0.1, "tools": None}
+        meta = {"id": "c1", "model": "qwen3.5:latest", "finish_reason": "stop", "usage": None, "content": "ok"}
+
+        # Triggered routing (shell failure): mirror must be skipped.
+        orch._nlp_trigger = "Command returned non-zero exit code 2"
+        orch._record_step(agent, kwargs, [{"role": "user", "content": "make tests"}], meta, [])
+        assert calls == [], "triggered routing must not mirror into xonsh history"
+
+        # Prose routing (no trigger): mirror must run.
+        orch._nlp_trigger = None
+        orch._record_step(agent, kwargs, [{"role": "user", "content": "what is a pipe"}], meta, [])
+        assert len(calls) == 1, "prose routing must mirror into xonsh history"
 
     def test_tool_calls_classify_execution_and_keep_tool_results(
         self, tmp_path, monkeypatch
@@ -353,6 +383,8 @@ class TestRecordStepResponseMeta:
 
         store = TraceStore(db_path=str(tmp_path / "assistant.db"))
         monkeypatch.setattr("assistant.agent.trace_store", store)
+        # Isolate the xonsh-history mirror (see TestRecordStep._orchestrator).
+        monkeypatch.setattr("assistant.history.append_step", lambda step: None)
         orch = Orchestrator(on_event=lambda e: None)
         orch._init_session()
         return orch

@@ -150,3 +150,8 @@ config.toml
 
 # PKGBUILD
 /python-assistant/
+
+# Agent-generated docs (never publish)
+RELEASE.md
+PR.md
+ISSUE.md

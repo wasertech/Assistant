@@ -1,16 +1,17 @@
 # import warnings
 # warnings.filterwarnings("ignore", category="DeprecationWarning", module="prompt_toolkit.eventloop.utils", lineno=118)
 
-# from symtable import Symbol
-import traceback
-import time
-import subprocess
-import threading
 import asyncio
 import os
-import sys
 import queue
 import select
+import subprocess
+import sys
+import threading
+import time
+
+# from symtable import Symbol
+import traceback
 from types import MethodType
 
 # Pipe FDs for SIGINT signal delivery workaround.
@@ -18,9 +19,15 @@ from types import MethodType
 _sigint_pipe_r = -1
 _sigint_pipe_w = -1
 
+# from prompt_toolkit.filters import Condition
+import ast
+import re
+from types import MethodType
+
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.auto_suggest import AutoSuggestFromHistory, Suggestion
 from prompt_toolkit.clipboard import InMemoryClipboard
+from prompt_toolkit.completion import merge_completers
 from prompt_toolkit.document import Document
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.history import ThreadedHistory
@@ -28,50 +35,38 @@ from prompt_toolkit.key_binding.bindings.emacs import (
     load_emacs_shift_selection_bindings,
 )
 from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
-from prompt_toolkit.shortcuts.prompt import PromptSession
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.shortcuts.prompt import PromptSession
 
+# from xonsh.base_shell import Tee  # removed in newer xonsh
 from xonsh.built_ins import XSH
+from xonsh.codecache import run_compiled_code
 from xonsh.events import events
 from xonsh.lib.lazyimps import pyghooks, pygments, winutils
 from xonsh.platform import HAS_PYGMENTS, ON_POSIX, ON_WINDOWS
 from xonsh.shell import transform_command
-from xonsh.shells.ptk_shell import disable_copy_on_deletion
+from xonsh.shells.base_shell import Tee
+
+# from xonsh.jobs import jobs  # removed in newer xonsh
+from xonsh.shells.ptk_shell import (
+    EditingMode,
+    PromptToolkitShell,
+    disable_copy_on_deletion,
+)
 from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
 from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
-from xonsh.tools import print_exception
-
-# Rich imports are lazy to keep startup < 1s.
-# They are imported inside functions where used (log_response, log_tool_output, etc.)
-
-from prompt_toolkit.completion import merge_completers
-
-# from prompt_toolkit.key_binding import KeyBindings
-# from prompt_toolkit.keys import Keys
-
-# from prompt_toolkit.filters import Condition
-import ast
-import re
-from xonsh.events import events
-from xonsh.platform import HAS_PYGMENTS
-from types import MethodType
-from xonsh.shell import transform_command
-from xonsh.shells.base_shell import Tee
-from xonsh.codecache import run_compiled_code
 from xonsh.tools import (
     XonshError,
     print_exception,
 )
 
-# from xonsh.jobs import jobs  # removed in newer xonsh
-from xonsh.shells.ptk_shell import PromptToolkitShell, EditingMode
-from xonsh.shells.ptk_shell.completer import PromptToolkitCompleter
-from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
-from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
+# Rich imports are lazy to keep startup < 1s.
+# They are imported inside functions where used (log_response, log_tool_output, etc.)
 
-# from xonsh.base_shell import Tee  # removed in newer xonsh
-from xonsh.built_ins import XSH
+
+# from prompt_toolkit.key_binding import KeyBindings
+# from prompt_toolkit.keys import Keys
 
 try:
     from prompt_toolkit.clipboard import DummyClipboard
@@ -82,26 +77,22 @@ except ImportError:
     HAVE_SYS_CLIPBOARD = False
 
 
-from assistant import ASSISTANT_PATH, I18N
-
-# AssistantInterface is imported lazily inside kernel_interface property to keep startup < 1s.
-
-from assistant.ptk_shell.completer import AssistantCompleter
-from assistant.ptk_shell.bindings import (
-    load_assistant_bindings,
-    load_assistant_emacs_bindings,
-)
-
 # from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
-from assistant import codecache
+from assistant import ASSISTANT_PATH, I18N, codecache
+from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+from assistant.nlp.clear import clear_please
 
 # from assistant.procs.specs import AssistantSubprocSpec
 # from assistant.procs.pipelines import AssistantCommandPipeline
 from assistant.nlp.exit import exit_please
-from assistant.nlp.clear import clear_please
-from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+from assistant.ptk_shell.bindings import (
+    load_assistant_bindings,
+    load_assistant_emacs_bindings,
+)
+from assistant.ptk_shell.completer import AssistantCompleter
 
+# AssistantInterface is imported lazily inside kernel_interface property to keep startup < 1s.
 
 def _is_simple_subprocess(line):
     """Return True if ``line`` is a single plain subprocess command with no
@@ -160,10 +151,12 @@ def _is_simple_subprocess(line):
         # across xonsh versions (get → get_stringified in 0.25.0); match the
         # receiver, not the method name.
         value = func.value
-        if (isinstance(value, ast.Attribute)
-                and value.attr == "env"
-                and isinstance(value.value, ast.Name)
-                and value.value.id == "__xonsh__"):
+        if (
+            isinstance(value, ast.Attribute)
+            and value.attr == "env"
+            and isinstance(value.value, ast.Name)
+            and value.value.id == "__xonsh__"
+        ):
             continue  # ${VAR} env expansion
         return False
     return True
@@ -328,6 +321,7 @@ class ThinkingText:
     def __rich_console__(self, console, options):
         from rich.markdown import Markdown
         from rich.styled import Styled
+
         from assistant.display import get_display_config
 
         yield Styled(Markdown(self.text), get_display_config().thinking_style)
@@ -486,7 +480,13 @@ class AssistantShell(PromptToolkitShell):
         if self._console is None:
             from rich.console import Console
 
-            self._console = Console()
+            # Pin the file at creation time. Rich resolves `file` dynamically
+            # (sys.stdout / sys.stderr) on every access, and execute_xonsh
+            # redirects both globally while capturing tool output — an unpinned
+            # console would render Live frames into the capture buffer: the
+            # pending box becomes invisible AND spinner frames leak into the
+            # captured tool output.
+            self._console = Console(file=sys.stdout)
         return self._console
 
     @property
@@ -494,7 +494,7 @@ class AssistantShell(PromptToolkitShell):
         if self._error_console is None:
             from rich.console import Console
 
-            self._error_console = Console(stderr=True, style="bold red")
+            self._error_console = Console(stderr=True, file=sys.stderr, style="bold red")
         return self._error_console
 
     def _register_shell_predictor(self):
@@ -880,7 +880,7 @@ class AssistantShell(PromptToolkitShell):
                 else f"Command returned non-zero exit code {cmd_rtn}"
             )
             try:
-                self._route_to_nlp(original_cmd, hist, error=nlp_error)
+                self._route_to_nlp(original_cmd, hist, error=nlp_error, interpreted=src)
                 return True
             except Exception as e:
                 if self.is_debug:
@@ -1246,25 +1246,6 @@ class AssistantShell(PromptToolkitShell):
                 _join_live(live_ctx["live"])
                 live_ctx["live"] = None
 
-        def _stop_all():
-            """Stop all live contexts (used by tool_command to avoid leftover spinners)."""
-            _stop_spinner()
-            (
-                _finalize_thinking()
-                if think_ctx.get("current_phase") == "thinking"
-                else None
-            )
-            (
-                _finalize_response()
-                if think_ctx.get("current_phase") == "response"
-                else None
-            )
-            think_ctx["current_phase"] = None
-            if think_ctx.get("live") is not None:
-                _join_live(think_ctx["live"])
-                think_ctx["live"] = None
-            _stop_tool_output()
-
         def _try_streaming_tts():
             """Speak each complete sentence as it arrives during streaming.
 
@@ -1620,33 +1601,37 @@ class AssistantShell(PromptToolkitShell):
                     break
 
             tool_name = event.get("tool", "unknown") or "unknown"
-            command_raw = (event.get("command") or "").strip()
-            command_text = (
-                command_raw.splitlines()[0].strip()[:120] if command_raw else ""
-            )
-            status_msg = f"Running {tool_name}..." + (
-                " " + command_text if command_text else ""
-            )
 
             # Defer the command box to ``tool_output`` time so the command and
             # its result render in ONE merged panel (2.1). The header is kept in
-            # the live context; the spinner below still shows "running" state.
+            # the live context; the pending box below shows the running state.
             live_ctx["pending_tool"] = {
                 "tool_name": tool_name,
                 "command": event["command"],
                 "args": event.get("args"),
             }
 
-            # Show a spinner while waiting for the next phase so it never looks frozen.
-            from rich.live import Live as RichLive
+            # Show the pending tool box (command + live elapsed footer) while
+            # waiting for output, so a long command visibly ticks. An empty
+            # command renders nothing — ticket #7 forbids empty Shell panels
+            # and there is no command to display anyway.
+            if (event.get("command") or "").strip():
+                from rich.live import Live as RichLive
 
-            _stop_all()  # ensure clean state before starting status spinner
-            spinner = _StatusTicker(status_msg)
-            spinner_ctx["live"] = RichLive(
-                spinner, refresh_per_second=2, transient=True, console=self.console
-            )
-            _dispose_stale_lives(self.console)
-            spinner_ctx["live"].start()
+                from assistant.display import get_display_config
+                from assistant.ptk_shell.toolbox import PendingToolBox
+
+                dc = get_display_config()
+                pending_box = PendingToolBox(
+                    dc.get_tool_title(tool_name),
+                    dc.get_tool_color(tool_name),
+                    event["command"],
+                )
+                spinner_ctx["live"] = RichLive(
+                    pending_box, refresh_per_second=2, transient=True, console=self.console
+                )
+                _dispose_stale_lives(self.console)
+                spinner_ctx["live"].start()
 
         elif etype == "tool_output_stream":
             _stop_spinner()
@@ -1699,23 +1684,20 @@ class AssistantShell(PromptToolkitShell):
                     )
 
         elif etype == "tool_output":
-            _stop_spinner()
             _stop_thinking()
             _stop_tool_output()
             # Stop live display if active
             if live_ctx.get("live") is not None:
                 _join_live(live_ctx["live"])
                 live_ctx["live"] = None
-            # Always show the static panel — even if streaming happened,
-            # the final output should be displayed as a panel so the user
-            # can see the complete tool result. This fixes the issue where
-            # listen mode did not show tool output because the transient
-            # Live context was stopped without displaying the final result.
             # Structured results (e.g. search_conversation) get a dedicated,
             # cleaner rendering; everything else falls through to the generic
-            # output panel.
+            # output box below.
             results = event.get("results")
             if results:
+                # Stop the pending box normally — its running frame is replaced
+                # by the static panel that follows.
+                _stop_spinner()
                 kind = event.get("result_kind")
                 if kind == "memory":
                     self.log_memory_results(results)
@@ -1724,16 +1706,28 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     self.log_search_conversation(results)
             else:
-                self.log_tool_output(
+                pending_live = spinner_ctx.get("live")
+                renderable = self._build_tool_box_renderable(
                     event["output"],
                     event.get("is_error", False),
                     header=live_ctx.get("pending_tool"),
                     wall=event.get("wall"),
                     artifact=event.get("artifact"),
                 )
+                if pending_live is not None and renderable is not None:
+                    pending_live.update(renderable)
+                    pending_live.transient = False
+                    _join_live(pending_live)
+                    spinner_ctx["live"] = None
+                else:
+                    _stop_spinner()
+                    if renderable is not None:
+                        self.console.print(renderable)
+                    else:
+                        self.console.print()
             live_ctx["pending_tool"] = None
 
-    def _route_to_nlp(self, raw_line, hist=None, error=None):
+    def _route_to_nlp(self, raw_line, hist=None, error=None, interpreted=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         # 3.1: Cancel any pending idle timer — new interaction resets the clock
         self._cancel_idle_timer()
@@ -1784,11 +1778,12 @@ class AssistantShell(PromptToolkitShell):
             spinner_ctx["live"].start()
 
         def _on_event(event):
-            if self.is_debug:
-                print(
-                    f"[DEBUG _on_event] type={event.get('type', '')}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
-                    file=sys.stderr,
-                )
+            # Handle the event FIRST, then emit the debug line. The debug write
+            # goes to stderr only AFTER the handler runs so it never lands while a
+            # transient Live (e.g. the pending tool box) is still active: a direct
+            # stderr write at that moment desyncs the terminal cursor, and Rich's
+            # restore_cursor() then under-erases on stop(), leaving a leftover top
+            # border on interrupt (a doubled "Shell" panel).
             self._handle_nlp_event(
                 event,
                 think_ctx,
@@ -1796,6 +1791,11 @@ class AssistantShell(PromptToolkitShell):
                 live_ctx,
                 spinner_ctx,
             )
+            if self.is_debug:
+                print(
+                    f"[DEBUG _on_event] type={event.get('type', '')}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
+                    file=sys.stderr,
+                )
 
         _start_spinner("Recalling memories...")
 
@@ -1809,15 +1809,19 @@ class AssistantShell(PromptToolkitShell):
             _on_event(event)
 
         try:
-            # Build query with optional error context for better NLP interpretation
+            # The query is EXACTLY what the user typed (#1). The shell error
+            # (#3 trigger) and the interpreted form (#2) are passed separately so
+            # the LLM sees "what was typed" vs. "why it's being called" as distinct
+            # facts — never conflated into one string. This keeps the traced step's
+            # user_msg clean (no synthetic error baked into the user input).
             query = raw_line.strip()
-            if error:
-                joined = "\n@ ".join(query.split("\n")).strip("\n")
-                query = f"{joined}\n\nXonsh: Error: {error}"
 
             # Execution loop
             response = self.kernel_interface.assistant(
-                query, on_event=_on_event_wrapper
+                query,
+                on_event=_on_event_wrapper,
+                trigger=error,
+                interpreted=interpreted,
             )
 
             # Finalize the block with the rule if it was started
@@ -2310,22 +2314,24 @@ class AssistantShell(PromptToolkitShell):
         """Display agent's inner thoughts: italic dim gray Markdown, out of any box."""
         from rich.markdown import Markdown
         from rich.styled import Styled
+
         from assistant.display import get_display_config
 
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
-    def log_tool_output(
+    def _build_tool_box_renderable(
         self, output, is_error=False, header=None, wall=None, artifact=None
     ):
-        """Display a tool's command and its result as two boxes sharing one edge.
+        """Build the merged command+output box renderable for a tool result.
 
-        The deferred ``header`` (tool name + command) is the top box; the output
-        is the bottom box. The title (tool name) sits on the top border, left;
-        the meta footer (wall time, timeout, artifact) sits on the bottom border,
-        left. The two boxes share a single divider line (the input box's flat
-        bottom = the output box's flat top). An empty command + empty output + no
-        error renders a blank line only, so degenerate calls stay invisible.
+        Returns the ``build_tool_box`` renderable, or ``None`` when there is
+        nothing to show (empty command + empty output + no error) — the caller
+        renders a blank line in that case. Split out from ``log_tool_output`` so
+        the same box can be pushed into an already-running Live (the pending
+        tool box) instead of being printed as a separate static frame, which is
+        what left a stray top border on interrupt.
         """
+        from assistant import DEFAULT_CONFIG
         from assistant.config import get_config
         from assistant.ptk_shell.toolbox import build_tool_box
 
@@ -2334,10 +2340,9 @@ class AssistantShell(PromptToolkitShell):
         cmd_display = (header.get("command") or "").strip()
         output = (output or "").strip()
 
-        # BUG1 guard: nothing to show and no error → a blank line, no box.
+        # BUG1 guard: nothing to show and no error → the caller prints a blank line.
         if not cmd_display and not output and not is_error:
-            self.console.print()
-            return
+            return None
 
         # Tool-specific title + color (from ASSISTANT_* env vars).
         from assistant.display import get_display_config
@@ -2364,17 +2369,40 @@ class AssistantShell(PromptToolkitShell):
             meta.append(f"Wall: {wall}s")
         try:
             timeout = get_config().get_tool_timeout(tool_name or "xonsh")
+            default_timeout = DEFAULT_CONFIG["execution"]["tool_timeouts"].get(
+                tool_name or "xonsh", DEFAULT_CONFIG["execution"]["command_timeout"]
+            )
         except Exception:
-            timeout = None
-        if timeout is not None:
+            timeout, default_timeout = None, None
+        # Show the timeout only when it differs from this tool's default —
+        # the stock value is noise in the footer.
+        if timeout is not None and timeout != default_timeout:
             meta.append(f"Timeout: {timeout}s")
         if artifact is not None:
             meta.append(f"Artifact: {artifact}")
         footer = " · ".join(meta)
 
-        self.console.print(
-            build_tool_box(title_text, style, cmd_display, output, footer, is_error)
+        return build_tool_box(title_text, style, cmd_display, output, footer, is_error)
+
+    def log_tool_output(
+        self, output, is_error=False, header=None, wall=None, artifact=None
+    ):
+        """Display a tool's command and its result as two boxes sharing one edge.
+
+        The deferred ``header`` (tool name + command) is the top box; the output
+        is the bottom box. The title (tool name) sits on the top border, left;
+        the meta footer (wall time, timeout, artifact) sits on the bottom border,
+        left. The two boxes share a single divider line (the input box's flat
+        bottom = the output box's flat top). An empty command + empty output + no
+        error renders a blank line only, so degenerate calls stay invisible.
+        """
+        renderable = self._build_tool_box_renderable(
+            output, is_error=is_error, header=header, wall=wall, artifact=artifact
         )
+        if renderable is None:
+            self.console.print()
+            return
+        self.console.print(renderable)
 
     def log_search_conversation(self, results):
         """Render ``search_conversation`` results cleanly.
@@ -2462,8 +2490,7 @@ class AssistantShell(PromptToolkitShell):
         parts.append(Text(""))
         parts.append(
             Text(
-                "Results available via `__memory__` "
-                "(try `__memory__?` in xonsh)",
+                "Results available via `__memory__` " "(try `__memory__?` in xonsh)",
                 style="dim italic",
             )
         )
