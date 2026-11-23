@@ -159,11 +159,25 @@ class AssistantInterface:
     #     # Keep for backward compatibility
     #     return True
 
-    def assistant(self, query, on_event=None):
+    def assistant(self, query, on_event=None, trigger=None, interpreted=None):
+        """Run one NLP turn.
+
+        Args:
+            query: The user's input as typed (#1) — never a synthesized compound.
+            on_event: Optional streaming-event callback.
+            trigger: Why an LLM call is justified (e.g. the shell error, #3).
+                Forwarded to ``chat()`` as labeled system context only.
+            interpreted: What the shell interpreted/expanded (#2), forwarded to
+                ``chat()`` as labeled system context only.
+        """
         answer = None
         try:
             answer = self.agent_client.chat(
-                query, os.environ.get("USER", "anonymous"), on_event=on_event
+                query,
+                os.environ.get("USER", "anonymous"),
+                on_event=on_event,
+                trigger=trigger,
+                interpreted=interpreted,
             )
         except Exception as e:
             # answer = "An error occured: " + str(e)

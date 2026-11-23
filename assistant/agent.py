@@ -1,5 +1,6 @@
 import builtins
 import datetime
+import getpass
 import inspect
 import json
 import os
@@ -11,8 +12,8 @@ import types
 from typing import Any, Callable, Dict, List, Optional
 
 from assistant.config import DEFAULT_CONFIG_PATH, get_config
-from assistant.nlp.interface import get_random_thinking_sentence
 from assistant.memory import memory
+from assistant.nlp.interface import get_random_thinking_sentence
 from assistant.nlp.providers import get_provider
 from assistant.nlp.xonsh import XONSH_INTRO
 from assistant.tools import TOOL_REGISTRY
@@ -31,6 +32,25 @@ MEMORY_SEARCH_HINT = (
     "You can interact with them using the xonsh tool. Use `__memory__?` "
     "to get more information about them."
 )
+
+
+def _abort_actor() -> str:
+    """Human-readable name of whoever aborted (Ctrl+C), with a sane fallback.
+
+    ``USER`` may be undefined on some systems/accounts, so fall back through
+    ``LOGNAME`` and finally a neutral phrase.
+    """
+    try:
+        name = getpass.getuser().strip()
+        if name:
+            return name
+    except Exception:
+        pass
+    for var in ("USER", "LOGNAME"):
+        name = (os.environ.get(var) or "").strip()
+        if name:
+            return name
+    return "the user"
 
 
 # Handoff exception to break the tool loop and switch agents
@@ -160,6 +180,10 @@ class Orchestrator:
         self._summ_provider = None
         self._summ_model_id = None  # Resolved dedicated model id
         self._active_agent = None  # Agent of the current chat turn
+        # Shell-failure trigger for the current chat() call (#3): set when a shell
+        # command failed and was routed to the LLM. _record_step reads it to skip
+        # mirroring the step into xonsh history (the command is already recorded).
+        self._nlp_trigger = None
 
         # Thinking-loop detection (Phase 8): consecutive thinking turns + one-shot nudge flag.
         self._consecutive_thinking_turns = 0
@@ -567,6 +591,8 @@ class Orchestrator:
         user_id: str = "anonymous",
         context_messages: List[Dict[str, Any]] = None,
         on_event: Callable[[dict], None] = None,
+        trigger: str = None,
+        interpreted: str = None,
     ) -> List[Dict[str, Any]]:
         _is_debug = self._is_debug()
         if _is_debug:
@@ -587,6 +613,9 @@ class Orchestrator:
 
         # Clear abort event at start of new request
         self._abort_event.clear()
+        # Shell-failure trigger (#3) for this turn; _record_step reads it to skip
+        # the xonsh-history mirror (the command is already recorded by the shell).
+        self._nlp_trigger = trigger
 
         # Install signal handler only right before streaming
         # Only works in main thread; ignore in thread workers
@@ -674,6 +703,17 @@ class Orchestrator:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
                 )
+        # Shell-failure context (#2 interpreted + #3 trigger): when a shell command
+        # failed and was routed here, explain WHY this call is happening as labeled
+        # system context — separate from the user's typed input (#1, the user message).
+        shell_ctx_str = ""
+        if trigger:
+            shell_ctx_str = "\nShell execution context (why you are being called):\n"
+            if interpreted and interpreted != user_input:
+                shell_ctx_str += f"- You typed: {user_input}\n"
+                shell_ctx_str += f"- Shell interpreted as: {interpreted}\n"
+            shell_ctx_str += f"- Trigger (shell error): {trigger}\n"
+            shell_ctx_str += "Diagnose the failure and help the user fix it."
 
         self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
@@ -742,6 +782,8 @@ class Orchestrator:
 
             if memory_str:
                 sys_prompt += memory_str
+            if shell_ctx_str:
+                sys_prompt += shell_ctx_str
 
             sys_msg = {"role": "system", "content": sys_prompt}
             _s_t0 = time.perf_counter()
@@ -844,12 +886,14 @@ class Orchestrator:
                     sys.stderr.write(
                         f"[DEBUG] _stream_response returned: visible={repr(visible[:100])}, tool_calls={bool(tool_calls)}, was_streamed={was_streamed}\n"
                     )
+            except KeyboardInterrupt:
+                # Restore the shell's SIGINT handler before propagating so it
+                # never outlives this turn (prevents stale-handler re-invocation).
+                self._restore_sigint_handler()
+                raise
             except Exception as e:
                 if _is_debug:
                     sys.stderr.write(f"[ERROR] API Call failed: {e}\n")
-                # Check if this is an abort
-                if isinstance(e, KeyboardInterrupt):
-                    raise
                 if "Aborted" in str(e):
                     if _is_debug:
                         sys.stderr.write(
@@ -932,8 +976,20 @@ class Orchestrator:
         # Tool results and reasoning stay integral in the context for the next turn
         # (trace fidelity); display truncation lives in log_tool_output, and the size
         # is bounded by _manage_context / compaction (plan Phase 5).
-        _sigint_active = False
-        # Restore the _force_sigint handler so Ctrl+C works during TTS karaoke
+        self._restore_sigint_handler()
+        return context_messages
+
+    def _restore_sigint_handler(self):
+        """Restore the shell's SIGINT handler (idempotent, exception-safe).
+
+        Called from ``chat()`` on every exit path — normal return and
+        ``KeyboardInterrupt`` — so the assistant's temporary handler never
+        outlives the streaming turn.  Without this, a stale handler with
+        ``_sigint_active=True`` would intercept subsequent Ctrl+C presses
+        (TTS karaoke, prompt interrupts) and misbehave.
+        """
+        import signal as _sig
+
         from assistant.ptk_shell import shell as _shell_mod
 
         _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
@@ -947,7 +1003,6 @@ class Orchestrator:
                 _sig.signal(_sig.SIGINT, _sig.SIG_DFL)
             except ValueError:
                 pass
-        return context_messages
 
     def _stream_response(self, agent, kwargs, run_messages):
         kwargs["stream"] = True
@@ -1203,7 +1258,10 @@ class Orchestrator:
             ):
                 self._thinking_warned = True
                 context_messages.append(
-                    {"role": "user", "content": "Please stop reasoning and answer directly."}
+                    {
+                        "role": "user",
+                        "content": "Please stop reasoning and answer directly.",
+                    }
                 )
                 self._emit(
                     {
@@ -1270,11 +1328,18 @@ class Orchestrator:
         # Reserve a minimum output budget so the model always has room to respond.
         # The input must never consume more than (context_length - output_reserve).
         output_reserve = max(4096, int(agent.max_tokens or 4096))
-        context_limit = min(int(effective_limit * threshold), effective_limit - output_reserve)
+        context_limit = min(
+            int(effective_limit * threshold), effective_limit - output_reserve
+        )
 
         current_tokens = count_messages_tokens(run_messages)
         if current_tokens > context_limit:
-            self._emit({"type": "status", "text": "Context is nearly full — compacting older messages to keep the conversation going…"})
+            self._emit(
+                {
+                    "type": "status",
+                    "text": "Context is nearly full — compacting older messages to keep the conversation going…",
+                }
+            )
             # Defensive: ensure window params are valid integers
             window_first = int(self._cfg.sliding_window_first or 2)
             window_last = int(self._cfg.sliding_window_last or 8)
@@ -1296,7 +1361,9 @@ class Orchestrator:
             # Hard safety net: if compaction still left us over the limit,
             # drop oldest non-system messages until we fit.
             while count_messages_tokens(run_messages) > context_limit:
-                non_system = [i for i, m in enumerate(run_messages) if m.get("role") != "system"]
+                non_system = [
+                    i for i, m in enumerate(run_messages) if m.get("role") != "system"
+                ]
                 if not non_system:
                     break
                 oldest_idx = non_system[0]
@@ -1349,6 +1416,9 @@ class Orchestrator:
 
             if fn_name in TOOL_REGISTRY:
                 try:
+                    cmd_display = ""
+                    _t0 = time.monotonic()
+                    _pending_box_open = False
                     args = {}
                     try:
                         args = json.loads(t.function.arguments)
@@ -1390,6 +1460,7 @@ class Orchestrator:
                             "args": args,
                         }
                     )
+                    _pending_box_open = True
 
                     fn = TOOL_REGISTRY[fn_name]["fn"]
                     # Only tools that declare them (xonsh) receive the SIGINT
@@ -1424,7 +1495,19 @@ class Orchestrator:
                     res = fn(args, **extra_kwargs)
                     _wall = time.monotonic() - _t0
                 except KeyboardInterrupt as ke:
-                    # Re-raise KeyboardInterrupt so parent loop can handle cleanup
+                    # The shell still shows this tool's pending box (started by
+                    # the ``tool_command`` event above). Close it as an error
+                    # box — "Aborted by <user>" — instead of letting the
+                    # spinner vanish, then re-raise so the parent loop cleans up.
+                    if _pending_box_open:
+                        self._emit(
+                            {
+                                "type": "tool_output",
+                                "output": f"Aborted by {_abort_actor()}",
+                                "is_error": True,
+                                "wall": round(time.monotonic() - _t0, 3),
+                            }
+                        )
                     raise ke
 
                 # Check for abort after tool execution
@@ -1644,14 +1727,18 @@ class Orchestrator:
             )
             trace_store.record_step(step)
             # XSH.history is the canonical history struct: mirror the step
-            # into the xonsh history (best-effort, never breaks the loop).
-            try:
-                from assistant.history import append_step
+            # into the xonsh history (best-effort, never breaks the loop). For
+            # shell-failure routings a trigger is set and the command itself is
+            # already recorded by the shell's own _append_history — mirroring
+            # here would duplicate it, so skip the mirror for those.
+            if not getattr(self, "_nlp_trigger", None):
+                try:
+                    from assistant.history import append_step
 
-                append_step(step)
-            except Exception:
-                if self._is_debug():
-                    sys.stderr.write("[DEBUG] history mirror failed\n")
+                    append_step(step)
+                except Exception:
+                    if self._is_debug():
+                        sys.stderr.write("[DEBUG] history mirror failed\n")
         except Exception as e:
             if self._is_debug():
                 sys.stderr.write(f"[DEBUG] _record_step failed: {e}\n")
@@ -1840,7 +1927,10 @@ class Orchestrator:
                         reported["sent"] = True
 
                 self._emit(
-                    {"type": "status", "text": "Summarizing the earliest part of the conversation…"}
+                    {
+                        "type": "status",
+                        "text": "Summarizing the earliest part of the conversation…",
+                    }
                 )
                 try:
                     from assistant.compress import summarize_oldest

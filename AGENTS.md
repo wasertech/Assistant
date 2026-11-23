@@ -46,6 +46,8 @@ Key architectural patterns:
 pip install -e .                      # editable install (use the project .venv)
 make test                             # == .venv/bin/python -m pytest tests
 .venv/bin/python -m pytest tests/test_display.py::TestDisplay::test_env  # single test
+.venv/bin/assistant -n                  # skip intro — fast REPL for live/tmux drives
+DEBUG=True .venv/bin/assistant -n       # same, with debug event logging
 make release                          # python -m build + twine upload (CI/release only)
 npx leasot --reporter markdown $(find assistant -name '*.py') > TODO.md   # regenerate TODO.md
 ```
