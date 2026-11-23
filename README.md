@@ -75,10 +75,13 @@ pip install assistant
 <details>
 <summary>Other installation methods</summary>
 
-**From source (latest development):**
+**From source:**
 
 ```bash
-pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git@v2
+# latest development
+pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git
+# or from a specific tag
+pip install -U git+https://gitlab.com/waser-technologies/technologies/assistant.git@v2.2.0b1
 ```
 
 **From a local clone:**
