@@ -306,6 +306,57 @@ def _get_rich_markdown():
 
     return RichMarkdown
 
+def _lm_error_message(error):
+    """Build a clean, human-readable message from an LM provider error.
+
+    Prefers the server's own reply: walks the exception chain for a requests
+    response (``HTTPChatClient._raise_for_status`` re-raises a new HTTPError
+    whose ``__cause__`` carries the original one with ``.response``), extracts
+    the JSON ``error`` field or the raw body, and formats it as
+    ``HTTP {status} — {detail}``. Falls back to the exception text (connection
+    refused is trimmed to host:port).
+    """
+    if isinstance(error, str):
+        return error
+    response = None
+    for exc in (error, getattr(error, "__cause__", None)):
+        response = getattr(exc, "response", None)
+        if response is not None:
+            break
+    if response is not None:
+        status = getattr(response, "status_code", "")
+        detail = ""
+        try:
+            body = (response.text or "").strip()
+        except Exception:
+            body = ""
+        if body:
+            import json
+
+            try:
+                parsed = json.loads(body)
+            except Exception:
+                parsed = None
+            if isinstance(parsed, dict):
+                err = parsed.get("error")
+                if isinstance(err, str) and err.strip():
+                    detail = err.strip()
+                elif isinstance(err, dict) and err.get("message"):
+                    detail = str(err["message"]).strip()
+            if not detail:
+                detail = body
+        if len(detail) > 300:
+            detail = detail[:300] + "…"
+        if detail:
+            return f"HTTP {status} — {detail}"
+        if status:
+            return f"HTTP {status}"
+    text = str(error).strip()
+    m = re.search(r"host='([^']*)', port=(\d+)", text)
+    if m and ("refused" in text or "Max retries exceeded" in text):
+        return f"Cannot reach {m.group(1)}:{m.group(2)}"
+    return text
+
 
 class ThinkingText:
     """Renderable for agent thinking: italic dim gray Markdown, out of any box.
@@ -1868,10 +1919,7 @@ class AssistantShell(PromptToolkitShell):
             raise
         except Exception as e:
             _stop_all()
-            self.log_error(e)
-            sorry = self.kernel_interface.get_random_sorry_sentence(str(e))
-            if sorry:
-                self.log_response(_get_rich_markdown()(sorry))
+            self.log_lm_error(e)
         finally:
             _stop_all()
 
@@ -2318,6 +2366,30 @@ class AssistantShell(PromptToolkitShell):
         from assistant.display import get_display_config
 
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
+
+    def log_say_missing(self, utterances):
+        """Thought-style warning when the ``say`` module is missing (D).
+
+        The user ran the ``say`` builtin but the external ``say`` (tts-say)
+        module is unavailable: render their utterances in thought style with
+        an install hint, then inject a ``Say: Missing`` system directive so
+        the model can help with installation on the next turn.
+        """
+        import shutil
+
+        pip = shutil.which("pip") or "pip"
+        text = (
+            f"You've asked me to say\n> {utterances}\n\n"
+            f"but the module `say` is not installed in our environment.\n"
+            f"To install it type `{pip} install -U tts-say`.\n"
+            f"We might also need additional dependencies to be present on the system. "
+            f"Don't hesitate to ask me about it by pointing me to the current README.md file of `say`."
+        )
+        self.log_thinking(text)
+        try:
+            self.kernel_interface.agent_client.inject_say_missing()
+        except Exception:
+            pass
 
     def _build_tool_box_renderable(
         self, output, is_error=False, header=None, wall=None, artifact=None
@@ -2787,6 +2859,34 @@ class AssistantShell(PromptToolkitShell):
         error_md = _get_rich_markdown()(error)
         self.console.print(error_md)
         self._print_rule("red")
+
+    def log_lm_error(self, error):
+        """Display a model-unavailable error as a clean panel.
+
+        Unified across the intro, mid-conversation and xontrib paths: stops
+        the spinner, shows the server's error message (``_lm_error_message``)
+        plus a short hint. Replaces the old ``log_error`` + sorry-sentence pair.
+        """
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+
+        from assistant.display import get_display_config
+
+        self.kernel_interface.spinner.stop()
+        color = get_display_config().error_color
+        parts = [
+            Text(_lm_error_message(error), style="bold"),
+            Text("Check that the model server is running and reachable, then try again.", style="dim"),
+        ]
+        panel = Panel(
+            Group(*parts),
+            title=Text("Model unavailable", style=f"bold {color}"),
+            border_style=color,
+            title_align="left",
+            padding=(0, 1),
+        )
+        self.console.print(panel)
 
     def handle_xonsh_error(self, error, raw_line):
         self.kernel_interface.spinner.stop()
@@ -3296,15 +3396,7 @@ class AssistantShell(PromptToolkitShell):
             if intro_live[0] is not None:
                 intro_live[0].stop()
                 intro_live[0] = None
-            sys.stderr.write(f"[INTRO ERROR] {e}\n{type(e).__name__}\n")
-            sys.stderr.flush()
-            self.log_error(e)
-            sorry = ki.get_random_sorry_sentence(str(e))
-            if sorry:
-                try:
-                    self.say(sorry)
-                except Exception:
-                    self.log_response(sorry)
+            self.log_lm_error(e)
             return None
         finally:
             ki.spinner.text = get_random_thinking_sentence()

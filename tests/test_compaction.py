@@ -672,3 +672,206 @@ class TestOutputBudgetReservation:
         assert run_messages[0]["role"] == "system"
         # Some messages must have been dropped.
         assert len(run_messages) < 1 + len(msgs)
+
+
+class TestCompactionNotification:
+    """neo-meta-shell §5: when compaction runs, the model is told in-context."""
+
+    def _orch(self):
+        orch = object.__new__(Orchestrator)
+        orch._rolling_summary = ""
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: False
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        orch._cfg = SimpleNamespace(
+            compaction_threshold=0.5,
+            sliding_window_first=2,
+            sliding_window_last=8,
+            use_summarization=False,
+        )
+
+        class FakeAgent:
+            pass
+
+        fa = FakeAgent()
+        fa.context_length = 10000
+        fa.max_tokens = 2000
+        return orch, fa
+
+    def _big_ctx(self):
+        # ~6000 tokens > the 5000 limit (patched counter: len//4).
+        sys_msg = {"role": "system", "content": "S" * 400}
+        msgs = []
+        for i in range(60):
+            msgs.append({"role": "user", "content": f"U{i} " + "x" * 390})
+            msgs.append({"role": "assistant", "content": f"A{i} " + "y" * 390})
+        return sys_msg, msgs
+
+    def test_pending_interruption_notif_is_amended(self, patched_counter):
+        orch, fa = self._orch()
+        sys_msg, msgs = self._big_ctx()
+        pending = {
+            "role": "user",
+            "content": "Assistant: System: Shell: Abort:\nUser aborted the task.",
+        }
+        ctx_msgs = list(msgs) + [pending]
+        run_messages = [sys_msg] + list(ctx_msgs)
+        orch._pending_notif_msg = pending
+
+        orch._manage_context(run_messages, ctx_msgs, fa)
+
+        # The pending notification is amended in place — no second message.
+        assert pending["content"] == (
+            "Assistant: System: Shell: Abort:\nUser aborted the task.\n"
+            "Context has been compacted"
+        )
+        directives = [m for m in ctx_msgs if str(m.get("content", "")).startswith("Assistant: System:")]
+        assert len(directives) == 1
+        # The amended notification is visible in run_messages (compaction copies
+        # kept messages, so compare by content, not object identity).
+        assert any(m.get("content") == pending["content"] for m in run_messages)
+
+    def test_fresh_notification_injected(self, patched_counter):
+        orch, fa = self._orch()
+        sys_msg, msgs = self._big_ctx()
+        ctx_msgs = list(msgs)
+        run_messages = [sys_msg] + list(ctx_msgs)
+
+        orch._manage_context(run_messages, ctx_msgs, fa)
+
+        last = ctx_msgs[-1]
+        assert last["role"] == "user"
+        assert last["content"].startswith("Assistant: System: Context: Compacted:")
+        assert "Hit context window limit (of 10000 tokens)" in last["content"]
+        assert "The user is still waiting for your answer." in last["content"]
+        # Visible in run_messages too.
+        assert any(m.get("content") == last["content"] for m in run_messages)
+
+    def test_notification_not_duplicated_when_trailing(self, patched_counter):
+        orch, fa = self._orch()
+        sys_msg, msgs = self._big_ctx()
+        existing = {
+            "role": "user",
+            "content": (
+                "Assistant: System: Context: Compacted:\nHit context window limit (of 10000 tokens).\n"
+                "Prior context was compacted.\nThe user is still waiting for your answer."
+            ),
+        }
+        ctx_msgs = list(msgs) + [existing]
+        run_messages = [sys_msg] + list(ctx_msgs)
+
+        orch._manage_context(run_messages, ctx_msgs, fa)
+
+        directives = [m for m in ctx_msgs if str(m.get("content", "")).startswith("Assistant: System:")]
+        assert len(directives) == 1
+
+
+class TestForceCompact:
+    """The ``context`` builtin: manual compaction of a small context."""
+
+    def _orch(self, layers):
+        orch = object.__new__(Orchestrator)
+        orch._rolling_summary = ""
+        orch._summ_client = None
+        orch._summ_provider = None
+        orch._active_agent = None
+        orch.agents = {}
+        orch._is_debug = lambda: False
+        orch._emit = lambda e: None
+        orch._get_summ_agent = lambda: (None, None, None)
+        orch._cfg = SimpleNamespace(
+            compaction_threshold=0.8,
+            sliding_window_first=2,
+            sliding_window_last=8,
+            compaction_layers=layers,
+            use_summarization=True,
+            summ_model=None,
+            max_tool_output_in_context=50,
+        )
+
+        class FakeAgent:
+            pass
+
+        fa = FakeAgent()
+        fa.context_length = 64000
+        fa.max_tokens = 4096
+        orch.agents["orchestrator"] = fa
+        return orch
+
+    def test_full_compacts_small_context(self, patched_counter):
+        orch = self._orch({"full": 1, "compressed": 1, "skeleton": 2})
+        rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(6)]
+        ctx = _conv(rounds)
+        before_len = len(ctx)
+
+        result = orch.force_compact(ctx)
+
+        assert result["ok"] is True
+        # (token totals may grow slightly: skeleton labels expand 7-char micro-messages)
+        assert result["before_tokens"] > 0 and result["after_tokens"] > 0
+        contents = "|".join(str(m.get("content", "")) for m in ctx)
+        # The two oldest rounds (layer 3) are dropped into the rolling summary...
+        assert "conclusion 0" not in contents and "conclusion 1" not in contents
+        assert orch._rolling_summary
+        # ...while the newest round stays intact.
+        assert "conclusion 5" in contents
+        assert len(ctx) < before_len
+
+    def test_layer_forces_rolling_summary_on_small_context(self, patched_counter):
+        orch = self._orch({"full": 1, "compressed": 10, "skeleton": 10})
+        rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(4)]
+        ctx = _conv(rounds)
+        before_len = len(ctx)
+
+        result = orch.force_compact(ctx, layer=3)
+
+        assert result["ok"] is True
+        contents = "|".join(str(m.get("content", "")) for m in ctx)
+        # Rounds 0-2 forced to layer 3 -> dropped into the rolling summary...
+        assert "conclusion 0" not in contents and "conclusion 2" not in contents
+        assert orch._rolling_summary
+        # ...round 3 (newest) stays full.
+        assert "conclusion 3" in contents
+        assert len(ctx) < before_len
+
+    def test_gate_bypass_requires_force(self, patched_counter):
+        """layer-3 rounds are only summarized when forced or over budget."""
+        orch = self._orch({"full": 1, "compressed": 10, "skeleton": 10})
+        rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(5)]
+        ctx = _conv(rounds)
+
+        # Same layer assignment as the forced test, but no force and a huge
+        # budget: the gate must keep the oldest rounds intact.
+        orch._compact_context(ctx, context_limit=10**9, window_first=2, window_last=8, force_layer=3)
+
+        contents = "|".join(str(m.get("content", "")) for m in ctx)
+        assert "conclusion 0" in contents
+        assert not orch._rolling_summary
+
+    def test_layer_2_skeletonizes_forced_rounds(self, patched_counter):
+        orch = self._orch({"full": 1, "compressed": 10, "skeleton": 10})
+        rounds = [
+            _assistant_round(
+                f"intent {i}",
+                f"conclusion {i}",
+                reasoning="r" * 100,
+                tool_outputs=["tool output " * 20],
+            )
+            for i in range(5)
+        ]
+        ctx = _conv(rounds)
+
+        result = orch.force_compact(ctx, layer=2)
+
+        assert result["ok"] is True
+        contents = "|".join(str(m.get("content", "")) for m in ctx)
+        # Forced rounds are skeletonized (Intent: shape)...
+        assert "Intent:" in contents
+        # ...and their tool outputs are dropped — only the newest round keeps its tool message.
+        tools = [m for m in ctx if m["role"] == "tool"]
+        assert len(tools) == 1
+        assert "conclusion 4" in contents

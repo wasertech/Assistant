@@ -11,7 +11,7 @@ from xonsh.built_ins import XSH
 from halo import Halo
 
 # from assistant.agent import query_agent
-from assistant.nlp.think import let_me_think_about_it, sorry_unable_to_think
+from assistant.nlp.think import let_me_think_about_it
 
 # Lazy import: ListenInterface is only imported when needed (in set_asr())
 # to avoid loading heavy ASR dependencies (numpy, scipy, pyaudio, etc.) at startup
@@ -72,18 +72,6 @@ def get_random_thinking_sentence():
     Returns a random sentence to indicate that the assistant is thinking about a response.
     """
     return random.choice(let_me_think_about_it)
-
-
-def get_random_sorry_sentence(error=None):
-    """
-    Returns a random sentence to indicate that the assistant is unable to think about a response.
-    If ``error`` is given (a provider error message), it is appended so the
-    user can see why the model could not be reached.
-    """
-    sentence = random.choice(sorry_unable_to_think)
-    if error:
-        sentence = f"{sentence} Reason: {error}"
-    return sentence
 
 
 class AssistantInterface:
@@ -271,9 +259,3 @@ class AssistantInterface:
         Returns a random sentence to indicate that the assistant is thinking about a response.
         """
         return get_random_thinking_sentence()
-
-    def get_random_sorry_sentence(self, error=None):
-        """
-        Returns a random sentence to indicate that the assistant is unable to think about a response.
-        """
-        return get_random_sorry_sentence(error)

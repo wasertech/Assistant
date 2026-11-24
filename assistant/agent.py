@@ -189,6 +189,15 @@ class Orchestrator:
         self._consecutive_thinking_turns = 0
         self._thinking_warned = False
 
+        # System-protocol notifications (neo-meta-shell §5): mark an interrupted
+        # turn so the next chat() injects the "User aborted the task" notification,
+        # and track whether a compaction happened since the interruption (adds the
+        # "Context has been compacted" line). _pending_notif_msg is the live
+        # notification dict (amended in place when a compaction follows).
+        self._interrupted = False
+        self._compacted_since_interrupt = False
+        self._pending_notif_msg = None
+
         self._ensure_config()
 
         # Session setup: trace recording (Phase 1). Controlled by config
@@ -344,8 +353,6 @@ class Orchestrator:
 
         return (content.strip(), "")
 
-    # TODO(history): session history by cwd (recent commands for the current
-    # project, not the whole session) (plan Phase 6)
     def _get_dynamic_env(self):
         """Coarsened dynamic info for KV-cache stability."""
         cwd = os.getcwd()
@@ -388,7 +395,7 @@ class Orchestrator:
 
         blocks = [static] if static else []
         # Dynamic blocks (recomputed every call).
-        blocks.extend(self._dynamic_env_blocks(query))
+        blocks.extend(self._dynamic_env_blocks(query, cwd))
 
         final_summary = "\n\n".join(b for b in blocks if b)
         if len(final_summary) > 3000:
@@ -472,7 +479,7 @@ class Orchestrator:
             pass
         return "\n".join(var_texts) if var_texts else ""
 
-    def _dynamic_env_blocks(self, query: str) -> list:
+    def _dynamic_env_blocks(self, query: str, cwd=None) -> list:
         """Recomputed-per-call blocks: relevant commands, recent commands,
         previous conversations."""
         cfg = getattr(self, "_cfg", None)
@@ -519,10 +526,11 @@ class Orchestrator:
             except Exception:
                 pass
 
-        # Recent shell commands from XSH.history (guarded, deduped).
-        recent = self._recent_commands(limit=10)
+        # Recent shell commands from XSH.history (guarded, deduped), scoped to
+        # this project's cwd when the backend records per-entry cwds.
+        recent = self._recent_commands(cwd=cwd, limit=10)
         if recent:
-            blocks.append("--- Recent commands ---\n" + "\n".join(recent))
+            blocks.append("--- Recent commands (this project) ---\n" + "\n".join(recent))
 
         # Previous conversations for trace-awareness (Phase 1).
         if getattr(cfg, "traces_enabled", True):
@@ -542,9 +550,15 @@ class Orchestrator:
 
         return blocks
 
-    def _recent_commands(self, limit: int = 10) -> list:
-        """Best-effort recent shell commands from XSH.history, deduped and
-        truncated. Never raises: history must not break the chat loop."""
+    def _recent_commands(self, cwd=None, limit: int = 10) -> list:
+        """Best-effort recent shell commands from XSH.history, scoped to the
+        given project directory when history entries carry a cwd (xonsh saves
+        one per entry by default), deduped and truncated. Entries without a
+        recorded cwd are always included — there is no way to tell which
+        project they came from. Never raises: history must not break the chat
+        loop."""
+        inps = None
+        cwds = None
         try:
             try:
                 from xonsh.built_ins import XSH
@@ -555,25 +569,46 @@ class Orchestrator:
             history = getattr(XSH, "history", None)
             if history is None:
                 return []
-            items = history.items()
-            entries = list(items) if hasattr(items, "__iter__") else []
+            inps = getattr(history, "inps", None)
+            cwds = getattr(history, "cwds", None)
+            if inps is None and cwds is None:
+                # Backend without parallel arrays (e.g. dummy): fall back to
+                # items(), which carries no cwd information (no filtering).
+                entries = list(history.items())
+                inps = [
+                    e.get("inp") if isinstance(e, dict) else getattr(e, "cmd", None)
+                    for e in entries
+                ]
         except Exception:
             return []
+        try:
+            n = len(inps)
+        except Exception:
+            return []
+        target = os.path.normpath(cwd) if cwd else None
         commands: list = []
-        # history.items() is oldest->newest; we walk newest->oldest for recency
-        # and stop once the dedup'd list is full (bounded scan window).
-        recent_window = entries[-200:] if len(entries) > 200 else entries
-        for entry in reversed(recent_window):
-            if not isinstance(entry, dict):
+        # inps is oldest->newest; walk newest->oldest for recency and stop once
+        # the dedup'd list is full (bounded scan window of the last 200).
+        for i in range(n - 1, max(0, n - 200) - 1, -1):
+            try:
+                inp = inps[i]
+            except Exception:
                 continue
-            inp = entry.get("inp")
             if not isinstance(inp, str):
                 continue
             inp = inp.strip()
             if not inp:
                 continue
-            if inp not in commands:
-                commands.append(inp)
+            if target is not None and cwds is not None:
+                try:
+                    entry_cwd = cwds[i]
+                except Exception:
+                    continue
+                if entry_cwd and os.path.normpath(entry_cwd) != target:
+                    continue
+            if inp in commands:
+                continue
+            commands.append(inp)
             if len(commands) >= limit:
                 break
         return [c if len(c) <= 100 else c[:97] + "..." for c in commands]
@@ -703,21 +738,40 @@ class Orchestrator:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
                 )
-        # Shell-failure context (#2 interpreted + #3 trigger): when a shell command
-        # failed and was routed here, explain WHY this call is happening as labeled
-        # system context — separate from the user's typed input (#1, the user message).
-        shell_ctx_str = ""
-        if trigger:
-            shell_ctx_str = "\nShell execution context (why you are being called):\n"
-            if interpreted and interpreted != user_input:
-                shell_ctx_str += f"- You typed: {user_input}\n"
-                shell_ctx_str += f"- Shell interpreted as: {interpreted}\n"
-            shell_ctx_str += f"- Trigger (shell error): {trigger}\n"
-            shell_ctx_str += "Diagnose the failure and help the user fix it."
+        # System-protocol interruption notification (neo-meta-shell §5): if the
+        # previous turn was interrupted mid-generation, tell the model so it
+        # continues instead of stalling. Injected before this turn's user message
+        # so the context order is [...old..., NOTIF, new prompt]. Idempotent: skip
+        # when the last message is already such a notification. A pending
+        # notification only lives for the turn right after the interruption; any
+        # later compaction injects a fresh §5 notification instead.
+        self._pending_notif_msg = None
+        if getattr(self, "_interrupted", False):
+            _last_ctx = context_messages[-1] if context_messages else None
+            _last_content = _last_ctx.get("content", "") if isinstance(_last_ctx, dict) else ""
+            if not (
+                _last_content.startswith("Assistant: System: Shell: Abort:")
+                or _last_content.startswith("Assistant: System: Context: Compacted:")
+            ):
+                notif_lines = ["Assistant: System: Shell: Abort:\nUser aborted the task."]
+                if getattr(self, "_compacted_since_interrupt", False):
+                    notif_lines.append("Context has been compacted")
+                notif_msg = {"role": "user", "content": "\n".join(notif_lines)}
+                notif_msg["_tokens"] = count_message_tokens(notif_msg)
+                context_messages.append(notif_msg)
+                self._pending_notif_msg = notif_msg
+            self._interrupted = False
+            self._compacted_since_interrupt = False
 
         self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
-        user_msg = {"role": "user", "content": user_input}
+        # System-protocol framing (neo-meta-shell §5): label the user's input as a
+        # New Prompt event so the model distinguishes what was typed from system
+        # directives elsewhere in the message stream.
+        user_msg = {
+            "role": "user",
+            "content": f"User: Event: New Prompt:\n```txt\n{user_input}\n```",
+        }
         user_msg["_tokens"] = count_message_tokens(user_msg)
         self._last_user_time = time.time()
         context_messages.append(user_msg)
@@ -725,6 +779,23 @@ class Orchestrator:
             sys.stderr.write(
                 f"[DEBUG] User msg added & tokens counted in {time.perf_counter() - _u_t0:.4f}s\n"
             )
+
+        # Shell-failure routing (#2 interpreted + #3 trigger): surface WHY this call
+        # is happening as a labeled user-role system message, right after the New
+        # Prompt event. Role `user` for provider compatibility; the "Assistant:
+        # System:" prefix marks it as a directive (neo-meta-shell §5).
+        if trigger:
+            interp_parts = [f"**You typed:**\n{user_input}"]
+            if interpreted and interpreted != user_input:
+                interp_parts.append(f"**Shell interpreted as:**\n{interpreted}")
+            interp_parts.append(f"**Trigger (shell error):**\n{trigger}")
+            interp_parts.append("Diagnose the failure and help the user fix it.")
+            interp_msg = {
+                "role": "user",
+                "content": "Assistant: System: Shell: Interpretation:\n```md\n" + "\n\n".join(interp_parts) + "\n```",
+            }
+            interp_msg["_tokens"] = count_message_tokens(interp_msg)
+            context_messages.append(interp_msg)
 
         active_agent_id = "orchestrator"
         total_turns = 0
@@ -782,8 +853,6 @@ class Orchestrator:
 
             if memory_str:
                 sys_prompt += memory_str
-            if shell_ctx_str:
-                sys_prompt += shell_ctx_str
 
             sys_msg = {"role": "system", "content": sys_prompt}
             _s_t0 = time.perf_counter()
@@ -890,6 +959,11 @@ class Orchestrator:
                 # Restore the shell's SIGINT handler before propagating so it
                 # never outlives this turn (prevents stale-handler re-invocation).
                 self._restore_sigint_handler()
+                # System-protocol (neo-meta-shell §5): mark the turn as interrupted
+                # so the next chat() injects "User aborted the task", and clear the
+                # abort event so it doesn't instantly kill the next turn.
+                self._abort_event.clear()
+                self._interrupted = True
                 raise
             except Exception as e:
                 if _is_debug:
@@ -900,6 +974,9 @@ class Orchestrator:
                             "[DEBUG] Abort exception caught, returning empty response\n"
                         )
                     self._abort_event.clear()
+                    # System-protocol (neo-meta-shell §5): mark the turn as
+                    # interrupted so the next chat() injects the notification.
+                    self._interrupted = True
                     # Return empty response instead of raising
                     ctx = context_messages or []
                     return ctx + [{"role": "assistant", "content": ""}]
@@ -1260,7 +1337,7 @@ class Orchestrator:
                 context_messages.append(
                     {
                         "role": "user",
-                        "content": "Please stop reasoning and answer directly.",
+                        "content": "Assistant: System: Reasoning: Loop:\nPlease stop reasoning and answer directly.",
                     }
                 )
                 self._emit(
@@ -1272,6 +1349,30 @@ class Orchestrator:
         else:
             self._consecutive_thinking_turns = 0
             self._thinking_warned = False
+
+    def inject_say_missing(self, context_messages):
+        """Inject a ``Say: Missing`` system directive (neo-meta-shell §5).
+
+        Called when the user runs the ``say`` builtin but the external ``say``
+        (tts-say) module is unavailable. Teaches the model to help with
+        installation from the project README on the next turn.
+
+        Args:
+            context_messages: The mutable message list to append the directive to.
+        """
+        say_readme_url = "https://gitlab.com/waser-technologies/technologies/say/blob/main/README.md"
+        msg = {
+            "role": "user",
+            "content": (
+                "Assistant: System: Say: Missing:\n"
+                "The user asked the system to say something but the required module is missing.\n"
+                "If the user expresses need for help with installation or that an error arises because this module is improperly installed, "
+                "please do your best to help them by following the steps outlined in the README file of the project. "
+                f"You can find its current version at `{say_readme_url}`."
+            ),
+        }
+        msg["_tokens"] = count_message_tokens(msg)
+        context_messages.append(msg)
 
     def _get_summ_agent(self):
         """Resolve the LLM used by density-layer compaction (couches 1-3).
@@ -1358,6 +1459,47 @@ class Orchestrator:
             run_messages.clear()
             run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+            # System-protocol compaction notification (neo-meta-shell §5): tell
+            # the model the context was compacted and that the user is still
+            # waiting. Role `user` for provider compatibility; the "Assistant:
+            # System:" prefix marks it as a directive. Compaction defensively
+            # copies kept messages, so detect/amend by content rather than
+            # object identity: amend the most recent existing directive if one
+            # is present, otherwise inject a fresh one. Runs before the hard
+            # safety net below so its tokens are counted in the budget check.
+            after_tokens = count_messages_tokens(run_messages)
+            freed = max(0, current_tokens - after_tokens)
+            pct_before = round(current_tokens / effective_limit * 100) if effective_limit else 0
+            pct_after = round(after_tokens / effective_limit * 100) if effective_limit else 0
+            _marker = "\nContext has been compacted"
+            _directive_prefixes = (
+                "Assistant: System: Shell: Abort:",
+                "Assistant: System: Context: Compacted:",
+                "Assistant: System: Say: Missing:",
+            )
+            pending = getattr(self, "_pending_notif_msg", None)
+            if isinstance(pending, dict) and _marker not in pending.get("content", ""):
+                pending["content"] += _marker
+            _amend_target = None
+            for _m in context_messages:
+                _c = _m.get("content", "") if isinstance(_m, dict) else ""
+                if _c.startswith(_directive_prefixes):
+                    _amend_target = _m
+            if _amend_target is not None and _marker not in _amend_target["content"]:
+                _amend_target["content"] += _marker
+            elif _amend_target is None:
+                notif_msg = {
+                    "role": "user",
+                    "content": (
+                        f"Assistant: System: Context: Compacted:\nHit context window limit (of {effective_limit} tokens).\n"
+                        f"Prior context was compacted (from {pct_before} to {pct_after} % of the context window - {freed} tokens freed).\n"
+                        "The user is still waiting for your answer."
+                    ),
+                }
+                notif_msg["_tokens"] = count_message_tokens(notif_msg)
+                context_messages.append(notif_msg)
+                run_messages.append(notif_msg)
+            self._pending_notif_msg = None
             # Hard safety net: if compaction still left us over the limit,
             # drop oldest non-system messages until we fit.
             while count_messages_tokens(run_messages) > context_limit:
@@ -1384,6 +1526,46 @@ class Orchestrator:
         for m in run_messages:
             if "_tokens" not in m:
                 m["_tokens"] = count_message_tokens(m)
+
+    def force_compact(self, context_messages, layer=None):
+        """Manually compact the conversation context (``context`` builtin).
+
+        Runs the density-layer compaction on demand. ``layer`` forces every
+        round except the newest to at least that density layer; ``None`` uses
+        the configured layers (full compaction). Returns a small report dict
+        with token counts before/after.
+        """
+        agent = self._active_agent or self.agents.get("orchestrator")
+        if agent is None:
+            return {"ok": False, "message": "No active agent to compact against"}
+        # Mirror _manage_context budget computation exactly.
+        threshold = float(self._cfg.compaction_threshold or 0.8)
+        effective_limit = int(agent.context_length or 64000)
+        output_reserve = max(4096, int(agent.max_tokens or 4096))
+        context_limit = min(int(effective_limit * threshold), effective_limit - output_reserve)
+        window_first = int(self._cfg.sliding_window_first or 2)
+        window_last = int(self._cfg.sliding_window_last or 8)
+
+        before = count_messages_tokens(context_messages)
+        self._compact_context(
+            context_messages,
+            context_limit,
+            window_first,
+            window_last,
+            force_layer=layer,
+            force=True,
+        )
+        after = count_messages_tokens(context_messages)
+        if getattr(self, "_interrupted", False):
+            self._compacted_since_interrupt = True
+        return {
+            "ok": True,
+            "before_tokens": before,
+            "after_tokens": after,
+            "tokens_freed": max(0, before - after),
+            "pct_before": round(before / effective_limit * 100) if effective_limit else 0,
+            "pct_after": round(after / effective_limit * 100) if effective_limit else 0,
+        }
 
     def _process_tool_calls(self, tool_calls, context_messages):
         handoff_target = None
@@ -1749,6 +1931,8 @@ class Orchestrator:
         context_limit: int,
         window_first: int,
         window_last: int,
+        force_layer: Optional[int] = None,
+        force: bool = False,
     ) -> dict:
         """Compress context by density layers (0=full, 1=compressed, 2=skeleton, 3=rolling).
 
@@ -1758,6 +1942,10 @@ class Orchestrator:
         ``self._rolling_summary`` and injected as a trailing system block by
         ``_manage_context``). Only ``context_messages`` is shaped here; the
         trace snapshot in ``chat`` is never mutated.
+
+        Manual compaction (the ``context`` builtin): ``force_layer`` raises
+        every round except the newest to at least that density layer, and
+        ``force`` bypasses the size gate so even small contexts are compacted.
         """
         # Defensive: ensure window params are valid integers (compat fallback)
         try:
@@ -1774,7 +1962,7 @@ class Orchestrator:
             window_sum = window_first + window_last
         except TypeError:
             window_sum = 10
-        if total_messages <= window_sum:
+        if not force and total_messages <= window_sum:
             return {"dropped": 0, "message": "Not enough messages to compact"}
 
         # 1. Keep the first system message as the anchor; the compressible work
@@ -1847,6 +2035,16 @@ class Orchestrator:
             if 0 <= i < k:
                 layer_of[i] = 2
 
+        # Manual compaction (``context`` builtin): force every round except the
+        # newest to at least the requested density layer (newest stays full).
+        if force_layer is not None:
+            try:
+                forced = int(force_layer)
+            except (TypeError, ValueError):
+                forced = 0
+            for i in range(k - 1):
+                layer_of[i] = max(layer_of[i], forced)
+
         use_summ = bool(getattr(self._cfg, "use_summarization", True))
         summ_client, summ_model, _ = self._get_summ_agent()
         # Validate the tool-output budget once here, so _compact_layer1_round can
@@ -1913,7 +2111,7 @@ class Orchestrator:
                 flattened = [m for seg in oldest for m in seg]
                 out_segments.append(self._naive_window_segment(flattened))
                 dropped_total += layer3_msg_count
-            elif prologue_tokens > context_limit:
+            elif prologue_tokens > context_limit or force:
                 new_summary = None
                 degradation_status = {
                     "type": "status",

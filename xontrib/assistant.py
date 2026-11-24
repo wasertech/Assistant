@@ -386,14 +386,7 @@ try:
                 if _intro_live[0] is not None:
                     _intro_live[0].stop()
                     _intro_live[0] = None
-                shell_obj.kernel_interface.spinner.stop()
-                shell_obj.log_error(e)
-                sorry = shell_obj.kernel_interface.get_random_sorry_sentence(str(e))
-                if sorry:
-                    try:
-                        shell_obj._say_bg(sorry)
-                    except Exception:
-                        shell_obj.log_response(sorry)
+                shell_obj.log_lm_error(e)
                 intro = None
             finally:
                 shell_obj.kernel_interface.spinner.text = (

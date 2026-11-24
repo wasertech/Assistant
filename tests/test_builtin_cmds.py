@@ -15,7 +15,7 @@ def fake_shell():
 
     class FakeShell:
         def log_response(self, md):
-            # _log_md passes Markdown(content); capture the markup.
+            # Real LLM responses arrive as Markdown(content); capture the markup.
             if isinstance(md, Markdown):
                 captured.append(md.markup)
             else:
@@ -477,9 +477,9 @@ class TestAssistantBuiltin:
         from assistant.builtin_cmds import assist
 
         captured = []
-        monkeypatch.setattr(bi, "_log_md", lambda shell, content: captured.append(content))
+        monkeypatch.setattr(bi, "_log_plain", lambda shell, content: captured.append(content))
         assert assist(["version"]) == 0
-        # The version must be rendered locally (via _log_md), not sent to the LLM.
+        # The version must be rendered locally (via _log_plain), not sent to the LLM.
         assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
@@ -490,7 +490,7 @@ class TestAssistantBuiltin:
         from assistant.builtin_cmds import assist
 
         captured = []
-        monkeypatch.setattr(bi, "_log_md", lambda shell, content: captured.append(content))
+        monkeypatch.setattr(bi, "_log_plain", lambda shell, content: captured.append(content))
         assert assist(["-v"]) == 0
         assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()
@@ -502,3 +502,35 @@ class TestAssistantBuiltin:
         assert assist(["-h"]) == 0
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
+
+
+class TestContextArgParsing:
+    """The ``context`` builtin argument parser (neo-meta-shell §5)."""
+
+    def test_verbs_accepted(self):
+        from assistant.builtin_cmds import _parse_context_args
+
+        for verb in ("compact", "compress", "summarize", "sum", "comp"):
+            ok, layer, err = _parse_context_args([verb])
+            assert (ok, layer, err) == (True, None, ""), verb
+
+    def test_full_scope(self):
+        from assistant.builtin_cmds import _parse_context_args
+
+        for verb in ("compact", "sum"):
+            ok, layer, err = _parse_context_args([verb, "full"])
+            assert (ok, layer, err) == (True, None, ""), verb
+
+    def test_layer_scope(self):
+        from assistant.builtin_cmds import _parse_context_args
+
+        for n in (1, 2, 3):
+            ok, layer, err = _parse_context_args(["compact", "layer", str(n)])
+            assert (ok, layer, err) == (True, n, ""), n
+
+    def test_invalid_args(self):
+        from assistant.builtin_cmds import _parse_context_args
+
+        for args in ([], ["wipe"], ["compact", "layer"], ["compact", "layer", "x"]):
+            ok, layer, err = _parse_context_args(args)
+            assert ok is False and err, args

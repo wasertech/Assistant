@@ -379,7 +379,6 @@ class TestRouteToNlpInterrupt:
         mock_ki.say_interface.engine = MagicMock()
         mock_ki.agent_client = MagicMock()
         mock_ki.agent_client.abort = MagicMock()
-        mock_ki.get_random_sorry_sentence = MagicMock(return_value="Sorry, error.")
         object.__setattr__(shell, "_kernel_interface", mock_ki)
         # Disable SIGINT pipe to prevent select from waking on real SIGINT
         from assistant.ptk_shell import shell as shell_mod

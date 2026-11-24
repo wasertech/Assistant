@@ -69,16 +69,11 @@ class TestTracesCmd:
 
     def _shell(self):
         captured = []
-        from rich.markdown import Markdown
 
         class FakeShell:
-            def log_response(self, md):
-                # _log_md passes Markdown(content), so we capture the markup.
-                # If it's already a string, just use it.
-                if isinstance(md, Markdown):
-                    captured.append(md.markup)
-                else:
-                    captured.append(str(md))
+            def log_plain_output(self, content):
+                # _log_plain passes plain text; capture it as-is.
+                captured.append(str(content))
 
         shell = FakeShell()
         return shell, captured
@@ -400,14 +395,11 @@ class TestExportCmd:
 
     def _shell(self):
         captured = []
-        from rich.markdown import Markdown
 
         class FakeShell:
-            def log_response(self, md):
-                if isinstance(md, Markdown):
-                    captured.append(md.markup)
-                else:
-                    captured.append(str(md))
+            def log_plain_output(self, content):
+                # _log_plain passes plain text; capture it as-is.
+                captured.append(str(content))
 
         return FakeShell(), captured
 

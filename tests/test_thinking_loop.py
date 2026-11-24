@@ -65,7 +65,7 @@ def test_exact_threshold_triggers_nudge():
         orch._detect_thinking_loop("reasoning...", msgs)
     assert orch._consecutive_thinking_turns == 3
     assert orch._thinking_warned is True
-    assert {"role": "user", "content": "Please stop reasoning and answer directly."} in msgs
+    assert {"role": "user", "content": "Assistant: System: Reasoning: Loop:\nPlease stop reasoning and answer directly."} in msgs
 
 
 def test_one_below_threshold_no_nudge():
@@ -104,7 +104,7 @@ def test_nudge_message_exact():
     orch = _orch(thinking_loop_max_turns=1)
     msgs = []
     orch._detect_thinking_loop("reasoning...", msgs)
-    assert {"role": "user", "content": "Please stop reasoning and answer directly."} in msgs
+    assert {"role": "user", "content": "Assistant: System: Reasoning: Loop:\nPlease stop reasoning and answer directly."} in msgs
 
 
 def test_status_event():
