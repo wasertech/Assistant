@@ -448,7 +448,7 @@ it is highly recommended that you create a dedicated profile for Assistant besid
 directly inside your terminal application,
 where you can set Assistant as your default shell, instead of registering it for the system.
 
-The path to Assistant is defined as shown in this example.
+The path to Assistant is defined as such in this example.
 ```bash
 assistant_bin=${env_path}/bin/assistant
 ```
@@ -497,7 +497,8 @@ A constructive and safe dialogue between a human and an information system requi
 > Human do their best to provide inteligible intent,
 > while the system does its best to understand and execute it,
 > whithin the relm of the common shared environment,
-> its defined boundaries and sets of permissions.
+> its defined boundaries, sets of permissions
+> and system limitation.
 
 Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* `actions` within the same live environment.
 
