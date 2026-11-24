@@ -155,3 +155,10 @@ config.toml
 RELEASE.md
 PR.md
 ISSUE.md
+
+# .assistant/ local reference docs (only explicitly negated files are committable)
+.assistant/*.md
+!.assistant/README.md
+
+# Project-scope memory (local data, never commit)
+.Assistant.toml
