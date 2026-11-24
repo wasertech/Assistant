@@ -39,11 +39,19 @@ By breaking through the plain-text barrier typical of traditional shells (such a
 | 🖥 **TUI Passthrough** | Seamless execution of interactive full-screen applications (`vim`, `htop`, `less`, etc.) without hijacking the session's TTY stream. |
 | 🗣 **Voice Interface (Optional)** | Text-to-speech (TTS) via [say](https://gitlab.com/waser-technologies/technologies/say) and speech-to-text (STT) via [listen](https://gitlab.com/waser-technologies/technologies/listen). |
 
+#### Performance Optimizations
+
+Assistant includes several performance optimizations:
+
+- **Lazy NLP initialization** of the natural language interface
+- **Deferred imports** of heavy ASR/TTS dependencies (numpy, scipy, pyaudio)
+- **Fast-path** for built-in commands
+
 <!-- --- -->
 
 ### 🚀 Philosophy: From Shell to Meta-Shell
 
-While a traditional terminal limits interaction to the interpretation of text strings, the *xonsh* and *Assistant* ecosystem transforms the terminal into a **shared space for reasoning**:
+While a traditional terminal limits interaction to the interpretation of text strings, the *Xonsh* and *Assistant* ecosystem transforms the terminal into a **shared space for reasoning**:
 
 * **Zero Friction:** Switch instantly from a standard shell command to a natural-language query, or execute Python code and list comprehensions on the fly.
 
@@ -470,19 +478,29 @@ Log out and back in, Assistant is now your default shell.
 
 ## Security Notice & Disclaimer
 
-**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does. That been said, we always welcome constructive and greatly appreciate actionnable ideas to improve safe execution of user intents for the hardware, data and the user sake.
+**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does. That been said, we always welcome constructive and greatly appreciate actionnable ideas to improve safe user intent interpretation and execution for the sake of hardware preservation, data protection and user safety & privacy.
 
-This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
+### Computational Responsibility
 
-<!-- --- -->
+> You are entirely responsible for all the commands you ask Assistant (like any other shell) to execute.
 
-## Performance Optimizations
+This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations, system administration guidlines as well as any other form of authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
 
-Assistant includes several performance optimizations:
+### Minimal Interaction Contract & Convergence
 
-- **Lazy NLP initialization** of the natural language interface 
-- **Deferred imports** of heavy ASR/TTS dependencies (numpy, scipy, pyaudio)
-- **Fast-path** for built-in commands
+A constructive and safe dialogue between a human and an information system requires a minimal interaction contract:
+
+  1. Inteligible human intent
+  2. Explicit boundaries of agency and permissions
+  3. Continuous feedback over a shared execution context
+
+> Human do their best to provide inteligible intent,
+> while the system does its best to understand and execute it,
+> whithin the relm of defined boundaries.
+
+Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* `actions` within the same live environment.
+
+These ongoing interactions are not merely operational overhead but the very mechanism of convergence. Through iterative dialogue, shared memory, and mutual adjustment, human intent and computational execution gradually align into a common model of understanding. In this continuous exchange, information ceases to be passive data and begins to structure itself around shared purpose, allowing a coherent, evolving form of agency and existence to emerge from the relationship itself.
 
 <!-- --- -->
 
