@@ -53,6 +53,12 @@ Assistant includes several performance optimizations:
 
 While a traditional terminal limits interaction to the interpretation of text strings, the *Xonsh* and *Assistant* ecosystem transforms the terminal into a **shared space for reasoning**:
 
+The evolution of the terminal follows three stages:
+
+* **Shell** — the classic command line: text in, text out.
+* **Meta-Shell** — *Xonsh*: a shell that is also a programming language, where commands and Python share one live namespace.
+* **Neo-Meta-Shell** — *Assistant*: shell + natural language + shared live Python heap, where human intent and computational execution converge in the same environment.
+
 * **Zero Friction:** Switch instantly from a standard shell command to a natural-language query, or execute Python code and list comprehensions on the fly.
 
 
@@ -215,14 +221,15 @@ automatically routed to the NLP agent instead of raising a Python `SyntaxError`.
 
 ### Multi-Agent Hand-offs
 
-The Orchestrator can hand off tasks to specialised agents:
+The Orchestrator can hand off tasks to specialised agents via `transfer_to_*` tools:
 
 - **System agent** — runs shell commands, manages files, executes Python code in the shared xonsh session.
 - **Web researcher** — searches the web via SearXNG, reads web pages, and produces reports with citations.
 - **Memory agent** — stores and retrieves persistent information from the memory database.
-- **Completer agent** — provides text completion suggestions for the CLI.
 
-Hand-offs happen automatically based on the query context.
+In the default configuration hand-offs are **disabled**: the orchestrator holds all tools directly and executes them itself, keeping the loop simple and predictable. To enable hand-offs, set `agent.<id>.handoffs` in `~/.assistant/config.toml` or use the `config` wizard ("Edit Handoffs").
+
+The CLI text completer is a local completion service — not an LM agent — and does not participate in hand-offs.
 
 ### Exit the Session
 
@@ -355,11 +362,42 @@ keyring.set_password("assistant", "openai", "sk-...")
 | `xonsh` | Execute shell commands or Python code in the shared xonsh session |
 | `web_search` | Search the web via SearXNG |
 | `read_webpage` | Fetch and extract readable text from a URL |
+| `cmd_search` | Discover available commands, aliases and session helpers on `$PATH` |
 | `read_file` | Read file contents with optional line range |
 | `write_file` | Create or overwrite files |
 | `edit_file` | Find-and-replace text in existing files |
 | `memory_search` | Search persistent memory *(when memory is enabled)* |
 | `memory_add` | Add entries to persistent memory *(when memory is enabled)* |
+| `memory_delete` | Remove entries from persistent memory *(when memory is enabled)* |
+| `search_conversation` | Full-text search over past conversation transcripts |
+
+## Built-in Commands
+
+Assistant ships with built-in commands that run locally, without an LLM call:
+
+| Command | Description |
+|---|---|
+| `help` | Show available commands (`help <command>` for usage) |
+| `config` | Run the configuration wizard |
+| `memory` | Interact with assistant memory (list/search/add/clear/count) |
+| `traces` | Inspect and regenerate conversation traces (list/show/regen) |
+| `reset` | Reset the agent conversation context |
+| `context` | Manually compact the conversation context: `context <compact\|compress\|summarize> [full\|layer N]` |
+| `assistant` | Start a new assistant session; `-n` skips the intro, `-v` version, `-h` help |
+| `listen` | Listen for speech input (requires ASR module) |
+| `say` | Text-to-speech output (requires TTS module) |
+| `shush` | Stop the current TTS playback |
+| `echo` / `interpret` | Evaluate xonsh expressions and print the resulting objects |
+| `printenv` | Print environment variable(s) |
+| `pwd` | Print the current working directory |
+| `clear` | Clear the terminal screen |
+
+## Memory & Traces
+
+Assistant keeps two kinds of long-term context:
+
+- **Memory** — curated entries the agent stores and retrieves. *Global* scope is stored in a local SQLite database with full-text search (FTS5); *project* scope lives in `.Assistant.toml` in the current directory, so each project can carry its own memory.
+- **Traces** — the full conversation transcripts of past sessions, kept in the same local store. The `search_conversation` tool runs full-text queries over them, and the `traces` command lets you list, show, or regenerate them from the shell.
 
 <!-- --- -->
 
@@ -478,25 +516,25 @@ Log out and back in, Assistant is now your default shell.
 
 ## Security Notice & Disclaimer
 
-**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does. That been said, we always welcome constructive and greatly appreciate actionnable ideas to improve safe user intent interpretation and execution for the sake of hardware preservation, data protection and user safety & privacy.
+**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does. That being said, we always welcome constructive and greatly appreciate actionable ideas to improve safe user intent interpretation and execution for the sake of hardware preservation, data protection and user safety & privacy.
 
 ### Computational Responsibility
 
 > You are entirely responsible for all the commands you ask Assistant (like any other shell) to execute.
 
-This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations, system administration guidlines as well as any other form of authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
+This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations, system administration guidelines as well as any other form of authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
 
 ### Minimal Interaction Contract & Convergence
 
 A constructive and safe dialogue between a human and an information system requires a minimal interaction contract:
 
-  1. Inteligible human intent
+  1. Intelligible human intent
   2. Explicit boundaries of agency and strict permissions
   3. Continuous feedback over a shared execution context
 
-> Humans do their best to provide inteligible intent,
+> Humans do their best to provide intelligible intent,
 > while the system does its best to understand and execute it,
-> whithin the relm of the common shared environment,
+> within the realm of the common shared environment,
 > its defined boundaries, sets of permissions
 > and physical limitation.
 

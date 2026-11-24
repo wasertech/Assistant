@@ -71,6 +71,10 @@ isort assistant/                      # profile = "black"
 - **xonsh captured results**: `&&` chains evaluate captured output as a bool — empty-stdout commands are falsy and short-circuit. Use the `_CapturedResult` wrapper (bool = `returncode == 0`) in `assistant/tools.py`.
 - **Rich Live cleanup**: always stop Live instances and join refresh threads (`_join_live` in `shell.py`); leaked `_RefreshThread`s outlive test scopes and produce zombie spinners.
 
+## Language & Publication Docs
+
+- **English by default** — all commit messages and internal documents intended for publication MUST be written in English unless explicitly stated otherwise. This includes but is not limited to `README.md`, `PR.md`, `RELEASE.md`, and `ISSUE.md`. The rule exists for accessibility; internationalisation/localisation can be added later on demand via [Translator](https://github.com/wasertech/Translator).
+
 ## Important Files
 
 | File | Role |
