@@ -491,12 +491,13 @@ This open-source project is provided **"AS IS"** without warranty of any kind, f
 A constructive and safe dialogue between a human and an information system requires a minimal interaction contract:
 
   1. Inteligible human intent
-  2. Explicit boundaries of agency and permissions
+  2. Explicit boundaries of agency and strict permissions
   3. Continuous feedback over a shared execution context
 
 > Human do their best to provide inteligible intent,
 > while the system does its best to understand and execute it,
-> whithin the relm of defined boundaries.
+> whithin the relm of the common shared environment,
+> its defined boundaries and sets of permissions.
 
 Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* `actions` within the same live environment.
 
