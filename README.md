@@ -55,9 +55,9 @@ While a traditional terminal limits interaction to the interpretation of text st
 
 The evolution of the terminal follows three stages:
 
-* **Shell** — the classic command line: text in, text out.
-* **Meta-Shell** — *Xonsh*: a shell that is also a programming language, where commands and Python share one live namespace.
-* **Neo-Meta-Shell** — *Assistant*: shell + natural language + shared live Python heap, where human intent and computational execution converge in the same environment.
+1. **Shell** — the classic command line: text in, text out.
+2. **Meta-Shell** — *Xonsh*: a shell that is also a programming language, where commands and Python share one live namespace.
+3. **Neo-Meta-Shell** — *Assistant*: shell + natural language + shared live Python heap, where human intent and computational execution converge in the same environment.
 
 * **Zero Friction:** Switch instantly from a standard shell command to a natural-language query, or execute Python code and list comprehensions on the fly.
 
@@ -500,11 +500,12 @@ ln -s $assistant_bin ~/.local/bin
 Or you could add `${env_path}/bin` to your `$PATH`.
 
 ### Register Assistant as a Shell for the System
+
 > [!WARNING]
 > If you read the Xonsh installation guide correctly, you understand that **you shouldn't try this method** unless:
 > 1. you know what you are doing and want to test deeper interaction with the POSIX compliance of the system 
 > 2. you are ready to assume the consequences of potentially triggering multiple inference calls every time the system executes a command that exits with a non-zero code.
-> 
+>
 > Do the following at your own risk.
 
 ```bash
@@ -512,7 +513,8 @@ sudo sh -c "echo ${assistant_bin} >> /etc/shells"
 chsh -s $assistant_bin
 ```
 
-Log out and back in, Assistant is now your default shell.
+> Log out and back in,
+> Assistant is now your default shell.
 
 ## Security Notice & Disclaimer
 
@@ -522,7 +524,7 @@ Log out and back in, Assistant is now your default shell.
 
 > You are entirely responsible for all the commands you ask Assistant (like any other shell) to execute.
 
-This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations, system administration guidelines as well as any other form of authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
+This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal convenience & productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations, system administration guidelines as well as any other form of authorization rules. Assistant itself, nor its author(s) or any other maintainer(s) assume **any liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
 
 ### Minimal Interaction Contract & Convergence
 

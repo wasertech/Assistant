@@ -16,8 +16,7 @@
 | [assistant/__init__.py](assistant/__init__.py#L61) | 61 | @read_file append a system message at the end of the tool output: "This file has been loaded properly in the current shared environment. It is accessible as `__file_read__`. |
 | [assistant/__init__.py](assistant/__init__.py#L62) | 62 | @read_file Use `__file_read__?` in Xonsh for more information. Note: if you intend to keep it in memory heap, please assign it to a different variable name |
 | [assistant/__init__.py](assistant/__init__.py#L63) | 63 | @read_file or it will be overassigned when you read your next file." |
-| [assistant/__init__.py](assistant/__init__.py#L64) | 64 | @compaction [important] Assistant has trouble remembering its previous work and responses after compaction — investigate the reason and fix it |
-| [assistant/__init__.py](assistant/__init__.py#L65) | 65 | @context move the `context` builtin into the `assistant` builtin as a subcommand (e.g. `assistant context <compact|compress|summarize> [full|layer N]`) |
+| [assistant/__init__.py](assistant/__init__.py#L64) | 64 | @context move the `context` builtin into the `assistant` builtin as a subcommand (e.g. `assistant context <compact|compress|summarize> [full|layer N]`) |
 | [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L595) | 595 | Implement LM response to version |
 | [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L1478) | 1478 | @mcp built-in mcp/acp server command to expose Assistant to other agents |
 | [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L2245) | 2245 | @intro fix intro not showing sometimes + display reasoning_content |
