@@ -216,14 +216,14 @@ class TestLayer3RollingSummary:
         ctx = _conv(rounds)
         orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
         assert orch._rolling_summary == ""
-        # A "Topics covered" system message is inserted for the oldest rounds.
+        # A "Topics covered" user message is inserted for the oldest rounds.
         assert any(
             "Topics covered" in m["content"]
             for m in ctx
-            if m["role"] == "system" and m is not ctx[0]
+            if m["role"] == "user"
         )
 
-    def test_summary_injected_as_trailing_system(self, patched_counter):
+    def test_summary_injected_as_user_directive(self, patched_counter):
         orch = object.__new__(Orchestrator)
         orch._rolling_summary = "old summary body"
         orch._summ_client = None
@@ -251,13 +251,46 @@ class TestLayer3RollingSummary:
             max_tokens = 4096
 
         orch._manage_context(run_messages, ctx_msgs, FakeAgent())
-        injected = [
-            m for m in run_messages if m["role"] == "system" and m is not sys_msg
-        ]
-        assert any(
-            "Conversation summary (older turns)" in m["content"] for m in injected
+        # Provider rule: exactly one system message, and it is first.
+        assert run_messages[0] is sys_msg
+        assert [m for m in run_messages if m["role"] == "system"] == [sys_msg]
+        # The rolling summary rides as a user-role directive right after it.
+        assert run_messages[1]["role"] == "user"
+        assert run_messages[1]["content"].startswith(
+            "Assistant: System: Context: Summary:"
         )
-        assert "old summary body" in run_messages[-1]["content"]
+        assert "old summary body" in run_messages[1]["content"]
+
+    def test_naive_window_summary_survives_rebuild(self, patched_counter):
+        # Regression (provider rule: at most one system message, first): the
+        # naive-window "Topics covered" summary used to be a system message, so
+        # the _manage_context rebuild filter silently dropped it — total memory
+        # loss after compaction. It must now survive as a user-role message.
+        rounds = [
+            _assistant_round("i" * 800, "c" * 800) for _ in range(10)
+        ]
+        orch, *_ = _orch({"full": 1, "compressed": 1, "skeleton": 1}, use_summ=False)
+        # context_limit = min(64000 * 0.03125, 59904) = 2000: below the
+        # ~4002 pre-compaction tokens (forces compaction), above the
+        # post-compaction total (~1000) so the safety net pops nothing.
+        orch._cfg.compaction_threshold = 0.03125
+        orch._cfg.sliding_window_first = 2
+        orch._cfg.sliding_window_last = 8
+        ctx_msgs = _conv(rounds)
+        run_messages = [ctx_msgs[0]] + [dict(m) for m in ctx_msgs if m["role"] != "system"]
+
+        class FakeAgent:
+            context_length = 64000
+            max_tokens = 4096
+
+        orch._manage_context(run_messages, ctx_msgs, FakeAgent())
+        # The naive-window summary survived the rebuild as a user message.
+        assert any(
+            m["role"] == "user" and "Topics covered" in (m.get("content") or "")
+            for m in run_messages
+        )
+        # Provider rule still holds: exactly one system message, first.
+        assert [m for m in run_messages if m["role"] == "system"] == [run_messages[0]]
 
 
 class TestSummModelFallback:
@@ -408,11 +441,11 @@ class TestInvalidLayersFallback:
         rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(10)]
         ctx = _conv(rounds)
         orch._compact_context(ctx, context_limit=1, window_first=2, window_last=8)
-        # Sliding-window inserts a "Compacted N previous message(s)" system msg.
+        # Sliding-window inserts a "Compacted N previous message(s)" user msg.
         assert any(
             "Compacted" in m["content"]
             for m in ctx
-            if m["role"] == "system" and m is not ctx[0]
+            if m["role"] == "user"
         )
 
 

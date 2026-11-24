@@ -175,7 +175,7 @@ class Orchestrator:
         self._msg_count = 0  # Total messages exchanged
 
         # Density-layer compaction (Phase 5): rolling summary + dedicated LLM.
-        self._rolling_summary = ""  # Couche 3 rolling summary (system block)
+        self._rolling_summary = ""  # Couche 3 rolling summary (user-role directive)
         self._summ_client = None  # Lazily built dedicated summarization client
         self._summ_provider = None
         self._summ_model_id = None  # Resolved dedicated model id
@@ -1510,18 +1510,35 @@ class Orchestrator:
                     break
                 oldest_idx = non_system[0]
                 run_messages.pop(oldest_idx)
-        # Couche 3 rolling summary: injected as a trailing system block (the
-        # lead system prompt is never mutated, keeping the KV-cache warm). It
-        # lives outside the compaction branch so a summary produced earlier is
-        # re-injected on every subsequent turn that does not trigger compaction.
+        # Couche 3 rolling summary: injected as a user-role directive right
+        # after the lead system prompt — providers accept at most one system
+        # message (first), so the summary must not be a trailing system block.
+        # The "Assistant: System:" prefix marks it as a directive (neo-meta-shell
+        # §5); its distinct "Summary:" header keeps the §5 amend scan from
+        # treating it as a compaction notification. It lives outside the
+        # compaction branch so a summary produced earlier is re-injected on
+        # every subsequent turn that does not trigger compaction (updated in
+        # place if already present, keeping its stable position KV-cache friendly).
         if self._rolling_summary:
-            summary_block = {
-                "role": "system",
-                "content": "--- Conversation summary (older turns) ---\n"
-                + self._rolling_summary,
-            }
+            _summary_header = "Assistant: System: Context: Summary:\n"
+            summary_block = None
+            for m in run_messages:
+                c = m.get("content", "") if isinstance(m, dict) else ""
+                if c.startswith(_summary_header):
+                    m["content"] = _summary_header + self._rolling_summary
+                    summary_block = m
+                    break
+            if summary_block is None:
+                summary_block = {
+                    "role": "user",
+                    "content": _summary_header + self._rolling_summary,
+                }
+                insert_at = next(
+                    (i for i, m in enumerate(run_messages) if m.get("role") != "system"),
+                    len(run_messages),
+                )
+                run_messages.insert(insert_at, summary_block)
             summary_block["_tokens"] = count_message_tokens(summary_block)
-            run_messages.append(summary_block)
         # Re-token-count after compaction + summary injection.
         for m in run_messages:
             if "_tokens" not in m:
@@ -1939,7 +1956,7 @@ class Orchestrator:
         Phase 5: recent rounds stay at full precision, middle rounds get
         thinking/tool compression, older rounds collapse to skeletons, and the
         oldest rounds feed a rolling LLM summary (stored on
-        ``self._rolling_summary`` and injected as a trailing system block by
+        ``self._rolling_summary`` and injected as a user-role directive by
         ``_manage_context``). Only ``context_messages`` is shaped here; the
         trace snapshot in ``chat`` is never mutated.
 
@@ -2213,7 +2230,7 @@ class Orchestrator:
             f"{middle_content[:200] if middle_content else 'general conversation'}]"
         )
         new_context = (
-            first_part + [{"role": "system", "content": summarize_msg}] + last_part
+            first_part + [{"role": "user", "content": summarize_msg}] + last_part
         )
         context_messages.clear()
         context_messages.extend(new_context)
@@ -2285,7 +2302,12 @@ class Orchestrator:
         return out
 
     def _naive_window_segment(self, msgs: list) -> list:
-        """Collapse a batch of messages into one system 'topics' message."""
+        """Collapse a batch of messages into one user-role 'topics' message.
+
+        Role ``user`` (not ``system``): providers accept at most one system
+        message, first; the "Compacted ... Topics covered" text is already
+        self-describing for the model.
+        """
         middle_content = ""
         for msg in msgs:
             role = msg.get("role", "unknown")
@@ -2296,7 +2318,7 @@ class Orchestrator:
             f"[Compacted {len(msgs)} previous message(s). Topics covered: "
             f"{middle_content[:200] if middle_content else 'general conversation'}]"
         )
-        return [{"role": "system", "content": summarize_msg}]
+        return [{"role": "user", "content": summarize_msg}]
 
 
 def query_agent(user_input: str, user_id: str) -> str:

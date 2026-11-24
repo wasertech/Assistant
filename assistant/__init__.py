@@ -61,7 +61,6 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 # TODO(read_file): append a system message at the end of the tool output: "This file has been loaded properly in the current shared environment. It is accessible as `__file_read__`.
 # TODO(read_file): Use `__file_read__?` in Xonsh for more information. Note: if you intend to keep it in memory heap, please assign it to a different variable name
 # TODO(read_file): or it will be overassigned when you read your next file."
-# TODO(compaction): [important] Assistant has trouble remembering its previous work and responses after compaction — investigate the reason and fix it
 # TODO(context): move the `context` builtin into the `assistant` builtin as a subcommand (e.g. `assistant context <compact|compress|summarize> [full|layer N]`)
 DEFAULT_CONFIG = {
     "provider": {
