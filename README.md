@@ -500,7 +500,7 @@ A constructive and safe dialogue between a human and an information system requi
 > its defined boundaries, sets of permissions
 > and system limitation.
 
-Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* `actions` within the same live environment.
+Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* computational `actions` as behavioral patterns within the same live environment.
 
 These ongoing interactions are not merely operational overhead but the very mechanism of convergence. Through iterative dialogue, shared memory, and mutual adjustment, human intent and computational execution gradually align into a common model of understanding. In this continuous exchange, information ceases to be passive data and begins to structure itself around shared purpose, allowing a coherent, evolving form of agency and existence to emerge from the relationship itself.
 
