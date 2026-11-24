@@ -494,15 +494,15 @@ A constructive and safe dialogue between a human and an information system requi
   2. Explicit boundaries of agency and strict permissions
   3. Continuous feedback over a shared execution context
 
-> Human do their best to provide inteligible intent,
+> Humans do their best to provide inteligible intent,
 > while the system does its best to understand and execute it,
 > whithin the relm of the common shared environment,
 > its defined boundaries, sets of permissions
-> and system limitation.
+> and physical limitation.
 
 Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* computational `actions` as behavioral patterns within the same live environment.
 
-These ongoing interactions are not merely operational overhead but the very mechanism of convergence. Through iterative dialogue, shared memory, and mutual adjustment, human intent and computational execution gradually align into a common model of understanding. In this continuous exchange, information ceases to be passive data and begins to structure itself around shared purpose, allowing a coherent, evolving form of agency and existence to emerge from the relationship itself.
+These ongoing interactions are not merely operational overhead but the very mechanism of convergence. Through iterative dialogue, shared memory, and mutual adjustment, human intent and computational execution gradually align into a common shared model of understanding. In this continuous exchange, information ceases to be passive data and begins to structure itself around shared purpose, allowing a coherent, evolving form of agency and existence to emerge from the relationship itself.
 
 <!-- --- -->
 
