@@ -2883,8 +2883,9 @@ class AssistantShell(PromptToolkitShell):
         the spinner, shows the server's error message (``_lm_error_message``)
         plus a short hint, then a random apology from
         ``assistant.natural_language.apology``. The apology is delivered AS
-        Assistant — bars + title + markdown render — as a GitHub-style
-        ``[!ERROR]`` callout, not a detached italic line. ``intro=True`` picks
+        Assistant — bars + title + markdown render — as a plain heading plus an
+        italic sentence (Rich's Markdown renderer does not support GitHub
+        ``[!ERROR]`` callouts). ``intro=True`` picks
         the intro-specific list — used when a failed intro is the whole problem
         and the model never spoke at all.
         """
@@ -2910,11 +2911,11 @@ class AssistantShell(PromptToolkitShell):
         )
         self.console.print(panel)
         sentence = get_random_intro_apology() if intro else get_random_apology()
-        # Deliver the apology AS Assistant (bars + title + md render), not as a
-        # detached italic line — a GitHub-style [!ERROR] callout reads clearly in
-        # the terminal and matches how the model's own answers are displayed.
-        callout = f"> [!ERROR]\n> **Model unavailable**\n> *{sentence}*"
-        self.log_response(callout)
+        # Deliver the apology AS Assistant (bars + title + md render). Rich's
+        # Markdown renderer does not support GitHub [!ERROR] callouts and needs a
+        # blank line between blocks, so use a plain heading plus an italic sentence.
+        apology_md = f"### **Model unavailable**\n\n*{sentence}*"
+        self.log_response(apology_md)
 
     def handle_xonsh_error(self, error, raw_line):
         self.kernel_interface.spinner.stop()
