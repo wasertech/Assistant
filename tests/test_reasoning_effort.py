@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from assistant.agent import Agent, Orchestrator
-from assistant.nlp.providers import get_provider
+from assistant.natural_language.providers import get_provider
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ chunks), otherwise distinct tool calls collapse into one.
 """
 
 import pytest
-from assistant.nlp.http_client import (
+from assistant.natural_language.http_client import (
     ChatCompletion,
     HTTPChatClient,
     Message,

@@ -708,7 +708,7 @@ class TestOutputBudgetReservation:
 
 
 class TestCompactionNotification:
-    """neo-meta-shell §5: when compaction runs, the model is told in-context."""
+    """System Directives for Assistant: when compaction runs, the model is told in-context."""
 
     def _orch(self):
         orch = object.__new__(Orchestrator)

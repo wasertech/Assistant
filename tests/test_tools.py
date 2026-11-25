@@ -851,6 +851,56 @@ cat tests/test_tools.py | head -n 1
             assert result["is_error"] is False, f"{code!r} raised: {result['content']!r}"
 
 
+class TestFormatError:
+    """_format_error builds an AssistantShellSessionTraceback and stores it in ctx.
+
+    Regression for the 'Comment' traceback pollution: a tool error raised while a
+    foreign exception is still active in the frame (CPython __context__ linking)
+    must show only the local traceback, with the full chain kept in the shared heap.
+    """
+
+    @staticmethod
+    def _exc_info(with_foreign):
+        if with_foreign:
+            try:
+                raise ValueError("foreign error")
+            except ValueError:
+                try:
+                    raise KeyError("local error")
+                except KeyError as e:
+                    return (type(e), e, e.__traceback__)
+        try:
+            raise KeyError("local error")
+        except KeyError as e:
+            return (type(e), e, e.__traceback__)
+
+    def test_chained_error_splits_local_and_full(self):
+        from assistant.tools import _format_error
+
+        ctx = {}
+        err = _format_error(ctx, self._exc_info(with_foreign=True))
+        assert "KeyError: 'local error'" in err.local
+        assert "foreign error" not in err.local
+        assert "ValueError: foreign error" in err.full
+        assert "local error" in err.full
+        assert ctx["__last_error__"] is err
+        assert err.has_chain
+        s = str(err)
+        assert s.startswith(err.local)
+        assert "Assistant: System: Error: Traceback:" in s
+        assert "__last_error__.full" in s
+
+    def test_no_chain_str_is_local_alone(self):
+        from assistant.tools import _format_error
+
+        ctx = {}
+        err = _format_error(ctx, self._exc_info(with_foreign=False))
+        assert not err.has_chain
+        assert err.local == err.full
+        assert str(err) == err.local
+        assert "Assistant: System:" not in str(err)
+
+
 class TestExecuteReadFile:
     """Tests for execute_read_file function."""
 

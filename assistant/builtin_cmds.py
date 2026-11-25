@@ -212,7 +212,8 @@ def _interpret_escapes(s):
 
 """A pwd implementation for xonsh."""
 def pwd(args, stdin, stdout, stderr, env):
-    """A pwd implementation"""
+    """Print working directory.
+    Ask `pwd -h` to display the help menu."""
     e = env["PWD"]
     if "-h" in args or "--help" in args:
         print(PWD_HELP, file=stdout)
@@ -563,9 +564,10 @@ def assist(args, stdin=None):
       single chunk on stdout, with no streaming display, spinner, or TTS.
 
     Subcommands: ``-n``/``--no-intro`` starts a new session WITHOUT the
-    self-intro (quick reset, like the CLI's ``assistant -n``); ``-v``/``-V``/``--version``
-    show the version; ``-h`` shows this help. Any other argument is sent to the assistant
-    as a query.
+    self-intro (quick reset, like the CLI's ``assistant -n``); ``context`` forwards to
+    the ``context`` builtin (compact the conversation context — interactive sessions
+    only); ``-v``/``-V``/``--version`` show the version; ``-h`` shows this help. Any
+    other argument is sent to the assistant as a query.
     """
     shell = XSH.shell.shell
 
@@ -578,6 +580,7 @@ def assist(args, stdin=None):
 Usage: assistant [SUBCOMMAND]
   (no args)       New session; from the agent's xonsh tool it confirms without the intro
   -n, --no-intro  New session without the self-intro (quick reset)
+  context         Manually compact the conversation context (interactive sessions only)
   -h, --help      Show this help
   -v, -V, --version  Show version
 ```
@@ -605,6 +608,11 @@ Usage: assistant [SUBCOMMAND]
             pass
         print("New session started.")
         return 0
+
+    if args and args[0] == "context":
+        # ``assistant context ...``: same builtin as the standalone ``context`` command.
+        # Outside an interactive session it explains why and returns 1.
+        return context_fn(args[1:])
 
     if args:
         # A real query: route it through the normal NLP path so the user gets
@@ -650,6 +658,9 @@ Usage: assistant [SUBCOMMAND]
             shell.kernel_interface.get_intro(on_event=_collect)
         except Exception as e:
             shell.log_error(e)
+            from assistant.natural_language.apology import get_random_intro_apology
+
+            print(get_random_intro_apology())
             return 0
         intro_text = "".join(chunks).strip()
         if intro_text:
@@ -661,7 +672,8 @@ Usage: assistant [SUBCOMMAND]
 def capture_speech_input(args, stdin=None):
     """Listen for assistant: listen only one sentence by default
     You can type listen to listen for one sentence.
-    To listen continuously, type listen start (or stop to stop).
+    To listen continuously, ask `listen start` (or `stop` to stop).
+    Ask `listen -h` to display the help menu.
     """
     shell = XSH.shell.shell
     if args is None:
@@ -810,7 +822,8 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
 
 
 def synthesize_speech(args, stdin=None):
-    """say something"""
+    """Say something.
+    Ask `say -h` to display the help menu."""
     shell = XSH.shell.shell
     if args is None:
         args = []
@@ -860,7 +873,8 @@ def stop_speaking(args, stdin=None):
 
 
 def interact_memory(args, stdin=None):
-    """Interact with assistant memory."""
+    """Interact with assistant memory.
+    Ask `memory -h` to display the help menu."""
     from assistant.memory import memory
 
     shell = XSH.shell.shell
@@ -1048,7 +1062,8 @@ Subcommands:
 
 
 def configure_settings(args, stdin=None):
-    """Run the configuration wizard or update config directly."""
+    """Run the configuration wizard or update config directly.
+    Ask `config -h` to display the help menu."""
     from assistant.config import get_config
     from assistant.setup_wizard import run_setup_wizard
 
@@ -1452,6 +1467,18 @@ def _parse_context_args(args):
 def context_fn(args, stdin=None):
     """Manually compact the conversation context."""
     shell = XSH.shell.shell
+    if not XSH.env.get("XONSH_INTERACTIVE", False):
+        # Interactive-only feature: compaction needs the live conversation of an active
+        # Assistant session. From the ``assistant`` CLI (assistant.main) or any
+        # non-interactive shell there is no conversation to compact.
+        _log_plain(
+            shell,
+            "The 'context' command is only available inside an interactive Assistant session.\n"
+            "It compacts the live conversation context of the agent you are talking to, so it has\n"
+            "no meaning from the 'assistant' CLI (assistant.main) or a non-interactive shell.\n"
+            "Start Assistant interactively (e.g. run 'assistant' in a terminal) and use it there.",
+        )
+        return 1
     ok, layer, error = _parse_context_args(args)
     if not ok:
         _log_plain(shell, f"  {error}")

@@ -371,14 +371,14 @@ class TestAssistantOperatorsMessage:
 
     def test_message_with_spoken(self):
         """Message with spoken text returns it via __str__."""
-        from assistant.nlp.message import Message
+        from assistant.natural_language.message import Message
 
         msg = Message(spoken="Hello")
         assert str(msg) == "Hello"
 
     def test_message_default_values(self):
         """Message defaults to empty values."""
-        from assistant.nlp.message import Message
+        from assistant.natural_language.message import Message
 
         msg = Message()
         assert msg.spoken == ""

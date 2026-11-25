@@ -223,7 +223,7 @@ class TestTracesCmd:
         assert "Unknown subcommand" in "\n".join(captured)
 
     def test_regen_creates_new_step_with_edits(self, tmp_path, monkeypatch):
-        import assistant.nlp.providers as providers_mod
+        import assistant.natural_language.providers as providers_mod
         import assistant.traces.cmd as tcmd
 
         store = self._store(tmp_path)
@@ -343,7 +343,7 @@ class TestTracesCmd:
         assert original.step == 1
 
     def test_regen_command_renders_old_and_new(self, tmp_path, monkeypatch):
-        import assistant.nlp.providers as providers_mod
+        import assistant.natural_language.providers as providers_mod
         import assistant.traces.cmd as tcmd
 
         store = self._store(tmp_path)

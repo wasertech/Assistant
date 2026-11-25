@@ -49,9 +49,9 @@ Assistant includes several performance optimizations:
 
 <!-- --- -->
 
-### 🚀 Philosophy: From Shell to Meta-Shell
+### 🚀 Philosophy: From Shell to Collaborative Meta-Shell
 
-While a traditional terminal limits interaction to the interpretation of text strings, the *Xonsh* and *Assistant* ecosystem transforms the terminal into a **shared space for reasoning**:
+While a traditional terminal limits interaction to the interpretation of text strings, *Xonsh* and its ecosystem allows *Assistant* to transform the terminal into a **shared space for reasoning**:
 
 The evolution of the terminal follows three stages:
 
@@ -76,7 +76,18 @@ Treating natural language alongside Xonsh and Python as a **Turing-complete prog
 
 In practice, **Assistant** lets you move fluidly between both: express intent at a high level when exploring or delegating, and drop down into explicit Python or shell primitives whenever deterministic behavior is required.
 
-> *Assistant* redefines the text-based interface for the era of contextual intelligence. Welcome to the future of your terminal.
+### Execution Order
+
+Unlike [Xonsh](https://github.com/xonsh/xonsh) on its own, **Assistant** treats its own built-in commands as **first-class citizens at Layer 0**, above even Python itself:
+
+0. **Built-In Commands:** In-process built-in commands (such as `interpret`/`echo` and `clear`) run directly inside the shell with zero subprocess or environment-capture overhead and full access to live Python objects.
+1. **Python:** Valid Python expressions, types, and runtime state evaluate directly inside the shared *Live Python Heap*.
+2. **Xonsh:** Shell commands, subprocesses, and hybrid Xonsh syntax execute natively within the interactive session.
+3. **Natural Language:** Unrecognized inputs escalate to the multi-agent orchestrator for intent routing and specialized agent delegation.
+
+Privileging built-ins, Python, and Xonsh before falling back to natural language keeps routine operations fast, deterministic, and typed, reserving multi-agent interpretation for higher-level intent and orchestration.
+
+> *Assistant* redefines the modalities of operating systems interfaces for the era of contextual intelligence. Welcome in the shell. How may it assist you?
 
 ## Quick Start
 
@@ -86,8 +97,10 @@ In practice, **Assistant** lets you move fluidly between both: express intent at
 pip install assistant
 ```
 
+Read [Use Assistant as Your Default Shell](#use-assistant-as-your-default-shell) for more information.
+
 <details>
-<summary>Other installation methods</summary>
+<summary>See other installation methods</summary>
 
 **From source:**
 
@@ -106,7 +119,7 @@ cd assistant
 pip install -U .
 ```
 
-**Arch Linux ([AUR](https://aur.archlinux.org/packages/python-assistant)):**
+**Arch Linux System Package ([AUR](https://aur.archlinux.org/packages/python-assistant)):**
 
 ```bash
 pacman -S python-assistant
@@ -114,14 +127,21 @@ pacman -S python-assistant
 
 </details>
 
-Read [Use Assistant as Your Default Shell](#use-assistant-as-your-default-shell) for more information. 
-
 ### 2. Run the Configuration Wizard
 
-On the first launch the wizard starts automatically. You can also re-run it at any time:
+On the first launch the configuration wizard starts automatically. You can also re-run it at any time:
 
-```bash
-assistant config
+**From any interactive conversational session with Assistant**:
+```assistant
+? config
+```
+
+**From any xeno-shell using the CLI**:
+
+```xeno-shell
+$ assistant config
+@ assistant config
+# python -m assistant config
 ```
 
 The wizard asks you to choose:
@@ -498,6 +518,38 @@ ln -s $assistant_bin ~/.local/bin
 ```
 
 Or you could add `${env_path}/bin` to your `$PATH`.
+
+We also recommend you `alias` Assistant to something short and snappy like `?` or `assist` with xeno-shells such as Xonsh, Fish Zsh, Bash, etc.
+
+**From Bash**
+
+```bash
+alias assistant=${assistant_bin} # should be in-path anyway by now
+alias assist='assistant -n' # skip intro in a rush
+alias ?=assist # quick assistance
+```
+
+**From Xonsh**
+
+> [!NOTE]
+> Doing this in your Xonsh RCs should
+> never overwrite Assistant own builtins functions.
+
+```xsh
+# Load Assistant as a Xontrib instead,
+# you are already in a Pythonic environment
+# no need to fork a subrpoc ;D
+aliases['assistant'] = 'xontrib load assistant'
+aliases['assist'] = 'assistant -n' # help quick
+aliases['?'] = 'assist' # rapid response
+```
+
+
+
+To make sure everything works corrrectly, you should be able run the following script:
+```shell
+assist -V; assist echo Welcome $USERNAME\!; assist what is the path of python running the current session?
+```
 
 ### Register Assistant as a Shell for the System
 

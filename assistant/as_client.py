@@ -108,7 +108,7 @@ class AgentClient:
         """Abort the current request without discarding the conversation.
 
         The orchestrator's context is kept so the next turn can continue from
-        where the interrupted one left off (neo-meta-shell §5); the orchestrator
+        where the interrupted one left off (System Directives for Assistant); the orchestrator
         marks the interruption itself and injects a system notification on the
         following chat() call.
         """

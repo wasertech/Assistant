@@ -48,8 +48,7 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
 # TODO: improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly)
 # TODO(plan): trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard)
-# TODO(vision): explore fine-tuning a LM natively on Assistant session traces (human prompt -> command -> output -> reasoning), so shell/NL is one language, no tool-call translation layer
-# TODO(vision): design native guardrails for the neo-meta-shell paradigm (action scope, integrated audit, sandbox) — when conversation/execution blur, the human must stay the explicit arbiter
+# TODO(vision): design native guardrails for the System Directives for Assistant paradigm (action scope, integrated audit, sandbox) — when conversation/execution blur, the human must stay the explicit arbiter
 # TODO(vision): benchmark grafted LLM vs paradigm-native LM (latency/quality) to quantify the translation-layer cost
 # TODO(vision): online intent adaptation - small head updated per turn (SGD) predicting next user action (command/question/edit), trained on session traces; fast weights for intent without touching the LM
 # TODO(vision): test-time training - distill each session into a per-project LoRA adapter (base frozen, async at session end, versioned) so the LM accumulates the user's dialect; assistant/traces/ already provides the data, Ollama/llama.cpp support adapters
@@ -61,7 +60,6 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 # TODO(read_file): append a system message at the end of the tool output: "This file has been loaded properly in the current shared environment. It is accessible as `__file_read__`.
 # TODO(read_file): Use `__file_read__?` in Xonsh for more information. Note: if you intend to keep it in memory heap, please assign it to a different variable name
 # TODO(read_file): or it will be overassigned when you read your next file."
-# TODO(context): move the `context` builtin into the `assistant` builtin as a subcommand (e.g. `assistant context <compact|compress|summarize> [full|layer N]`)
 DEFAULT_CONFIG = {
     "provider": {
         "ollama": {

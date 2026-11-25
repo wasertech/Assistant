@@ -513,19 +513,19 @@ class TestProviderResolution:
     """get_provider() must resolve the provider ids written by setup_wizard."""
 
     def test_llama_cpp_dot_py_resolves_to_llama_cpp_provider(self):
-        from assistant.nlp.providers import get_provider
-        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+        from assistant.natural_language.providers import get_provider
+        from assistant.natural_language.providers.llama_cpp import LlamaCppProvider
 
         assert isinstance(get_provider("llama.cpp"), LlamaCppProvider)
 
     def test_llama_cpp_alias_still_resolves(self):
-        from assistant.nlp.providers import get_provider
-        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+        from assistant.natural_language.providers import get_provider
+        from assistant.natural_language.providers.llama_cpp import LlamaCppProvider
 
         assert isinstance(get_provider("llama_cpp"), LlamaCppProvider)
 
     def test_unknown_provider_falls_back_to_ollama(self):
-        from assistant.nlp.providers import get_provider
-        from assistant.nlp.providers.ollama import OllamaProvider
+        from assistant.natural_language.providers import get_provider
+        from assistant.natural_language.providers.ollama import OllamaProvider
 
         assert isinstance(get_provider("bogus_provider"), OllamaProvider)

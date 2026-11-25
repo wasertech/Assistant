@@ -13,9 +13,21 @@ from typing import Any, Callable, Dict, List, Optional
 
 from assistant.config import DEFAULT_CONFIG_PATH, get_config
 from assistant.memory import memory
-from assistant.nlp.interface import get_random_thinking_sentence
-from assistant.nlp.providers import get_provider
-from assistant.nlp.xonsh import XONSH_INTRO
+from assistant.natural_language.interface import get_random_thinking_sentence
+from assistant.natural_language.kernel.directives import (
+    AMENDABLE,
+    COMPACTION_MARKER,
+    CONTEXT_COMPACTED,
+    REASONING_LOOP,
+    RESPONSE_TRUNCATED,
+    SAY_MISSING,
+    SHELL_ABORT,
+    context_compacted,
+    context_summary,
+    shell_interpretation,
+)
+from assistant.natural_language.providers import get_provider
+from assistant.natural_language.xonsh import XONSH_INTRO
 from assistant.tools import TOOL_REGISTRY
 from assistant.traces.store import store as trace_store
 from assistant.utils import count_message_tokens, count_messages_tokens
@@ -32,6 +44,10 @@ MEMORY_SEARCH_HINT = (
     "You can interact with them using the xonsh tool. Use `__memory__?` "
     "to get more information about them."
 )
+
+# Bounded number of times a truncated response (finish_reason == "length") may be
+# relaunched with a Response: Truncated directive within a single chat() call.
+MAX_TRUNCATION_RETRIES = 2
 
 
 def _abort_actor() -> str:
@@ -189,7 +205,7 @@ class Orchestrator:
         self._consecutive_thinking_turns = 0
         self._thinking_warned = False
 
-        # System-protocol notifications (neo-meta-shell §5): mark an interrupted
+        # System-protocol notifications (System Directives for Assistant): mark an interrupted
         # turn so the next chat() injects the "User aborted the task" notification,
         # and track whether a compaction happened since the interruption (adds the
         # "Context has been compacted" line). _pending_notif_msg is the live
@@ -738,24 +754,24 @@ class Orchestrator:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
                 )
-        # System-protocol interruption notification (neo-meta-shell §5): if the
+        # System-protocol interruption notification (System Directives for Assistant): if the
         # previous turn was interrupted mid-generation, tell the model so it
         # continues instead of stalling. Injected before this turn's user message
         # so the context order is [...old..., NOTIF, new prompt]. Idempotent: skip
         # when the last message is already such a notification. A pending
         # notification only lives for the turn right after the interruption; any
-        # later compaction injects a fresh §5 notification instead.
+        # later compaction injects a fresh Shell: Abort directive instead.
         self._pending_notif_msg = None
         if getattr(self, "_interrupted", False):
             _last_ctx = context_messages[-1] if context_messages else None
             _last_content = _last_ctx.get("content", "") if isinstance(_last_ctx, dict) else ""
             if not (
-                _last_content.startswith("Assistant: System: Shell: Abort:")
-                or _last_content.startswith("Assistant: System: Context: Compacted:")
+                _last_content.startswith(SHELL_ABORT.prefix)
+                or _last_content.startswith(CONTEXT_COMPACTED.prefix)
             ):
-                notif_lines = ["Assistant: System: Shell: Abort:\nUser aborted the task."]
+                notif_lines = [SHELL_ABORT.render()]
                 if getattr(self, "_compacted_since_interrupt", False):
-                    notif_lines.append("Context has been compacted")
+                    notif_lines.append(COMPACTION_MARKER)
                 notif_msg = {"role": "user", "content": "\n".join(notif_lines)}
                 notif_msg["_tokens"] = count_message_tokens(notif_msg)
                 context_messages.append(notif_msg)
@@ -765,7 +781,7 @@ class Orchestrator:
 
         self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
-        # System-protocol framing (neo-meta-shell §5): label the user's input as a
+        # System-protocol framing: label the user's input as a
         # New Prompt event so the model distinguishes what was typed from system
         # directives elsewhere in the message stream.
         user_msg = {
@@ -783,16 +799,11 @@ class Orchestrator:
         # Shell-failure routing (#2 interpreted + #3 trigger): surface WHY this call
         # is happening as a labeled user-role system message, right after the New
         # Prompt event. Role `user` for provider compatibility; the "Assistant:
-        # System:" prefix marks it as a directive (neo-meta-shell §5).
+        # System:" prefix marks it as a directive (System Directives for Assistant).
         if trigger:
-            interp_parts = [f"**You typed:**\n{user_input}"]
-            if interpreted and interpreted != user_input:
-                interp_parts.append(f"**Shell interpreted as:**\n{interpreted}")
-            interp_parts.append(f"**Trigger (shell error):**\n{trigger}")
-            interp_parts.append("Diagnose the failure and help the user fix it.")
             interp_msg = {
                 "role": "user",
-                "content": "Assistant: System: Shell: Interpretation:\n```md\n" + "\n\n".join(interp_parts) + "\n```",
+                "content": shell_interpretation(user_input, interpreted, trigger).render(),
             }
             interp_msg["_tokens"] = count_message_tokens(interp_msg)
             context_messages.append(interp_msg)
@@ -804,6 +815,8 @@ class Orchestrator:
         # Reset thinking-loop detection state for this chat() call.
         self._consecutive_thinking_turns = 0
         self._thinking_warned = False
+        # Truncation relaunches used by this chat() call (bounded, see MAX_TRUNCATION_RETRIES).
+        truncation_retries = 0
 
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
@@ -959,7 +972,7 @@ class Orchestrator:
                 # Restore the shell's SIGINT handler before propagating so it
                 # never outlives this turn (prevents stale-handler re-invocation).
                 self._restore_sigint_handler()
-                # System-protocol (neo-meta-shell §5): mark the turn as interrupted
+                # System-protocol (System Directives for Assistant): mark the turn as interrupted
                 # so the next chat() injects "User aborted the task", and clear the
                 # abort event so it doesn't instantly kill the next turn.
                 self._abort_event.clear()
@@ -974,7 +987,7 @@ class Orchestrator:
                             "[DEBUG] Abort exception caught, returning empty response\n"
                         )
                     self._abort_event.clear()
-                    # System-protocol (neo-meta-shell §5): mark the turn as
+                    # System-protocol (System Directives for Assistant): mark the turn as
                     # interrupted so the next chat() injects the notification.
                     self._interrupted = True
                     # Return empty response instead of raising
@@ -1023,6 +1036,33 @@ class Orchestrator:
                     active_agent_id = handoff_target
                     total_turns += 1
                     continue
+                total_turns += 1
+                continue
+
+            # Truncated response (finish_reason == "length", or a metadata-omitting
+            # server that returned empty content with partial reasoning): keep the
+            # partial turn for continuity, nudge the model to finish (Response: Truncated directive)
+            # and let the loop continue. Bounded so a genuinely long answer can't burn
+            # all remaining turns.
+            if (
+                truncation_retries < MAX_TRUNCATION_RETRIES
+                and self._is_truncated_response(response_meta, visible, think_text)
+            ):
+                truncation_retries += 1
+                context_messages.append(assistant_msg)
+                self._record_step(agent, kwargs, trace_messages, response_meta, [])
+                context_messages.append(
+                    {
+                        "role": "user",
+                        "content": RESPONSE_TRUNCATED.render(),
+                    }
+                )
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": "⚠️ response truncated — asking model to finish",
+                    }
+                )
                 total_turns += 1
                 continue
 
@@ -1337,7 +1377,7 @@ class Orchestrator:
                 context_messages.append(
                     {
                         "role": "user",
-                        "content": "Assistant: System: Reasoning: Loop:\nPlease stop reasoning and answer directly.",
+                        "content": REASONING_LOOP.render(),
                     }
                 )
                 self._emit(
@@ -1350,8 +1390,29 @@ class Orchestrator:
             self._consecutive_thinking_turns = 0
             self._thinking_warned = False
 
+    def _is_truncated_response(self, response_meta, visible, think_text):
+        """Detect a response cut off by the token limit before it finished.
+
+        Primary signal: ``finish_reason == "length"``. Fallback for local servers
+        (e.g. llama.cpp) that omit finish metadata entirely: nothing visible was
+        produced but reasoning was streamed — the model ran out of tokens
+        mid-thought. A normal short answer always has visible content, so it
+        never matches.
+
+        Args:
+            response_meta: The trace metadata dict from ``_stream_response``.
+            visible: The visible (non-reasoning) text from this turn.
+            think_text: The reasoning text from this turn (empty if none).
+        """
+        finish_reason = (response_meta or {}).get("finish_reason")
+        if finish_reason == "length":
+            return True
+        if finish_reason in (None, "") and not visible and think_text:
+            return True
+        return False
+
     def inject_say_missing(self, context_messages):
-        """Inject a ``Say: Missing`` system directive (neo-meta-shell §5).
+        """Inject a ``Say: Missing`` system directive (System Directives for Assistant).
 
         Called when the user runs the ``say`` builtin but the external ``say``
         (tts-say) module is unavailable. Teaches the model to help with
@@ -1360,16 +1421,9 @@ class Orchestrator:
         Args:
             context_messages: The mutable message list to append the directive to.
         """
-        say_readme_url = "https://gitlab.com/waser-technologies/technologies/say/blob/main/README.md"
         msg = {
             "role": "user",
-            "content": (
-                "Assistant: System: Say: Missing:\n"
-                "The user asked the system to say something but the required module is missing.\n"
-                "If the user expresses need for help with installation or that an error arises because this module is improperly installed, "
-                "please do your best to help them by following the steps outlined in the README file of the project. "
-                f"You can find its current version at `{say_readme_url}`."
-            ),
+            "content": SAY_MISSING.render(),
         }
         msg["_tokens"] = count_message_tokens(msg)
         context_messages.append(msg)
@@ -1459,7 +1513,7 @@ class Orchestrator:
             run_messages.clear()
             run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
-            # System-protocol compaction notification (neo-meta-shell §5): tell
+            # System-protocol compaction notification (System Directives for Assistant): tell
             # the model the context was compacted and that the user is still
             # waiting. Role `user` for provider compatibility; the "Assistant:
             # System:" prefix marks it as a directive. Compaction defensively
@@ -1471,12 +1525,8 @@ class Orchestrator:
             freed = max(0, current_tokens - after_tokens)
             pct_before = round(current_tokens / effective_limit * 100) if effective_limit else 0
             pct_after = round(after_tokens / effective_limit * 100) if effective_limit else 0
-            _marker = "\nContext has been compacted"
-            _directive_prefixes = (
-                "Assistant: System: Shell: Abort:",
-                "Assistant: System: Context: Compacted:",
-                "Assistant: System: Say: Missing:",
-            )
+            _marker = f"\n{COMPACTION_MARKER}"
+            _directive_prefixes = tuple(d.prefix for d in AMENDABLE)
             pending = getattr(self, "_pending_notif_msg", None)
             if isinstance(pending, dict) and _marker not in pending.get("content", ""):
                 pending["content"] += _marker
@@ -1490,11 +1540,7 @@ class Orchestrator:
             elif _amend_target is None:
                 notif_msg = {
                     "role": "user",
-                    "content": (
-                        f"Assistant: System: Context: Compacted:\nHit context window limit (of {effective_limit} tokens).\n"
-                        f"Prior context was compacted (from {pct_before} to {pct_after} % of the context window - {freed} tokens freed).\n"
-                        "The user is still waiting for your answer."
-                    ),
+                    "content": context_compacted(effective_limit, pct_before, pct_after, freed).render(),
                 }
                 notif_msg["_tokens"] = count_message_tokens(notif_msg)
                 context_messages.append(notif_msg)
@@ -1513,25 +1559,25 @@ class Orchestrator:
         # Couche 3 rolling summary: injected as a user-role directive right
         # after the lead system prompt — providers accept at most one system
         # message (first), so the summary must not be a trailing system block.
-        # The "Assistant: System:" prefix marks it as a directive (neo-meta-shell
-        # §5); its distinct "Summary:" header keeps the §5 amend scan from
+        # The "Assistant: System:" prefix marks it as a directive (System Directives
+        # for Assistant); its distinct "Summary:" header keeps the amend scan from
         # treating it as a compaction notification. It lives outside the
         # compaction branch so a summary produced earlier is re-injected on
         # every subsequent turn that does not trigger compaction (updated in
         # place if already present, keeping its stable position KV-cache friendly).
         if self._rolling_summary:
-            _summary_header = "Assistant: System: Context: Summary:\n"
+            _summary_directive = context_summary(self._rolling_summary)
             summary_block = None
             for m in run_messages:
                 c = m.get("content", "") if isinstance(m, dict) else ""
-                if c.startswith(_summary_header):
-                    m["content"] = _summary_header + self._rolling_summary
+                if c.startswith(_summary_directive.prefix):
+                    m["content"] = _summary_directive.render()
                     summary_block = m
                     break
             if summary_block is None:
                 summary_block = {
                     "role": "user",
-                    "content": _summary_header + self._rolling_summary,
+                    "content": _summary_directive.render(),
                 }
                 insert_at = next(
                     (i for i, m in enumerate(run_messages) if m.get("role") != "system"),

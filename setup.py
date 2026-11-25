@@ -34,8 +34,10 @@ packaged_modules = [
     "assistant.say",
     "assistant.listen",
     "assistant.entry_points",
-    "assistant.nlp",
-    "assistant.nlp.providers",
+    "assistant.natural_language",
+    "assistant.natural_language.providers",
+    "assistant.natural_language.kernel",
+    "assistant.natural_language.kernel.directives",
     "assistant.traces",
     "xontrib",
 ]

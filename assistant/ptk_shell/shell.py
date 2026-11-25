@@ -77,15 +77,15 @@ except ImportError:
     HAVE_SYS_CLIPBOARD = False
 
 
-# from assistant.nlp.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
+# from assistant.natural_language.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
 from assistant import ASSISTANT_PATH, I18N, codecache
 from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
-from assistant.nlp.clear import clear_please
+from assistant.natural_language.clear import clear_please
 
 # from assistant.procs.specs import AssistantSubprocSpec
 # from assistant.procs.pipelines import AssistantCommandPipeline
-from assistant.nlp.exit import exit_please
+from assistant.natural_language.exit import exit_please
 from assistant.ptk_shell.bindings import (
     load_assistant_bindings,
     load_assistant_emacs_bindings,
@@ -698,7 +698,7 @@ class AssistantShell(PromptToolkitShell):
     def kernel_interface(self):
         """Lazy-loaded property for AssistantInterface to avoid warmup on startup."""
         if not hasattr(self, "_kernel_interface") or self._kernel_interface is None:
-            from assistant.nlp.interface import AssistantInterface
+            from assistant.natural_language.interface import AssistantInterface
 
             callbacks = []
             self._kernel_interface = AssistantInterface(
@@ -2860,18 +2860,22 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(error_md)
         self._print_rule("red")
 
-    def log_lm_error(self, error):
-        """Display a model-unavailable error as a clean panel.
+    def log_lm_error(self, error, intro=False):
+        """Display a model-unavailable panel plus a random apology sentence.
 
         Unified across the intro, mid-conversation and xontrib paths: stops
         the spinner, shows the server's error message (``_lm_error_message``)
-        plus a short hint. Replaces the old ``log_error`` + sorry-sentence pair.
+        plus a short hint, then a random apology from
+        ``assistant.natural_language.apology``. ``intro=True`` picks the
+        intro-specific list — used when a failed intro is the whole problem and
+        the model never spoke at all.
         """
         from rich.console import Group
         from rich.panel import Panel
         from rich.text import Text
 
         from assistant.display import get_display_config
+        from assistant.natural_language.apology import get_random_apology, get_random_intro_apology
 
         self.kernel_interface.spinner.stop()
         color = get_display_config().error_color
@@ -2887,6 +2891,8 @@ class AssistantShell(PromptToolkitShell):
             padding=(0, 1),
         )
         self.console.print(panel)
+        sentence = get_random_intro_apology() if intro else get_random_apology()
+        self.console.print(Text(sentence, style="italic"))
 
     def handle_xonsh_error(self, error, raw_line):
         self.kernel_interface.spinner.stop()
@@ -3334,7 +3340,7 @@ class AssistantShell(PromptToolkitShell):
         from rich.markdown import Markdown
         from rich.text import Text
 
-        from assistant.nlp.interface import get_random_thinking_sentence
+        from assistant.natural_language.interface import get_random_thinking_sentence
 
         ki = self.kernel_interface
         intro_chunks = []
@@ -3396,7 +3402,7 @@ class AssistantShell(PromptToolkitShell):
             if intro_live[0] is not None:
                 intro_live[0].stop()
                 intro_live[0] = None
-            self.log_lm_error(e)
+            self.log_lm_error(e, intro=True)
             return None
         finally:
             ki.spinner.text = get_random_thinking_sentence()

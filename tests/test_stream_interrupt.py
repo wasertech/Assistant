@@ -25,7 +25,7 @@ class TestClientClose:
         method, which was silently swallowed by ``except: pass`` — meaning
         the HTTP session was never closed and in-flight requests continued.
         """
-        from assistant.nlp.http_client import HTTPChatClient
+        from assistant.natural_language.http_client import HTTPChatClient
 
         client = HTTPChatClient(api_key="test", base_url="http://127.0.0.1:1")
         # These would have raised AttributeError before the fix
@@ -35,7 +35,7 @@ class TestClientClose:
 
     def test_close_clears_state(self):
         """After close(), internal state must be reset."""
-        from assistant.nlp.http_client import HTTPChatClient
+        from assistant.natural_language.http_client import HTTPChatClient
 
         client = HTTPChatClient(api_key="test", base_url="http://127.0.0.1:1")
         # Simulate an active response (as set during streaming)
@@ -51,7 +51,7 @@ class TestClientClose:
         (swallowed by bare except), leaving the session open.
         """
         from assistant.agent import Agent
-        from assistant.nlp.http_client import HTTPChatClient
+        from assistant.natural_language.http_client import HTTPChatClient
 
         agent = Agent.__new__(Agent)  # skip __init__
         client = HTTPChatClient(api_key="test", base_url="http://127.0.0.1:1")

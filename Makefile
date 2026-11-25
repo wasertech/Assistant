@@ -1,6 +1,6 @@
 .PHONY: TODO.md test tests
 
-PYTHON_FILES := $(shell find assistant -name '*.py')
+PYTHON_FILES := $(shell find assistant xontrib -name '*.py')
 
 # Prefer the project virtualenv so `make test` resolves to the same
 # interpreter/deps as the project (tomli_w, etc.) regardless of the active

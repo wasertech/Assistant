@@ -18,7 +18,7 @@ import signal
 # Builtin command names that should be treated as commands, not files.
 # Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
 _BUILTIN_NAMES = frozenset({
-    "help", "config", "memory", "traces", "reset",
+    "help", "config", "memory", "traces", "reset", "context",
     "assistant", "listen", "say", "clear", "which", "pwd", "echo", "interpret", "printenv", "shush",
 })
 
@@ -350,6 +350,10 @@ def premain(argv=None):
 
     pre_env = {
         "XONSH_MODE": xonsh_mode,
+        # Truthful interactivity flag (xonsh's own premain does the same):
+        # non-interactive CLI modes must not inherit xonsh's built-in default
+        # of True, or interactive-only guards (context, assist) misbehave.
+        "XONSH_INTERACTIVE": xonsh_mode == "interactive",
     }
 
     # Full initialization path (all modes)

@@ -1,4 +1,4 @@
-"""Tests for the neo-meta-shell prompt framing and interruption protocol.
+"""Tests for the System Directives prompt framing and interruption protocol.
 
 Verifies that:
 

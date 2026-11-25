@@ -40,7 +40,7 @@ except (ModuleNotFoundError, ImportError) as e:
     print("Run the following command:\n```shell\npip install -r tts-say\n```")
     sys.exit(1)
 
-from assistant.nlp.chains.session import SessionAssistant
+from assistant.natural_language.chains.session import SessionAssistant
 
 STT_CONFIG = stt_utils.get_config_or_default()
 is_allowed_to_listen = stt_utils.is_allowed_to_listen(STT_CONFIG)

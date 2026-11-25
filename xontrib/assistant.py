@@ -11,6 +11,9 @@ routing unrecognized commands and syntax errors to the LLM for natural
 language interaction.
 """
 
+# TODO(xontrib): broken trying to describe aliasing Assistant in xeno-shells with Xonsh. See end of section in README.md#Create a Dedicated Terminal Profile. Replicate and test aliasing in both bash/zsh and xonsh since they are different.
+# TODO(readme): Add Xonsh syntax translation for every Bash example in the README.
+
 # Emergency logging - runs before ANY other code
 import os as _os
 
@@ -386,7 +389,7 @@ try:
                 if _intro_live[0] is not None:
                     _intro_live[0].stop()
                     _intro_live[0] = None
-                shell_obj.log_lm_error(e)
+                shell_obj.log_lm_error(e, intro=True)
                 intro = None
             finally:
                 shell_obj.kernel_interface.spinner.text = (

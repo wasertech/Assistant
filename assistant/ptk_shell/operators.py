@@ -15,7 +15,7 @@ The transformer handles:
 
 from typing import Tuple
 
-from assistant.nlp.message import Message
+from assistant.natural_language.message import Message
 
 
 def _patch_execer_class():
@@ -342,12 +342,15 @@ def _get_kernel_interface():
 
 
 def _get_sorry_sentence():
-    """Get a random sorry sentence for error handling."""
-    try:
-        from assistant.nlp.think import sorry_unable_to_think
-        import random
+    """Get a random sorry sentence for error handling.
 
-        return random.choice(sorry_unable_to_think)
+    The sentences live in ``assistant.natural_language.apology``; fall back to a
+    static string if that import ever fails.
+    """
+    try:
+        from assistant.natural_language.apology import get_random_apology
+
+        return get_random_apology()
     except Exception:
         return "Sorry, I'm unable to help with that."
 
@@ -390,7 +393,7 @@ def _assistant_call(content: str, mode: str = "call") -> Message:
     # If no kernel interface available (script-only mode without AssistantShell), try to create one
     if ki is None:
         try:
-            from assistant.nlp.interface import AssistantInterface
+            from assistant.natural_language.interface import AssistantInterface
 
             ki = AssistantInterface()
         except Exception:

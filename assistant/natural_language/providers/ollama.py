@@ -1,5 +1,5 @@
 from typing import Any, Optional
-from assistant.nlp.providers import BaseProvider
+from assistant.natural_language.providers import BaseProvider
 
 
 class OllamaProvider(BaseProvider):
@@ -12,7 +12,7 @@ class OllamaProvider(BaseProvider):
     """
 
     def create_client(self, base_url: str, api_key: str) -> Any:
-        from assistant.nlp.http_client import HTTPChatClient
+        from assistant.natural_language.http_client import HTTPChatClient
 
         return HTTPChatClient(base_url=base_url, api_key=api_key, timeout=(10.0, 300.0))
 

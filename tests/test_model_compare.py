@@ -17,7 +17,7 @@ os.environ["ASSISTANT_CONFIG"] = os.path.expanduser("~/.assistant/config.toml")
 # ── Import the REAL Assistant modules ──────────────────────────────────────
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from assistant import SYSTEM_PERSONA, SYSTEM_ROLE
-from assistant.nlp.xonsh import XONSH_INTRO
+from assistant.natural_language.xonsh import XONSH_INTRO
 from assistant.agent import Orchestrator, Agent
 from assistant.config import get_config, DEFAULT_CONFIG_PATH
 
@@ -350,7 +350,7 @@ def score_task(
 
 # ── Chat API client for llama-server (OpenAI-compatible, via requests) ─────
 import requests
-from assistant.nlp.http_client import HTTPChatClient
+from assistant.natural_language.http_client import HTTPChatClient
 
 
 def _test_model(

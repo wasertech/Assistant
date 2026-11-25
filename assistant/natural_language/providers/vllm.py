@@ -1,5 +1,5 @@
 from typing import Any, Optional
-from assistant.nlp.providers.openai import OpenAIProvider
+from assistant.natural_language.providers.openai import OpenAIProvider
 
 
 # Effort level -> thinking token budget. Unverified — confirm against vLLM docs.

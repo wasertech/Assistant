@@ -17,7 +17,7 @@ from assistant import history
 # from assistant.environ import *
 from assistant.icons import *
 
-# from assistant.nlp import *
+# from assistant.natural_language import *
 
 HEADLINE = """
 

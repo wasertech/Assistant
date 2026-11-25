@@ -404,7 +404,7 @@ def regenerate_step(
     step's original model.
     """
     from assistant.config import get_config
-    from assistant.nlp.providers import get_provider
+    from assistant.natural_language.providers import get_provider
 
     if cfg is None:
         cfg = get_config()

@@ -7,7 +7,8 @@ import threading
 import time
 import urllib
 
-from assistant.nlp.xonsh import XONSH_HINT
+from assistant.natural_language.kernel.directives import ERROR_TRACEBACK
+from assistant.natural_language.xonsh import XONSH_HINT
 
 from xonsh.built_ins import XSH
 
@@ -727,6 +728,90 @@ def _is_clear_command(code):
     return code.strip().rstrip(";").strip().lower() in _CLEAR_CMDS
 
 
+# Tool error results must not leak foreign exception chains. When the agent's
+# code runs while another exception is still active in the frame (e.g. xonsh
+# fires on_command_not_found from inside its own ``except FileNotFoundError``
+# block when routing a command-not-found to the LLM), CPython links the two
+# via ``__context__`` and ``traceback.format_exception`` prints the foreign
+# error first — polluting the result with an error the model never caused.
+# The split is explained in-band by the ERROR_TRACEBACK directive (System
+# Directives for Assistant).
+
+
+class AssistantShellSessionTraceback:
+    """A tool error's traceback in two views: local and full chain.
+
+    Attributes:
+        local: The exception formatted with any foreign ``__context__``
+            detached — only the agent's own code error. This is what the tool
+            result shows.
+        full: The same exception with its full chain intact, including any
+            foreign context.
+    """
+
+    __slots__ = ("local", "full")
+
+    def __init__(self, local_tb: str, full_tb: str):
+        self.local = local_tb
+        self.full = full_tb
+
+    @property
+    def has_chain(self) -> bool:
+        """True when a foreign exception was linked to the local one."""
+        return self.full != self.local
+
+    def __str__(self) -> str:
+        if not self.has_chain:
+            return self.local
+        return f"{self.local}\n{ERROR_TRACEBACK.render()}"
+
+    def __repr__(self) -> str:
+        chain = " (with foreign exception chain)" if self.has_chain else ""
+        return f"<AssistantShellSessionTraceback{chain}>"
+
+
+def _split_traceback(exc_info):
+    """Split *exc_info* into a local and a full traceback string.
+
+    ``local_tb``: the exception formatted with implicit chaining
+    (``__context__``) detached — only the agent's own code error. Explicit
+    ``raise ... from`` chains (``__cause__``) are the code's own intent and
+    are kept.
+    ``full_tb``: the same exception with its full chain intact, including any
+    foreign context.
+
+    The exception object is restored before returning.
+    """
+    import traceback
+
+    etype, value, tb = exc_info
+    if value is None:
+        text = "".join(traceback.format_exception(*exc_info)).strip()
+        return text, text
+    saved_context = value.__context__
+    value.__context__ = None
+    try:
+        local_tb = "".join(traceback.format_exception(etype, value, tb)).strip()
+    finally:
+        value.__context__ = saved_context
+    full_tb = "".join(traceback.format_exception(etype, value, tb)).strip()
+    return local_tb, full_tb
+
+
+def _format_error(ctx, exc_info):
+    """Format *exc_info* for a tool error result.
+
+    Returns an :class:`AssistantShellSessionTraceback`: ``local`` is the
+    traceback with any foreign exception chain detached; ``full`` keeps the
+    chain intact. The instance is stored in the shared heap as
+    ``ctx["__last_error__"]``, so both the agent (via the xonsh tool) and the
+    user (in the REPL) can inspect it — e.g. ``print(__last_error__.full)``.
+    """
+    local_tb, full_tb = _split_traceback(exc_info)
+    err = AssistantShellSessionTraceback(local_tb, full_tb)
+    ctx["__last_error__"] = err
+    return err
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -959,19 +1044,14 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                             except SystemExit:
                                 raise
                             except Exception as builtin_err:
-                                import traceback
-
-                                tb = "".join(
-                                    traceback.format_exception(
-                                        type(builtin_err),
-                                        builtin_err,
-                                        builtin_err.__traceback__,
-                                    )
-                                ).strip()
+                                err = _format_error(
+                                    ctx,
+                                    (type(builtin_err), builtin_err, builtin_err.__traceback__),
+                                )
                                 return {
                                     "content": (
                                         f"Error running {cmd_name} at line "
-                                        f"{statement_start}:\n{tb}"
+                                        f"{statement_start}:\n{err}"
                                     ),
                                     "is_error": True,
                                 }
@@ -993,18 +1073,16 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                                 stripped, mode="exec", glbs=ctx, locs=ctx
                             )
                         except Exception as block_err:
-                            import traceback
-
-                            tb = "".join(
-                                traceback.format_exception(
-                                    type(block_err), block_err, block_err.__traceback__
-                                )
-                            ).strip()
-                            tb += (
-                                f"\nError compiling block at line "
-                                f"{statement_start}: {block_err}"
+                            err = _format_error(
+                                ctx, (type(block_err), block_err, block_err.__traceback__)
                             )
-                            return {"content": tb, "is_error": True}
+                            return {
+                                "content": (
+                                    f"Error compiling block at line "
+                                    f"{statement_start}: {block_err}\n{err}"
+                                ),
+                                "is_error": True,
+                            }
                         with redirect_stdout(stdout_capture), redirect_stderr(
                             stderr_capture
                         ), STDOUT_DISPATCHER.register(stdout_capture):
@@ -1056,16 +1134,14 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
 
             # Check for runtime exceptions
             if exc_info != (None, None, None):
-                import traceback
-
-                tb = "".join(traceback.format_exception(*exc_info)).strip()
-                if first_error_line:
-                    tb = f"Error at line {first_error_line}:\n{tb}"
+                err = _format_error(ctx, exc_info)
+                parts = []
                 if errors:
-                    combined = f"{errors}\n{tb}"
-                else:
-                    combined = tb
-                return {"content": combined, "is_error": True}
+                    parts.append(errors)
+                if first_error_line:
+                    parts.append(f"Error at line {first_error_line}:")
+                parts.append(str(err))
+                return {"content": "\n".join(parts), "is_error": True}
 
             combined = ""
             if errors:
@@ -1129,13 +1205,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             raise
 
         except Exception as e:
-            import traceback
-
-            tb = traceback.format_exc()
+            err = _format_error(XSH.ctx, (type(e), e, e.__traceback__))
             errors = stderr_capture.getvalue()
             if errors:
-                return {"content": f"{str(e)}\n{errors}\n{tb}", "is_error": True}
-            return {"content": f"{str(e)}\n{tb}", "is_error": True}
+                return {"content": f"{str(e)}\n{errors}\n{err}", "is_error": True}
+            return {"content": f"{str(e)}\n{err}", "is_error": True}
 
         finally:
             # Restore old signal handler (only if we successfully set one)

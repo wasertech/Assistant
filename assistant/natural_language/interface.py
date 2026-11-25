@@ -11,7 +11,7 @@ from xonsh.built_ins import XSH
 from halo import Halo
 
 # from assistant.agent import query_agent
-from assistant.nlp.think import let_me_think_about_it
+from assistant.natural_language.reason import let_me_think_about_it
 
 # Lazy import: ListenInterface is only imported when needed (in set_asr())
 # to avoid loading heavy ASR dependencies (numpy, scipy, pyaudio, etc.) at startup
@@ -183,7 +183,7 @@ class AssistantInterface:
         Returns:
             Message object with spoken, reasoning_tokens, tool_calls, output
         """
-        from assistant.nlp.message import Message
+        from assistant.natural_language.message import Message
 
         answer = None
         reasoning = []

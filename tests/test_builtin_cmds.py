@@ -505,7 +505,7 @@ class TestAssistantBuiltin:
 
 
 class TestContextArgParsing:
-    """The ``context`` builtin argument parser (neo-meta-shell §5)."""
+    """The ``context`` builtin argument parser (System Directives for Assistant)."""
 
     def test_verbs_accepted(self):
         from assistant.builtin_cmds import _parse_context_args

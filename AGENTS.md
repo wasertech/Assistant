@@ -13,7 +13,7 @@ user input
   → assistant/ptk_shell/shell.py (AssistantShell — prompt_toolkit REPL)
       unrecognized command / syntax error → routed to the LLM
   → assistant/agent.py (Orchestrator.chat → Agent loop)
-  → assistant/nlp/interface.py (BaseProvider) + assistant/nlp/providers/ (get_provider → Ollama/OpenAI/…)
+  → assistant/natural_language/interface.py (BaseProvider) + assistant/natural_language/providers/ (get_provider → Ollama/OpenAI/…)
   → assistant/tools.py (TOOL_REGISTRY: xonsh, web_search, memory_*) — executed mid-loop
   → events emitted via on_event(event_dict)  ← types: "status", "response_stream", …
   → shell renders: Rich Live panels, spinner, TTS karaoke (assistant/say/)
@@ -21,7 +21,7 @@ user input
 
 Key architectural patterns:
 
-- **Provider abstraction** — providers inherit `BaseProvider` (`assistant/nlp/interface.py`); resolved by id through `get_provider()` (`assistant/nlp/providers/__init__.py`). Adding a provider = new subclass + id mapping, no core changes.
+- **Provider abstraction** — providers inherit `BaseProvider` (`assistant/natural_language/interface.py`); resolved by id through `get_provider()` (`assistant/natural_language/providers/__init__.py`). Adding a provider = new subclass + id mapping, no core changes.
 - **Event-driven UI** — `Orchestrator` never renders; it emits `event_dict`s and the shell consumes them. Keep this boundary: agent code emits, shell code displays.
 - **Memory backends** — `SimpleJSONMemory` (`assistant/memory.py`) routes *global* scope to SQLite (`assistant/traces/store.py`, FTS5 + bm25) and *project* scope to TOML. Search supports `offset`/`max_chars`.
 - **Config access** — always `get_config()` from `assistant/config.py` (deep-merges user TOML over `DEFAULT_CONFIG`); never read the TOML file directly.
@@ -33,7 +33,7 @@ Key architectural patterns:
 |:---|:---|
 | `assistant/` | Core package: agent loop, config, memory, tools, display |
 | `assistant/ptk_shell/` | Interactive shell (`shell.py`) + tool-box rendering (`toolbox.py`) |
-| `assistant/nlp/` | LLM provider abstraction; `providers/` = concrete clients |
+| `assistant/natural_language/` | NL layer: provider abstraction + kernel directives protocol; `providers/` = concrete clients |
 | `assistant/traces/` | SQLite trace store, FTS5 memory search, `traces` CLI command |
 | `assistant/listen/`, `assistant/say/` | Thin wrappers around the **external** `listen` (STT) and `say` (TTS) packages |
 | `xontrib/` | xonsh xontrib (`xontrib load assistant`) that swaps the inner `PromptToolkitShell` for `AssistantShell`; `xontrib_unload` restores it. Import errors are logged to `/tmp/assistant_xontrib_error.log` |
@@ -95,7 +95,7 @@ isort assistant/                      # profile = "black"
 ## Runtime/Tooling Preferences
 
 - **Always use the project virtualenv**: `.venv/bin/python` / `.venv/bin/python -m pytest`. System Python breaks xonsh module imports.
-- **Packaging gotcha (release-breaking)**: `setup.py` uses an **explicit** `packaged_modules` list — package discovery is NOT automatic. **Any new subdirectory under `assistant/` (e.g. `assistant/foo/`) MUST be added to `packaged_modules` in `setup.py`**, otherwise the wheel/editable install silently omits it and the release breaks at runtime. Current list: `assistant`, `assistant.ptk_shell`, `assistant.say`, `assistant.listen`, `assistant.entry_points`, `assistant.nlp`, `assistant.nlp.providers`, `assistant.traces`, `xontrib`.
+- **Packaging gotcha (release-breaking)**: `setup.py` uses an **explicit** `packaged_modules` list — package discovery is NOT automatic. **Any new subdirectory under `assistant/` (e.g. `assistant/foo/`) MUST be added to `packaged_modules` in `setup.py`**, otherwise the wheel/editable install silently omits it and the release breaks at runtime. Current list: `assistant`, `assistant.ptk_shell`, `assistant.say`, `assistant.listen`, `assistant.entry_points`, `assistant.natural_language`, `assistant.natural_language.providers`, `assistant.natural_language.kernel`, `assistant.natural_language.kernel.directives`, `assistant.traces`, `xontrib`.
 - **Voice deps are external**: `listen` (STT) and `say` (TTS) are separate repositories — install via their own requirements; `assistant/listen|say` are only import wrappers. Tests mock these imports.
 - **CI**: GitLab (`.gitlab-ci.yml`); releases via `make release` (build + twine).
 
