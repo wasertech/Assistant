@@ -75,6 +75,19 @@ class AgentHandoff(Exception):
         self.target_agent = target_agent
 
 
+def _nl_rc_context():
+    """Standing context from Assistant NL rc files (.nl/.nlp), if any."""
+    try:
+        from xonsh.built_ins import XSH
+
+        nl_rc = getattr(XSH, "nl_rc", "") or ""
+    except Exception:
+        return ""
+    if not nl_rc:
+        return ""
+    return f"\n\nStanding user context (from Assistant NL rc files):\n{nl_rc}"
+
+
 class Agent:
     def __init__(self, agent_id: str, cfg, model_override: Optional[str] = None):
         self.id = agent_id
@@ -844,7 +857,7 @@ class Orchestrator:
                 )
 
             # Construct system prompt (instructions + env + memory)
-            sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary
+            sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary + _nl_rc_context()
 
             # Add conversation context (time since last user msg, total exchanges)
             if self._last_user_time is not None:

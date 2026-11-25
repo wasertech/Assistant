@@ -70,6 +70,7 @@ isort assistant/                      # profile = "black"
 - **Display colors**: Rich ≥14.3.3 rejects plain `gray`/`grey` — use `dim`. All UI colors/styles go through `DisplayConfig` (`assistant/display.py`, `ASSISTANT_*` env vars); never hardcode Rich colors in new rendering code.
 - **xonsh captured results**: `&&` chains evaluate captured output as a bool — empty-stdout commands are falsy and short-circuit. Use the `_CapturedResult` wrapper (bool = `returncode == 0`) in `assistant/tools.py`.
 - **Rich Live cleanup**: always stop Live instances and join refresh threads (`_join_live` in `shell.py`); leaked `_RefreshThread`s outlive test scopes and produce zombie spinners.
+- **User's commented-out code**: NEVER delete or modify user-authored commented-out code without explicit approval. When adding live functionality alongside it (e.g. a live CLI arg next to a commented-out one), keep the comment verbatim and offer cleanup at the end of the task, only if approved.
 
 ## Language & Publication Docs
 

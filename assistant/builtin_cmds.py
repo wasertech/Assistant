@@ -86,6 +86,8 @@ def expand_envvars(text):
     return _ENVVAR_RE.sub(_sub, text)
 
 
+# TODO(builtin-display): reconcile builtin output display — pretty-printed Rich rendering for humans vs raw machine-readable stdout for pipes/tools/agents;
+# current raw-markdown behavior is temporary until convergence on common ground satisfying both needs (interactive-vs-captured context detection).
 def _log_plain(shell, content):
     """Print command output as plain text (no Assistant/Markdown framing).
 
