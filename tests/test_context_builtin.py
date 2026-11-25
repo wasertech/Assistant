@@ -28,7 +28,7 @@ def fake_shell():
     captured = []
 
     class FakeShell:
-        def log_plain_output(self, content):
+        def log_command_output(self, content):
             captured.append(str(content))
 
     return FakeShell(), captured

@@ -71,8 +71,8 @@ class TestTracesCmd:
         captured = []
 
         class FakeShell:
-            def log_plain_output(self, content):
-                # _log_plain passes plain text; capture it as-is.
+            def log_command_output(self, content):
+                # _log_output passes plain text; capture it as-is.
                 captured.append(str(content))
 
         shell = FakeShell()
@@ -397,8 +397,8 @@ class TestExportCmd:
         captured = []
 
         class FakeShell:
-            def log_plain_output(self, content):
-                # _log_plain passes plain text; capture it as-is.
+            def log_command_output(self, content):
+                # _log_output passes plain text; capture it as-is.
                 captured.append(str(content))
 
         return FakeShell(), captured

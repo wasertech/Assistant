@@ -3,7 +3,8 @@
 Registered in ``assistant.builtin_cmds.BUILTIN_COMMANDS`` and dispatched by
 ``_try_builtin`` (``shell.py``) as ``traces_fn(rest.split())``. Rendering
 follows the builtin convention: ``shell = XSH.shell.shell`` then
-``_log_plain(shell, content)`` for plain stdout output.
+``_log_output(shell, content)`` — Rich markdown in an interactive terminal session,
+plain stdout text when captured by a pipe/tool/CLI.
 """
 
 import datetime
@@ -36,14 +37,15 @@ _VALUE_FLAGS = (
 )
 
 
-def _log_plain(shell, content):
-    """Print command output as plain text (no Assistant/Markdown framing).
+def _log_output(shell, content):
+    """Emit builtin command output for the current context.
 
-    Builtin command results must stay machine-consumable: plain stdout is
-    capturable by ``$(...)`` and pipes, unlike ``shell.log_response`` which
-    renders through the bound Rich console.
+    Inside an interactive Assistant session on a real terminal the shell renders
+    the markdown with Rich (``log_command_output``); from the agent's tool capture
+    or an external shell/pipe (assistant.main CLI) it falls back to plain stdout
+    text so redirect_stdout can catch it and the output stays machine-consumable.
     """
-    print_fn = getattr(shell, "log_plain_output", None)
+    print_fn = getattr(shell, "log_command_output", None)
     if print_fn is not None:
         print_fn(content)
     else:
@@ -120,7 +122,7 @@ def _render_step(step: Step) -> str:
 def _traces_list(shell, args: List[str]) -> int:
     opts = _parse_opts(args)
     if opts.get("help"):
-        _log_plain(shell, TRACES_HELP)
+        _log_output(shell, TRACES_HELP)
         return 0
     try:
         limit = int(opts.get("limit", 20))
@@ -132,7 +134,7 @@ def _traces_list(shell, args: List[str]) -> int:
         model=opts.get("model"),
     )
     if not conversations:
-        _log_plain(shell, "No conversations recorded yet.")
+        _log_output(shell, "No conversations recorded yet.")
         return 0
     lines = [
         "| id | date | model | status | steps | subject |",
@@ -144,33 +146,33 @@ def _traces_list(shell, args: List[str]) -> int:
             f"| {c.id} | {c.created_at} | {c.model or '-'} | {c.status} | "
             f"{c.n_steps} | {subject} |"
         )
-    _log_plain(shell, "\n".join(lines))
+    _log_output(shell, "\n".join(lines))
     return 0
 
 
 def _traces_show(shell, args: List[str]) -> int:
     opts = _parse_opts(args)
     if opts.get("help"):
-        _log_plain(shell, TRACES_HELP)
+        _log_output(shell, TRACES_HELP)
         return 0
     positional = opts.get("_positional", [])
     if not positional:
-        _log_plain(shell, "Usage: traces show <id> [--step N]")
+        _log_output(shell, "Usage: traces show <id> [--step N]")
         return 1
     conv_id = positional[0]
     conversation = store.get_conversation(conv_id)
     if conversation is None:
-        _log_plain(shell, f"Conversation {conv_id} not found.")
+        _log_output(shell, f"Conversation {conv_id} not found.")
         return 1
     steps = store.list_steps(conv_id)
     if not steps:
-        _log_plain(shell, f"Conversation {conv_id} has no recorded steps.")
+        _log_output(shell, f"Conversation {conv_id} has no recorded steps.")
         return 0
     step_filter = opts.get("step")
     if step_filter is not None:
         steps = [s for s in steps if str(s.step) == str(step_filter)]
         if not steps:
-            _log_plain(shell, f"No step {step_filter} in conversation {conv_id}.")
+            _log_output(shell, f"No step {step_filter} in conversation {conv_id}.")
             return 1
     header = [
         f"# Conversation {conv_id}",
@@ -180,33 +182,33 @@ def _traces_show(shell, args: List[str]) -> int:
         f"- steps: {conversation.n_steps}",
     ]
     sections = ["\n".join(header)] + [_render_step(s) for s in steps]
-    _log_plain(shell, "\n\n".join(sections))
+    _log_output(shell, "\n\n".join(sections))
     return 0
 
 
 def _traces_regen(shell, args: List[str]) -> int:
     opts = _parse_opts(args)
     if opts.get("help"):
-        _log_plain(shell, TRACES_HELP)
+        _log_output(shell, TRACES_HELP)
         return 0
     positional = opts.get("_positional", [])
     if len(positional) < 2:
-        _log_plain(shell, "Usage: traces regen <id> <step> [--model <id>]")
+        _log_output(shell, "Usage: traces regen <id> <step> [--model <id>]")
         return 1
     conv_id = positional[0]
     try:
         step_idx = int(positional[1])
     except (TypeError, ValueError):
-        _log_plain(shell, f"Invalid step number: {positional[1]}")
+        _log_output(shell, f"Invalid step number: {positional[1]}")
         return 1
     old_step = store.get_step(conv_id, step_idx)
     if old_step is None:
-        _log_plain(shell, f"Step {step_idx} not found in conversation {conv_id}.")
+        _log_output(shell, f"Step {step_idx} not found in conversation {conv_id}.")
         return 1
     try:
         new_step = regenerate_step(conv_id, step_idx, model_id=opts.get("model"))
     except ValueError as e:
-        _log_plain(shell, f"traces regen error: {e}")
+        _log_output(shell, f"traces regen error: {e}")
         return 1
     lines = [
         "# Regenerated step",
@@ -221,7 +223,7 @@ def _traces_regen(shell, args: List[str]) -> int:
         "",
         _render_step(new_step),
     ]
-    _log_plain(shell, "\n\n".join(lines))
+    _log_output(shell, "\n\n".join(lines))
     return 0
 
 
@@ -260,18 +262,18 @@ def _traces_export(shell, args: List[str]) -> int:
 
     opts = _parse_opts(args)
     if opts.get("help"):
-        _log_plain(shell, TRACES_HELP)
+        _log_output(shell, TRACES_HELP)
         return 0
     positional = opts.get("_positional", [])
     fmt = (opts.get("format") or "oneos").lower()
     if fmt not in ("oneos", "sft", "arrow"):
-        _log_plain(shell, f"traces export error: unknown format {fmt!r} (oneos|sft|arrow)")
+        _log_output(shell, f"traces export error: unknown format {fmt!r} (oneos|sft|arrow)")
         return 1
     output_dir = opts.get("output-dir") or _default_export_dir()
 
     if "--all" in positional:
         if opts.get("output"):
-            _log_plain(
+            _log_output(
                 shell,
                 "traces export error: --output cannot be used with --all "
                 "(use --output-dir)",
@@ -282,7 +284,7 @@ def _traces_export(shell, args: List[str]) -> int:
             c for c in store.list_conversations(limit=1000) if c.n_steps > 0
         ]
         if not conversations:
-            _log_plain(shell, "traces export error: no conversations with steps to export")
+            _log_output(shell, "traces export error: no conversations with steps to export")
             return 1
         try:
             if fmt == "arrow":
@@ -292,7 +294,7 @@ def _traces_export(shell, args: List[str]) -> int:
                 export_arrow(
                     store, [c.id for c in conversations], path, cfg=get_config()
                 )
-                _log_plain(shell, f"Exported {len(conversations)} conversation(s) to `{path}`")
+                _log_output(shell, f"Exported {len(conversations)} conversation(s) to `{path}`")
                 return 0
             paths = [
                 _export_one_conversation(
@@ -301,13 +303,13 @@ def _traces_export(shell, args: List[str]) -> int:
                 for c in conversations
             ]
         except ValueError as e:
-            _log_plain(shell, f"traces export error: {e}")
+            _log_output(shell, f"traces export error: {e}")
             return 1
-        _log_plain(shell, "Exported:\n" + "\n".join(f"- {p}" for p in paths))
+        _log_output(shell, "Exported:\n" + "\n".join(f"- {p}" for p in paths))
         return 0
 
     if not positional:
-        _log_plain(
+        _log_output(
             shell,
             "Usage: traces export <id|--all> "
             "[--format oneos|sft|arrow] [--output PATH|--output-dir DIR]",
@@ -315,16 +317,16 @@ def _traces_export(shell, args: List[str]) -> int:
         return 1
     conv_id = positional[0]
     if store.get_conversation(conv_id) is None:
-        _log_plain(shell, f"traces export error: conversation {conv_id} not found")
+        _log_output(shell, f"traces export error: conversation {conv_id} not found")
         return 1
     try:
         path = _export_one_conversation(
             store, conv_id, fmt, output_dir, opts.get("output"), cfg=get_config()
         )
     except ValueError as e:
-        _log_plain(shell, f"traces export error: {e}")
+        _log_output(shell, f"traces export error: {e}")
         return 1
-    _log_plain(shell, f"Exported to `{path}`")
+    _log_output(shell, f"Exported to `{path}`")
     return 0
 
 
@@ -336,7 +338,7 @@ def traces_fn(args: Optional[List[str]], stdin=None) -> int:
     if args is None:
         args = []
     if not args or args[0] in ("-h", "--help", "help"):
-        _log_plain(shell, TRACES_HELP)
+        _log_output(shell, TRACES_HELP)
         return 0
     subcmd = args[0]
     try:
@@ -348,10 +350,10 @@ def traces_fn(args: Optional[List[str]], stdin=None) -> int:
             return _traces_regen(shell, args[1:])
         if subcmd == "export":
             return _traces_export(shell, args[1:])
-        _log_plain(shell, f"Unknown subcommand: {subcmd}\n\n{TRACES_HELP}")
+        _log_output(shell, f"Unknown subcommand: {subcmd}\n\n{TRACES_HELP}")
         return 1
     except Exception as e:
-        _log_plain(shell, f"traces {subcmd} error: {e}")
+        _log_output(shell, f"traces {subcmd} error: {e}")
         return 1
 
 

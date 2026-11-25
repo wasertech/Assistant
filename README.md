@@ -68,9 +68,11 @@ The evolution of the terminal follows three stages:
 
 #### Convergence, Precedence & Lore
 
-* **One Surface for Every Mode of Thought:** Ideas rarely arrive already formatted as a POSIX pipeline, a Python comprehension, or a multi-step research query. A single cohesive interface lets you move fluidly between them at one prompt—starting with high-specificity commands and deterministic expressions, and escalating to natural language orchestration when intent is open-ended or multi-step.
-* **Deterministic Grounding Beneath Probabilistic Reach:** Following Xonsh's foundation while treating built-ins as first-class citizens above Python itself, Assistant keeps routine execution grounded in a shared runtime and *Live Python Heap*, pairing local system and Python execution with specialized agents (such as the **System** agent and **Web Researcher** via SearXNG) and persistent memory (`memory_add`, `memory_search`) with conversation compaction.
+* **One Surface for Every Mode of Thought:** Ideas rarely arrive already formatted as a POSIX pipeline, a Python comprehension, or a multi-step research query. A single cohesive interface lets you move fluidly between them at one prompt — starting with high-specificity commands and deterministic expressions, and escalating to natural language orchestration when intent is open-ended or multi-step.
+* **Deterministic Grounding Beneath Probabilistic Reach:** Following Xonsh's foundation while treating built-ins as first-class citizens above Python itself (only when necessary*¹), Assistant keeps routine execution grounded in a shared runtime and *Live Python Heap*, pairing local system and Python execution with specialized agents (such as the **System** agent and **Web Researcher** via SearXNG) and persistent memory (`memory_add`, `memory_search`) with conversation compaction.
 * **From Personal Instrument to Shared Understanding:** Built as a daily working environment and an experimental space to observe how human intent, live runtime state, and agentic behaviors interact over time, Assistant aims toward a shared common understanding while keeping human oversight and deterministic primitives firmly in place.
+
+> \*¹ General rule is to not overwrite Python or Xonsh keywords with built-in intents unless we have a very solid reason to (like the necessity to improve natural interactions); while still (somewhat/somehow) supporting legacy deterministic behaviors and keeping the burden of maintenance (technical debt) in mind. Good examples of this conundrum would be boolean truth representation in the context of NL as opposed to the one in pure Xonsh or Python. We could also mention the `and`, `if`, `else`, `finally` and other such keywords that can mean different operations in the context of NL than those currently implemented for Xonsh and Python.
 
 #### Expressiveness vs. Determinism
 
@@ -524,7 +526,7 @@ ln -s $assistant_bin ~/.local/bin
 
 Or you could add `${env_path}/bin` to your `$PATH`.
 
-We also recommend you `alias` Assistant to something short and snappy like `?` or `assist` with xeno-shells such as Xonsh, Fish Zsh, Bash, etc.
+We also recommend you `alias` Assistant to something short and snappy like `?` or `assist` with xeno-shells such as Xonsh, Fish, Zsh, Bash, etc.
 
 **From Bash**
 
@@ -543,7 +545,7 @@ alias ?=assist # quick assistance
 ```xsh
 # Load Assistant as a Xontrib instead,
 # you are already in a Pythonic environment
-# no need to fork a subrpoc ;D
+# no need to fork a subproc ;D
 aliases['assistant'] = 'xontrib load assistant'
 aliases['assist'] = 'assistant -n' # help quick
 aliases['?'] = 'assist' # rapid response
@@ -551,7 +553,7 @@ aliases['?'] = 'assist' # rapid response
 
 
 
-To make sure everything works corrrectly, you should be able run the following script:
+To make sure everything works correctly, you should be able to run the following script:
 ```shell
 assist -V; assist echo Welcome $USERNAME\!; assist what is the path of python running the current session?
 ```

@@ -21,8 +21,8 @@ def fake_shell():
             else:
                 captured.append(str(md))
 
-        def log_plain_output(self, content):
-            # _log_plain passes plain text (memory/search results): capture it.
+        def log_command_output(self, content):
+            # _log_output passes plain text (memory/search results): capture it.
             captured.append(str(content))
 
     return FakeShell(), captured
@@ -477,9 +477,9 @@ class TestAssistantBuiltin:
         from assistant.builtin_cmds import assist
 
         captured = []
-        monkeypatch.setattr(bi, "_log_plain", lambda shell, content: captured.append(content))
+        monkeypatch.setattr(bi, "_log_output", lambda shell, content: captured.append(content))
         assert assist(["version"]) == 0
-        # The version must be rendered locally (via _log_plain), not sent to the LLM.
+        # The version must be rendered locally (via _log_output), not sent to the LLM.
         assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
@@ -490,7 +490,7 @@ class TestAssistantBuiltin:
         from assistant.builtin_cmds import assist
 
         captured = []
-        monkeypatch.setattr(bi, "_log_plain", lambda shell, content: captured.append(content))
+        monkeypatch.setattr(bi, "_log_output", lambda shell, content: captured.append(content))
         assert assist(["-v"]) == 0
         assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()

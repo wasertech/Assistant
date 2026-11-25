@@ -86,17 +86,17 @@ def expand_envvars(text):
     return _ENVVAR_RE.sub(_sub, text)
 
 
-# TODO(builtin-display): reconcile builtin output display — pretty-printed Rich rendering for humans vs raw machine-readable stdout for pipes/tools/agents;
-# current raw-markdown behavior is temporary until convergence on common ground satisfying both needs (interactive-vs-captured context detection).
-def _log_plain(shell, content):
-    """Print command output as plain text (no Assistant/Markdown framing).
+# Builtin command results are context-rendered by the shell (Rich markdown inside an
+# interactive terminal session, plain stdout text when captured by a pipe/tool/CLI).
+def _log_output(shell, content):
+    """Emit builtin command output for the current context.
 
-    Builtin commands like ``memory search`` return data the assistant consumes
-    (or the user reads directly); rendering it via ``log_response`` wraps it in
-    an "Assistant" response banner, which is wrong for a command result. Plain
-    stdout text keeps the output machine-consumable and the terminal clean.
+    Inside an interactive Assistant session on a real terminal the shell renders
+    the markdown with Rich (``log_command_output``); from the agent's tool capture
+    or an external shell/pipe (assistant.main CLI) it falls back to plain stdout
+    text so redirect_stdout can catch it and the output stays machine-consumable.
     """
-    print_fn = getattr(shell, "log_plain_output", None)
+    print_fn = getattr(shell, "log_command_output", None)
     if print_fn is not None:
         print_fn(content)
     else:
@@ -587,7 +587,7 @@ Usage: assistant [SUBCOMMAND]
   -v, -V, --version  Show version
 ```
 """
-        _log_plain(shell, output)
+        _log_output(shell, output)
         return 0
 
     if args and args[0] in ("-v", "-V", "--version", "version"):
@@ -598,7 +598,7 @@ Usage: assistant [SUBCOMMAND]
         # like when an error happens and we feed it to the LM
         # with the user input for context.
         # TODO: Implement LM response to version
-        _log_plain(shell, f"Version {__version__}")
+        _log_output(shell, f"Version {__version__}")
         return 0
 
     if args and args[0] in ("-n", "--no-intro"):
@@ -691,7 +691,7 @@ To listen continuously, type `listen start` (or `stop` to stop).
 You can also specify the number of sentences to listen for.
 ```
 """
-            _log_plain(shell, output)
+            _log_output(shell, output)
             return 0
 
         if not shell.kernel_interface.is_asr:
@@ -727,14 +727,14 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
                 return 0
             elif args[0] == "stop":
                 shell.stop_listening()
-                _log_plain(shell, "Stopped listening.")
+                _log_output(shell, "Stopped listening.")
                 return 0
             else:
                 n = int(args[0])
-                _log_plain(shell, f"Listening for {n} sentences...")
+                _log_output(shell, f"Listening for {n} sentences...")
                 return 0
         except ValueError:
-            _log_plain(shell, "Usage: `listen [OPTIONS]... [INT]...`")
+            _log_output(shell, "Usage: `listen [OPTIONS]... [INT]...`")
             return 0
     else:
         shell.kernel_interface.spinner.start("Preparing to listen...")
@@ -747,7 +747,7 @@ Run the following command:
 pip install -r stt-listen
 ```
 """
-            _log_plain(shell, output)
+            _log_output(shell, output)
             return 0
         if not shell.kernel_interface.listen_interface.is_asr_server_up():
             output = """# Connection Error
@@ -761,7 +761,7 @@ To start the server, run the following command (outside of Assistant in a separa
 uvicorn listen.Wav2Vec.as_service:app --port 5063
 ```
 """
-            _log_plain(shell, output)
+            _log_output(shell, output)
             return 0
         # Stop any ongoing TTS before listening
         if shell.is_speaking:
@@ -807,7 +807,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
             return 0
 
         if result["error"]:
-            _log_plain(shell, f"# Error\n{result['error']}")
+            _log_output(shell, f"# Error\n{result['error']}")
             return 0
 
         query = result["query"]
@@ -819,7 +819,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
                 shell.kernel_interface.spinner.stop()
                 shell.log_error(e)
         else:
-            _log_plain(shell, f"# Nothing heard\nTranscript: '{query}'")
+            _log_output(shell, f"# Nothing heard\nTranscript: '{query}'")
     return 0
 
 
@@ -841,11 +841,11 @@ Options:
 stop: stop speaking
 ```
 """
-            _log_plain(shell, output)
+            _log_output(shell, output)
             return 0
         elif args[0] == "stop":
             shell.stop_speaking()
-            _log_plain(shell, "stop")
+            _log_output(shell, "stop")
             return 0, None
         else:
             text = " ".join(args)
@@ -855,7 +855,7 @@ stop: stop speaking
             shell.say(text)
             return 0, None
     else:
-        _log_plain(shell, "Usage: `say [OPTIONS]... [STRING]...`")
+        _log_output(shell, "Usage: `say [OPTIONS]... [STRING]...`")
         return 1, None
 
 
@@ -895,7 +895,7 @@ def interact_memory(args, stdin=None):
                 scope = args[1]
                 args = args[2:]
             else:
-                _log_plain(shell, "Usage: memory --scope <global|project> [subcommand]")
+                _log_output(shell, "Usage: memory --scope <global|project> [subcommand]")
                 return 1
         elif first.startswith("--scope="):
             val = first.split("=", 1)[1]
@@ -903,7 +903,7 @@ def interact_memory(args, stdin=None):
                 scope = val
                 args = args[1:]
             else:
-                _log_plain(shell, "Usage: memory --scope <global|project> [subcommand]")
+                _log_output(shell, "Usage: memory --scope <global|project> [subcommand]")
                 return 1
         elif first == "scope" and len(args) >= 2 and args[1] in ("global", "project"):
             scope = args[1]
@@ -912,7 +912,7 @@ def interact_memory(args, stdin=None):
     if not args or args[0] == "list":
         rows = memory.rows(scope=scope)
         if not rows:
-            _log_plain(shell, "No memories stored.")
+            _log_output(shell, "No memories stored.")
         else:
             n = min(len(rows), 10)
             total = memory.count(scope=scope)
@@ -922,36 +922,36 @@ def interact_memory(args, stdin=None):
                 mem = row.get("content", "")
                 display = mem[:120] + "..." if len(mem) > 120 else mem
                 lines.append(f"  #{rid} {display}")
-            _log_plain(shell, "\n".join(lines))
+            _log_output(shell, "\n".join(lines))
         return 0
 
     subcmd = args[0]
 
     if subcmd in ("-h", "--help", "help"):
-        _log_plain(shell, MEMORY_HELP)
+        _log_output(shell, MEMORY_HELP)
         return 0
     elif subcmd == "delete":
         if len(args) < 2:
-            _log_plain(shell, "Usage: memory delete <rowid>")
+            _log_output(shell, "Usage: memory delete <rowid>")
             return 1
         try:
             rowid = int(args[1])
         except ValueError:
-            _log_plain(shell, f"Invalid rowid: {args[1]}")
+            _log_output(shell, f"Invalid rowid: {args[1]}")
             return 1
         try:
             success = memory.delete(rowid, scope=scope)
         except Exception as e:
-            _log_plain(shell, f"Memory delete error: {e}")
+            _log_output(shell, f"Memory delete error: {e}")
             return 1
         if success:
-            _log_plain(shell, f"Deleted memory entry {rowid} [scope: {scope}].")
+            _log_output(shell, f"Deleted memory entry {rowid} [scope: {scope}].")
         else:
-            _log_plain(shell, f"Memory entry {rowid} not found [scope: {scope}].")
+            _log_output(shell, f"Memory entry {rowid} not found [scope: {scope}].")
         return 0
     elif subcmd == "search":
         if len(args) < 2:
-            _log_plain(
+            _log_output(
                 shell,
                 "Usage: memory search <query> [--limit N] [--status active|archived|all]",
             )
@@ -968,14 +968,14 @@ def interact_memory(args, stdin=None):
                 try:
                     limit = int(rest[i + 1])
                 except ValueError:
-                    _log_plain(shell, f"Invalid limit: {rest[i + 1]}")
+                    _log_output(shell, f"Invalid limit: {rest[i + 1]}")
                     return 1
                 i += 2
                 continue
             if tok == "--status" and i + 1 < len(rest):
                 status = rest[i + 1]
                 if status not in ("active", "archived", "all"):
-                    _log_plain(shell, f"Invalid status: {status}")
+                    _log_output(shell, f"Invalid status: {status}")
                     return 1
                 i += 2
                 continue
@@ -988,7 +988,7 @@ def interact_memory(args, stdin=None):
             try:
                 all_rows = memory.get_all(scope=scope)
             except Exception as e:
-                _log_plain(shell, f"Memory search error: {e}")
+                _log_output(shell, f"Memory search error: {e}")
                 return 1
             ql = query.lower()
             matched = [m for m in all_rows if not ql or ql in m.lower()]
@@ -997,11 +997,11 @@ def interact_memory(args, stdin=None):
             try:
                 results = memory.search(query=query, limit=limit, scope=scope)
             except Exception as e:
-                _log_plain(shell, f"Memory search error: {e}")
+                _log_output(shell, f"Memory search error: {e}")
                 return 1
             entries = results.get("results", [])
         if not entries:
-            _log_plain(shell, "No matching memories found.")
+            _log_output(shell, "No matching memories found.")
         else:
             lines = [f"Found {len(entries)} matching memories [scope: {scope}]:"]
             for i, entry in enumerate(entries, 1):
@@ -1012,39 +1012,37 @@ def interact_memory(args, stdin=None):
                     lines.append(f"  #{rid} {display}")
                 else:
                     lines.append(f"  {i}. {display}")
-            _log_plain(shell, "\n".join(lines))
+            _log_output(shell, "\n".join(lines))
         return 0
     elif subcmd == "add":
         if len(args) < 2:
-            _log_plain(shell, "Usage: memory add <text>")
+            _log_output(shell, "Usage: memory add <text>")
             return 1
         text = " ".join(args[1:])
         try:
             memory.add([{"role": "user", "content": text}], scope=scope)
         except Exception as e:
-            _log_plain(shell, f"Memory add error: {e}")
+            _log_output(shell, f"Memory add error: {e}")
             return 1
-        _log_plain(shell, f"Memory added ({scope}): {text}")
-        _log_plain(
+        _log_output(shell, f"Memory added ({scope}): {text}")
+        _log_output(
             shell,
             f"Total memories [scope: {scope}]: {memory.count(scope=scope)}",
         )
         return 0
     elif subcmd == "count":
-        _log_plain(
-            shell, f"Total memories [scope: {scope}]: {memory.count(scope=scope)}"
-        )
+        _log_output(shell, f"Total memories [scope: {scope}]: {memory.count(scope=scope)}")
         return 0
     elif subcmd == "clear":
         try:
             memory.clear(scope=scope)
         except Exception as e:
-            _log_plain(shell, f"Memory clear error: {e}")
+            _log_output(shell, f"Memory clear error: {e}")
             return 1
-        _log_plain(shell, f"All memories cleared [scope: {scope}].")
+        _log_output(shell, f"All memories cleared [scope: {scope}].")
         return 0
     else:
-        _log_plain(shell, f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}")
+        _log_output(shell, f"Unknown subcommand: {subcmd}\n\n{MEMORY_HELP}")
         return 1
 
 
@@ -1095,7 +1093,7 @@ Examples:
   config completion enabled false
 ```
 """
-        _log_plain(shell, output)
+        _log_output(shell, output)
         return 0
 
     config_path = None
@@ -1129,7 +1127,7 @@ Examples:
 
     # Unknown subcommand
     if subcmd not in subcommands:
-        _log_plain(
+        _log_output(
             shell,
             f"Unknown subcommand: {subcmd}\n\nAvailable: {', '.join(subcommands)}",
         )
@@ -1148,30 +1146,30 @@ Examples:
                 if p_cfg:
                     ep = p_cfg.get("endpoint", "N/A")
                     cred = p_cfg.get("credential", "")
-                    _log_plain(
+                    _log_output(
                         shell,
                         f"# Provider '{p_id}'\n\n- endpoint: `{ep}`\n- credential: `{cred if cred else '[empty]'}`",
                     )
                 else:
-                    _log_plain(shell, f"Provider '{p_id}' not found.")
+                    _log_output(shell, f"Provider '{p_id}' not found.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 providers = cfg.raw.get("provider", {})
                 if not providers:
-                    _log_plain(shell, "No providers configured.")
+                    _log_output(shell, "No providers configured.")
                 else:
                     lines = ["# Configured providers\n"]
                     for p_id, p_cfg in providers.items():
                         ep = p_cfg.get("endpoint", "N/A")
                         lines.append(f"- **{p_id}**: `{ep}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 p_id = remaining[0]
                 key = remaining[1]
                 val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
                 cfg.set_value(["provider", p_id, key], val)
-                _log_plain(shell, f"Updated provider '{p_id}': {key} = '{val}'")
+                _log_output(shell, f"Updated provider '{p_id}': {key} = '{val}'")
             cfg.save()
             return 0
 
@@ -1182,29 +1180,29 @@ Examples:
                 a_cfg = cfg.raw.get("agent", {}).get(a_id)
                 if a_cfg:
                     model = a_cfg.get("model", "N/A")
-                    _log_plain(shell, f"# Agent '{a_id}'\n\n- model: `{model}`")
+                    _log_output(shell, f"# Agent '{a_id}'\n\n- model: `{model}`")
                 else:
-                    _log_plain(shell, f"Agent '{a_id}' not found.")
+                    _log_output(shell, f"Agent '{a_id}' not found.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 agents = cfg.raw.get("agent", {})
                 if not agents:
-                    _log_plain(shell, "No agents configured.")
+                    _log_output(shell, "No agents configured.")
                 else:
                     lines = ["# Configured agents\n"]
                     for a_id, a_cfg in agents.items():
                         model = a_cfg.get("model", "N/A")
                         lines.append(f"- **{a_id}**: model=`{model}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 a_id = remaining[0]
                 key = remaining[1]
                 val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
                 cfg.set_value(["agent", a_id, key], val)
-                _log_plain(shell, f"Updated agent '{a_id}': {key} = '{val}'")
+                _log_output(shell, f"Updated agent '{a_id}': {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config agent <id> [key> <value>]")
+                _log_output(shell, "Usage: config agent <id> [key> <value>]")
                 return 1
 
         elif subcmd == "model":
@@ -1216,14 +1214,14 @@ Examples:
                     lines = [f"# Model: {m_id}\n"]
                     for k, v in m_cfg.items():
                         lines.append(f"- {k}: `{v}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 else:
-                    _log_plain(shell, f"Model '{m_id}' not found.")
+                    _log_output(shell, f"Model '{m_id}' not found.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 models = cfg.raw.get("model", {})
                 if not models:
-                    _log_plain(shell, "No models configured.")
+                    _log_output(shell, "No models configured.")
                 else:
                     lines = ["# Configured models\n"]
                     for m_id, m_cfg in models.items():
@@ -1237,16 +1235,16 @@ Examples:
                             details.append(f"max_token={max_tok}")
                         detail_str = f" ({', '.join(details)})"
                         lines.append(f"- **{m_id}**{detail_str}")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 m_id = remaining[0]
                 key = remaining[1]
                 val = " ".join(remaining[2:]) if len(remaining) > 2 else ""
                 cfg.set_value(["model", m_id, key], val)
-                _log_plain(shell, f"Updated model '{m_id}': {key} = '{val}'")
+                _log_output(shell, f"Updated model '{m_id}': {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config model <id> [key> <value>]")
+                _log_output(shell, "Usage: config model <id> [key> <value>]")
                 return 1
 
         elif subcmd == "completion":
@@ -1255,27 +1253,27 @@ Examples:
                 key = filtered[0]
                 val = cfg.raw.get("completion", {}).get(key)
                 if val is not None:
-                    _log_plain(shell, f"# completion.{key}\n\n`{val}`")
+                    _log_output(shell, f"# completion.{key}\n\n`{val}`")
                 else:
-                    _log_plain(shell, f"Key '{key}' not found in completion.")
+                    _log_output(shell, f"Key '{key}' not found in completion.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 comp = cfg.raw.get("completion", {})
                 if not comp:
-                    _log_plain(shell, "No completion settings.")
+                    _log_output(shell, "No completion settings.")
                 else:
                     lines = ["# Completion settings\n"]
                     for k, v in comp.items():
                         lines.append(f"- **{k}**: `{v}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["completion", key], val)
-                _log_plain(shell, f"Updated completion: {key} = '{val}'")
+                _log_output(shell, f"Updated completion: {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config completion <key> [value]")
+                _log_output(shell, "Usage: config completion <key> [value]")
                 return 1
 
         elif subcmd == "execution":
@@ -1284,27 +1282,27 @@ Examples:
                 key = filtered[0]
                 val = cfg.raw.get("execution", {}).get(key)
                 if val is not None:
-                    _log_plain(shell, f"# execution.{key}\n\n`{val}`")
+                    _log_output(shell, f"# execution.{key}\n\n`{val}`")
                 else:
-                    _log_plain(shell, f"Key '{key}' not found in execution.")
+                    _log_output(shell, f"Key '{key}' not found in execution.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 exec_cfg = cfg.raw.get("execution", {})
                 if not exec_cfg:
-                    _log_plain(shell, "No execution settings.")
+                    _log_output(shell, "No execution settings.")
                 else:
                     lines = ["# Execution settings\n"]
                     for k, v in exec_cfg.items():
                         lines.append(f"- **{k}**: `{v}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["execution", key], val)
-                _log_plain(shell, f"Updated execution: {key} = '{val}'")
+                _log_output(shell, f"Updated execution: {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config execution <key> [value]")
+                _log_output(shell, "Usage: config execution <key> [value]")
                 return 1
 
         elif subcmd == "web_search":
@@ -1313,27 +1311,27 @@ Examples:
                 key = filtered[0]
                 val = cfg.raw.get("web_search", {}).get(key)
                 if val is not None:
-                    _log_plain(shell, f"# web_search.{key}\n\n`{val}`")
+                    _log_output(shell, f"# web_search.{key}\n\n`{val}`")
                 else:
-                    _log_plain(shell, f"Key '{key}' not found in web_search.")
+                    _log_output(shell, f"Key '{key}' not found in web_search.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 ws = cfg.raw.get("web_search", {})
                 if not ws:
-                    _log_plain(shell, "No web_search settings.")
+                    _log_output(shell, "No web_search settings.")
                 else:
                     lines = ["# Web search settings\n"]
                     for k, v in ws.items():
                         lines.append(f"- **{k}**: `{v}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["web_search", key], val)
-                _log_plain(shell, f"Updated web_search: {key} = '{val}'")
+                _log_output(shell, f"Updated web_search: {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config web_search <key> [value]")
+                _log_output(shell, "Usage: config web_search <key> [value]")
                 return 1
 
         elif subcmd == "context":
@@ -1342,27 +1340,27 @@ Examples:
                 key = filtered[0]
                 val = cfg.raw.get("context", {}).get(key)
                 if val is not None:
-                    _log_plain(shell, f"# context.{key}\n\n`{val}`")
+                    _log_output(shell, f"# context.{key}\n\n`{val}`")
                 else:
-                    _log_plain(shell, f"Key '{key}' not found in context.")
+                    _log_output(shell, f"Key '{key}' not found in context.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 ctx = cfg.raw.get("context", {})
                 if not ctx:
-                    _log_plain(shell, "No context settings.")
+                    _log_output(shell, "No context settings.")
                 else:
                     lines = ["# Context settings\n"]
                     for k, v in ctx.items():
                         lines.append(f"- **{k}**: `{v}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["context", key], val)
-                _log_plain(shell, f"Updated context: {key} = '{val}'")
+                _log_output(shell, f"Updated context: {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config context <key> [value]")
+                _log_output(shell, "Usage: config context <key> [value]")
                 return 1
 
         elif subcmd == "voice":
@@ -1371,30 +1369,30 @@ Examples:
                 key = filtered[0]
                 val = cfg.raw.get("voice", {}).get(key)
                 if val is not None:
-                    _log_plain(shell, f"# voice.{key}\n\n`{val}`")
+                    _log_output(shell, f"# voice.{key}\n\n`{val}`")
                 else:
-                    _log_plain(shell, f"Key '{key}' not found in voice.")
+                    _log_output(shell, f"Key '{key}' not found in voice.")
                 return 0
             elif len(remaining) == 0 or any(r in ("-h", "--help") for r in remaining):
                 vc = cfg.raw.get("voice", {})
                 if not vc:
-                    _log_plain(shell, "No voice settings.")
+                    _log_output(shell, "No voice settings.")
                 else:
                     lines = ["# Voice settings\n"]
                     for k, v in vc.items():
                         lines.append(f"- **{k}**: `{v}`")
-                    _log_plain(shell, "\n".join(lines))
+                    _log_output(shell, "\n".join(lines))
                 return 0
             elif len(remaining) >= 2:
                 key = remaining[0]
                 val = " ".join(remaining[1:]) if len(remaining) > 1 else ""
                 cfg.set_value(["voice", key], val)
-                _log_plain(shell, f"Updated voice: {key} = '{val}'")
+                _log_output(shell, f"Updated voice: {key} = '{val}'")
             else:
-                _log_plain(shell, "Usage: config voice <key> [value]")
+                _log_output(shell, "Usage: config voice <key> [value]")
                 return 1
         else:
-            _log_plain(shell, f"Unknown subcommand or insufficient arguments: {subcmd}")
+            _log_output(shell, f"Unknown subcommand or insufficient arguments: {subcmd}")
             return 1
 
         cfg.save()
@@ -1402,7 +1400,7 @@ Examples:
         return 0
 
     except Exception as e:
-        _log_plain(shell, f"Error updating config: {e}")
+        _log_output(shell, f"Error updating config: {e}")
         return 1
 
 
@@ -1417,7 +1415,7 @@ def show_help(args, stdin=None):
         output = f"  {args[0]:12s} {cmd['description']}"
         if cmd.get("usage"):
             output += f"\n\n{cmd['usage']}"
-        _log_plain(shell, output)
+        _log_output(shell, output)
         return 0
 
     lines = ["Available built-in commands:\n"]
@@ -1425,7 +1423,7 @@ def show_help(args, stdin=None):
         lines.append(f"  {name:12s} {info['description']}")
     lines.append("\nType 'help <command>' for detailed usage.")
     lines.append("Natural language queries are processed by the AI agent.")
-    _log_plain(shell, "\n".join(lines))
+    _log_output(shell, "\n".join(lines))
     return 0
 
 
@@ -1435,9 +1433,9 @@ def reset_conversation(args, stdin=None):
     try:
         client = shell.kernel_interface.agent_client
         client.reset()
-        _log_plain(shell, "Conversation context has been reset.")
+        _log_output(shell, "Conversation context has been reset.")
     except Exception as e:
-        _log_plain(shell, f"Error resetting context: {e}")
+        _log_output(shell, f"Error resetting context: {e}")
     return 0
 
 
@@ -1473,7 +1471,7 @@ def context_fn(args, stdin=None):
         # Interactive-only feature: compaction needs the live conversation of an active
         # Assistant session. From the ``assistant`` CLI (assistant.main) or any
         # non-interactive shell there is no conversation to compact.
-        _log_plain(
+        _log_output(
             shell,
             "The 'context' command is only available inside an interactive Assistant session.\n"
             "It compacts the live conversation context of the agent you are talking to, so it has\n"
@@ -1483,20 +1481,20 @@ def context_fn(args, stdin=None):
         return 1
     ok, layer, error = _parse_context_args(args)
     if not ok:
-        _log_plain(shell, f"  {error}")
+        _log_output(shell, f"  {error}")
         return 1
     try:
         client = shell.kernel_interface.agent_client
         result = client.compact(mode="full", layer=layer)
     except Exception as e:
-        _log_plain(shell, f"Error compacting context: {e}")
+        _log_output(shell, f"Error compacting context: {e}")
         return 1
     if not isinstance(result, dict) or not result.get("ok"):
         message = result.get("message", "Compaction failed") if isinstance(result, dict) else "Compaction failed"
-        _log_plain(shell, f"  {message}")
+        _log_output(shell, f"  {message}")
         return 1
     scope = f"layer {layer}" if layer is not None else "full"
-    _log_plain(
+    _log_output(
         shell,
         f"  Context compacted ({scope}): {result['before_tokens']} -> {result['after_tokens']} tokens "
         f"({result['pct_before']}% -> {result['pct_after']}% of window, {result['tokens_freed']} freed)",

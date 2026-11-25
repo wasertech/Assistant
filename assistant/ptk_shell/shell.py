@@ -2348,15 +2348,29 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(response)
         self._print_rule("cyan")
 
-    def log_plain_output(self, content):
-        """Print plain command output — no Assistant/Markdown framing.
+    def log_command_output(self, content):
+        """Emit builtin command output for the current context.
 
-        Builtin command results (e.g. ``memory search``) are data: the agent
-        parses them and the user reads them directly. ``log_response`` would
-        wrap them in an "Assistant" response banner; plain stdout text keeps
-        the output machine-consumable and the terminal clean.
+        Inside an interactive Assistant session on a real terminal the markdown is
+        rendered with Rich (no "Assistant" banner — this is a command result, not a
+        model response). From the agent's tool capture or an external shell/pipe
+        (assistant.main CLI) it falls back to plain text so redirect_stdout can
+        catch it and the output stays machine-consumable.
         """
+        if content and self._is_interactive_tty():
+            self.console.print(_get_rich_markdown()(content))
+            return
         print(content)
+
+    def _is_interactive_tty(self):
+        """True when an interactive Assistant session is attached to a real terminal."""
+        env = getattr(XSH, "env", None)
+        if env is None or not env.get("XONSH_INTERACTIVE", False):
+            return False
+        try:
+            return sys.stdout.isatty()
+        except Exception:
+            return False
 
     def log_thinking(self, text):
         """Display agent's inner thoughts: italic dim gray Markdown, out of any box."""
