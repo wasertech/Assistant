@@ -1735,6 +1735,8 @@ def execute_write_file(args: dict) -> dict:
         return {"content": f"Error writing file: {e}", "is_error": True}
 
 
+# TODO(ask): agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin;
+# renders via questionnary/ptk/Rich (see TODO(ask) in assistant/builtin_cmds.py); answer returned to the model as clean text.
 # Central Registry
 TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},

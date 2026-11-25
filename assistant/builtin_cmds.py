@@ -1505,6 +1505,8 @@ def context_fn(args, stdin=None):
 
 
 # TODO(mcp): built-in mcp/acp server command to expose Assistant to other agents
+# TODO(ask): add `ask` builtin -> prompt_user() — question UI (questionnary/ptk/Rich) with question str, markdown context, single/multi-choice + free-text option (oh-my-pi style);
+# shared exec paths with the `prompt_user` agent tool (assistant/tools.py) so the model can question the user and get an answer; last option lets the user type their own reply.
 BUILTIN_COMMANDS = {
     "help": {
         "fn": show_help,

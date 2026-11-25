@@ -1,6 +1,7 @@
 ### TODOs
 | Filename | line # | TODO |
 |:------|:------:|:------|
+| [assistant/tools.py](assistant/tools.py#L1738) | 1738 | @ask agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin; |
 | [assistant/main.py](assistant/main.py#L612) | 612 | @shell-type Assistant's interactive REPL only supports prompt_toolkit; implement readline/dumb/random backends later. |
 | [assistant/__init__.py](assistant/__init__.py#L49) | 49 | improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly) |
 | [assistant/__init__.py](assistant/__init__.py#L50) | 50 | @plan trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard) |
@@ -19,5 +20,6 @@
 | [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L89) | 89 | @builtin-display reconcile builtin output display — pretty-printed Rich rendering for humans vs raw machine-readable stdout for pipes/tools/agents; |
 | [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L600) | 600 | Implement LM response to version |
 | [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L1507) | 1507 | @mcp built-in mcp/acp server command to expose Assistant to other agents |
+| [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L1508) | 1508 | @ask add `ask` builtin -> prompt_user() — question UI (questionnary/ptk/Rich) with question str, markdown context, single/multi-choice + free-text option (oh-my-pi style); |
 | [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L2245) | 2245 | @intro fix intro not showing sometimes + display reasoning_content |
 | [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L3319) | 3319 | @fix shell.say() duplicates TTS logic (assistant/say/__init__.py TTS.say/_say_sync) instead of delegating to the Say project builtin (say.TTS.as_client._say, same path as the say CLI) - unify so shell.say(), the say builtin and the standalone say CLI all share one code path; also surface a clear error/fallback when is_tts=False instead of silently no-oping |
