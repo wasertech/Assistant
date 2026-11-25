@@ -2381,6 +2381,7 @@ class AssistantShell(PromptToolkitShell):
 
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
+    # TODO(say): when TTS is unavailable, also display the user's utterance as if Assistant had said it directly (markdown response style, like a normal spoken answer) - the thought-style warning must stay reserved for the "you asked me to say something without giving me the tools" part; at minimum the text itself must always be visible even when it cannot be spoken.
     def log_say_missing(self, utterances):
         """Thought-style warning when the ``say`` module is missing (D).
 
@@ -2874,15 +2875,18 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(error_md)
         self._print_rule("red")
 
+    # TODO(lm-error): same spirit as the say fallback - also display the local traceback cleanly (typed, colorized) before the apology.
     def log_lm_error(self, error, intro=False):
         """Display a model-unavailable panel plus a random apology sentence.
 
         Unified across the intro, mid-conversation and xontrib paths: stops
         the spinner, shows the server's error message (``_lm_error_message``)
         plus a short hint, then a random apology from
-        ``assistant.natural_language.apology``. ``intro=True`` picks the
-        intro-specific list — used when a failed intro is the whole problem and
-        the model never spoke at all.
+        ``assistant.natural_language.apology``. The apology is delivered AS
+        Assistant — bars + title + markdown render — as a GitHub-style
+        ``[!ERROR]`` callout, not a detached italic line. ``intro=True`` picks
+        the intro-specific list — used when a failed intro is the whole problem
+        and the model never spoke at all.
         """
         from rich.console import Group
         from rich.panel import Panel
@@ -2906,7 +2910,11 @@ class AssistantShell(PromptToolkitShell):
         )
         self.console.print(panel)
         sentence = get_random_intro_apology() if intro else get_random_apology()
-        self.console.print(Text(sentence, style="italic"))
+        # Deliver the apology AS Assistant (bars + title + md render), not as a
+        # detached italic line — a GitHub-style [!ERROR] callout reads clearly in
+        # the terminal and matches how the model's own answers are displayed.
+        callout = f"> [!ERROR]\n> **Model unavailable**\n> *{sentence}*"
+        self.log_response(callout)
 
     def handle_xonsh_error(self, error, raw_line):
         self.kernel_interface.spinner.stop()

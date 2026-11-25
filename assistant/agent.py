@@ -88,6 +88,33 @@ def _nl_rc_context():
     return f"\n\nStanding user context (from Assistant NL rc files):\n{nl_rc}"
 
 
+def _merge_consecutive_same_role(messages):
+    """Merge consecutive messages that share a role into a single message.
+
+    Some inference engines reject requests where two or more messages with the
+    same role (assistant or user) appear consecutively — e.g. llama.cpp returns
+    HTTP 400 "Cannot have 2 or more assistant messages at the end of the list".
+    Consecutive same-role messages are joined into one, their content combined
+    with ``"\\n".join(...)``.
+
+    Returns a new list; the input is not mutated.
+    """
+    if not messages:
+        return []
+    merged = [dict(messages[0])]
+    for msg in messages[1:]:
+        prev = merged[-1]
+        if msg.get("role") == prev.get("role"):
+            prev_content = prev.get("content") or ""
+            msg_content = msg.get("content") or ""
+            parts = [c for c in (prev_content, msg_content) if c]
+            if parts:
+                prev["content"] = "\n".join(parts)
+        else:
+            merged.append(dict(msg))
+    return merged
+
+
 class Agent:
     def __init__(self, agent_id: str, cfg, model_override: Optional[str] = None):
         self.id = agent_id
@@ -929,6 +956,10 @@ class Orchestrator:
             for msg in run_messages:
                 clean_msg = {k: v for k, v in msg.items() if not k.startswith("_")}
                 api_messages.append(clean_msg)
+            # Some inference engines reject consecutive same-role messages at the
+            # end of the list (llama.cpp HTTP 400 "Cannot have 2 or more assistant
+            # messages at the end of the list"). Merge them into one message.
+            api_messages = _merge_consecutive_same_role(api_messages)
 
             # Call API with streaming
             try:

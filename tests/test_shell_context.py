@@ -82,10 +82,12 @@ class TestTriggeredRoutingFraming:
         )
 
         user_texts = _user_texts(provider.calls[0])
-        # The raw input is framed as a New Prompt event block.
-        assert user_texts[0] == "User: Event: New Prompt:\n```txt\nmake tests\n```"
+        # The raw input is framed as a New Prompt event block. It and the
+        # Interpretation directive are both user-role, so the merge step may fold
+        # them into one message — assert on substrings, not exact equality.
+        assert any("User: Event: New Prompt:\n```txt\nmake tests\n```" in t for t in user_texts)
         # Exactly one labelled Interpretation message, in Markdown.
-        interp = [t for t in user_texts if t.startswith("Assistant: System: Shell: Interpretation:")]
+        interp = [t for t in user_texts if "Assistant: System: Shell: Interpretation:" in t]
         assert len(interp) == 1
         body = interp[0]
         assert "**You typed:**\nmake tests" in body
@@ -105,7 +107,7 @@ class TestTriggeredRoutingFraming:
             interpreted="realcmd --flag",
         )
 
-        body = [t for t in _user_texts(provider.calls[0]) if t.startswith("Assistant: System: Shell: Interpretation:")][0]
+        body = [t for t in _user_texts(provider.calls[0]) if "Assistant: System: Shell: Interpretation:" in t][0]
         assert "**You typed:**\n$CMD --flag" in body
         assert "**Shell interpreted as:**\nrealcmd --flag" in body
 
@@ -129,11 +131,11 @@ class TestInterruptionNotification:
         orch.chat("continue please", context_messages=ctx)
 
         user_texts = _user_texts(provider.calls[0])
-        assert user_texts == [
-            "earlier prompt",
-            "Assistant: System: Shell: Abort:\nUser aborted the task.",
-            "User: Event: New Prompt:\n```txt\ncontinue please\n```",
-        ]
+        # The abort notification and the new prompt are both user-role, so the merge
+        # step may fold them into one message — assert on substrings, not exact match.
+        assert "earlier prompt" in user_texts
+        assert any("Assistant: System: Shell: Abort:\nUser aborted the task." in t for t in user_texts)
+        assert any("User: Event: New Prompt:\n```txt\ncontinue please\n```" in t for t in user_texts)
         # The flag is consumed by this turn.
         assert orch._interrupted is False
 
@@ -148,10 +150,10 @@ class TestInterruptionNotification:
         orch.chat("continue please", context_messages=ctx)
 
         user_texts = _user_texts(provider.calls[0])
-        assert user_texts[1] == (
-            "Assistant: System: Shell: Abort:\nUser aborted the task.\n"
-            "Context has been compacted"
-        )
+        # The abort notification (with compaction) and the new prompt are both
+        # user-role, so they may be merged into one message — assert on substrings.
+        assert any("Assistant: System: Shell: Abort:\nUser aborted the task." in t for t in user_texts)
+        assert any("Context has been compacted" in t for t in user_texts)
         assert orch._compacted_since_interrupt is False
 
     def test_notification_not_duplicated(self):
@@ -168,5 +170,5 @@ class TestInterruptionNotification:
         orch.chat("continue please", context_messages=ctx)
 
         user_texts = _user_texts(provider.calls[0])
-        notifs = [t for t in user_texts if t.startswith("Assistant: System: Shell: Abort:")]
+        notifs = [t for t in user_texts if "Assistant: System: Shell: Abort:" in t]
         assert len(notifs) == 1
