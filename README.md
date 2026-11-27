@@ -305,6 +305,17 @@ context_length = 256000
 think = false
 temperature = 0.1
 
+# Ornith 1.5 (9B) — recommended for fast, fluid local interactions.
+# Small footprint, thinking enabled, higher temperature for conversational warmth.
+[model.ornith]
+id = "ornith-1.5-9b"
+name = "Ornith 1.5 (9B)"
+provider = "ollama"
+context_length = 256000
+think = true
+reasoning_effort = "medium"
+temperature = 0.7
+
 [agent.orchestrator]
 name = "Orchestrator"
 model = "qwen"
