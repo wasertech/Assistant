@@ -25,6 +25,9 @@ Key architectural patterns:
 - **Event-driven UI** — `Orchestrator` never renders; it emits `event_dict`s and the shell consumes them. Keep this boundary: agent code emits, shell code displays.
 - **Memory backends** — `SimpleJSONMemory` (`assistant/memory.py`) routes *global* scope to SQLite (`assistant/traces/store.py`, FTS5 + bm25) and *project* scope to TOML. Search supports `offset`/`max_chars`.
 - **Config access** — always `get_config()` from `assistant/config.py` (deep-merges user TOML over `DEFAULT_CONFIG`); never read the TOML file directly.
+
+- **Models & agents** — `DEFAULT_CONFIG["model"]` maps agent name → model id; `DEFAULT_MODELS_BY_PROVIDER` lists fallback ids per provider (first entry is the default). The wizard (`setup_wizard.py`) reads these as autocomplete choices, so adding an id to the list makes it selectable. `DEFAULT_CONFIG["agent"]` maps agent id → `{name, model, description, instructions, tools}`.
+- **Recommended local model** — **Ornith 1.5 (9B)** (`ornith-1.5-9b`, provider `ollama`, `think: true`, `reasoning_effort: "medium"`, `temperature: 0.7`). Small footprint, thinking enabled, conversational temperature. Recommended for fast, fluid local interactions; faster than the large Qwen/DeepSeek models while staying ~9B. Listed first in `DEFAULT_MODELS_BY_PROVIDER["ollama"]` and in the README config example.
 - **Debug gating** — `_is_debug()` checks `DEBUG=true` env var; in the shell use `self.is_debug`. Debug logs MUST be gated this way.
 
 ## Key Directories

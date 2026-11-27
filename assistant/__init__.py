@@ -26,7 +26,7 @@ SYSTEM_ROLE = """Your role is to act as a natural language interface between the
 The common Xonsh shell session is a shared Xonsh REPL when you and the user can type valid shell command and python code seamlessly in the same environment."""
 
 DEFAULT_MODELS_BY_PROVIDER = {
-    "ollama": ["qwen3.6:latest"],
+    "ollama": ["ornith-1.5-9b", "qwen3.6:latest"],
     "llama_cpp": ["qwen3.5:latest"],
     "lmstudio": ["qwen3.6-35b-a3bt"],
     "openrouter": ["openrouter/free"],
@@ -77,6 +77,16 @@ DEFAULT_CONFIG = {
             "reasoning_effort": None,
             "temperature": 0.1,
             "max_token": 1,
+        },
+        "ornith": {
+            "id": "ornith-1.5-9b",
+            "name": "Ornith 1.5 (9B)",
+            "provider": "ollama",
+            "context_length": 256000,
+            "think": True,
+            "reasoning_effort": "medium",
+            "temperature": 0.7,
+            "max_token": 2048,
         },
     },
     "agent": {
