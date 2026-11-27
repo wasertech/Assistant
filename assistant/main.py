@@ -16,10 +16,12 @@ import signal
 
 
 # Builtin command names that should be treated as commands, not files.
-# Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
+# Keep in sync with assistant.shell.core.builtin.util.BUILTIN_COMMANDS keys.
 _BUILTIN_NAMES = frozenset({
     "help", "config", "memory", "traces", "reset", "context",
-    "assistant", "listen", "say", "clear", "which", "pwd", "echo", "interpret", "printenv", "shush",
+    "assistant", "assist", "listen", "say", "clear",
+    "which", "pwd", "echo", "interpret", "printenv", "shush",
+    "version", "cd", "python", "python3",
 })
 
 # Patch Execer.parse BEFORE any imports that might create Execer instances.
@@ -483,6 +485,7 @@ def start_services(shell_kwargs, args, pre_env=None):
     from xonsh.imphooks import install_import_hooks
     from xonsh.shell import Shell
     from xonsh.tools import to_bool_or_int
+    from assistant.shell.core.environment import init_assistant_env
 
     ctx = shell_kwargs.get("ctx", {})
     debug = to_bool_or_int(os.getenv("XONSH_DEBUG", "0"))
@@ -508,6 +511,9 @@ def start_services(shell_kwargs, args, pre_env=None):
     env = XSH.env
     for k, v in pre_env.items():
         env[k] = v
+    # Initialise Assistant's shared ASSISTANT_* env state now that XSH.env
+    # exists and XONSH_INTERACTIVE is set (earliest reliable startup point).
+    init_assistant_env()
 
     _load_rc_files(shell_kwargs, args, env, execer, ctx)
     if not shell_kwargs.get("norc"):
@@ -777,7 +783,7 @@ def main_assistant(args):
             _handled_builtin = False
             if _cmd_name in _BUILTIN_NAMES:
                 try:
-                    from assistant.builtin_cmds import BUILTIN_COMMANDS
+                    from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
 
                     _cmd_info = BUILTIN_COMMANDS.get(_cmd_name)
                     if _cmd_info and _cmd_info.get("fn"):

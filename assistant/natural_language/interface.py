@@ -172,6 +172,29 @@ class AssistantInterface:
             raise e
         return answer or ""
 
+    def follow_up_non_eos(self, on_event=None):
+        """Recall the model after a non-EOS final response.
+
+        Sends the NON_EOS_EXIT system directive as the next user message so the
+        model finishes its (truncated) answer cleanly. Because ``agent_client``
+        keeps persistent context, this is a follow-up of the previous turn — not a
+        fresh conversation. Safe to call from a background thread: ``chat()`` only
+        installs a SIGINT handler on the main thread and swallows the resulting
+        ``ValueError`` elsewhere.
+        """
+        from assistant.natural_language.kernel.directives import NON_EOS_EXIT
+
+        answer = None
+        try:
+            answer = self.agent_client.chat(
+                NON_EOS_EXIT.render(),
+                os.environ.get("USER", "anonymous"),
+                on_event=on_event,
+            )
+        except Exception as e:
+            raise e
+        return answer or ""
+
     def route_to_nlp(self, query, on_event=None, display=False):
         """Route query to NLP and return result as Message object.
 

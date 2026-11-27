@@ -28,7 +28,7 @@ class TestBuiltinListenThreaded:
     def test_listen_builtin_wraps_in_thread(self):
         """The listen builtin must wrap listen_interface.listen() in a thread."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.core.builtin.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert "threading.Thread" in source
@@ -37,7 +37,7 @@ class TestBuiltinListenThreaded:
     def test_listen_builtin_has_timeout(self):
         """The listen builtin must use a timeout on the worker thread."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.core.builtin.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert "timeout=10" in source
@@ -46,7 +46,7 @@ class TestBuiltinListenThreaded:
         """When the worker thread is still running after timeout, the
         builtin must call stop() and use ctypes to abort."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.core.builtin.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert "listen_interface.stop()" in source
@@ -56,7 +56,7 @@ class TestBuiltinListenThreaded:
         """The builtin must check result["done"] to determine if the
         thread completed."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.core.builtin.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert 'result["done"]' in source

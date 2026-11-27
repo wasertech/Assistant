@@ -104,6 +104,7 @@ class StackedToolBox:
                 yield Segment("\n")
 
 
+# TODO(toolbox-io): render the tool box in three labeled sections - In (stdin) on top, Out (stdout) in the middle, Err (stderr) at the bottom as a pre-footer section that wraps the Output; execute_xonsh already captures stdout and stderr separately, so keep them distinct instead of merging into one output string
 def build_tool_box(title, title_style, command, output, footer, is_error=False):
     """Build the two-box shared-edge renderable for a tool action.
 

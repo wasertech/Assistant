@@ -4,6 +4,7 @@ import threading
 import warnings
 
 import pytest
+from assistant.shell.core.environment import ASSISTANT_IS_INTENT_FROM_XONSH_TOOL
 
 # Suppress the rich "install ipywidgets" warning at import time as a first line
 # of defense (it is also cleared by pytest's per-test simplefilter, so the
@@ -42,6 +43,27 @@ def _stop_leaked_live_displays() -> None:
                 thread.stop()
             except Exception:
                 pass
+
+
+@pytest.fixture(autouse=True)
+def _isolate_intent_from_xonsh_tool_sentinel(monkeypatch):
+    """Root-cause isolation for the ``ASSISTANT_IS_INTENT_FROM_XONSH_TOOL`` sentinel.
+
+    ``execute_xonsh`` (assistant/tools.py) sets ``XSH.env[ASSISTANT_IS_INTENT_FROM_XONSH_TOOL]``
+    for every agent tool call and it persists in a live Assistant session. Any
+    test that does not explicitly set the sentinel would otherwise inherit that
+    ambient value and take the wrong code path (e.g. the no-args ``assist``
+    builtin). Stripping it here — with monkeypatch auto-restoring the original
+    after each test — means the suite passes unmodified from ANY environment,
+    including a live session, without per-fixture cleanup.
+    """
+    try:
+        from xonsh.built_ins import XSH
+    except Exception:
+        yield
+        return
+    monkeypatch.delitem(XSH.env, ASSISTANT_IS_INTENT_FROM_XONSH_TOOL, raising=False)
+    yield
 
 
 @pytest.fixture(autouse=True)

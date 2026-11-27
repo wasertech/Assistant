@@ -90,7 +90,7 @@ class TestToolFooterTimeout:
         shell.log_tool_output("ok", header={"tool_name": "xonsh", "command": "echo hi"}, wall=0.5)
 
         out = capsys.readouterr().out
-        assert "Wall: 0.5s" in out
+        assert "Took: 0.5s" in out
         assert "Timeout:" not in out, "stock default timeout must not be shown in the footer"
 
     def test_custom_timeout_shown_in_footer(self, monkeypatch, capsys):

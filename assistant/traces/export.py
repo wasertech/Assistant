@@ -179,6 +179,7 @@ def export_sft(store, conv_id: str) -> List[Dict[str, Any]]:
             "created_at": last.created_at,
         }
     ]
+# TODO(finetune): sync the intent-consiliation rounds into this trace store so they feed the SFT export - each conciliation (the user+model exchange that agreed the intent and execution of an outrageous move) becomes a training sample, building a fine-tuning dataset for an Assistant-native language model that already knows the shell namespace and basic syntax
 
 
 def export_arrow(store, conv_ids: Sequence[str], path: str, cfg=None) -> str:

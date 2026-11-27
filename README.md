@@ -147,7 +147,7 @@ On the first launch the configuration wizard starts automatically. You can also 
 
 ```xeno-shell
 $ assistant config
-@ assistant config
+@ xontrib load assistant; config
 # python -m assistant config
 ```
 
@@ -166,8 +166,22 @@ The configuration is saved to `~/.assistant/config.toml`.
 
 ### 3. Start Assistant
 
-```bash
+**From any shell using the cli**:
+
+```shell
 assistant
+```
+
+**From Xonsh directly** (add it to you RC files):
+
+```xsh
+xontrib load assistant
+```
+
+**From a new python thread**
+
+```sh
+python -m assitant
 ```
 
 That's it: you're in. Type commands, ask questions, or mix both.
@@ -526,7 +540,7 @@ ln -s $assistant_bin ~/.local/bin
 
 Or you could add `${env_path}/bin` to your `$PATH`.
 
-We also recommend you `alias` Assistant to something short and snappy like `?` or `assist` with xeno-shells such as Xonsh, Fish, Zsh, Bash, etc.
+We also recommend you `alias` Assistant to something short and snappy like `?` or `assist` with xeno-shells such as Fish, Zsh, Bash, etc.
 
 **From Bash**
 
@@ -534,6 +548,7 @@ We also recommend you `alias` Assistant to something short and snappy like `?` o
 alias assistant=${assistant_bin} # should be in-path anyway by now
 alias assist='assistant -n' # skip intro in a rush
 alias ?=assist # quick assistance
+alias shell # for the #!shebang i.e #!/usr/bin/env shell
 ```
 
 **From Xonsh**
@@ -546,16 +561,13 @@ alias ?=assist # quick assistance
 # Load Assistant as a Xontrib instead,
 # you are already in a Pythonic environment
 # no need to fork a subproc ;D
-aliases['assistant'] = 'xontrib load assistant'
-aliases['assist'] = 'assistant -n' # help quick
-aliases['?'] = 'assist' # rapid response
+xontrib load assistant
 ```
 
-
-
-To make sure everything works correctly, you should be able to run the following script:
+To make sure everything works correctly, you should be able to run the following:
 ```shell
-assist -V; assist echo Welcome $USERNAME\!; assist what is the path of python running the current session?
+version = $(? echo which version assistant)
+interpret version
 ```
 
 ### Register Assistant as a Shell for the System

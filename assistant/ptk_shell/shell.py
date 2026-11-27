@@ -80,7 +80,7 @@ except ImportError:
 # from assistant.natural_language.chains.callback_handlers import InputOutputAsyncCallbackHandler  # nlp removed
 # from assistant.execer import AssistantExecer
 from assistant import ASSISTANT_PATH, I18N, codecache
-from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
+from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, expand_envvars
 from assistant.natural_language.clear import clear_please
 
 # from assistant.procs.specs import AssistantSubprocSpec
@@ -791,12 +791,20 @@ class AssistantShell(PromptToolkitShell):
             fn = cmd_info.get("fn")
             if fn is not None:
                 XSH.aliases[name] = fn
+        # `fg` joins a pending non-EOS background recall (shell-level idiom, not an LLM builtin).
+        XSH.aliases["fg"] = self._fg
 
     # Memory v2 (Phase 4): global memory is SQLite-backed (smart read cap, rowid delete).
 
     def default(self, line, raw_line=None):
         """Implements code execution."""
         line = line if line.endswith("\n") else line + "\n"
+        # Non-EOS background recall: on any new user input, abort a still-running
+        # recall (the user is steering elsewhere) or surface one that already
+        # completed. `fg` joins + shows the recall itself, so we must not preempt it here.
+        _stripped = (raw_line or line).strip().rstrip("\n")
+        if _stripped != "fg" and not _stripped.startswith("fg "):
+            self._reconcile_background_recall()
         if not self.need_more_lines:  # this is the first line
             if not raw_line:
                 self.src_starts_with_space = False
@@ -1778,6 +1786,247 @@ class AssistantShell(PromptToolkitShell):
                         self.console.print()
             live_ctx["pending_tool"] = None
 
+    # --- Non-EOS background recall -------------------------------------------------
+    # When a turn's final response ends without an end-of-sentence token, the model is
+    # recalled in a daemon thread (joinable with `fg`) while the user is dropped back to
+    # a prompt. Any new input aborts a running recall; a completed one is surfaced.
+
+    def _start_background_recall(self, finish_reason=None, label=None):
+        """Spawn a daemon thread that recalls the model after a non-EOS final response.
+
+        ``label`` distinguishes the two callers: the non-EOS recall (default) and a
+        type-to-detach backgrounded turn; the completion message shown by ``_show_background_recall``
+        uses it.
+        """
+        state = {
+            "thread": None,
+            "done": threading.Event(),
+            "result": "",
+            "aborted": False,
+            "error": None,
+            "shown": False,
+            "finish_reason": finish_reason,
+            "label": label or "background recall",
+        }
+        self._bg_recall = state
+        state["thread"] = threading.Thread(
+            target=self._run_background_recall,
+            args=(state,),
+            daemon=True,
+        )
+        state["thread"].start()
+        if label:
+            print(f"\n⏸  {label} — join with `fg`, or just type your next input.\n")
+        else:
+            reason = finish_reason or "unknown"
+            print(
+                f"\n⚠️  Response ended without an end-of-sentence token (exit reason: {reason}).\n"
+                "Recalling the model in the background — join with `fg`, or just type your next input.\n"
+            )
+
+    def _run_background_recall(self, state):
+        """Background-thread body: run the non-EOS follow-up and capture the result."""
+        buf = []
+
+        def on_event(event):
+            if event.get("type") == "response_stream":
+                buf.append(event.get("chunk", "") or "")
+
+        try:
+            self.kernel_interface.follow_up_non_eos(on_event=on_event)
+            state["result"] = "".join(buf).strip()
+        except Exception as e:  # noqa: BLE001 - background thread must not crash silently
+            state["error"] = str(e)
+        finally:
+            state["done"].set()
+
+    def _show_background_recall(self, state):
+        """Print the background result once (idempotent)."""
+        if not state or state.get("shown"):
+            return
+        state["shown"] = True
+        label = state.get("label") or "Background recall"
+        result = (state.get("result") or "").strip()
+        if state.get("aborted"):
+            print(f"\n⚠️  {label} aborted.\n")
+            return
+        if state.get("error"):
+            print(f"\n⚠️  {label} failed: {state['error']}\n")
+            return
+        if result:
+            print(f"\n[background recall complete]\n{result}\n")
+        else:
+            print(f"\n⚠️  {label} returned no output.\n")
+
+    def _reconcile_background_recall(self):
+        """Abort a running background recall, or surface a completed one. Idempotent."""
+        state = getattr(self, "_bg_recall", None)
+        if not state:
+            return
+        if state["thread"] is not None and state["thread"].is_alive():
+            # Still running → abort it (the user is steering elsewhere).
+            try:
+                self.kernel_interface.agent_client.abort()
+            except Exception:
+                pass
+            state["thread"].join(timeout=5)
+            state["aborted"] = True
+            print("\n(background recall aborted — new input received)\n")
+        elif not state.get("shown"):
+            # Completed → surface the result once.
+            self._show_background_recall(state)
+            state["shown"] = True
+        self._bg_recall = None
+
+    def _detach_watcher_loop(self, stop_event):
+        """Watch stdin for ANY keystroke while a turn runs; on hit, request detach.
+
+        Runs in a daemon thread only during an active NLP turn. The terminal is in
+        non-canonical mode (see ``_start_detach_watcher``) so a single keystroke is
+        immediately visible to ``select`` — we detect it WITHOUT consuming it, so the
+        character survives into the next prompt (prompt_toolkit reads it back). Ctrl+C is
+        still delivered by the OS (ISIG stays on) and aborts via the normal path. On any
+        keystroke we set ``_detach_requested`` and send SIGINT to ourselves so the existing
+        abort path unblocks the main thread; the except-handler then backgrounds the turn
+        instead of re-raising.
+        """
+        import select as _select
+
+        while not stop_event.is_set():
+            try:
+                r, _, _ = _select.select([0], [], [], 0.05)
+            except (OSError, ValueError):
+                break
+            if not r:
+                continue
+            # A keystroke is pending (non-canonical mode => a single char is readable).
+            # Do NOT read it: leave it buffered so the next prompt shows it to the user.
+            self._detach_requested = True
+            self._send_detach_sigint()
+            break
+
+    def _send_detach_sigint(self):
+        """Ask the main thread to unblock by delivering SIGINT to this process."""
+        try:
+            import signal as _sig
+
+            os.kill(os.getpid(), _sig.SIGINT)
+        except OSError:
+            pass
+
+    def _set_type_detect_mode(self):
+        """Put stdin in non-canonical mode so a single keystroke is immediately readable.
+
+        Keeps ISIG on so Ctrl+C still aborts; only ICANON is relaxed. Returns the saved
+        terminal attributes, or ``None`` when stdin is not a TTY (nothing to change — the
+        turn then runs to completion).
+        """
+        try:
+            import sys
+
+            if not sys.stdin.isatty():
+                return None
+            import termios
+
+            fd = sys.stdin.fileno()
+            orig = termios.tcgetattr(fd)
+            mode = list(orig)
+            mode[3] &= ~termios.ICANON  # no line buffering: a single char is readable at once
+            termios.tcsetattr(fd, termios.TCSADRAIN, mode)
+            return orig
+        except (OSError, ValueError, AttributeError, ImportError):
+            return None
+
+    def _restore_type_detect_mode(self):
+        """Restore stdin's terminal attributes saved by ``_set_type_detect_mode``."""
+        saved = getattr(self, "_detach_termios_saved", None)
+        if saved is None:
+            return
+        self._detach_termios_saved = None
+        try:
+            import sys
+
+            import termios
+
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, saved)
+        except (OSError, ValueError, AttributeError, ImportError):
+            pass
+
+    def _start_detach_watcher(self):
+        """Arm the type-to-detach watcher for the upcoming turn; returns its (stop, thread) pair, or None if stdin is not a TTY.
+
+        Puts stdin in non-canonical mode so the first keystroke is immediately visible to
+        ``select`` (see ``_detach_watcher_loop``); the original attributes are saved and
+        restored by ``_stop_detach_watcher``. On a non-TTY stdin this is a no-op and the
+        turn simply runs to completion (no detach possible).
+        """
+        self._detach_requested = False
+        # Type-to-detach only makes sense on an interactive terminal: on a pipe/EOF stdin,
+        # select() reports it readable immediately and would false-trigger a detach (and, in
+        # tests under captured stdin, race the interrupt path). Stay inert everywhere else.
+        import sys
+
+        if not (hasattr(sys.stdin, "isatty") and sys.stdin.isatty()):
+            return None
+        self._detach_termios_saved = self._set_type_detect_mode()
+        stop = threading.Event()
+        t = threading.Thread(target=self._detach_watcher_loop, args=(stop,), daemon=True)
+        t.start()
+        return (stop, t)
+
+    def _stop_detach_watcher(self, watcher):
+        """Stop the type-to-detach watcher and restore terminal mode (no-op if not started)."""
+        if not watcher:
+            return
+        stop, t = watcher
+        stop.set()
+        try:
+            t.join(timeout=0.2)
+        except Exception:
+            pass
+        self._restore_type_detect_mode()
+
+    def _maybe_background_on_detach(self):
+        """If a keystroke requested detach this turn, background it and return True; else False.
+
+        Called from the ``KeyboardInterrupt`` handler in ``_route_to_nlp``. When the user
+        started typing (type-to-detach), the running turn is moved to the background recall
+        instead of being discarded, so ``fg`` can later join its result.
+        """
+        if not getattr(self, "_detach_requested", False):
+            return False
+        self._detach_requested = False
+        self._start_background_recall(label="backgrounded turn")
+        return True
+
+    def _interrupt_cleanup(self):
+        """Tear down TTS playback after an interruption (Ctrl+C or type-to-detach)."""
+        self._tts_stop_event.set()
+        if hasattr(self, "_tts_queue") and self._tts_queue is not None:
+            try:
+                while not self._tts_queue.empty():
+                    try:
+                        self._tts_queue.get_nowait()
+                    except Exception:
+                        break
+            except Exception:
+                pass
+        if hasattr(self, "_reset_playback_bg") and self._reset_playback_bg is not None:
+            threading.Thread(target=self._reset_playback_bg, daemon=True).start()
+
+    def _fg(self, *args, **kwargs):
+        """Join a pending non-EOS background recall and show its result."""
+        state = getattr(self, "_bg_recall", None)
+        if not state:
+            print("No background inference to join.")
+            return 0
+        if state["thread"] is not None and state["thread"].is_alive():
+            state["thread"].join()
+        self._show_background_recall(state)
+        state["shown"] = True
+        self._bg_recall = None
+        return 0
+
     def _route_to_nlp(self, raw_line, hist=None, error=None, interpreted=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         # 3.1: Cancel any pending idle timer — new interaction resets the clock
@@ -1857,6 +2106,9 @@ class AssistantShell(PromptToolkitShell):
         def _on_event_wrapper(event):
             if event.get("type") == "response_done":
                 resp_ctx["handled"] = True
+            elif event.get("type") == "truncated_final":
+                resp_ctx["truncated_final"] = True
+                resp_ctx["finish_reason"] = event.get("finish_reason")
             _on_event(event)
 
         try:
@@ -1866,6 +2118,9 @@ class AssistantShell(PromptToolkitShell):
             # facts — never conflated into one string. This keeps the traced step's
             # user_msg clean (no synthetic error baked into the user input).
             query = raw_line.strip()
+
+            # Arm the type-to-detach watcher so this running turn can be backgrounded.
+            self._detach_watcher = self._start_detach_watcher()
 
             # Execution loop
             response = self.kernel_interface.assistant(
@@ -1879,48 +2134,27 @@ class AssistantShell(PromptToolkitShell):
             if resp_ctx.get("header_printed"):
                 self._print_rule("cyan")
         except (KeyboardInterrupt, SystemExit):
-            self._tts_stop_event.set()
-            # Drain the TTS queue so worker thread has nothing to process.
-            # The TTS worker thread is daemon — no need to join; it exits on
-            # its own when the queue is empty and the loop condition fails.
-            while not self._tts_queue.empty():
+            # Stop TTS playback immediately to prevent zombie threads
+            self._interrupt_cleanup()
+            _stop_all()
+            # Clean up agent client state to prevent zombie streams
+            if hasattr(self.kernel_interface, "agent_client"):
                 try:
-                    self._tts_queue.get_nowait()
-                    self._tts_queue.task_done()
-                except Exception:
-                    break
-
-            # Reset playback engine in a background thread so it doesn't block
-            # the interrupt path.
-            def _reset_playback_bg():
-                try:
-                    if (
-                        hasattr(self, "kernel_interface")
-                        and self.kernel_interface
-                        and hasattr(self.kernel_interface, "say_interface")
-                        and hasattr(self.kernel_interface.say_interface, "engine")
-                        and hasattr(
-                            self.kernel_interface.say_interface.engine,
-                            "playback_engine",
-                        )
-                    ):
-                        self.kernel_interface.say_interface.engine.playback_engine.stop()
-                        self.kernel_interface.say_interface.engine.playback_engine.restart()
+                    self.kernel_interface.agent_client.abort()
                 except Exception:
                     pass
-
-            threading.Thread(target=_reset_playback_bg, daemon=True).start()
-            _stop_all()
-            # Abort any ongoing API request
-            try:
-                self.kernel_interface.agent_client.abort()
-            except Exception:
-                pass
+            if self._maybe_background_on_detach():
+                # A keystroke during the turn (type-to-detach): background it instead of
+                # aborting. The orchestrator was just marked as interrupted, so the follow-up
+                # chat() continues from where this one left off and finishes in the background
+                # (join with `fg`).
+                return ""
             raise
         except Exception as e:
             _stop_all()
             self.log_lm_error(e)
         finally:
+            self._stop_detach_watcher(getattr(self, "_detach_watcher", None))
             _stop_all()
 
         # After the API call returns, the full response is available in `response`.
@@ -1955,6 +2189,12 @@ class AssistantShell(PromptToolkitShell):
                 {"role": "assistant", "content": response or ""},
             ]
             self._start_idle_timer(conversation)
+
+        # Non-EOS final response: recall the model in the background and drop the user
+        # back to a prompt. The follow-up completes the answer on the agent client's
+        # persistent context; `fg` (or any new input) joins / aborts it.
+        if resp_ctx.get("truncated_final"):
+            self._start_background_recall(resp_ctx.get("finish_reason"))
 
         return response or ""
 
@@ -2453,7 +2693,7 @@ class AssistantShell(PromptToolkitShell):
         # Footer — only the meta fields that are present.
         meta = []
         if wall is not None:
-            meta.append(f"Wall: {wall}s")
+            meta.append(f"Took: {wall}s")
         try:
             timeout = get_config().get_tool_timeout(tool_name or "xonsh")
             default_timeout = DEFAULT_CONFIG["execution"]["tool_timeouts"].get(

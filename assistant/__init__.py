@@ -7,6 +7,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
 __version__ = "2.2.4b1"
 
+__description__ = "Your AI-powered command-line assistant"
 USERNAME = os.environ.get("USER", "root")
 HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/root")
 ASSISTANT_PATH = f"{HOME}/.assistant" if USERNAME != "root" else "/usr/share/assistant"

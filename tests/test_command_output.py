@@ -12,7 +12,7 @@ import sys
 from rich.console import Console
 from xonsh.built_ins import XSH
 
-from assistant.builtin_cmds import _log_output
+from assistant.shell.core.builtin.util import _log_output
 from assistant.ptk_shell.shell import AssistantShell
 
 CONTENT = "# Title\n\ntext"

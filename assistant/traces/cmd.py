@@ -1,6 +1,6 @@
 """The ``traces`` built-in command (Phase 1: list/show/regen/help).
 
-Registered in ``assistant.builtin_cmds.BUILTIN_COMMANDS`` and dispatched by
+Registered in ``assistant.shell.core.builtin.util.BUILTIN_COMMANDS`` and dispatched by
 ``_try_builtin`` (``shell.py``) as ``traces_fn(rest.split())``. Rendering
 follows the builtin convention: ``shell = XSH.shell.shell`` then
 ``_log_output(shell, content)`` — Rich markdown in an interactive terminal session,

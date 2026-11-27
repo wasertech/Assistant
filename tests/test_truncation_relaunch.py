@@ -159,3 +159,27 @@ class TestChatRelaunch:
         context = orch.chat("hello")
         assert len(provider.calls) == 1
         assert not any(str(m.get("content", "")).startswith("Assistant: System: Response: Truncated:") for m in context)
+
+    def test_truncated_final_event_emitted_when_retries_exhausted(self):
+        # Always truncated: after MAX_TRUNCATION_RETRIES relaunches the final
+        # (still-truncated) response must emit a `truncated_final` event so the shell
+        # can recall the model in the background and drop the user to a prompt.
+        orch, provider = _orch([TRUNCATED] * (MAX_TRUNCATION_RETRIES + 2))
+        orch.chat("hello")
+
+        truncated_finals = [e for e in orch._emit_events if e.get("type") == "truncated_final"]
+        assert len(truncated_finals) == 1
+        assert truncated_finals[0].get("finish_reason") == "length"
+
+    def test_no_truncated_final_when_relaunch_completes(self):
+        # A relaunch that completes cleanly must NOT emit `truncated_final`.
+        orch, _ = _orch([TRUNCATED, COMPLETE])
+        orch.chat("hello")
+        truncated_finals = [e for e in orch._emit_events if e.get("type") == "truncated_final"]
+        assert truncated_finals == []
+
+    def test_no_truncated_final_on_single_clean_answer(self):
+        orch, _ = _orch([COMPLETE])
+        orch.chat("hello")
+        truncated_finals = [e for e in orch._emit_events if e.get("type") == "truncated_final"]
+        assert truncated_finals == []

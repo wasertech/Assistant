@@ -62,9 +62,9 @@ def non_interactive(monkeypatch):
 
 class TestContextGuard:
     def test_guard_rejects_non_interactive(self, shell, non_interactive):
-        from assistant.builtin_cmds import context_fn
+        from assistant.shell.core.builtin.util import manage_context
 
-        rc = context_fn(["compact"])
+        rc = manage_context(["compact"])
         out = "\n".join(shell[1])
         assert rc == 1
         assert "only available inside an interactive Assistant session" in out
@@ -72,16 +72,16 @@ class TestContextGuard:
 
     def test_guard_rejects_before_arg_parsing(self, shell, non_interactive):
         # Even a bad verb must hit the environment guard first.
-        from assistant.builtin_cmds import context_fn
+        from assistant.shell.core.builtin.util import manage_context
 
-        rc = context_fn(["bogus"])
+        rc = manage_context(["bogus"])
         out = "\n".join(shell[1])
         assert rc == 1
         assert "only available inside an interactive Assistant session" in out
         assert "Unknown verb" not in out
 
     def test_guard_via_assist_dispatch(self, shell, non_interactive):
-        from assistant.builtin_cmds import assist
+        from assistant.shell.core.builtin.util import assist
 
         rc = assist(["context", "compact"])
         out = "\n".join(shell[1])
@@ -91,19 +91,19 @@ class TestContextGuard:
 
 class TestContextDispatch:
     def test_interactive_compact_succeeds(self, shell, interactive):
-        from assistant.builtin_cmds import context_fn
+        from assistant.shell.core.builtin.util import manage_context
 
         client = FakeClient()
         shell[0].kernel_interface = SimpleNamespace(agent_client=client)
 
-        rc = context_fn(["compact"])
+        rc = manage_context(["compact"])
         out = "\n".join(shell[1])
         assert rc == 0
         assert client.calls == [{"mode": "full", "layer": None}]
         assert "Context compacted (full): 1000 -> 400 tokens" in out
 
-    def test_assist_routes_context_to_context_fn(self, shell, interactive):
-        from assistant.builtin_cmds import assist
+    def test_assist_routes_context_to_manage_context(self, shell, interactive):
+        from assistant.shell.core.builtin.util import assist
 
         client = FakeClient()
         shell[0].kernel_interface = SimpleNamespace(agent_client=client)
@@ -115,29 +115,29 @@ class TestContextDispatch:
         assert "Context compacted (full)" in out
 
     def test_layer_scope_forwarded(self, shell, interactive):
-        from assistant.builtin_cmds import context_fn
+        from assistant.shell.core.builtin.util import manage_context
 
         client = FakeClient()
         shell[0].kernel_interface = SimpleNamespace(agent_client=client)
 
-        rc = context_fn(["compact", "layer", "2"])
+        rc = manage_context(["compact", "layer", "2"])
         out = "\n".join(shell[1])
         assert rc == 0
         assert client.calls == [{"mode": "full", "layer": 2}]
         assert "Context compacted (layer 2)" in out
 
     def test_bad_verb_still_errors_when_interactive(self, shell, interactive):
-        from assistant.builtin_cmds import context_fn
+        from assistant.shell.core.builtin.util import manage_context
 
-        rc = context_fn(["bogus"])
+        rc = manage_context(["bogus"])
         out = "\n".join(shell[1])
         assert rc == 1
         assert "Unknown verb" in out
 
     def test_assist_help_lists_context_subcommand(self, shell, non_interactive):
-        from assistant.builtin_cmds import assist
+        from assistant.shell.core.builtin.util import assist
 
         rc = assist(["-h"])
         out = "\n".join(shell[1])
         assert rc == 0
-        assert "context         Manually compact the conversation context" in out
+        assert "context <verb>" in out

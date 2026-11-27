@@ -676,6 +676,7 @@ class Orchestrator:
                 return True
         return os.environ.get("DEBUG", "false").lower() == "true"
 
+# TODO(intent-consiliation): after a locutor triggers an outrageous move live (from the banter/scoring list), PROPOSE a dedicated conciliation round - the agent asks the user via `ask` whether to open it (never auto) - where user + model conciliate the intent and execution of that action via shell aliases/functions before it runs; track agent and user separately
     def chat(
         self,
         user_input: str,
@@ -847,8 +848,19 @@ class Orchestrator:
             }
             interp_msg["_tokens"] = count_message_tokens(interp_msg)
             context_messages.append(interp_msg)
+            # When a shell error triggered this turn, also inject the System: Tip:
+            # directive so the model knows what built-ins are available.
+            from assistant.natural_language.kernel.directives.tip import system_tip
+            tip_msg = {
+                "role": "user",
+                "content": system_tip().render(),
+            }
+            tip_msg["_tokens"] = count_message_tokens(tip_msg)
+            context_messages.append(tip_msg)
 
-        active_agent_id = "orchestrator"
+        active_agent_id = self._default_agent_id()
+        if _is_debug:
+            sys.stderr.write(f"[DEBUG] default agent: {active_agent_id}\n")
         total_turns = 0
         max_turns = self._cfg.max_turns or 50
 
@@ -884,6 +896,13 @@ class Orchestrator:
                 )
 
             # Construct system prompt (instructions + env + memory)
+
+            # TODO(nl-tips): inject learned natural-language tips as system directives -
+            # scan ~/.assistant/*.nl (e.g. lumière.nl: "allumer la lumière" -> `lampe -s Y`,
+            # lights are 8/9/10, no light 1) and append matching tips to sys_prompt so the
+            # model answers trivial requests in one turn instead of a 37-step exploration loop
+            # (see conv_20261125_193228_a0e3k6). Pair with memory_add: when a task finally
+            # succeeds after struggle, persist the recipe as an .nl tip + memory entry.
             sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary + _nl_rc_context()
 
             # Add conversation context (time since last user msg, total exchanges)
@@ -1111,12 +1130,13 @@ class Orchestrator:
                 continue
 
             # No tool calls - agent finished
-            if active_agent_id != "orchestrator":
+            default_agent_id = self._default_agent_id()
+            if active_agent_id != default_agent_id:
                 self._handle_handoff_return(
                     agent.name, visible, context_messages, active_agent_id
                 )
                 self._record_step(agent, kwargs, trace_messages, response_meta, [])
-                active_agent_id = "orchestrator"
+                active_agent_id = default_agent_id
                 total_turns += 1
                 continue
 
@@ -1128,6 +1148,17 @@ class Orchestrator:
                     memory.add(context_messages, user_id=user_id)
                 except:
                     pass
+            # Non-EOS final response (still truncated after in-loop relaunches were
+            # exhausted): notify the shell so it can recall the model in the background
+            # and drop the user back to a prompt. Only final responses reach this branch —
+            # tool-call rounds carry finish_reason == "tool_calls".
+            if self._is_truncated_response(response_meta, visible, think_text):
+                self._emit(
+                    {
+                        "type": "truncated_final",
+                        "finish_reason": response_meta.get("finish_reason"),
+                    }
+                )
             break
         else:
             context_messages.append(
@@ -1250,7 +1281,7 @@ class Orchestrator:
                     "reasoning_content"
                 ) or delta.model_extra.get("reasoning")
 
-            if reasoning:
+            if reasoning and agent.get("reasoning", True):
                 think_text += reasoning
                 self._emit({"type": "thinking_stream", "text": reasoning})
                 continue
@@ -1434,6 +1465,12 @@ class Orchestrator:
             self._consecutive_thinking_turns = 0
             self._thinking_warned = False
 
+        # TODO(thinking-loop): the nudge fired during the lampe session (conv_20261125_193228_a0e3k6)
+        # but the model kept looping on identical tool calls for ~15 more turns before answering -
+        # a one-shot user-role nudge is not enough. Consider: (a) escalating after N ignored nudges
+        # (stronger directive, or aborting the turn with a status event), (b) detecting repeated
+        # identical tool calls as an additional loop signal, (c) surfacing the nudge visibly in the UI.
+
     def _is_truncated_response(self, response_meta, visible, think_text):
         """Detect a response cut off by the token limit before it finished.
 
@@ -1472,11 +1509,25 @@ class Orchestrator:
         msg["_tokens"] = count_message_tokens(msg)
         context_messages.append(msg)
 
+    def _default_agent_id(self):
+        """Hard-coded default entry agent.
+
+        A single non-``completer`` agent is its own default (the solo
+        ``assistant`` case); with several agents, ``orchestrator`` leads and
+        can ask ``assistant`` for help via handoff.
+        """
+        candidates = [aid for aid in self.agents if aid != "completer"]
+        if len(candidates) == 1:
+            return candidates[0]
+        if "orchestrator" in self.agents:
+            return "orchestrator"
+        return candidates[0] if candidates else "assistant"
+
     def _get_summ_agent(self):
         """Resolve the LLM used by density-layer compaction (couches 1-3).
 
         Returns ``(client, model, provider)``. When ``context.summ_model`` is
-        not configured, falls back to the active orchestrator agent (Phase 5
+        not configured, falls back to the default agent (Phase 5
         decision: out-of-the-box before the Phase 7 wizard). A dedicated model
         builds a lazy, cached client via the same provider resolution path as
         ``Agent.__init__`` / ``traces.cmd`` regen. ``None`` client/model means
@@ -1486,12 +1537,12 @@ class Orchestrator:
         if not summ_model:
             agent = self._active_agent
             if agent is None:
-                agent = self.agents.get("orchestrator")
+                agent = self.agents.get(self._default_agent_id())
             if agent is None:
                 return None, None, None
             if self._is_debug():
                 sys.stderr.write(
-                    "[DEBUG] summ_model not configured, using orchestrator agent\n"
+                    "[DEBUG] summ_model not configured, using default agent\n"
                 )
             return agent.client, agent.model_name, agent.provider
         if self._summ_client is None:
@@ -1510,7 +1561,7 @@ class Orchestrator:
             except Exception as e:
                 if self._is_debug():
                     sys.stderr.write(f"[DEBUG] _get_summ_agent failed: {e}\n")
-                # Fall back to the orchestrator agent for this request only.
+                # Fall back to the default agent for this request only.
                 return self._summ_client, getattr(self, "_summ_model_id", None), None
         return (
             self._summ_client,
@@ -1642,7 +1693,7 @@ class Orchestrator:
         the configured layers (full compaction). Returns a small report dict
         with token counts before/after.
         """
-        agent = self._active_agent or self.agents.get("orchestrator")
+        agent = self._active_agent or self.agents.get(self._default_agent_id())
         if agent is None:
             return {"ok": False, "message": "No active agent to compact against"}
         # Mirror _manage_context budget computation exactly.
@@ -1780,6 +1831,7 @@ class Orchestrator:
                         if "sigint_pipe_w" in _params:
                             extra_kwargs["sigint_pipe_w"] = sigint_pipe_w
 
+# TODO(time-awareness): feed the measured wall time back to the model - the agent should know how long each action/tool call took (_wall is currently only emitted for display); surface per-action duration in the tool result so slow commands are visible and the model can reason about cost/time
                     _t0 = time.monotonic()
                     res = fn(args, **extra_kwargs)
                     _wall = time.monotonic() - _t0
@@ -1920,7 +1972,7 @@ class Orchestrator:
         self._emit(
             {
                 "type": "status",
-                "text": f"[{agent_name}] Done, returning to orchestrator...",
+                "text": f"[{agent_name}] Done, returning to {self._default_agent_id()}...",
             }
         )
         if hasattr(self, "_handoff_context_len"):
