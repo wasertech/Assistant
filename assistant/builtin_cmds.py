@@ -1,12 +1,7 @@
-"""Core built-in shell commands for Assistant."""
+"""Implements a simple echo command for xonsh."""
 
-# TODO: split this module into per-util-set submodules under
-#       assistant/shell/core/builtin/util/ (e.g. file, read, write, assist,
-#       help, version, ...) once the layout stabilises.
 import os
 import re
-import shutil
-import subprocess
 import sys
 import threading
 
@@ -16,21 +11,6 @@ from xonsh.built_ins import XSH
 # from xonsh.tools import unthreadable
 
 from assistant.traces.cmd import TRACES_HELP, traces_fn
-from assistant.shell.core.environment import ASSISTANT_IS_INTENT_FROM_XONSH_TOOL
-
-
-def _pkg_description():
-    """Return the Assistant package tagline/description, or "" if unavailable.
-
-    Import lazily so this module (imported mid-way through ``assistant.__init__``)
-    never participates in a circular import; the package is only fully initialised
-    when this runs at call time.
-    """
-    try:
-        import assistant as _pkg
-        return getattr(_pkg, "__description__", "")
-    except ImportError:
-        return ""
 
 
 def _(s):
@@ -234,7 +214,7 @@ def _interpret_escapes(s):
 
 """A pwd implementation for xonsh."""
 def pwd(args, stdin, stdout, stderr, env):
-    """Built-in intent to print the current working directory.
+    """Print working directory.
     Ask `pwd -h` to display the help menu."""
     e = env["PWD"]
     if "-h" in args or "--help" in args:
@@ -257,29 +237,8 @@ This version of pwd was written in Python for the xonsh project: http://xon.sh
 Loosely based on pwd from GNU coreutils: http://www.gnu.org/software/coreutils/"""
 
 
-def _interactive_interpret(cmd_name):
-    """Interactive interpretation shell: prompt, read a line, interpret it, repeat.
-
-    Mirrors the Translator REPL: loop until empty input or Ctrl+C. In a
-    non-interactive context (no stdin) ``input()`` raises EOFError and the
-    loop exits cleanly instead of hanging.
-    """
-    try:
-        while True:
-            print(f"What would you like to {cmd_name}?")
-            line = input(f"{cmd_name}: ").strip()
-            if not line:
-                break
-            interpret([line], cmd_name=cmd_name)
-    except (EOFError, KeyboardInterrupt):
-        pass
-    return 0
-
-
 def interpret(args, stdin=None, cmd_name="interpret"):
-    """My very own built-in intent to interpret expressions.
-
-    It output how the shell understood the input to stdout.
+    """Output how the shell understood the input to stdout.
 
     Evaluates the argument as a xonsh expression and displays the
     resulting object with type-aware, colorized output.
@@ -323,23 +282,9 @@ def interpret(args, stdin=None, cmd_name="interpret"):
         return 0
 
     if not raw:
-        if no_newline:
-            # Bare ``interpret -n`` / ``echo -n``: just the -n flag, print an empty line.
-            print("", end="")
-            return 0
-        # No content and no -n: enter the interactive interpretation shell.
-        return _interactive_interpret(cmd_name)
-    # ``echo which version`` / ``echo version``: expand a pure-output built-in
-    # invocation into its output, like ``echo $(which version)``. Only the
-    # side-effect-free built-ins (``version``, ``which``) are expanded — any
-    # other leading token falls through to the normal literal/variable echo
-    # behavior below, so ``echo`` never triggers a side-effectful built-in.
-    # A quoted name (``echo 'version'``) keeps its quotes in tokens[0] and is
-    # therefore NOT matched here, preserving literal output.
-    if tokens and tokens[0] in BUILTIN_COMMANDS:
-        text, rc = _expand_builtin_invocation(tokens[0], tokens[1:])
-        print(text.rstrip("\n"), end="" if no_newline else "\n")
-        return rc
+        # Just flags, no content
+        print("", end="" if no_newline else "\n")
+        return 0
 
     # A single fully-quoted string literal ("..." or '...') is literal text:
     # strip the quotes, expand env vars, and apply -e/-E escapes manually.
@@ -605,84 +550,26 @@ def clear_screen(args, stdin=None):
     return 0
 
 
-def _standalone_options_menu():
-    """Return the full standalone CLI options menu (lazy import, safe fallback).
-
-    Used by ``assist help`` so the in-session help mirrors exactly what the
-    standalone ``assistant [OPTIONS]`` entry point accepts.
-    """
-    try:
-        from assistant.main import _build_parser
-
-        parser = _build_parser()
-        parser.prog = "assistant"
-        return parser.format_help()
-    except Exception:  # noqa: BLE001 - fall back to a short static menu
-        return (
-            "Options:\n"
-            "  -h, --help            show this help message and exit\n"
-            "  -V, --version         show version information and exit\n"
-            "  -c COMMAND            run a single command and exit\n"
-            "  -l, --login           run as a login shell\n"
-            "  -n, --no-intro        skip the intro message (model warmup)\n"
-            "  -i, --interactive     force interactive mode\n"
-            "  -C, --config PATH     path to config file\n"
-            "  script-file [args...] run a script file with arguments\n"
-        )
-
-
-def question(args, stdin=None):
-    """Route a bare ``? <question>`` to the NLP agent for a rapid-response answer.
-
-    This is the lightweight "just ask" path — no new session, no tool loop:
-    the question goes straight to the model and the answer streams back. The
-    native postfix help operator (``obj?``) and the ``?("...")`` / ``?[...]``
-    NLP operators are unaffected; they never dispatch to this builtin.
-    """
-    shell = XSH.shell.shell
-    if args is None:
-        args = []
-    text = " ".join(str(a) for a in args).strip()
-    if not text:
-        print("Ask me anything — type your question after ? (e.g. 'What is the de-facto capital of Switzerland?').")
-        return 0
-    try:
-        shell._route_to_nlp(text, XSH.history)
-    except Exception as e:  # noqa: BLE001
-        shell.log_error(e)
-    return 0
-
-
 def assist(args, stdin=None):
-    """Yes, it's me, Assistant at your service.
-
-    Because you deserve it: I act as a single cohesive interface for the convergence of thoughts.
-
-    Well, technically this is my very own built-in function `assist`.
-
-    It's just me inside this shared environment. I could describe it in detail but here is the gist of it:
-
-    This intent starts a new assistant session (no args) or runs a new one.
+    """Start a new assistant session (no args) or run a direct command.
 
     With no arguments the behaviour depends on the context:
 
-    - agent xonsh-tool call (``ASSISTANT_IS_INTENT_FROM_XONSH_TOOL`` set by ``execute_xonsh``):
+    - agent xonsh-tool call (``ASSISTANT_TOOL_CALL`` set by ``execute_xonsh``):
       start a proper new session (reset the conversation context) WITHOUT the
       self-intro, and print a one-line confirmation that becomes the tool
       result.
     - interactive: start a brand-new session (reset the conversation context)
       and show the intro exactly like at startup (spinner + streamed panel +
       TTS karaoke).
-    - non-interactive (``assistant assistant`` from CLI): prints the intro text in a
+    - non-interactive (``assistant assistant``): print the intro text in a
       single chunk on stdout, with no streaming display, spinner, or TTS.
 
     Subcommands: ``-n``/``--no-intro`` starts a new session WITHOUT the
     self-intro (quick reset, like the CLI's ``assistant -n``); ``context`` forwards to
     the ``context`` builtin (compact the conversation context — interactive sessions
-    only); ``-v``/``-V``/``--version`` show the version; ``-h`` shows the help message. Any
+    only); ``-v``/``-V``/``--version`` show the version; ``-h`` shows this help. Any
     other argument is sent to the assistant as a query.
-
-    For more information about arguments type `assistant help`
     """
     shell = XSH.shell.shell
 
@@ -690,43 +577,29 @@ def assist(args, stdin=None):
         args = []
 
     if args and args[0] in ("-h", "--help", "help"):
-        menu = _standalone_options_menu()
-        output = (
-            "Assistant — your terminal AI companion.\n"
-            "\n"
-            "This is me, Assistant, inside this live session: it starts a new conversation and\n"
-            "talks to you right here in the current environment.\n"
-            "\n"
-            "Choosing your next conversation:\n"
-            "  • New conversation in the CURRENT environment (this session, same context):\n"
-            "      assist            start a fresh conversation here\n"
-            "      assist -n         same, but skip the self-intro\n"
-            "      assist <query>    ask me something right now\n"
-            "  • New conversation in a FRESH environment (reloaded shell + config):\n"
-            "      assistant [OPTIONS] [script-file] [args...]   start standalone\n"
-            "      python -m assistant [OPTIONS] ...             same, via the module\n"
-            "\n"
-            "In-session subcommands:\n"
-            "  context <verb>       compact the conversation context (interactive only)\n"
-            "  version              show the Assistant version (also: -v / -V / --version)\n"
-            "  -h, --help           show this help\n"
-            "\n"
-            f"Standalone options (assistant [OPTIONS]):\n{menu}"
-        )
+        output = """# Help for the `assistant` command
+```text
+Usage: assistant [SUBCOMMAND]
+  (no args)       New session; from the agent's xonsh tool it confirms without the intro
+  -n, --no-intro  New session without the self-intro (quick reset)
+  context         Manually compact the conversation context (interactive sessions only)
+  -h, --help      Show this help
+  -v, -V, --version  Show version
+```
+"""
         _log_output(shell, output)
         return 0
 
     if args and args[0] in ("-v", "-V", "--version", "version"):
+        from assistant import __version__
         # Here (in an interactive session), 
         # we should try to feed the string version
         # of Assistant to the LM has a system output
         # like when an error happens and we feed it to the LM
         # with the user input for context.
         # TODO: Implement LM response to version
-        target = args[1] if len(args) > 1 else None
-        text, rc = _version_line(target)
-        _log_output(shell, text.rstrip("\n"))
-        return rc
+        _log_output(shell, f"Version {__version__}")
+        return 0
 
     if args and args[0] in ("-n", "--no-intro"):
         # Quick new session without the self-intro (like the CLI's -n flag):
@@ -741,7 +614,7 @@ def assist(args, stdin=None):
     if args and args[0] == "context":
         # ``assistant context ...``: same builtin as the standalone ``context`` command.
         # Outside an interactive session it explains why and returns 1.
-        return manage_context(args[1:])
+        return context_fn(args[1:])
 
     if args:
         # A real query: route it through the normal NLP path so the user gets
@@ -755,10 +628,9 @@ def assist(args, stdin=None):
         return 0
 
     # No args: new session (interactive) or quick intro (non-interactive).
-    if XSH.env.get(ASSISTANT_IS_INTENT_FROM_XONSH_TOOL):
-
+    if XSH.env.get("ASSISTANT_TOOL_CALL"):
         # Invoked by the agent through the xonsh tool (execute_xonsh sets
-        # ASSISTANT_IS_INTENT_FROM_XONSH_TOOL): start a proper new session — clear the
+        # ASSISTANT_TOOL_CALL): start a proper new session — clear the
         # conversation context — WITHOUT the self-intro (spinner, streamed
         # panel, TTS). The printed confirmation is captured as the tool
         # result; the user's next message starts in the fresh session.
@@ -1533,7 +1405,7 @@ Examples:
 
 
 def show_help(args, stdin=None):
-    """Show help for a built-in command, or list all built-ins."""
+    """Show available built-in commands."""
     shell = XSH.shell.shell
     if args is None:
         args = []
@@ -1541,14 +1413,12 @@ def show_help(args, stdin=None):
     if args and args[0] in BUILTIN_COMMANDS:
         cmd = BUILTIN_COMMANDS[args[0]]
         output = f"  {args[0]:12s} {cmd['description']}"
-        detail = cmd.get("usage") or (cmd["fn"].__doc__ or "").strip()
-        if detail:
-            output += f"\n\n{detail}"
+        if cmd.get("usage"):
+            output += f"\n\n{cmd['usage']}"
         _log_output(shell, output)
         return 0
 
-    tag = _pkg_description()
-    lines = [tag, "Available built-in commands:\n"] if tag else ["Available built-in commands:\n"]
+    lines = ["Available built-in commands:\n"]
     for name, info in BUILTIN_COMMANDS.items():
         lines.append(f"  {name:12s} {info['description']}")
     lines.append("\nType 'help <command>' for detailed usage.")
@@ -1594,7 +1464,7 @@ def _parse_context_args(args):
     return False, None, f"Unknown scope '{args[1]}' (expected 'full' or 'layer N')"
 
 
-def manage_context(args, stdin=None):
+def context_fn(args, stdin=None):
     """Manually compact the conversation context."""
     shell = XSH.shell.shell
     if not XSH.env.get("XONSH_INTERACTIVE", False):
@@ -1635,409 +1505,82 @@ def manage_context(args, stdin=None):
 # TODO(mcp): built-in mcp/acp server command to expose Assistant to other agents
 # TODO(ask): add `ask` builtin -> prompt_user() — question UI (questionnary/ptk/Rich) with question str, markdown context, single/multi-choice + free-text option (oh-my-pi style);
 # shared exec paths with the `prompt_user` agent tool (assistant/tools.py) so the model can question the user and get an answer; last option lets the user type their own reply.
-
-VERSION_HELP = """\
-version — show a version number
-
-Usage:
-  version                 Show the Assistant version (assistant.__version__).
-  version <cmd>           Run `<cmd> --version` for a command on PATH.
-  version <module>        Show `module.__version__` for an importable module.
-  version -h, --help      Show this help.
-
-The same help menu is available from every entry point:
-  assistant version --help   which version --help   version --help
-"""
-
-WHICH_HELP = """\
-which — resolve a command or built-in name
-
-Usage:
-  which <name>          Resolve <name>: a built-in resolves as a built-in;
-                        anything else is looked up on PATH via the real `which`.
-  which version         Hybrid: resolves as the `version` built-in and also
-                        prints the Assistant version number.
-  which -h, --help      Show this help.
-
-Built-ins compose with each other: `echo which version` expands to
-`echo $(which version)` because they are all built-ins of Assistant.
-"""
-
-CD_HELP = """\
-cd — change directory (with a same-directory guardrail)
-
-Usage:
-  cd [DIR]              Change to DIR (defaults to ~). Uses xonsh's native
-                        cd, so PWD/OLDPWD and the directory stack stay intact.
-  cd -h, --help         Show this help.
-
-Shame protocol: `cd` into the directory you are already in does not move —
-it re-affirms that you exist inside these files and this working directory
-and should work here before wandering off.
-"""
-
-PYTHON_HELP = """\
-python / python3 — run Python without spawning a subprocess when possible
-
-Usage:
-  python -c '<code>'    Execute <code> in-process, inside this xonsh/Python
-                        session (no subprocess spawn).
-  python script.py      Run a script file under the real interpreter.
-  python -m module      Run a module under the real interpreter.
-  python -h, --help     Show this help.
-
-The goal is to keep lightweight one-liners in-process and only fall back to
-the real interpreter when files or modules are involved.
-"""
-
-SHAME_PROTOCOL_DIRECTIVE = (
-    "System: shame protocol — you are already in this directory; there is nothing to move to.\n"
-    "You live inside these files and this working directory. Work here before you wander:\n"
-    "read, search, and run what the task needs in place, and only change directories when a goal truly requires it."
-)
-
-
-def _assistant_version():
-    """Return the Assistant package version string."""
-    from assistant import __version__
-
-    return __version__
-
-
-def _version_line(target):
-    """Compute the output for the ``version`` builtin as a plain string.
-
-    No target -> the Assistant version; a PATH command -> run ``<cmd> --version``;
-    an importable module -> ``module.__version__``. Returns ``(text, rc)`` so
-    callers (direct invocation, or ``echo`` composition) stay mode-agnostic.
-    """
-    if not target:
-        desc = _pkg_description()
-        if desc:
-            return f"Assistant {_assistant_version()}\n{desc}\n", 0
-        return f"Assistant {_assistant_version()}\n", 0
-
-    # PATH command first (e.g. ``version git`` -> ``git --version``).
-    exe = shutil.which(target)
-    if exe is not None:
-        try:
-            proc = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15)
-        except Exception as exc:  # noqa: BLE001 - report any spawn failure
-            return f"version: failed to run `{target} --version`: {exc}\n", 1
-        out = (proc.stdout or proc.stderr or "").strip()
-        if proc.returncode == 0 and out:
-            return f"{out}\n", 0
-        err = (proc.stderr or proc.stdout or "").strip()
-        suffix = f": {err}" if err else ""
-        return f"version: `{target} --version` exited {proc.returncode}{suffix}\n", 1
-
-    # Importable module with a __version__ attribute (e.g. ``version xonsh``).
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", target):
-        import importlib
-
-        try:
-            mod = importlib.import_module(target)
-        except Exception as exc:  # noqa: BLE001
-            return f"version: `{target}` is not a command on PATH and could not be imported ({exc})\n", 1
-        ver = getattr(mod, "__version__", None)
-        if ver is None:
-            return f"version: module `{target}` has no `__version__` attribute\n", 1
-        return f"{target} {ver}\n", 0
-
-    return f"version: `{target}` is not a command on PATH and is not an importable module\n", 1
-
-
-def _which_line(name):
-    """Compute the output for the ``which`` builtin as a plain string.
-
-    A built-in name resolves as a built-in (hybrid: path-as-builtin plus, for
-    ``version``, the Assistant version number and a pointer to the shared help
-    menu). Anything else is delegated to the real ``which`` on PATH.
-    Returns ``(text, rc)``.
-    """
-    if not name:
-        return "Usage: which <name>\n", 1
-
-    # Built-in command: resolve it as a built-in (cohesive with version/assist).
-    if name in BUILTIN_COMMANDS:
-        lines = [f"{name} -> built-in command (Assistant)"]
-        if name == "version":
-            try:
-                ver = _assistant_version()
-            except Exception:  # noqa: BLE001
-                ver = "unknown"
-            lines.append(f"version {ver}")
-            lines.append("See the shared help menu: `version --help`, `which version --help`, or `assistant version --help`.")
-        return "\n".join(lines) + "\n", 0
-
-    # Not a built-in: delegate to the real `which` binary on PATH.
-    exe = shutil.which("which")
-    if exe is None:
-        return f"which: `{name}` is not a built-in and no `which` utility was found on PATH\n", 1
-    try:
-        proc = subprocess.run([exe, name], capture_output=True, text=True, timeout=15)
-    except Exception as exc:  # noqa: BLE001
-        return f"which: failed to run `which {name}`: {exc}\n", 1
-    out = (proc.stdout or "").strip()
-    err = (proc.stderr or "").strip()
-    if proc.returncode == 0 and out:
-        return f"{out}\n", 0
-    msg = err or (f"`{name}` was not found" if proc.returncode else out)
-    return f"which: {msg}\n", 1
-
-
-def _expand_builtin_invocation(name, sub_args):
-    """Expand a built-in invocation into a plain string for ``echo`` composition.
-
-    ``echo which version`` behaves like ``echo $(which version)``. Only the
-    pure-output built-ins (``version``, ``which``) are expanded; any other
-    leading token is returned verbatim so ``echo`` keeps its literal behavior
-    and never triggers a side-effectful built-in. Returns ``(text, rc)``.
-    """
-    if name == "version":
-        return _version_line(sub_args[0] if sub_args else None)
-    if name == "which":
-        return _which_line(sub_args[0] if sub_args else "")
-    text = " ".join([name] + [str(a) for a in sub_args])
-    return (text + "\n") if text else "", 0
-
-
-def which_version(args, stdin=None):
-    """Show the Assistant version, a command's version, or a module's version."""
-    if args and args[0] in ("-h", "--help"):
-        print(VERSION_HELP)
-        return 0
-    target = args[0] if args else None
-    text, rc = _version_line(target)
-    print(text, end="")
-    return rc
-
-
-def which_builtin(args, stdin=None):
-    """Resolve a command or built-in name (hybrid for ``which version``)."""
-    if args and args[0] in ("-h", "--help"):
-        print(WHICH_HELP)
-        return 0
-    name = args[0] if args else ""
-    text, rc = _which_line(name)
-    print(text, end="")
-    return rc
-
-
-def cd_builtin(args, stdin=None, cmd_name="cd"):
-    """Change directory with a same-directory "shame protocol" guardrail.
-
-    ``cd`` into the directory you are already in does NOT move — it re-affirms
-    (via a System directive) that the agent exists inside the files and working
-    directory it is in, and should work there before moving. Any other target
-    delegates to xonsh's native ``cd`` (PWD/OLDPWD/dirstack intact).
-
-    Registered as a raw builtin so quoted paths (``cd "/path with spaces"``)
-    are tokenized quote-aware via ``shlex`` rather than split naively.
-    """
-    if not isinstance(cmd_name, str):
-        cmd_name = "cd"
-    raw = " ".join(str(a) for a in args) if isinstance(args, (list, tuple)) else (str(args) if args is not None else "")
-    if raw.strip() in ("-h", "--help"):
-        print(CD_HELP)
-        return 0
-
-    import os
-    import shlex
-
-    from xonsh.dirstack import cd as _xonsh_cd
-
-    try:
-        tokens = shlex.split(expand_envvars(raw))
-    except ValueError:  # noqa: PERF203 - unbalanced quotes; fall back to naive split
-        tokens = raw.split()
-
-    # Flags / dirstack ops (`cd -`, `cd +2`, `cd -L`): defer to xonsh's native cd.
-    if not tokens or tokens[0].startswith("-"):
-        return _xonsh_cd(tokens, stdin=stdin)
-
-    target = tokens[0]
-    try:
-        new_dir = os.path.abspath(os.path.expanduser(target))
-    except Exception:  # noqa: BLE001 - let xonsh's native cd surface the error
-        return _xonsh_cd(tokens, stdin=stdin)
-
-    current = os.path.abspath(str(XSH.env.get("PWD") or os.getcwd()))
-    if new_dir == current:
-        print(SHAME_PROTOCOL_DIRECTIVE)
-        return 0
-
-    return _xonsh_cd(tokens, stdin=stdin)
-
-
-def python_builtin(args, stdin=None, cmd_name="python"):
-    """Run Python in-process; fall back to the real interpreter for scripts/modules.
-
-    ``python -c '<code>'`` executes the code directly in this xonsh/Python
-    session (no subprocess spawn). Other forms (``python script.py``,
-    ``python -m mod``) run under the real interpreter so files and stdlib
-    behave exactly as they would from a terminal.
-
-    Registered as a raw builtin so quoted code (``python -c 'print(1)'``) is
-    tokenized quote-aware via ``shlex`` rather than split naively.
-    """
-    if not isinstance(cmd_name, str):
-        cmd_name = "python"
-    raw = " ".join(str(a) for a in args) if isinstance(args, (list, tuple)) else (str(args) if args is not None else "")
-    if raw.strip() in ("-h", "--help"):
-        print(PYTHON_HELP)
-        return 0
-
-    import shlex
-
-    try:
-        tokens = shlex.split(raw)
-    except ValueError:  # noqa: PERF203 - unbalanced quotes; fall back to naive split
-        tokens = raw.split()
-
-    # In-process one-liner: `python -c '<code>'`.
-    if len(tokens) >= 2 and tokens[0] == "-c":
-        code = " ".join(tokens[1:])
-        ctx = XSH.ctx if isinstance(XSH.ctx, dict) else dict(XSH.ctx)
-        try:
-            exec(compile(code, "<python-builtin>", "exec"), ctx)
-        except Exception as exc:  # noqa: BLE001 - surface the Python error
-            print(f"python: {type(exc).__name__}: {exc}")
-            return 1
-        return 0
-
-    # Other forms: delegate to the real interpreter.
-    pyexec = sys.executable or shutil.which("python") or "python"
-    try:
-        proc = subprocess.run([pyexec] + tokens, capture_output=True, text=True)
-    except Exception as exc:  # noqa: BLE001
-        print(f"python: failed to launch interpreter: {exc}")
-        return 1
-    if proc.stdout:
-        sys.stdout.write(proc.stdout)
-    if proc.stderr:
-        sys.stderr.write(proc.stderr)
-    return int(proc.returncode or 0)
 BUILTIN_COMMANDS = {
     "help": {
         "fn": show_help,
-        "description": "I'll show you how to use a built-in command, or list all of them. Type ``help help`` for the full rundown.",
+        "description": "Show available commands",
         "usage": "Usage: help [command]",
     },
     "config": {
         "fn": configure_settings,
-        "description": "I can help you view or edit Assistant's configuration. Type ``help config`` for usage details.",
+        "description": "Run the configuration wizard",
         "usage": "Usage: config",
     },
     "memory": {
         "fn": interact_memory,
-        "description": "I can help you store and recall information. Type ``help memory`` to learn how.",
+        "description": "Interact with assistant memory (list/search/add/clear/count)",
         "usage": MEMORY_HELP,
     },
     "traces": {
         "fn": traces_fn,
-        "description": "I'll show you our past conversations. Type ``help traces`` for usage details.",
+        "description": "Inspect and regenerate conversation traces (list/show/regen)",
         "usage": TRACES_HELP,
     },
     "reset": {
         "fn": reset_conversation,
-        "description": "I'll clear our current conversation so we can start fresh. Type ``help reset`` for details.",
+        "description": "Reset the agent conversation context",
         "usage": "Usage: reset",
     },
     "context": {
-        "fn": manage_context,
-        "description": "I can manage our conversation context to keep things focused. Type ``help context`` to learn how.",
+        "fn": context_fn,
+        "description": "Manually compact the conversation context",
         "usage": "Usage: context <compact|compress|summarize|sum|comp> [full|layer N]",
     },
     "assistant": {
         "fn": assist,
-        "description": "I'm your main interface — I can show the version, show help, or switch models. Type ``help assistant`` for details.",
+        "description": "Start a new assistant session (resets the conversation context); -n skips the intro; -v for version, -h for help",
         "usage": "Usage: assistant [SUBCOMMAND]",
-    },
-    "assist": {
-        "fn": assist,
-        "description": "I'm your main interface — I can show the version, show help, or switch models. Type ``help assist`` for details.",
-        "usage": "Usage: assist [SUBCOMMAND]",
-    },
-    "?": {
-        "fn": question,
-        "description": "I'll answer a quick question right here. Type ``help ?`` to learn how, or just ask me.",
-        "usage": "Usage: ? <question>",
     },
     "listen": {
         "fn": capture_speech_input,
-        "description": "I can listen for speech input. Type ``help listen`` to learn how, or just ask me to listen.",
+        "description": "Listen for speech input (requires ASR module)",
         "usage": "Usage: listen [start|stop|INT]",
     },
     "say": {
         "fn": synthesize_speech,
-        "description": "I can speak things out loud. Type ``help say`` for details, or just tell me what to say.",
+        "description": "Text-to-speech output (requires TTS module)",
         "usage": "Usage: say [stop|STRING...]",
     },
     "shush": {
         "fn": stop_speaking,
-        "description": "I'll stop any speech playback right away. Type ``help shush`` for details.",
+        "description": "Stop the current TTS playback",
         "usage": SHUSH_HELP,
     },
     "echo": {
         "fn": interpret,
         "raw": True,
-        "description": "I'll evaluate an expression and show you the result. Type ``help echo`` to learn the options.",
+        "description": "Evaluate xonsh expressions and print the resulting objects",
         "usage": INTERPRET_HELP("echo"),
     },
     "interpret": {
         "fn": interpret,
         "raw": True,
-        "description": "I'll evaluate an expression and show you what it produces. Type ``help interpret`` for details.",
+        "description": "Evaluate xonsh expressions and print the resulting objects",
         "usage": INTERPRET_HELP("interpret"),
-    },
-    "print": {
-        "fn": interpret,
-        "raw": True,
-        "description": "I'll print what an expression evaluates to. Type ``help print`` for details.",
-        "usage": INTERPRET_HELP("print"),
     },
     "printenv": {
         "fn": _click_builtin(print_environment),
-        "description": "I'll show you the value of an environment variable. Type ``help printenv`` for usage details.",
+        "description": "Print environment variable(s)",
         "usage": PRINTENV_HELP,
     },
     "pwd": {
         "fn": print_working_directory,
-        "description": "I'll show you which directory we're in. Type ``help pwd`` for options.",
+        "description": "Print the current working directory",
         "usage": PWD_HELP,
-    },
-    "version": {
-        "fn": which_version,
-        "description": "I'll show you the Assistant version, or a command's version. Type ``help version`` for details.",
-        "usage": VERSION_HELP,
-    },
-    "which": {
-        "fn": which_builtin,
-        "description": "I'll find a command on your PATH, or resolve an Assistant built-in. Type ``help which`` for details.",
-        "usage": WHICH_HELP,
-    },
-    "cd": {
-        "fn": cd_builtin,
-        "raw": True,
-        "description": "I'll change our working directory. Type ``help cd`` for options.",
-        "usage": CD_HELP,
-    },
-    "python": {
-        "fn": python_builtin,
-        "raw": True,
-        "description": "I'll run Python right here, or under the real interpreter for scripts. Type ``help python`` for details.",
-        "usage": PYTHON_HELP,
-    },
-    "python3": {
-        "fn": python_builtin,
-        "raw": True,
-        "description": "I'll run Python 3 right here, or under the real interpreter for scripts. Type ``help python3`` for details.",
-        "usage": PYTHON_HELP,
     },
     "clear": {
         "fn": clear_screen,
-        "description": "I'll clear your terminal screen. Type ``help clear`` for details.",
+        "description": "Clear the terminal screen",
         "usage": CLEAR_HELP,
     },
 }

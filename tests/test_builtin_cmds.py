@@ -48,7 +48,7 @@ def isolated_memory(monkeypatch, tmp_path):
 
 class TestScopeParsing:
     def test_invalid_scope_value_errors(self, shell, fake_shell):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         _shell, captured = fake_shell
         assert interact_memory(["--scope", "bogus", "count"]) == 1
@@ -57,7 +57,7 @@ class TestScopeParsing:
     def test_equals_form_accepted(
         self, shell, fake_shell, isolated_memory, tmp_path, monkeypatch
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.chdir(tmp_path)
         assert interact_memory(["--scope=project", "count"]) == 0
@@ -66,7 +66,7 @@ class TestScopeParsing:
     def test_bare_scope_token_form(
         self, shell, fake_shell, isolated_memory, tmp_path, monkeypatch
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.chdir(tmp_path)
         assert interact_memory(["scope", "project", "count"]) == 0
@@ -77,7 +77,7 @@ class TestProjectScope:
     def test_add_creates_toml_with_memories(
         self, tmp_path, monkeypatch, shell, fake_shell, isolated_memory
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.chdir(tmp_path)
         assert interact_memory(["--scope", "project", "add", "remember this"]) == 0
@@ -95,7 +95,7 @@ class TestProjectScope:
     def test_search_and_count_with_scope(
         self, tmp_path, monkeypatch, shell, fake_shell, isolated_memory
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.chdir(tmp_path)
         interact_memory(["--scope", "project", "add", "project fact"])
@@ -112,7 +112,7 @@ class TestProjectScope:
     def test_clear_with_scope(
         self, tmp_path, monkeypatch, shell, fake_shell, isolated_memory
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.chdir(tmp_path)
         interact_memory(["--scope", "project", "add", "to be cleared"])
@@ -123,7 +123,7 @@ class TestProjectScope:
     def test_list_displays_scope_and_caps(
         self, tmp_path, monkeypatch, shell, fake_shell, isolated_memory
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.chdir(tmp_path)
         for i in range(3):
@@ -135,7 +135,7 @@ class TestProjectScope:
         assert "entry 2" in text
 
     def test_global_scope_still_default(self, shell, fake_shell, isolated_memory):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         assert interact_memory(["add", "global fact"]) == 0
         assert interact_memory(["count"]) == 0
@@ -148,13 +148,13 @@ class TestMemoryDeleteBuiltin:
     """Phase 4: `memory delete <rowid>` subcommand."""
 
     def test_delete_missing_rowid_arg(self, shell, fake_shell, isolated_memory):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         assert interact_memory(["delete"]) == 1
         assert "Usage: memory delete" in "\n".join(fake_shell[1])
 
     def test_delete_invalid_rowid(self, shell, fake_shell, isolated_memory):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         assert interact_memory(["delete", "notanint"]) == 1
         assert "Invalid rowid" in "\n".join(fake_shell[1])
@@ -162,7 +162,7 @@ class TestMemoryDeleteBuiltin:
     def test_delete_calls_memory_delete(
         self, shell, fake_shell, isolated_memory, monkeypatch
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         calls = []
 
@@ -176,7 +176,7 @@ class TestMemoryDeleteBuiltin:
         assert "Deleted memory entry 5" in "\n".join(fake_shell[1])
 
     def test_delete_not_found(self, shell, fake_shell, isolated_memory, monkeypatch):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         monkeypatch.setattr(isolated_memory, "delete", lambda *a, **k: False)
         assert interact_memory(["delete", "99"]) == 0
@@ -187,7 +187,7 @@ class TestMemorySearchLimitBuiltin:
     """Phase 4: `memory search <q> --limit N` and `--status` flags."""
 
     def test_search_limit_flag(self, shell, fake_shell, isolated_memory):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         # Add 5 memories, search with --limit 2.
         for i in range(5):
@@ -200,7 +200,7 @@ class TestMemorySearchLimitBuiltin:
     def test_search_status_all_includes_archived(
         self, shell, fake_shell, isolated_memory
     ):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         interact_memory(["add", "visible fact"])
         fake_shell[1].clear()
@@ -208,13 +208,13 @@ class TestMemorySearchLimitBuiltin:
         assert "visible fact" in "\n".join(fake_shell[1])
 
     def test_search_invalid_status(self, shell, fake_shell, isolated_memory):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         assert interact_memory(["search", "x", "--status", "bogus"]) == 1
         assert "Invalid status" in "\n".join(fake_shell[1])
 
     def test_search_invalid_limit(self, shell, fake_shell, isolated_memory):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         assert interact_memory(["search", "x", "--limit", "notanint"]) == 1
         assert "Invalid limit" in "\n".join(fake_shell[1])
@@ -224,18 +224,18 @@ class TestClearBuiltin:
     """`clear` must be in-process: no fork/exec through xonsh's pipeline."""
 
     def test_registered_as_builtin(self):
-        from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, clear_screen
+        from assistant.builtin_cmds import BUILTIN_COMMANDS, clear_screen
 
         assert BUILTIN_COMMANDS["clear"]["fn"] is clear_screen
 
     def test_writes_terminal_clear_sequence(self, capsys):
-        from assistant.shell.core.builtin.util import TERMINAL_CLEAR, clear_screen
+        from assistant.builtin_cmds import TERMINAL_CLEAR, clear_screen
 
         assert clear_screen([]) == 0
         assert capsys.readouterr().out == TERMINAL_CLEAR
 
     def test_no_help_does_not_clear(self, capsys):
-        from assistant.shell.core.builtin.util import TERMINAL_CLEAR, clear_screen
+        from assistant.builtin_cmds import TERMINAL_CLEAR, clear_screen
 
         assert clear_screen(["-h"]) == 0
         out = capsys.readouterr().out
@@ -245,7 +245,7 @@ class TestClearBuiltin:
     def test_spawns_no_subprocess(self, monkeypatch):
         import subprocess
 
-        from assistant.shell.core.builtin.util import clear_screen
+        from assistant.builtin_cmds import clear_screen
 
         def boom(*args, **kwargs):
             raise AssertionError("clear must not spawn a subprocess")
@@ -271,7 +271,7 @@ class TestTryBuiltinTerminalReset:
         import termios
 
         import assistant.ptk_shell.shell as shell_mod
-        from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
+        from assistant.builtin_cmds import BUILTIN_COMMANDS
 
         master, slave = pty.openpty()
         try:
@@ -315,20 +315,17 @@ class TestAssistantBuiltin:
         fake = MagicMock()
         monkeypatch.setattr(XSH, "shell", SimpleNamespace(shell=fake))
         monkeypatch.setitem(XSH.env, "XONSH_INTERACTIVE", False)
-        # NOTE: the ambient ASSISTANT_IS_INTENT_FROM_XONSH_TOOL sentinel (set by execute_xonsh in a
-        # live session) is stripped by the autouse _isolate_intent_from_xonsh_tool_sentinel
-        # fixture in conftest.py — no per-fixture cleanup needed here.
         return fake
 
     def test_registered_as_builtin(self):
-        from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, assist
+        from assistant.builtin_cmds import BUILTIN_COMMANDS, assist
 
         assert BUILTIN_COMMANDS["assistant"]["fn"] is assist
 
     def test_interactive_starts_new_session(self, assistant_shell):
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         XSH.env["XONSH_INTERACTIVE"] = True
         assert assist([]) == 0
@@ -339,7 +336,7 @@ class TestAssistantBuiltin:
     def test_interactive_survives_clear_failure(self, assistant_shell):
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         XSH.env["XONSH_INTERACTIVE"] = True
         assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
@@ -350,9 +347,9 @@ class TestAssistantBuiltin:
         """Agent xonsh-tool call: new session, no intro, one-line confirmation."""
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
-        monkeypatch.setitem(XSH.env, "ASSISTANT_IS_INTENT_FROM_XONSH_TOOL", True)
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", True)
         XSH.env["XONSH_INTERACTIVE"] = True  # sentinel must take precedence
         assert assist([]) == 0
         out = capsys.readouterr().out
@@ -365,9 +362,9 @@ class TestAssistantBuiltin:
         """A failing clear_context must not break the tool-call confirmation."""
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
-        monkeypatch.setitem(XSH.env, "ASSISTANT_IS_INTENT_FROM_XONSH_TOOL", True)
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", True)
         assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
         assert assist([]) == 0
         assert "New session started." in capsys.readouterr().out
@@ -377,9 +374,9 @@ class TestAssistantBuiltin:
         """The sentinel takes precedence over the non-interactive intro path."""
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
-        monkeypatch.setitem(XSH.env, "ASSISTANT_IS_INTENT_FROM_XONSH_TOOL", True)
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", True)
         # XONSH_INTERACTIVE is False (fixture default): get_intro must not run.
         assert assist([]) == 0
         assert "New session started." in capsys.readouterr().out
@@ -390,7 +387,7 @@ class TestAssistantBuiltin:
         """``assistant -n``: quick new session without the self-intro."""
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         XSH.env["XONSH_INTERACTIVE"] = True
         assert assist(["-n"]) == 0
@@ -402,7 +399,7 @@ class TestAssistantBuiltin:
 
     def test_no_intro_long_flag_skips_noninteractive_intro(self, assistant_shell, capsys):
         """``assistant --no-intro``: same behavior in a non-interactive context."""
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         # XONSH_INTERACTIVE is False (fixture default) and no sentinel: the
         # flag must still skip get_intro and start a clean session.
@@ -416,7 +413,7 @@ class TestAssistantBuiltin:
         """A failing clear_context must not break the -n confirmation."""
         from xonsh.built_ins import XSH
 
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         XSH.env["XONSH_INTERACTIVE"] = True
         assistant_shell.kernel_interface.agent_client.clear_context.side_effect = RuntimeError("boom")
@@ -425,7 +422,7 @@ class TestAssistantBuiltin:
         assistant_shell.generate_intro.assert_not_called()
 
     def test_noninteractive_prints_intro(self, assistant_shell, capsys):
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         def _get_intro(on_event=None, **kwargs):
             on_event({"type": "response_stream", "text": "Hello "})
@@ -439,7 +436,7 @@ class TestAssistantBuiltin:
         assistant_shell.kernel_interface.agent_client.clear_context.assert_not_called()
 
     def test_noninteractive_no_chunks_no_output(self, assistant_shell, capsys):
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         def _get_intro(on_event=None, **kwargs):
             on_event({"type": "status", "text": "thinking"})
@@ -450,14 +447,14 @@ class TestAssistantBuiltin:
         assert capsys.readouterr().out.strip() == ""
 
     def test_noninteractive_error_is_caught(self, assistant_shell):
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         assistant_shell.kernel_interface.get_intro.side_effect = RuntimeError("boom")
         assert assist([]) == 0
         assistant_shell.log_error.assert_called_once()
 
     def test_subcommand_sent_to_assistant(self, assistant_shell):
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         assert assist(["do", "thing"]) == 0
         # Routed through the normal NLP path (spinner + streamed panel), not a bare blocking call.
@@ -468,7 +465,7 @@ class TestAssistantBuiltin:
 
     def test_subcommand_error_is_caught(self, assistant_shell):
         """A failing NLP route must be logged, not crash the builtin."""
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         assistant_shell._route_to_nlp.side_effect = RuntimeError("boom")
         assert assist(["do", "thing"]) == 0
@@ -476,33 +473,31 @@ class TestAssistantBuiltin:
         assistant_shell.log_error.assert_called_once()
 
     def test_version_subcommand(self, assistant_shell, monkeypatch):
-        import assistant.shell.core.builtin.util as bi
-        from assistant.shell.core.builtin.util import assist
-        from assistant import __version__
+        import assistant.builtin_cmds as bi
+        from assistant.builtin_cmds import assist
 
         captured = []
         monkeypatch.setattr(bi, "_log_output", lambda shell, content: captured.append(content))
         assert assist(["version"]) == 0
         # The version must be rendered locally (via _log_output), not sent to the LLM.
-        assert any(__version__ in c for c in captured)
+        assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
 
     def test_version_short_flag(self, assistant_shell, monkeypatch):
         """``assistant -v`` must show the version instantly, not hang as an LLM query."""
-        import assistant.shell.core.builtin.util as bi
-        from assistant.shell.core.builtin.util import assist
-        from assistant import __version__
+        import assistant.builtin_cmds as bi
+        from assistant.builtin_cmds import assist
 
         captured = []
         monkeypatch.setattr(bi, "_log_output", lambda shell, content: captured.append(content))
         assert assist(["-v"]) == 0
-        assert any(__version__ in c for c in captured)
+        assert any("Version" in c for c in captured)
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
 
     def test_help_subcommand(self, assistant_shell):
-        from assistant.shell.core.builtin.util import assist
+        from assistant.builtin_cmds import assist
 
         assert assist(["-h"]) == 0
         assistant_shell.kernel_interface.assistant.assert_not_called()
@@ -513,28 +508,28 @@ class TestContextArgParsing:
     """The ``context`` builtin argument parser (System Directives for Assistant)."""
 
     def test_verbs_accepted(self):
-        from assistant.shell.core.builtin.util import _parse_context_args
+        from assistant.builtin_cmds import _parse_context_args
 
         for verb in ("compact", "compress", "summarize", "sum", "comp"):
             ok, layer, err = _parse_context_args([verb])
             assert (ok, layer, err) == (True, None, ""), verb
 
     def test_full_scope(self):
-        from assistant.shell.core.builtin.util import _parse_context_args
+        from assistant.builtin_cmds import _parse_context_args
 
         for verb in ("compact", "sum"):
             ok, layer, err = _parse_context_args([verb, "full"])
             assert (ok, layer, err) == (True, None, ""), verb
 
     def test_layer_scope(self):
-        from assistant.shell.core.builtin.util import _parse_context_args
+        from assistant.builtin_cmds import _parse_context_args
 
         for n in (1, 2, 3):
             ok, layer, err = _parse_context_args(["compact", "layer", str(n)])
             assert (ok, layer, err) == (True, n, ""), n
 
     def test_invalid_args(self):
-        from assistant.shell.core.builtin.util import _parse_context_args
+        from assistant.builtin_cmds import _parse_context_args
 
         for args in ([], ["wipe"], ["compact", "layer"], ["compact", "layer", "x"]):
             ok, layer, err = _parse_context_args(args)

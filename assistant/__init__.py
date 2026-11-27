@@ -7,7 +7,6 @@ warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
 __version__ = "2.2.4b1"
 
-__description__ = "Your AI-powered command-line assistant"
 USERNAME = os.environ.get("USER", "root")
 HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/root")
 ASSISTANT_PATH = f"{HOME}/.assistant" if USERNAME != "root" else "/usr/share/assistant"
@@ -96,17 +95,6 @@ DEFAULT_CONFIG = {
                 "cmd_search",
             ],
             # "handoffs": ["system", "web", "memory"],
-        },
-        "assistant": {
-            "name": "Assistant",
-            "model": "qwen",
-            "description": "Conversational agent for the user; handles general dialogue and the shared xonsh REPL. Type ``help assistant`` for details.",
-            "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
-            "tools": [
-                "xonsh",
-                "cmd_search",
-                "search_conversation",
-            ],
         },
         "system": {
             "name": "System",

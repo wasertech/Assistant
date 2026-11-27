@@ -297,7 +297,7 @@ try:
 
             try:
                 _debug("Importing BUILTIN_COMMANDS...")
-                from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
+                from assistant.builtin_cmds import BUILTIN_COMMANDS
 
                 _debug(f"Found {len(BUILTIN_COMMANDS)} builtin commands")
 
@@ -548,7 +548,7 @@ try:
 
         # Remove built-in command aliases we added
         try:
-            from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
+            from assistant.builtin_cmds import BUILTIN_COMMANDS
 
             for name in BUILTIN_COMMANDS:
                 if name in XSH.aliases:

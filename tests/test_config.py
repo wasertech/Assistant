@@ -410,7 +410,7 @@ class TestGatedMerge:
         d = build_gated_defaults(
             {"web_search": {"enabled": False}, "memory": {"enabled": False}}
         )
-        assert sorted(d["agent"]) == ["assistant", "completer", "orchestrator", "system"]
+        assert sorted(d["agent"]) == ["completer", "orchestrator", "system"]
         assert d["agent"]["orchestrator"]["tools"] == [
             "xonsh",
             "cmd_search",
@@ -529,75 +529,3 @@ class TestProviderResolution:
         from assistant.natural_language.providers.ollama import OllamaProvider
 
         assert isinstance(get_provider("bogus_provider"), OllamaProvider)
-
-
-class TestAgentCategories:
-    """Tests for agent category / property_tag config accessors."""
-
-    def test_get_agent_category_returns_default_shell(self, temp_config_file):
-        """orchestrator has no category set, so it maps to the ``shell`` default."""
-        cfg = Config(path=temp_config_file)
-        assert cfg.get_agent_category("orchestrator") == "shell"
-        assert cfg.get_agent_category("nonexistent") == "shell"
-
-    def test_get_agent_category_reads_configured_category(self, temp_config_file):
-        """A category set in the user config is honored over the default."""
-        with open(temp_config_file, "w") as f:
-            f.write('[agent]\n')
-            f.write('  orchestrator = { category = "completer" }\n')
-        cfg = Config(path=temp_config_file)
-        assert cfg.get_agent_category("orchestrator") == "completer"
-
-    def test_get_agent_categories_sorted(self, temp_config_file):
-        """Distinct categories across agents, sorted and deduped."""
-        cfg = Config(path=temp_config_file)
-        cats = cfg.get_agent_categories()
-        assert cats == sorted(cats)
-        assert len(cats) == len(set(cats))
-
-    def test_get_model_property_tags(self, temp_config_file):
-        """property_tags read from merged config, defaulting to empty list."""
-        cfg = Config(path=temp_config_file)
-        tags = cfg.get_model_property_tags("qwen")
-        assert tags == []
-
-    def test_model_tags_available_for_agent_bound_model_always_allowed(self, temp_config_file):
-        """An agent may always use its currently bound model."""
-        cfg = Config(path=temp_config_file)
-        tags = cfg.model_tags_available_for_agent("orchestrator", "qwen")
-        assert "qwen" in tags
-
-    def test_model_tags_available_for_agent_filters_by_category(self, temp_config_file):
-        """A model whose property_tags include the agent's category is allowed."""
-        cfg = Config(path=temp_config_file)
-        tags = cfg.model_tags_available_for_agent("orchestrator", "qwen")
-        assert tags == ["qwen"]
-
-
-class TestDisplayReasoning:
-    """Tests for the display_reasoning accessor."""
-
-    def test_defaults_to_true(self, temp_config_file, monkeypatch):
-        """No env / no config entry -> reasoning trace renders (default True)."""
-        monkeypatch.delenv("ASSISTANT_DISPLAY_REASONING", raising=False)
-        cfg = Config(path=temp_config_file)
-        assert cfg.display_reasoning is True
-
-    def test_env_false_disables(self, temp_config_file, monkeypatch):
-        """ASSISTANT_DISPLAY_REASONING=false is the only falsy value."""
-        monkeypatch.setenv("ASSISTANT_DISPLAY_REASONING", "false")
-        cfg = Config(path=temp_config_file)
-        assert cfg.display_reasoning is False
-
-    def test_env_true_enables(self, temp_config_file, monkeypatch):
-        """ASSISTANT_DISPLAY_REASONING=true enables the reasoning trace."""
-        monkeypatch.setenv("ASSISTANT_DISPLAY_REASONING", "true")
-        cfg = Config(path=temp_config_file)
-        assert cfg.display_reasoning is True
-
-    def test_env_full_enables(self, temp_config_file, monkeypatch):
-        """'full' is truthy."""
-        monkeypatch.setenv("ASSISTANT_DISPLAY_REASONING", "full")
-        cfg = Config(path=temp_config_file)
-        assert cfg.display_reasoning is True
-

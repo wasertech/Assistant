@@ -114,14 +114,14 @@ class TestSynthesizeSpeechRouting:
         return shell, calls
 
     def test_missing_module_warns_instead_of_saying(self, fake_shell):
-        from assistant.shell.core.builtin.util import synthesize_speech
+        from assistant.builtin_cmds import synthesize_speech
 
         _shell, calls = fake_shell
         assert synthesize_speech(["hello", "world"]) == (0, None)
         assert calls == [("warn", "hello world")]
 
     def test_tts_available_says(self, fake_shell):
-        from assistant.shell.core.builtin.util import synthesize_speech
+        from assistant.builtin_cmds import synthesize_speech
 
         shell, calls = fake_shell
         shell.kernel_interface = SimpleNamespace(is_tts=True)
@@ -129,7 +129,7 @@ class TestSynthesizeSpeechRouting:
         assert calls == [("say", "hello world")]
 
     def test_stop_path_untouched(self, fake_shell):
-        from assistant.shell.core.builtin.util import synthesize_speech
+        from assistant.builtin_cmds import synthesize_speech
 
         _shell, calls = fake_shell
         assert synthesize_speech(["stop"]) == (0, None)

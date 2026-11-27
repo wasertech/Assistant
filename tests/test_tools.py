@@ -723,7 +723,7 @@ cat tests/test_tools.py | head -n 1
     def test_execute_xonsh_assistant_starts_clean_session(self, monkeypatch):
         """REGRESSION (work item #20): the agent's ``assistant`` tool call
         starts a proper new session WITHOUT the self-intro and returns a
-        clean one-line confirmation; the ASSISTANT_IS_INTENT_FROM_XONSH_TOOL sentinel is
+        clean one-line confirmation; the ASSISTANT_TOOL_CALL sentinel is
         restored to its previous value afterwards.
         """
         from types import SimpleNamespace
@@ -735,7 +735,7 @@ cat tests/test_tools.py | head -n 1
         monkeypatch.setattr(XSH, "shell", SimpleNamespace(shell=fake))
         # Pre-set the sentinel so the restore path (not the pop path) is
         # exercised: execute_xonsh must preserve this previous value.
-        monkeypatch.setitem(XSH.env, "ASSISTANT_IS_INTENT_FROM_XONSH_TOOL", "prior")
+        monkeypatch.setitem(XSH.env, "ASSISTANT_TOOL_CALL", "prior")
 
         result = execute_xonsh({"code": "assistant"})
 
@@ -744,7 +744,7 @@ cat tests/test_tools.py | head -n 1
         fake.kernel_interface.agent_client.clear_context.assert_called_once()
         fake.generate_intro.assert_not_called()
         fake.kernel_interface.get_intro.assert_not_called()
-        assert XSH.env.get("ASSISTANT_IS_INTENT_FROM_XONSH_TOOL") == "prior"
+        assert XSH.env.get("ASSISTANT_TOOL_CALL") == "prior"
 
     def test_execute_xonsh_concurrent_calls_safe(self):
         """Test that concurrent calls to execute_xonsh are race-condition safe.

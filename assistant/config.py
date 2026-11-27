@@ -24,8 +24,8 @@ def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
 
     Agents and tools that depend on a disabled feature (``memory``, ``web_search``)
     are dropped so the runtime only carries what the user actually enabled. The
-    ``orchestrator`` and ``assistant`` agents keep their base tools (``xonsh``,
-    ``cmd_search``, ``search_conversation``) plus the tools of every enabled feature.
+    ``orchestrator`` keeps its base tools (``xonsh``, ``cmd_search``) plus the
+    tools of every enabled feature.
     """
     user_raw = user_raw or {}
     web_on = _feature_enabled(user_raw, "web_search")
@@ -44,7 +44,6 @@ def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
     else:
         agents.pop("memory", None)
     agents["orchestrator"]["tools"] = orch_tools
-    agents["assistant"]["tools"] = orch_tools
     return defaults
 
 
@@ -218,50 +217,6 @@ class Config:
             model_cfg = model_cfg.copy() if model_cfg else {}
             model_cfg["max_token"] = DEFAULT_CONFIG["model"]["qwen"]["max_token"]
         return model_cfg
-
-    def get_agent_category(self, agent_id: str) -> str:
-        return self.merged.get("agent", {}).get(agent_id, {}).get("category", "shell")
-
-    def get_agent_categories(self) -> list[str]:
-        """Distinct agent categories (sorted, stable)."""
-        cats = {
-            a.get("category", "shell") for a in self.merged.get("agent", {}).values()
-        }
-        return sorted(cats)
-
-    def get_model_property_tags(self, model_id: str) -> list[str]:
-        return list(self.merged.get("model", {}).get(model_id, {}).get("property_tags", []))
-
-    def model_tags_available_for_agent(self, agent_id: str, model_id: str) -> list[str]:
-        """Models the agent may use: its own bound model, plus any model whose
-        ``property_tags`` include the agent's category.
-
-        An agent with category ``C`` may use model ``M`` when ``C`` is among
-        ``M``'s ``property_tags``. The agent's currently bound model is always
-        allowed so a freshly created agent keeps its default model.
-        """
-        category = self.get_agent_category(agent_id)
-        agent_cfg = self.merged.get("agent", {}).get(agent_id, {})
-        bound = agent_cfg.get("model")
-        tags = {model_id} if bound else set()
-        for t in self.get_model_property_tags(model_id):
-            if category in t:
-                tags.add(t)
-        return sorted(tags)
-
-    @property
-    def display_reasoning(self) -> bool:
-        """Whether the reasoning trace is rendered.
-
-        Honors ``ASSISTANT_DISPLAY_REASONING``; ``true``/``full`` are truthy,
-        ``false``/``compact`` are falsy. Falls back to ``display.reasoning``.
-        """
-        raw = os.environ.get("ASSISTANT_DISPLAY_REASONING", "").strip().lower()
-        if raw in ("true", "full"):
-            return True
-        if raw in ("false", "compact"):
-            return False
-        return bool(self.merged.get("display", {}).get("reasoning", True))
 
     def get_provider_config(self, provider_id: str) -> dict:
         cfg = self.merged.get("provider", {}).get(provider_id, {})

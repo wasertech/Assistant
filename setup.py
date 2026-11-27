@@ -30,10 +30,6 @@ required_packages = [
 
 packaged_modules = [
     "assistant",
-    "assistant.shell",
-    "assistant.shell.core",
-    "assistant.shell.core.builtin",
-    "assistant.shell.core.builtin.util",
     "assistant.ptk_shell",
     "assistant.say",
     "assistant.listen",

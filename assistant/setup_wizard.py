@@ -459,13 +459,6 @@ def add_model(cfg) -> None:
 
     reasoning_effort = _ask_reasoning_effort(None)
 
-    property_tags = questionary.checkbox(
-        "Property Tags (filter when assigned to an agent):",
-        default=[],
-    ).ask()
-    if property_tags is None:
-        property_tags = []
-
     if "model" not in cfg.raw:
         cfg.raw["model"] = {}
 
@@ -476,7 +469,6 @@ def add_model(cfg) -> None:
         "context_length": context_length,
         "think": think,
         "temperature": temperature,
-        "property_tags": property_tags,
     }
     if reasoning_effort is not None:
         model_entry["reasoning_effort"] = reasoning_effort
@@ -498,8 +490,6 @@ def edit_model(cfg, model_id: str) -> None:
         "Edit Context Length",
         "Edit Temperature",
         "Edit Reasoning",
-        "Edit Property Tags",
-        "Edit Category",
     ]
     choice = questionary.select(f"Edit {model_id}", choices=choices).ask()
 
@@ -556,25 +546,6 @@ def edit_model(cfg, model_id: str) -> None:
             cfg.raw["model"][model_id].pop("reasoning_effort", None)
         else:
             cfg.raw["model"][model_id]["reasoning_effort"] = reasoning_effort
-
-    elif choice == "Edit Property Tags":
-        tags = questionary.checkbox(
-            "Property Tags:",
-            choices=list(current.get("property_tags", []) or []),
-            default=list(current.get("property_tags", []) or []),
-        ).ask()
-        if tags is not None:
-            cfg.raw["model"][model_id]["property_tags"] = tags
-
-    elif choice == "Edit Category":
-        categories = ["shell", "research", "memory", "orchestration", "completion"]
-        category = questionary.select(
-            "Agent Category (models are filtered by category when assigned to an agent):",
-            choices=categories,
-            default=current.get("category", "shell"),
-        ).ask()
-        if category is not None:
-            cfg.raw["model"][model_id]["category"] = category
 
     elif choice == "Remove Model":
         confirm = questionary.confirm(
@@ -836,17 +807,6 @@ def create_agent(cfg) -> None:
         choices=all_agents + ["system", "web"],
     ).ask()
 
-    category = questionary.select(
-        "Agent Category:",
-        choices=["shell", "research", "memory", "orchestration", "completion"],
-    ).ask()
-    if category is None:
-        return
-
-    reasoning = questionary.confirm(
-        "Enable reasoning (think mode) for this agent?", default=True
-    ).ask()
-
     if "agent" not in cfg.raw:
         cfg.raw["agent"] = {}
 
@@ -857,8 +817,6 @@ def create_agent(cfg) -> None:
         "instructions": instructions,
         "tools": tools,
         "handoffs": handoffs,
-        "category": category,
-        "reasoning": bool(reasoning),
     }
     console.print(f"[green]Agent '{agent_id}' created[/green]")
 
@@ -877,8 +835,6 @@ def edit_agent(cfg, agent_id: str) -> None:
         "Edit Instructions",
         "Edit Tools",
         "Edit Handoffs",
-        "Edit Category",
-        "Edit Reasoning",
     ]
     choice = questionary.select(f"Edit {agent_id}", choices=choices).ask()
 
@@ -924,23 +880,7 @@ def edit_agent(cfg, agent_id: str) -> None:
         if handoffs is not None:
             cfg.raw["agent"][agent_id]["handoffs"] = handoffs
 
-    elif choice == "Edit Category":
-        all_agents = list(cfg.raw.get("agent", {}).keys())
-        category = questionary.select(
-            "Agent Category:",
-            choices=["shell", "research", "memory", "orchestration", "completion"],
-            default=current.get("category", "shell"),
-        ).ask()
-        if category is not None:
-            cfg.raw["agent"][agent_id]["category"] = category
-
-    elif choice == "Edit Reasoning":
-        reasoning = questionary.confirm(
-            "Enable reasoning (think mode) for this agent?", default=bool(current.get("reasoning", True))
-        ).ask()
-        if reasoning is not None:
-            cfg.raw["agent"][agent_id]["reasoning"] = bool(reasoning)
-
+    elif choice == "Remove Agent":
         confirm = questionary.confirm(
             f"Remove agent '{agent_id}'?", default=False
         ).ask()

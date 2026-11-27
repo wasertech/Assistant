@@ -12,8 +12,7 @@ from assistant.natural_language.xonsh import XONSH_HINT
 
 from xonsh.built_ins import XSH
 
-from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, expand_envvars
-from assistant.shell.core.environment import ASSISTANT_IS_INTENT_FROM_XONSH_TOOL
+from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
 from assistant.ptk_shell.shell import _is_simple_subprocess
 from assistant.search_objects import (
     ConversationSearchResult,
@@ -240,7 +239,6 @@ def _split_xonsh_statements(code):
     return statements
 
 
-# TODO(learn-namespace): the agent must LEARN to explore and use the shell namespace (aliases, functions, helpers) instead of re-discovering from scratch every session - e.g. "allumer la lumière" took too long and would be just as lost on a repeat; persist the working command + intent mapping so an identical later request resolves in one step
 XONSH_TOOL = {
     "type": "function",
     "function": {
@@ -814,8 +812,6 @@ def _format_error(ctx, exc_info):
     ctx["__last_error__"] = err
     return err
 
-# TODO(banter): when the model makes a no-op or broken move, inject a "system banter" line into this tool's output and repeat until it stops - e.g. `cd` into the current working directory (banter: "Sorry, what? Did you just ask the system to change the current working directory to the current working directory? Don't answer, this is rhetorical. You are here with the user and the system within this live shell session; we share the same python heap - please make an effort to remember basic syntax."), or heredoc syntax (does not work in xonsh), or sourcing a file other than the Assistant/Xonsh RC ones; immediate visible nudge that feeds the scoring penalty
-# TODO(history): agent-executed commands must land in the prompt history so the user can press up-arrow to find them — we share one command space. Currently execute_xonsh compiles+execs via XSH.execer, bypassing shell.default()/_append_history, so agent commands never reach XSH.history (SqliteHistory) nor the ptk PromptToolkitHistory buffer that up-arrow navigates. Append each executed statement to both (with cwd + ts) so `history` and arrow-key recall include what the agent ran.
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -845,7 +841,7 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     # ``clear`` must clear the real terminal (like the user typing ``clear``),
     # not have its escape sequence captured and ANSI-stripped by the exec loop.
     if _is_clear_command(code):
-        from assistant.shell.core.builtin.util import TERMINAL_CLEAR
+        from assistant.builtin_cmds import TERMINAL_CLEAR
 
         out = sys.__stdout__ if sys.__stdout__ is not None else sys.stdout
         out.write(TERMINAL_CLEAR)
@@ -980,8 +976,8 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         # the context — ``assistant`` then starts a proper new session WITHOUT
         # the self-intro and returns a clean one-line confirmation. Restored
         # (or popped) in the finally below; previous value is preserved.
-        old_tool_call = XSH.env.get(ASSISTANT_IS_INTENT_FROM_XONSH_TOOL)
-        XSH.env[ASSISTANT_IS_INTENT_FROM_XONSH_TOOL] = True
+        old_tool_call = XSH.env.get("ASSISTANT_TOOL_CALL")
+        XSH.env["ASSISTANT_TOOL_CALL"] = True
         try:
             # The LLM writes shell code, which can be multi-line: quoted
             # arguments spanning physical lines (e.g. a ``git commit -m``
@@ -1230,9 +1226,9 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 XSH.env["COLOR_INPUT"] = old_input_color
             # Restore the tool-call marker (set before the try above).
             if old_tool_call is None:
-                XSH.env.pop(ASSISTANT_IS_INTENT_FROM_XONSH_TOOL, None)
+                XSH.env.pop("ASSISTANT_TOOL_CALL", None)
             else:
-                XSH.env[ASSISTANT_IS_INTENT_FROM_XONSH_TOOL] = old_tool_call
+                XSH.env["ASSISTANT_TOOL_CALL"] = old_tool_call
             # A SIGINT arrived while xonsh was running the command. xonsh's own
             # per-subprocess SIGINT handler swallows it — no KI ever reaches us
             # mid-execution — so detect the interrupt two ways and re-raise

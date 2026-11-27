@@ -55,26 +55,12 @@ RESPONSE_TRUNCATED = Directive(
     "Your previous response was cut off by the token limit before it finished.\n"
     "Continue directly from where you stopped and deliver the complete answer now.",
 )
-# Non-EOS exit reason: the final response of a turn ended without an end-of-sentence
-# token (e.g. finish_reason == "length" after in-loop relaunches were exhausted). The
-# shell recalls the model in the background and drops the user back to a prompt; this
-# directive is injected as the follow-up user message so the model can finish cleanly.
-NON_EOS_EXIT = Directive(
-    "Exit: Reason:",
-    "Bad (or missing) end of sentence token.\n"
-    "The system considers it rude; the user has been notified and dropped back into a prompt "
-    "while the current inference call is a follow up of the previous one while waiting for the "
-    "next user input. If you are finished with your task, simply end this call with the "
-    "appropriate end of sentence token.",
-)
 
 #: Model is looping in reasoning without answering.
 REASONING_LOOP = Directive("Reasoning: Loop:", "Please stop reasoning and answer directly.")
 
 #: Project README for the external ``say`` (TTS) package, installation steps.
 SAY_README_URL = "https://gitlab.com/waser-technologies/technologies/say/blob/main/README.md"
-
-# TODO(directives): SAY_MISSING is a first example of a reusable "missing capability" directive pattern - once refined, generalize it everywhere it is useful (e.g. a ``Listen: Missing`` counterpart for the STT builtin, and any other optional-module gap) so the model gets consistent install-help guidance.
 
 #: The ``say`` builtin ran but the external TTS module is unavailable.
 SAY_MISSING = Directive(
@@ -106,7 +92,6 @@ ERROR_TRACEBACK = Directive(
     "- __last_error__.has_chain — True when a foreign exception was linked to yours.\n"
     "Inspect it from the xonsh tool or the REPL, e.g. print(__last_error__.full).",
 )
-# TODO(intent-buffer): add an '__intent_consiliation__' temporary buffer (shared heap) plus a system directive explaining how to use it - a scratch space where the user can frantically explore in all directions before finally settling on something simple; the directive tells the model when and how to read and consolidate it
 
 #: Directives that may be amended in place (marker appended) by compaction.
 AMENDABLE = (SHELL_ABORT, CONTEXT_COMPACTED, SAY_MISSING)
@@ -125,7 +110,6 @@ def context_compacted(effective_limit: int, pct_before: int, pct_after: int, fre
     )
 
 
-# TODO(directives): design a new "Shell: Environment:" (or similar) directive that reflects the live code/environment context to guide the LM toward the right decision when it is triggered by a shell failure (SyntaxError, NameError, ...) - e.g. surface the relevant snippet, the shared-heap state and the likely intent so the model diagnoses instead of guessing.
 def shell_interpretation(user_input: str, interpreted: str, trigger: str) -> Directive:
     """Shell-failure routing: surface WHY the model is being called.
 

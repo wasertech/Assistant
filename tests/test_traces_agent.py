@@ -21,7 +21,7 @@ class TestSourceRegressions:
         assert "e['memory']" not in source
 
     def test_interact_memory_reads_content_key(self):
-        from assistant.shell.core.builtin.util import interact_memory
+        from assistant.builtin_cmds import interact_memory
 
         source = inspect.getsource(interact_memory)
         assert 'entry.get("content", "")' in source

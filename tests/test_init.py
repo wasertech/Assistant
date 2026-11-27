@@ -83,7 +83,7 @@ class TestDefaultConfig:
     def test_default_config_has_agent(self):
         """Test DEFAULT_CONFIG has 'agent' section."""
         assert "agent" in assistant.DEFAULT_CONFIG
-        expected_agents = {"orchestrator", "system", "web", "memory", "completer", "assistant"}
+        expected_agents = {"orchestrator", "system", "web", "memory", "completer"}
         assert set(assistant.DEFAULT_CONFIG["agent"].keys()) == expected_agents
 
     def test_default_config_has_web_search(self):
