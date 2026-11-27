@@ -13,6 +13,7 @@ from assistant.natural_language.kernel.directives.interface import (
     CONTEXT_COMPACTED,
     DIRECTIVE_PREFIX,
     ERROR_TRACEBACK,
+    NON_EOS_EXIT,
     REASONING_LOOP,
     RESPONSE_TRUNCATED,
     SAY_MISSING,
@@ -23,6 +24,7 @@ from assistant.natural_language.kernel.directives.interface import (
     context_summary,
     shell_interpretation,
 )
+from assistant.natural_language.kernel.directives.tip import system_tip
 
 __all__ = [
     "DIRECTIVE_PREFIX",
@@ -35,8 +37,10 @@ __all__ = [
     "CONTEXT_COMPACTED",
     "COMPACTION_MARKER",
     "ERROR_TRACEBACK",
+    "NON_EOS_EXIT",
     "AMENDABLE",
     "context_compacted",
     "shell_interpretation",
     "context_summary",
+    "system_tip",
 ]
