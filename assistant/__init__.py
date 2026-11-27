@@ -97,6 +97,17 @@ DEFAULT_CONFIG = {
             ],
             # "handoffs": ["system", "web", "memory"],
         },
+        "assistant": {
+            "name": "Assistant",
+            "model": "qwen",
+            "description": "Conversational agent for the user; handles general dialogue and the shared xonsh REPL. Type ``help assistant`` for details.",
+            "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
+            "tools": [
+                "xonsh",
+                "cmd_search",
+                "search_conversation",
+            ],
+        },
         "system": {
             "name": "System",
             "model": "qwen",

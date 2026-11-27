@@ -1281,7 +1281,7 @@ class Orchestrator:
                     "reasoning_content"
                 ) or delta.model_extra.get("reasoning")
 
-            if reasoning and agent.get("reasoning", True):
+            if reasoning:
                 think_text += reasoning
                 self._emit({"type": "thinking_stream", "text": reasoning})
                 continue

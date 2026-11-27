@@ -44,6 +44,7 @@ def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
     else:
         agents.pop("memory", None)
     agents["orchestrator"]["tools"] = orch_tools
+    agents["assistant"]["tools"] = orch_tools
     return defaults
 
 

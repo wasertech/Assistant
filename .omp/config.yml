@@ -1,0 +1,5 @@
+modelRoles:
+  default: null
+  tiny: llama.cpp/ornith-1.5-9b
+  advisor: llama.cpp/qwen3.8-27b-q4km:auto
+  smol: llama.cpp/ornith-1.5-9b

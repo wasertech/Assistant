@@ -410,7 +410,7 @@ class TestGatedMerge:
         d = build_gated_defaults(
             {"web_search": {"enabled": False}, "memory": {"enabled": False}}
         )
-        assert sorted(d["agent"]) == ["completer", "orchestrator", "system"]
+        assert sorted(d["agent"]) == ["assistant", "completer", "orchestrator", "system"]
         assert d["agent"]["orchestrator"]["tools"] == [
             "xonsh",
             "cmd_search",
