@@ -1,0 +1,15 @@
+{
+    "title": "Assistant",
+    "commands": [
+        {
+            "command": "terminal.integrated.newTerminal",
+            "title": "Ouvrir un terminal Assistant (dev)",
+            "args": ["--profile", "Assistant (dev)"]
+        },
+        {
+            "command": "terminal.integrated.newTerminal",
+            "title": "Ouvrir un terminal Assistant (stable)",
+            "args": ["--profile", "Assistant (stable)"]
+        }
+    ]
+}

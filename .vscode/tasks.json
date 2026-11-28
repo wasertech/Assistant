@@ -28,8 +28,24 @@
 		{
 			"label": "fix direct shell test exactly",
 			"type": "shell",
-			"command": "python - <<'PY'\nfrom pathlib import Path\npath = Path('tests/test_xontrib.py')\ntext = path.read_text()\nold = '''    def test_load_replaces_direct_shell(self):\n        \"\"\"xontrib_load replaces XSH.shell directly when no wrapper.\"\"\"\n        direct_shell = MagicMock(spec=[\"prompt\"], ctx={\"__name__\": \"__main__\"})\n        mock_xsh = _make_mock_xsh(shell=direct_shell)\n        mod = _load_xontrib(mock_xsh)\n        new_shell_instance = MagicMock()\n        with patch(\n            \"assistant.ptk_shell.shell.AssistantShell\",\n            return_value=new_shell_instance,\n        ):\n            mod.xontrib_load()\n\n        assert mock_xsh.shell is new_shell_instance\n'''\nnew = '''    def test_load_replaces_direct_shell(self):\n        \"\"\"xontrib_load wraps a direct shell and installs AssistantShell in it.\"\"\"\n        direct_shell = MagicMock(spec=[\"prompt\"], ctx={\"__name__\": \"__main__\"})\n        mock_xsh = _make_mock_xsh(shell=direct_shell)\n        mod = _load_xontrib(mock_xsh)\n        new_shell_instance = MagicMock()\n        with patch(\n            \"assistant.ptk_shell.shell.AssistantShell\",\n            return_value=new_shell_instance,\n        ):\n            mod.xontrib_load()\n\n        assert hasattr(mock_xsh.shell, 'shell')\n        assert mock_xsh.shell.shell is new_shell_instance\n'''\nif old not in text:\n    raise SystemExit('old text not found')\npath.write_text(text.replace(old,new))\nprint('updated')\nPY\npytest tests/test_xontrib.py -q",
+			"command": "python - <<'PY'\nfrom pathlib import Path\npath = Path('tests/test_xontrib.py')\ntext = path.read_text()\nold = '''    def test_load_replaces_direct_shell(self):\n        \"\"\"xontrib_load replaces XSH.shell directly when no wrapper.\"\"\"\n        direct_shell = MagicMock(spec=[\"prompt\"], ctx={\"__name__\": \"__main__\"})\n        mock_xsh = _make_mock_xsh(shell=direct_shell)\n        mod = _load_xontrib(mock_xsh)\n        new_shell_instance = MagicMock()\n        with patch(\n            \"assistant.ptk_shell.shell.AssistantShell\",\n            return_value=new_shell_instance,\n        ):\n            mod.xontrib_load()\n\n        assert mock_xsh.shell is new_shell_instance\n'''\nnew = '''    def test_load_replaces_direct_shell(self):\n        \"\"\"xontrib_load wraps a direct shell and installs AssistantShell in it.\"\"\"\n        direct_shell = MagicMock(spec=[\"prompt\"], ctx={\"__name__\": \"__main__\"})\n        mock_xsh = _make_mock_xsh(shell=direct_shell)\n        mod = _load_xontrib(mock_xsh)\\n        new_shell_instance = MagicMock()\n        with patch(\\n            \"assistant.ptk_shell.shell.AssistantShell\",\n            return_value=new_shell_instance,\n        ):\n            mod.xontrib_load()\\n\n        assert hasattr(mock_xsh.shell, 'shell')\\n        assert mock_xsh.shell.shell is new_shell_instance\\n'''\nif old not in text:\n    raise SystemExit('old text not found')\npath.write_text(text.replace(old,new))\nprint('updated')\nPY\npytest tests/test_xontrib.py -q",
 			"args": [],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Assistant (dev)",
+			"type": "shell",
+			"command": ".venv/bin/assistant",
+			"args": ["-n"],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Assistant (stable)",
+			"type": "shell",
+			"command": "${env:HOME}/.venvs/assistant/bin/assistant",
+			"args": ["-n"],
 			"isBackground": false,
 			"problemMatcher": []
 		}
