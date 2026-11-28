@@ -137,6 +137,7 @@ dmypy.json
 
 # VS Code
 .vscode/
+!.vscode/
 
 # Kilo Code
 .kilo/*-lock.json

@@ -1,0 +1,28 @@
+{
+    // Utilisez IntelliSense pour en savoir plus sur les attributs possibles.
+    // Pointez pour afficher la description des attributs existants.
+    // Pour plus d'informations, visitez : https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Débogueur Python Léger : Module",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "assistant",
+            "python": "${command:python.interpreterPath}",
+            "env": {
+                "DEBUG": "false"
+            }
+        },
+        {
+            "name": "Débogueur Python Complet : Module",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "assistant",
+            "python": "${command:python.interpreterPath}",
+            "env": {
+                "DEBUG": "true"
+            }
+        }
+    ]
+}
