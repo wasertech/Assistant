@@ -1,6 +1,7 @@
 """Assistant: System: Shell: Built-in: Utils
 Intelligible deterministic intents built-in the shell to interact with the system with Assistant."""
 
+import os
 import re
 import sys
 
@@ -477,6 +478,52 @@ def _convert_paths(obj):
     return obj
 
 
+
+def _run_script(script_path, extra_args=None, shell=None):
+    """Run a script file in the current session (builtin-intent execution).
+
+    Mirrors the CLI's ``assistant <file>`` (XonshMode.script_from_file) block:
+    sets ``sys.argv``/``$ARGS``/``XONSH_SOURCE``/``__file__``/``__name__``, puts
+    the script's directory on ``sys.path``, and executes it via the execer so
+    builtin intents (``say``, ``$ENV``) resolve. Returns the script's exit code;
+    the interactive shell then returns to the prompt.
+    """
+    from xonsh import main as xmain
+
+    from assistant.codecache import run_script_with_cache
+
+    path = os.path.abspath(os.path.expanduser(script_path))
+    if not os.path.exists(path):
+        print(f"assist: no such file: {script_path}")
+        return 1
+
+    try:
+        env = XSH.env
+        old_argv = sys.argv
+        old_sys_path = sys.path.copy()
+        sys.argv = [path] + list(extra_args or [])
+        env.update(xmain.make_args_env())
+        env["XONSH_SOURCE"] = path
+        shell.ctx.update({"__file__": path, "__name__": "__main__"})
+        script_dir = os.path.dirname(path)
+        sys.path.insert(0, script_dir)
+        try:
+            run_script_with_cache(
+                path, shell.execer, glb=shell.ctx, loc=None, mode="exec"
+            )
+        finally:
+            sys.path[:] = old_sys_path
+            sys.argv = old_argv
+            if shell.ctx.get("__file__") == path:
+                shell.ctx.pop("__file__", None)
+            if shell.ctx.get("__name__") == "__main__":
+                shell.ctx.pop("__name__", None)
+    except Exception as e:
+        if shell is not None:
+            shell.log_error(e)
+        return 1
+    return 0
+
 def assist(args, stdin=None):
     """Start a new assistant session (no args) or run a direct command.
 
@@ -545,6 +592,13 @@ Usage: assistant [SUBCOMMAND]
         return context_fn(args[1:])
 
     if args:
+        # A script path: run it in-session (so builtin intents like `say` and
+        # `$USERNAME` resolve) without invoking the LLM, then return to the
+        # prompt. Mirrors the CLI's ``assistant <file>`` script_from_file block.
+        script_path = os.path.expanduser(args[0])
+        if os.path.isfile(script_path):
+            return _run_script(script_path, args[1:], shell)
+
         # A real query: route it through the normal NLP path so the user gets
         # the spinner + streamed panel, exactly like typing the query directly
         # (same pattern as the ``listen`` builtin and the CLI's ``assistant <query>``).

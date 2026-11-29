@@ -472,6 +472,44 @@ class TestAssistantBuiltin:
         assert assist([]) == 0
         assistant_shell.log_error.assert_called_once()
 
+    def test_script_path_runs_in_session_not_nlp(
+        self, assistant_shell, monkeypatch, tmp_path
+    ):
+        """``assistant <script>``: an existing script path runs in-session, not via NLP."""
+        from assistant.shell.core.builtin.util import assist
+
+        script = tmp_path / "runme.py"
+        script.write_text("print('hi')\n")
+
+        called = {}
+
+        def fake_run_script(path, extra_args=None, shell=None):
+            called["path"] = path
+            called["args"] = extra_args
+            called["shell"] = shell
+            return 0
+
+        monkeypatch.setattr(
+            "assistant.shell.core.builtin.util._run_script", fake_run_script
+        )
+
+        assert assist([str(script)]) == 0
+        assert called["path"] == str(script)
+        assert called["args"] == []
+        assert called["shell"] is assistant_shell
+        # must NOT fall through to the NLP route
+        assistant_shell._route_to_nlp.assert_not_called()
+
+    def test_nonexistent_query_routes_to_nlp(self, assistant_shell):
+        """``assistant <query>`` where the path is not a file: route through NLP."""
+        from assistant.shell.core.builtin.util import assist
+        from xonsh.built_ins import XSH
+
+        assert assist(["not_a_script"]) == 0
+        assistant_shell._route_to_nlp.assert_called_once_with(
+            "not_a_script", XSH.history
+        )
+
     def test_subcommand_sent_to_assistant(self, assistant_shell):
         from assistant.shell.core.builtin.util import assist
 
