@@ -1,5 +1,8 @@
-#!/use/bin/env assistant
+#!./.venv/bin/assistant
 
-say Welcome to project Assistant!
-say This is where Assistant source code resides.
-say Feel free to ask Assistant to navigate it.
+user = str($USERNAME if $USERNAME else 'user').capitalize()
+
+say f"Welcome {user}!\n"
+say "I am Assistant and this is my project!\n"
+say "My very own source code resides in this directory.\n"
+say "Feel free to ask me anything!\n"

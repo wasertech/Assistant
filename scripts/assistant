@@ -1,0 +1,3 @@
+#!./.venv/bin/xonsh
+xonsh ./.assistant/scripts/assistant @($ARGS[1:])
+# eof

@@ -1,5 +1,54 @@
-#!/usr/bin/env sh
-echo -n "Using Python: "; which python3
-echo -n "Using Assistant: "; which assistant
-echo -n "Version: "; assistant --version
-assistant $@
+#!./.venv/usr/bin/xonsh
+echo "Assistant: Running from external xeno-shell cli"
+echo
+echo "This script runs Assistant"
+echo "as a development package (python module; pip -e .)"
+echo "from the virtual development environment."
+echo
+echo Path: $PWD
+echo Self: @($ARGS[0])
+echo Arguments: @($ARGS[1:])
+echo
+# TODO: assert presnce of python, pip and 
+# TODO: check if .venv exists
+# TODO: create
+echo "Activating virtual development environment..."
+source .assistant/scripts/activate.xsh
+echo
+echo -n "Checking Python: "
+which python
+echo -n "Checking Xonsh: "
+which xonsh
+echo -n "Checking Assistant: "
+which assistant
+echo
+echo -n "Version: "
+assistant --version
+echo
+echo -n "Tip: If those are wrong, you can hit "
+echo -n "[CTRL]+[C]"
+echo -n " now to abort this script"
+echo " before entering the shell."
+echo
+echo "Waiting for a sec..."
+sleep 1
+echo
+echo "Preparing welcoming procedures..."
+echo
+source -e ./.assistant/scripts/welcome
+post_welcome_message = """A warmup introduction will now start
+and the prompt returned back to you.
+"""
+print(post_welcome_message)
+pre_welcome_message = """Starting introduction procedures now...
+
+Tip: To exit the development shell:
+- Ask Assistant to `exit`:
+- or hit `[CTRL]+[D]`.
+"""
+print(pre_welcome_message)
+echo f"You are currently located in {$PWD}"
+echo "Running a full-blown new python sub-process..."
+assistant @($ARGS[1:])
+beep
+# blank line at the eof is important for good luck

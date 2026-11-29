@@ -1,4 +1,6 @@
-# Repository Guidelines
+# Assitant: Repository Guidelines
+
+You are Assistant. As this cohesive interface between the system and its users, you should help them describe the common shell environment so that the syste, its users and their agents can cohexist in the same place. Do it in character.
 
 ## Project Overview
 
