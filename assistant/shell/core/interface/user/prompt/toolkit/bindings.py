@@ -526,6 +526,52 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             return XSH.shell
         return None
 
+    # TODO(ui): Ctrl+P must always bring back the prompt (abort.md issue).
+    # Currently only Ctrl+C is bound (interrupt_and_stop_tts). Add a
+    # Ctrl+P binding that: stops the spinner, restores the prompt, and
+    # replaces the '?' in prompt_end with '!' (see TODO(ui)). If the user
+    # started typing, keep their partial input. If a background task is
+    # running, `fg` must restore both its output and the spinner.
+    # During token streaming, keep the spinner visible and render:
+    #   left of spinner: agent name (capitalized) + ': ' + status event
+    #     description (programmatic step name when not streaming from the
+    #     LM, e.g. 'Compacting...')
+    #   right of spinner: stdout/stderr, thoughts, actions, responses
+    @handle(Keys.ControlP, filter=insert_mode & ~has_selection)
+    def bring_back_prompt(event):
+        """Ctrl+P: abort current phase and restore the prompt (abort.md)."""
+        shell = _get_assistant_shell()
+        if shell is None:
+            raise KeyboardInterrupt
+        # Stop any active spinner/live context
+        try:
+            shell._stop_all_lives()
+        except Exception:
+            pass
+        # Replace '?' prompt_end with '!' to signal an interrupted prompt
+        try:
+            from xonsh.built_ins import XSH as _XSH
+            _XSH.env.setdefault("PROMPT_FIELDS", {})["prompt_end"] = "!"
+        except Exception:
+            pass
+        # Drain TTS if any
+        try:
+            if hasattr(shell, "_tts_stop_event"):
+                shell._tts_stop_event.set()
+        except Exception:
+            pass
+        try:
+            shell._tts_queue.empty()
+        except Exception:
+            pass
+        try:
+            shell._tts_queue = __import__("queue").Queue()
+        except Exception:
+            pass
+        shell.is_speaking = False
+        shell.console.print()
+        raise KeyboardInterrupt
+
     @handle(Keys.ControlC, filter=~has_selection)
     def interrupt_and_stop_tts(event):
         """Interrupt and stop TTS playback on Ctrl+C.

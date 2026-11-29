@@ -1,0 +1,5 @@
+#!/use/bin/env assistant
+
+say Welcome to project Assistant!
+say This is where Assistant source code resides.
+say Feel free to ask Assistant to navigate it.

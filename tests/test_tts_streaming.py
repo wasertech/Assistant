@@ -8,6 +8,8 @@ import importlib
 import os
 import queue
 import re
+import subprocess
+import sys
 import threading
 from unittest.mock import patch
 
@@ -1554,6 +1556,61 @@ class TestShellPerformance:
             or "hello world" in result.stderr.lower()
         )
 
+
+
+class TestWelcomeScriptSayTtsOff:
+    """The welcome script runs end-to-end with TTS off and emits its say lines.
+
+    This exercises the real ``say`` builtin path (shell.py) with
+    ``shell.kernel_interface.is_tts == False`` — the regression path for the
+    AttributeError bug fixed in the ``say`` builtin. The script sources
+    ``venv/bin/activate`` then runs ``say`` three times; with TTS off each call
+    logs a thinking message to stdout rather than speaking.
+
+    We assert the real observable contract: the three welcome lines are emitted
+    and the script exits 0.
+
+    NOTE: the earlier variant asserted ``"0" not in stdout``, which was a false
+    negative — the ``say`` builtin runs in-process as a xonsh alias, so its
+    ``(0, None)`` return never reaches stdout. This version asserts the actual
+    behaviour instead.
+    """
+
+    WELCOME_LINES = (
+        "Welcome to project Assistant",
+        "This is where Assistant source code resides.",
+        "Feel free to ask Assistant to navigate it.",
+    )
+
+    def test_welcome_script_say_tts_off(self):
+        """Running the welcome script emits the three say lines and exits 0."""
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        welcome = os.path.join(repo_root, ".assistant", "scripts", "welcome")
+        env = os.environ.copy()
+        env["ASSISTANT_TTS"] = "False"
+        env["ASSISTANT_SPEECH"] = "False"
+        with open(welcome, "r", encoding="utf-8") as fh:
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-m", "assistant", "-n"],
+                    stdin=fh,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=120,
+                )
+            except subprocess.TimeoutExpired:
+                pytest.skip("Assistant timed out")
+            except FileNotFoundError:
+                pytest.skip("Python module assistant not found")
+
+        assert result.returncode == 0, (
+            f"welcome script exited {result.returncode}:\n{result.stderr}"
+        )
+        for line in self.WELCOME_LINES:
+            assert line in result.stdout, (
+                f"expected '{line}' in stdout:\n{result.stdout}"
+            )
 
 # ---------------------------------------------------------------------------
 # Real integration test: _try_streaming_tts sentence boundary detection

@@ -31,22 +31,22 @@ stop: stop speaking
 ```
 """
             _log_output(shell, output)
-            return 0
+            return (0, None)
         elif args[0] == "stop":
             shell.stop_speaking()
             _log_output(shell, "stop")
-            return 0, None
+            return (0, None)
         else:
             text = " ".join(args)
             if not (hasattr(shell, "kernel_interface") and shell.kernel_interface.is_tts):
                 shell.log_say_missing(text)
-                return 0, None
+                return (0, None)
             shell.say(text)
             _log_output(shell, text)
-            return 0, None
+            return (0, None)
     else:
         _log_output(shell, "Usage: `say [OPTIONS]... [STRING]...`")
-        return 1, None
+        return 1
 
 
 SHUSH_HELP = """Usage: shush
