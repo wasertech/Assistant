@@ -1577,9 +1577,9 @@ class TestWelcomeScriptSayTtsOff:
     """
 
     WELCOME_LINES = (
-        "Welcome to project Assistant",
-        "This is where Assistant source code resides.",
-        "Feel free to ask Assistant to navigate it.",
+        "I am Assistant and this is my project!",
+        "My very own source code resides in this directory.",
+        "Feel free to ask me anything!",
     )
 
     def test_welcome_script_say_tts_off(self):

@@ -2387,29 +2387,43 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
     # TODO(say): when TTS is unavailable, also display the user's utterance as if Assistant had said it directly (markdown response style, like a normal spoken answer) - the thought-style warning must stay reserved for the "you asked me to say something without giving me the tools" part; at minimum the text itself must always be visible even when it cannot be spoken.
-    def log_say_missing(self, utterances):
+    def log_say_missing(self, utterances, inject_directive=True):
         """Thought-style warning when the ``say`` module is missing (D).
-
         The user ran the ``say`` builtin but the external ``say`` (tts-say)
         module is unavailable: render their utterances in thought style with
         an install hint, then inject a ``Say: Missing`` system directive so
         the model can help with installation on the next turn.
+
+        The thought style is reserved for the "you asked me to say something
+        without giving me the tools" part (the utterance). The install hint is
+        rendered in normal style so it is always visible, even when TTS cannot
+        be spoken.
+
+        ``inject_directive`` defaults to ``True`` (the ``say`` builtin path,
+        where the model should be asked to help with installation). When
+        ``False`` (the ``say()`` fallback, e.g. during the intro or idle
+        reflection), the hint is still shown but no system directive is
+        injected, to avoid noise on background/intro flows.
         """
         import shutil
 
         pip = shutil.which("pip") or "pip"
-        text = (
-            f"You've asked me to say\n> {utterances}\n\n"
-            f"but the module `say` is not installed in our environment.\n"
-            f"To install it type `{pip} install -U tts-say`.\n"
-            f"We might also need additional dependencies to be present on the system. "
-            f"Don't hesitate to ask me about it by pointing me to the current README.md file of `say`."
+        # Thought style: the user's utterance — reserved for the "you asked me
+        # to say something without giving me the tools" part.
+        self.log_thinking(f"> {utterances}")
+        # Normal style: the install hint is always visible, even when TTS is
+        # unavailable, so the user knows how to repair.
+        self._print_separator("TTS", "yellow")
+        self.console.print(
+            f"The module `say` is not installed in our environment. "
+            f"To install it, type `{pip} install -U tts-say`."
         )
-        self.log_thinking(text)
-        try:
-            self.kernel_interface.agent_client.inject_say_missing()
-        except Exception:
-            pass
+        self._print_rule("yellow")
+        if inject_directive:
+            try:
+                self.kernel_interface.agent_client.inject_say_missing()
+            except Exception:
+                pass
 
     def _build_tool_box_renderable(
         self, output, is_error=False, header=None, wall=None, artifact=None
@@ -3367,15 +3381,24 @@ class AssistantShell(PromptToolkitShell):
                                 pass
                     return
 
-    # TODO(fix): shell.say() duplicates TTS logic (assistant/say/__init__.py TTS.say/_say_sync) instead of delegating to the Say project builtin (say.TTS.as_client._say, same path as the say CLI) - unify so shell.say(), the say builtin and the standalone say CLI all share one code path; also surface a clear error/fallback when is_tts=False instead of silently no-oping
+    # FIXED: shell.say() now delegates to the Say project builtin (say.TTS.as_client._say)
+    # via self.kernel_interface.say_interface, so shell.say(), the say builtin and the
+    # standalone say CLI all share one code path. Surfaces a fallback when is_tts=False.
     def say(self, text, live=None):
-        """Speak text with optional Live display for karaoke."""
+        """Speak text with optional Live display for karaoke (D).
+        When TTS is unavailable (``is_tts`` False), surface a thought-style
+        warning with an install hint instead of silently no-oping.
+        """
         if not self.kernel_interface.is_tts:
+            self.log_say_missing(text, inject_directive=False)
             return
+        # Clear any prior stop request so the new speech plays fresh; the
+        # shell's queue-based TTS worker keys off this event.
+        self._tts_stop_event.clear()
         if live is not None:
             self._start_streaming_tts_with_live(live, text)
         else:
-            self._say_sync(text)
+            self.kernel_interface.say_interface.say(text)
 
 # TODO(broken-interupt): handle SIGINT/KeyboardInterrupt cleanly in generate_intro so Ctrl-C during the intro aborts without leaking a Live spinner (broken-interupt.md issue).
     def generate_intro(self):

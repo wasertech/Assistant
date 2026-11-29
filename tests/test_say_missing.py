@@ -71,22 +71,52 @@ class TestLogSayMissing:
         )
         return shell, printed, injector
 
-    def test_renders_thought_and_injects(self):
+    def test_renders_thought_and_visible_hint(self):
         shell, printed, injector = self._shell()
         shell.log_say_missing("hello world")
-        assert len(printed) == 1
+        # The utterance is rendered in thought style (Markdown), reserved for
+        # the "you asked me to say something without giving me the tools" part.
         from rich.markdown import Markdown
 
-        md = printed[0].renderable
-        assert isinstance(md, Markdown)
-        assert "hello world" in md.markup
-        assert "tts-say" in md.markup
+        thought = next(
+            (
+                p.renderable
+                for p in printed
+                if getattr(p, "renderable", None)
+                and isinstance(getattr(p, "renderable", None), Markdown)
+            ),
+            None,
+        )
+        assert thought is not None
+        assert "hello world" in thought.markup
+        # The install hint is rendered in normal style so it is always visible,
+        # even when TTS cannot be spoken — a separate, non-Markdown element.
+        visible = " ".join(
+            str(p)
+            for p in printed
+            if not (
+                getattr(p, "renderable", None)
+                and isinstance(getattr(p, "renderable", None), Markdown)
+            )
+        )
+        assert "tts-say" in visible
         assert injector.calls == [1]
 
-    def test_injection_failure_does_not_raise(self):
+    def test_injection_failure_still_visible(self):
+        from rich.markdown import Markdown
+
         shell, printed, _injector = self._shell(raise_exc=True)
         shell.log_say_missing("hello")  # must not raise
-        assert len(printed) == 1
+        # The install hint stays visible even when injection fails.
+        visible = " ".join(
+            str(p)
+            for p in printed
+            if not (
+                getattr(p, "renderable", None)
+                and isinstance(getattr(p, "renderable", None), Markdown)
+            )
+        )
+        assert "tts-say" in visible
 
 
 class TestSynthesizeSpeechRouting:
@@ -121,7 +151,7 @@ class TestSynthesizeSpeechRouting:
         from assistant.shell.extra.command.util import synthesize_speech
 
         _shell, calls = fake_shell
-        assert synthesize_speech(["hello", "world"]) == (0, None)
+        assert synthesize_speech(["hello", "world"]) == 0
         assert calls == [("warn", "hello world")]
 
     def test_tts_available_says(self, fake_shell):
@@ -129,13 +159,13 @@ class TestSynthesizeSpeechRouting:
 
         shell, calls = fake_shell
         shell.kernel_interface = SimpleNamespace(is_tts=True)
-        assert synthesize_speech(["hello", "world"]) == (0, None)
+        assert synthesize_speech(["hello", "world"]) == 0
         assert calls == [("say", "hello world")]
 
     def test_stop_path_untouched(self, fake_shell):
         from assistant.shell.extra.command.util import synthesize_speech
 
         _shell, calls = fake_shell
-        assert synthesize_speech(["stop"]) == (0, None)
+        assert synthesize_speech(["stop"]) == 0
         assert calls[0] == ("stop",)
         assert ("warn", "stop") not in calls

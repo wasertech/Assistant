@@ -31,19 +31,19 @@ stop: stop speaking
 ```
 """
             _log_output(shell, output)
-            return (0, None)
+            return 0
         elif args[0] == "stop":
             shell.stop_speaking()
             _log_output(shell, "stop")
-            return (0, None)
+            return 0
         else:
             text = " ".join(args)
             if not (hasattr(shell, "kernel_interface") and shell.kernel_interface.is_tts):
                 shell.log_say_missing(text)
-                return (0, None)
+                return 0
             shell.say(text)
             _log_output(shell, text)
-            return (0, None)
+            return 0
     else:
         _log_output(shell, "Usage: `say [OPTIONS]... [STRING]...`")
         return 1

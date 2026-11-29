@@ -12,7 +12,6 @@ class SayInterface:
         if isinstance(text, str):
             text = text.split("\n")
         try:
-            print(f"[DEBUG SayInterface.say] {text}")
             self.engine.say(text)
         except ConnectionRefusedError:
             pass  # No need to make a fuss about it
