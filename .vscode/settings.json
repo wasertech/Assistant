@@ -29,7 +29,8 @@
     "terminal.integrated.defaultProfile.linux": "Assistant (dev)",
     "terminal.integrated.env.linux": {
         "ASSISTANT_IS_NATIVE_INTENT": "true",
-        "ASSISTANT_IS_INTENT_FROM_IDE": "true"
+        "ASSISTANT_IS_INTENT_FROM_IDE": "true",
+        "ASSISTANT_INTENT_ORIGIN": "Assistant: System: Shell: IDE: Code: Terminal: User"
     },
     "python-envs.workspaceSearchPaths": [],
     "python.analysis.includeVenvInWorkspaceSymbols": true,

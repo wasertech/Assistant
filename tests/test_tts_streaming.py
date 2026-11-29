@@ -444,6 +444,36 @@ class TestNlpEventStateAccumulation:
         assert calls[1]["name"] == "web_search"
         assert calls[0]["arguments"] == '{"code":"pwd; hostname"}'
 
+    def test_compaction_done_stops_spinner(self):
+        """INTEGRATION TEST: a ``compaction_done`` event must stop the Rich
+        Live spinner the final "Context compacted" status event started.
+
+        The manual ``context`` compaction path emits a ``status`` event
+        (which starts a spinner) but no subsequent ``response_done``. The
+        ``compaction_done`` event is the shell's signal to stop that spinner.
+        """
+        shell = self._make_test_shell()
+        think_ctx = {"live": None, "chunks": [], "current_phase": None}
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
+        spinner_ctx = {"live": None}
+
+        # Simulate the "Context compacted" status event starting a spinner.
+        from unittest.mock import MagicMock
+
+        fake_live = MagicMock()
+        spinner_ctx["live"] = fake_live
+
+        import assistant.shell.core.interface.user.prompt.toolkit.shell as shell_mod
+
+        with patch.object(shell_mod, "_join_live", return_value=None) as mock_join:
+            shell._handle_nlp_event(
+                {"type": "compaction_done"}, think_ctx, resp_ctx, {}, spinner_ctx
+            )
+
+        # The spinner must be stopped (live context cleared).
+        assert spinner_ctx["live"] is None
+        mock_join.assert_called_once_with(fake_live)
+
 
 def _panel_text(renderable):
     """Extract the visible text of a renderable. Text.render() exposes

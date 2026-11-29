@@ -1605,6 +1605,11 @@ class AssistantShell(PromptToolkitShell):
 
             think_ctx["current_phase"] = None
             resp_ctx["handled"] = True
+        elif etype == "compaction_done":
+            # Manual compaction ends without a response; stop the spinner the
+            # final "Context compacted" status event started. Deliberately no
+            # re-log/re-speak side effects: this is not a model turn.
+            _stop_spinner()
 
         elif etype == "tool_command":
             _stop_spinner()

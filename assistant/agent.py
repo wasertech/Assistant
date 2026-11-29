@@ -1042,7 +1042,7 @@ class Orchestrator:
 
             # Thinking-loop detection (Phase 8): nudge the model after N consecutive
             # thinking turns so it stops reasoning and answers directly.
-            self._detect_thinking_loop(think_text, context_messages)
+            self._detect_thinking_loop(think_text, context_messages, visible, tool_calls)
 
             assistant_msg = {"role": "assistant", "content": visible}
             # Count tokens after adding reasoning - reasoning is preserved for trace
@@ -1254,7 +1254,10 @@ class Orchestrator:
             if reasoning:
                 think_text += reasoning
                 self._emit({"type": "thinking_stream", "text": reasoning})
-                continue
+                # Do NOT `continue` here: a delta may carry reasoning_content
+                # alongside content and/or tool_calls. Fall through so the
+                # visible text and tool calls in the SAME delta are processed
+                # too; dropping them leaks tool calls into the visible stream.
 
             # 2. Content (with potential <think> tags)
             content = getattr(delta, "content", None)
@@ -1396,7 +1399,9 @@ class Orchestrator:
 
         return visible, think_text, tool_calls, is_streamed, response_meta
 
-    def _detect_thinking_loop(self, think_text, context_messages):
+    def _detect_thinking_loop(
+        self, think_text, context_messages, visible="", tool_calls=None
+    ):
         """Detect a thinking loop and nudge the model to answer directly.
 
         After ``thinking_loop_max_turns`` consecutive turns where the model
@@ -1408,7 +1413,19 @@ class Orchestrator:
         Args:
             think_text: The reasoning text from this turn (empty if none).
             context_messages: The mutable message list to append the nudge to.
+            visible: Visible (non-reasoning) text produced this turn. Any
+                non-empty value counts as useful work and resets the streak.
+            tool_calls: Tool calls produced this turn. A non-empty list counts
+                as useful work and resets the streak.
         """
+        # A turn that produced visible content or tool calls did useful work;
+        # reset the streak (matches the docstring: any turn with visible
+        # content or tool calls resets the counter). Only pure reasoning turns
+        # — no visible text and no tool calls — advance the streak.
+        if visible or tool_calls:
+            self._consecutive_thinking_turns = 0
+            self._thinking_warned = False
+            return
         if think_text:
             self._consecutive_thinking_turns += 1
             loop_max = self._cfg.thinking_loop_max_turns
@@ -1663,6 +1680,11 @@ class Orchestrator:
             force_layer=layer,
             force=True,
         )
+        # Manual compaction (the ``context`` builtin) emits no subsequent
+        # ``response_done``; a dedicated ``compaction_done`` event lets the
+        # shell stop the Rich Live spinner that the final "Context compacted"
+        # status event started, with no re-log/re-speak side effects.
+        self._emit({"type": "compaction_done"})
         after = count_messages_tokens(context_messages)
         if getattr(self, "_interrupted", False):
             self._compacted_since_interrupt = True

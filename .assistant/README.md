@@ -20,3 +20,7 @@ progress, so they are mostly **untracked** — committed only when intentional.
 `.assistant/*.md` is gitignored by default (see `.gitignore`); only explicitly
 negated files (`README.md`) are committable, anything else needs `git add -f`.
 Non-`.md` tooling like `cheatsheet.xsh` is committable as-is.
+
+## Update Policy
+
+[This file](./README.md) should be keep updated.

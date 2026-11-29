@@ -165,6 +165,9 @@ ISSUE.md
 .assistant/**/*.md
 !.assistant/README.md
 !.assistant/agents/Assistant.agent.md
+!.assistant/issues/README.md
+!.assistant/plans/README.md
+
 
 # Project-scope memory (local data, never commit)
 .Assistant.toml

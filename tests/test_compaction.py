@@ -908,3 +908,19 @@ class TestForceCompact:
         tools = [m for m in ctx if m["role"] == "tool"]
         assert len(tools) == 1
         assert "conclusion 4" in contents
+
+    def test_force_compact_emits_compaction_done(self, patched_counter):
+        """The manual ``context`` compaction path emits a dedicated
+        ``compaction_done`` event. The manual path emits no subsequent
+        ``response_done``, so the shell relies on this event to stop the
+        Rich Live spinner the final "Context compacted" status event started."""
+        orch = self._orch({"full": 1, "compressed": 1, "skeleton": 2})
+        events = []
+        orch._emit = lambda e: events.append(e)
+
+        rounds = [_assistant_round(f"intent {i}", f"conclusion {i}") for i in range(6)]
+        ctx = _conv(rounds)
+
+        orch.force_compact(ctx)
+
+        assert any(e.get("type") == "compaction_done" for e in events)
