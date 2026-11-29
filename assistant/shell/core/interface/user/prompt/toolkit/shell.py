@@ -2880,7 +2880,25 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(error_md)
         self._print_rule("red")
 
-    # TODO(lm-error): same spirit as the say fallback - also display the local traceback cleanly (typed, colorized) before the apology.
+    def _format_local_traceback(self, error):
+        """Return a clean traceback string from an exception's attached stack.
+
+        Extracts ``error.__traceback__`` (safe: callers pass real exceptions;
+        a plain str message has none and yields ``None``). Returns the
+        ``Type: message`` header plus the formatted frames, or ``None`` when no
+        traceback is attached or formatting fails.
+        """
+        tb = getattr(error, "__traceback__", None)
+        if tb is None:
+            return None
+        try:
+            frames = traceback.format_tb(tb)
+        except Exception:
+            return None
+        if not frames:
+            return None
+        return f"{type(error).__name__}: {error}\n" + "".join(frames)
+
     def log_lm_error(self, error, intro=False):
         """Display a model-unavailable panel plus a random apology sentence.
 
@@ -2915,6 +2933,11 @@ class AssistantShell(PromptToolkitShell):
             padding=(0, 1),
         )
         self.console.print(panel)
+        traceback_text = self._format_local_traceback(error)
+        if traceback_text:
+            self._print_separator(f"Traceback ({type(error).__name__})", color)
+            self.console.print(Text(traceback_text, style="dim"))
+            self._print_rule(color)
         sentence = get_random_intro_apology() if intro else get_random_apology()
         # Deliver the apology AS Assistant (bars + title + md render). Rich's
         # Markdown renderer does not support GitHub [!ERROR] callouts and needs a

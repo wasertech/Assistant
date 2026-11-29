@@ -102,6 +102,24 @@ def test_log_lm_error_intro_flag_prints_intro_apology():
     out = buf.getvalue()
     assert any(sentence in out for sentence in intro_apologies)
 
+def test_log_lm_error_renders_local_traceback():
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
+
+    shell, buf = _shell_with_capture()
+
+    exc = RuntimeError("local boom")
+    try:
+        raise exc
+    except RuntimeError:
+        pass
+
+    AssistantShell.log_lm_error(shell, exc)
+    out = buf.getvalue()
+    # Typed header + at least one stack frame render before the apology.
+    assert "RuntimeError" in out
+    assert "local boom" in out
+    assert "File " in out
+
 
 def test_generate_intro_failure_uses_intro_apologies():
     from assistant.natural_language.apology import intro_apologies
