@@ -213,6 +213,7 @@ def _interpret_escapes(s):
     return "".join(out)
 
 
+# TODO(builtin-intent): route built-in intents (e.g. "list files", "list current working directory") directly to a specific agent/model instead of treating them as open-ended NL; add to the completer and update config routing (builtin-intent.md issue).
 def interpret(args, stdin=None, cmd_name="interpret"):
     """Output how the shell understood the input to stdout.
 
@@ -1203,6 +1204,7 @@ def _parse_context_args(args):
     return False, None, f"Unknown scope '{args[1]}' (expected 'full' or 'layer N')"
 
 
+# TODO(compact): add a standalone `compact` command alongside `context <compact|...>` (compact.md issue).
 def context_fn(args, stdin=None):
     """Manually compact the conversation context."""
     shell = XSH.shell.shell

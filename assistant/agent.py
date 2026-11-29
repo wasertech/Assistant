@@ -1399,6 +1399,7 @@ class Orchestrator:
 
         return visible, think_text, tool_calls, is_streamed, response_meta
 
+# TODO(loop-detection): extend thinking-loop detection to also fire on repeated tool calls and repeated responses, not only reasoning-only turns (loop-detection.md issue).
     def _detect_thinking_loop(
         self, think_text, context_messages, visible="", tool_calls=None
     ):
@@ -1536,6 +1537,7 @@ class Orchestrator:
             self._summ_provider,
         )
 
+# TODO(poluted_history): do not inject directive messages into the history DB inside _manage_context (poluted_history.md issue).
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
         threshold = float(self._cfg.compaction_threshold or 0.8)

@@ -827,6 +827,8 @@ def _format_error(ctx, exc_info):
     return err
 
 
+# TODO(yes): special-case the `yes` command per the README rule (never overwrite Python/Xonsh keywords with built-in intents) so NL "yes" isn't executed as the repeating xonsh `yes` builtin (yes.md issue).
+# TODO(optimize-xonsh-tool-code): run optimize_code on the submitted code before execution in the xonsh tool (optimize-xonsh-tool-code.md issue).
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 

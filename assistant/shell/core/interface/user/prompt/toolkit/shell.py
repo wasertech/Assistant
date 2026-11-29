@@ -3354,6 +3354,7 @@ class AssistantShell(PromptToolkitShell):
         else:
             self._say_sync(text)
 
+# TODO(broken-interupt): handle SIGINT/KeyboardInterrupt cleanly in generate_intro so Ctrl-C during the intro aborts without leaking a Live spinner (broken-interupt.md issue).
     def generate_intro(self):
         """Generate and display the assistant intro the same way as at startup.
 

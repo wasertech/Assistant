@@ -84,6 +84,7 @@ class Config:
             try:
                 with open(self.path, "rb") as f:
                     self.raw = tomllib.load(f)
+# TODO(invalid-config): add a pretty, actionable error on config-load failure (parse errors, missing/invalid keys) instead of a bare print (invalid-config.md issue).
             except Exception as e:
                 print(f"Error loading config from {self.path}: {e}")
                 self.raw = {}
