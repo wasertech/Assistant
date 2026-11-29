@@ -30,7 +30,8 @@ required_packages = [
 
 packaged_modules = [
     "assistant",
-    "assistant.ptk_shell",
+    "assistant.shell.core.interface.user.prompt.toolkit",
+    "assistant.shell.core.builtin.util",
     "assistant.say",
     "assistant.listen",
     "assistant.entry_points",
@@ -39,6 +40,7 @@ packaged_modules = [
     "assistant.natural_language.kernel",
     "assistant.natural_language.kernel.directives",
     "assistant.traces",
+    "assistant.shell.extra.command.util",
     "xontrib",
 ]
 

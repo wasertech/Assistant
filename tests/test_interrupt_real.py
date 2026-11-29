@@ -25,7 +25,7 @@ class TestCtrlCInterrupt:
         This test runs the full assistant startup and verifies the pipe FDs
         are set. If the pipe is -1, Ctrl+C is completely useless.
         """
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         # Reset pipe FDs to -1 (simulating fresh start)
         original_r = shell_mod._sigint_pipe_r
@@ -68,7 +68,7 @@ class TestCtrlCInterrupt:
         This test verifies that pressing Ctrl+C actually writes data to the
         pipe, which wakes up select.select() in blocking code.
         """
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         # Reset pipe FDs
         original_r = shell_mod._sigint_pipe_r
@@ -259,7 +259,7 @@ class TestCtrlCInterrupt:
         if _sigint_pipe_r >= 0: checks in shell.py, bindings.py, tools.py
         fail, and Ctrl+C is completely useless.
         """
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         original_r = shell_mod._sigint_pipe_r
         original_w = shell_mod._sigint_pipe_w

@@ -17,7 +17,7 @@ import time
 import pytest
 
 # ---------------------------------------------------------------------------
-# Test 1: builtin_cmds listen command uses thread with timeout and abort
+# Test 1: builtin listen command uses thread with timeout and abort
 # ---------------------------------------------------------------------------
 
 
@@ -28,7 +28,7 @@ class TestBuiltinListenThreaded:
     def test_listen_builtin_wraps_in_thread(self):
         """The listen builtin must wrap listen_interface.listen() in a thread."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.extra.command.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert "threading.Thread" in source
@@ -37,7 +37,7 @@ class TestBuiltinListenThreaded:
     def test_listen_builtin_has_timeout(self):
         """The listen builtin must use a timeout on the worker thread."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.extra.command.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert "timeout=10" in source
@@ -46,7 +46,7 @@ class TestBuiltinListenThreaded:
         """When the worker thread is still running after timeout, the
         builtin must call stop() and use ctypes to abort."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.extra.command.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert "listen_interface.stop()" in source
@@ -56,7 +56,7 @@ class TestBuiltinListenThreaded:
         """The builtin must check result["done"] to determine if the
         thread completed."""
         import inspect
-        from assistant.builtin_cmds import capture_speech_input
+        from assistant.shell.extra.command.util import capture_speech_input
 
         source = inspect.getsource(capture_speech_input)
         assert 'result["done"]' in source
@@ -74,7 +74,7 @@ class TestTriggerListenKeybinding:
     def test_trigger_listen_wraps_in_thread(self):
         """trigger_listen must wrap listen_interface.listen() in a thread."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "def trigger_listen" in source
@@ -84,7 +84,7 @@ class TestTriggerListenKeybinding:
         """trigger_listen must use ctypes to abort the worker thread
         when Ctrl+C is pressed."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "PyThreadState_SetAsyncExc" in source
@@ -94,7 +94,7 @@ class TestTriggerListenKeybinding:
         """trigger_listen must check shell._listen_stop_event (dedicated event
         not cleared by singleline()) for aborting listening."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "shell._listen_stop_event.is_set()" in source
@@ -102,7 +102,7 @@ class TestTriggerListenKeybinding:
     def test_trigger_listen_stops_listen_interface_on_abort(self):
         """trigger_listen must call listen_interface.stop() when aborting."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "listen_interface.stop()" in source
@@ -111,7 +111,7 @@ class TestTriggerListenKeybinding:
         """trigger_listen must use Rich Live transient spinner instead
         of ModernHalo."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "from rich.spinner import Spinner as RichSpinner" in source
@@ -121,7 +121,7 @@ class TestTriggerListenKeybinding:
     def test_trigger_listen_uses_control_space(self):
         """trigger_listen must be bound to Keys.ControlSpace."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "Keys.ControlSpace" in source
@@ -139,7 +139,7 @@ class TestInterruptAndStopTtsAlsoAbortsListen:
         """interrupt_and_stop_tts must call listen_interface.stop()
         to abort any ongoing listening."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "listen_interface.stop()" in source
@@ -147,7 +147,7 @@ class TestInterruptAndStopTtsAlsoAbortsListen:
     def test_interrupt_and_stop_tts_sets_tts_stop_event(self):
         """interrupt_and_stop_tts must set _tts_stop_event."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "_tts_stop_event.set()" in source
@@ -155,7 +155,7 @@ class TestInterruptAndStopTtsAlsoAbortsListen:
     def test_interrupt_and_stop_tts_sets_listen_stop_event(self):
         """interrupt_and_stop_tts must set _listen_stop_event to abort listening."""
         import inspect
-        from assistant.ptk_shell import bindings
+        from assistant.shell.core.interface.user.prompt.toolkit import bindings
 
         source = inspect.getsource(bindings)
         assert "shell._listen_stop_event.set()" in source

@@ -112,7 +112,7 @@ def test_startup_without_intro_under_2s():
 
 def test_kernel_interface_lazy_property():
     """Test that kernel_interface is a lazy property."""
-    from assistant.ptk_shell.shell import AssistantShell
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
     # Verify the property exists and is not callable as a method
     assert hasattr(AssistantShell, "kernel_interface")

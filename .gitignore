@@ -146,6 +146,9 @@ dmypy.json
 # Hermes Agent
 .hermes/
 
+# Oh-My-Pi!
+.omp/
+
 # Local config
 config.toml
 
@@ -159,7 +162,9 @@ ISSUE.md
 
 # .assistant/ local reference docs (only explicitly negated files are committable)
 .assistant/*.md
+.assistant/**/*.md
 !.assistant/README.md
+!.assistant/agents/Assistant.agent.md
 
 # Project-scope memory (local data, never commit)
 .Assistant.toml

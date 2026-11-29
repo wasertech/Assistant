@@ -66,7 +66,7 @@ def test_non_xonsh_tool_receives_no_sigint_pipes(monkeypatch):
 def test_xonsh_receives_sigint_pipes(monkeypatch):
     orch = _orchestrator()
     from assistant import tools as tools_mod
-    from assistant.ptk_shell import shell as shell_mod
+    from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
     monkeypatch.setattr(shell_mod, "_sigint_pipe_r", 7)
     monkeypatch.setattr(shell_mod, "_sigint_pipe_w", 8)

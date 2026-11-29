@@ -126,7 +126,7 @@ try:
 
             # Guard: prevent redundant loading if already an AssistantShell
             try:
-                from assistant.ptk_shell.shell import AssistantShell as _ASCheck
+                from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell as _ASCheck
 
                 if isinstance(inner, _ASCheck):
                     print("Assistant xontrib is already loaded.")
@@ -140,7 +140,7 @@ try:
 
             _debug("Importing AssistantShell...")
             try:
-                from assistant.ptk_shell.shell import AssistantShell
+                from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
             except ImportError as e:
                 print(
                     f"Assistant: Cannot import AssistantShell ({e}). "
@@ -265,7 +265,7 @@ try:
 
                 _sig.signal(_sig.SIGINT, _force_sigint_xontrib)
                 # Pass pipe FDs to shell module so all blocking code can use it
-                from assistant.ptk_shell import shell as _shell_mod
+                from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
                 _shell_mod._sigint_pipe_r = _sigint_pipe_r
                 _shell_mod._sigint_pipe_w = _sigint_pipe_w
                 _shell_mod._force_sigint_handler = _force_sigint_xontrib
@@ -297,7 +297,7 @@ try:
 
             try:
                 _debug("Importing BUILTIN_COMMANDS...")
-                from assistant.builtin_cmds import BUILTIN_COMMANDS
+                from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
 
                 _debug(f"Found {len(BUILTIN_COMMANDS)} builtin commands")
 
@@ -480,7 +480,7 @@ try:
         try:
             import signal as _sig
             _force_handler = getattr(
-                __import__("assistant.ptk_shell.shell", fromlist=["_force_sigint_handler"]),
+                __import__("assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["_force_sigint_handler"]),
                 "_force_sigint_handler", None
             )
             if _force_handler is not None:
@@ -490,7 +490,7 @@ try:
 
         # Close SIGINT pipe FDs
         try:
-            _shell_mod = __import__("assistant.ptk_shell.shell", fromlist=["_sigint_pipe_r", "_sigint_pipe_w"])
+            _shell_mod = __import__("assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["_sigint_pipe_r", "_sigint_pipe_w"])
             if hasattr(_shell_mod, "_sigint_pipe_r") and _shell_mod._sigint_pipe_r >= 0:
                 _os.close(_shell_mod._sigint_pipe_r)
                 _shell_mod._sigint_pipe_r = -1
@@ -511,7 +511,7 @@ try:
 
             # Check if the current shell is an AssistantShell before replacing
             try:
-                from assistant.ptk_shell.shell import AssistantShell
+                from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
                 is_assistant_shell = (
                     getattr(inner, "kernel_interface", None) is not None
@@ -548,7 +548,7 @@ try:
 
         # Remove built-in command aliases we added
         try:
-            from assistant.builtin_cmds import BUILTIN_COMMANDS
+            from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
 
             for name in BUILTIN_COMMANDS:
                 if name in XSH.aliases:
@@ -561,7 +561,7 @@ try:
     def _inject_nlp_symbols(xsh):
         """Inject _assistant_call and Message into xonsh builtins for script access."""
         try:
-            from assistant.ptk_shell.operators import (
+            from assistant.shell.core.interface.user.prompt.toolkit.operators import (
                 _assistant_call,
                 Message,
             )
@@ -598,7 +598,7 @@ try:
                 ):
                     return cmd
                 if cmd and "?" in cmd:
-                    from assistant.ptk_shell.operators import transform_assistant_syntax
+                    from assistant.shell.core.interface.user.prompt.toolkit.operators import transform_assistant_syntax
 
                     transformed = transform_assistant_syntax(cmd)
                     return transformed
@@ -612,7 +612,7 @@ try:
 
             def parse_with_nlp_transform(input, *args, **kwargs):
                 if isinstance(input, str) and "?" in input:
-                    from assistant.ptk_shell.operators import transform_assistant_syntax
+                    from assistant.shell.core.interface.user.prompt.toolkit.operators import transform_assistant_syntax
 
                     transformed = transform_assistant_syntax(input)
                     if transformed != input:

@@ -22,91 +22,91 @@ class TestStripMarkdown:
     """Tests for the _strip_markdown function — exercises real regex code."""
 
     def test_plain_text_unchanged(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("Hello world") == "Hello world"
 
     def test_bold_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("**Hello**") == "Hello"
 
     def test_italic_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("*Hello*") == "Hello"
 
     def test_headers_stripped(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("# Hello") == "Hello"
         assert _strip_markdown("## Hello") == "Hello"
 
     def test_code_block_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         result = _strip_markdown("```python\nprint('hi')\n```")
         assert "print" not in result
 
     def test_inline_code_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("`code`") == "code"
 
     def test_links_text_only(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("[text](url)") == "text"
 
     def test_blockquotes_stripped(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("> Hello") == "Hello"
 
     def test_horizontal_rules_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert "---" not in _strip_markdown("---")
 
     def test_html_tags_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert "<br>" not in _strip_markdown("<br>")
 
     def test_strikethrough_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert "~~" not in _strip_markdown("~~Hello~~")
 
     def test_bold_asterisk_triplet_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert "***" not in _strip_markdown("***Hello***")
 
     def test_images_alt_text(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("![alt](url)") == "alt"
 
     def test_multiple_newlines_collapsed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         result = _strip_markdown("Hello\n\n\nWorld")
         assert "\n\n\n" not in result
 
     def test_trailing_whitespace_trimmed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("Hello   ") == "Hello"
 
     def test_whitespaces_normalized(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         result = _strip_markdown("Hello    World")
         assert "Hello World" == result
 
     def test_emojis_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("Hello world \U0001f44b") == "Hello world"
         assert (
@@ -116,7 +116,7 @@ class TestStripMarkdown:
         assert _strip_markdown("\u2705 Done \u2705") == "Done"
 
     def test_emojis_with_markdown_removed(self):
-        from assistant.ptk_shell.shell import _strip_markdown
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _strip_markdown
 
         assert _strip_markdown("**Hello** \U0001f44b **World**") == "Hello World"
         assert _strip_markdown("# \U0001f680 Launch") == "Launch"
@@ -141,7 +141,7 @@ class TestNlpEventStateAccumulation:
         import importlib
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -167,7 +167,7 @@ class TestNlpEventStateAccumulation:
         object.__setattr__(shell, "_kernel_interface", mock_ki)
 
         # Disable SIGINT pipe
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -464,7 +464,7 @@ def _panel_text(renderable):
 def _thinking_texts(renderables):
     """Return the ThinkingText renderables among *renderables* (the agent's
     thinking, now rendered as italic out-of-box text per ISSUE 2.2)."""
-    from assistant.ptk_shell.shell import ThinkingText
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import ThinkingText
 
     return [c for c in renderables if isinstance(c, ThinkingText)]
 
@@ -504,7 +504,7 @@ class TestThinkingPanelVisibility:
         import importlib
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -526,7 +526,7 @@ class TestThinkingPanelVisibility:
         mock_ki.say_interface.engine = MagicMock()
         object.__setattr__(shell, "_kernel_interface", mock_ki)
 
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -859,7 +859,7 @@ class TestToolCallStreamVisibility:
         """UNIT TEST: _extract_primary_value derives the highlighted argument
         from the tool's first required schema param (no per-tool hardcoding),
         both while arguments stream (partial JSON) and once complete."""
-        from assistant.ptk_shell.shell import (
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import (
             _extract_primary_value,
             _get_primary_tool_key,
         )
@@ -1077,7 +1077,7 @@ class TestTtsQueueMechanism:
         import importlib
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -1100,7 +1100,7 @@ class TestTtsQueueMechanism:
         mock_ki.say_interface.engine = MagicMock()
         object.__setattr__(shell, "_kernel_interface", mock_ki)
 
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -1242,7 +1242,7 @@ class TestLogResponseRealOutput:
         import importlib
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -1266,7 +1266,7 @@ class TestLogResponseRealOutput:
         mock_ki.is_tts = True
         object.__setattr__(shell, "_kernel_interface", mock_ki)
 
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -1327,7 +1327,7 @@ class TestEmptyCommandAndSpinnerStop:
     def _make_real_shell(self, file_obj):
         """Shell with a real Rich console writing to ``file_obj``."""
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -1358,7 +1358,7 @@ class TestEmptyCommandAndSpinnerStop:
         ki.say_interface.engine = MagicMock()
         object.__setattr__(shell, "_kernel_interface", ki)
 
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -1541,7 +1541,7 @@ class TestStreamingTtsSentenceBoundaries:
         import importlib
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -1564,7 +1564,7 @@ class TestStreamingTtsSentenceBoundaries:
         mock_ki.say_interface.engine = MagicMock()
         object.__setattr__(shell, "_kernel_interface", mock_ki)
 
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1

@@ -819,7 +819,7 @@ class TestEnvSummary:
 
 class TestCompleterGuard:
     def test_init_never_raises(self, monkeypatch):
-        from assistant.ptk_shell import completer as cm
+        from assistant.shell.core.interface.user.prompt.toolkit import completer as cm
 
         # Path through with the default config: should just build fine.
         comp = cm.AssistantCompleter()
@@ -827,7 +827,7 @@ class TestCompleterGuard:
 
     def test_guard_falls_back_when_same_model(self, monkeypatch):
         from assistant.config import Config
-        from assistant.ptk_shell import completer as cm
+        from assistant.shell.core.interface.user.prompt.toolkit import completer as cm
 
         # Force an in-memory config where completer == orchestrator model id
         # and provide an alternate model to fall back to.
@@ -884,7 +884,7 @@ class TestCompleterGuard:
 
     def test_guard_noop_when_different_model(self, monkeypatch):
         from assistant.config import Config
-        from assistant.ptk_shell import completer as cm
+        from assistant.shell.core.interface.user.prompt.toolkit import completer as cm
 
         cfg = Config.__new__(Config)
         cfg.raw = {

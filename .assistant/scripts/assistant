@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+echo -n "Using Python: "; which python3
+echo -n "Using Assistant: "; which assistant
+echo -n "Version: "; assistant --version
+assistant $@

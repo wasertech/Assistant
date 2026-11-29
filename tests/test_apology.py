@@ -15,7 +15,7 @@ from rich.console import Console
 
 def _shell_with_capture():
     """AssistantShell instance (no __init__) whose console renders into a buffer."""
-    from assistant.ptk_shell.shell import AssistantShell
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
     buf = io.StringIO()
     shell = object.__new__(AssistantShell)
@@ -73,7 +73,7 @@ def test_interface_still_provides_thinking_sentences():
 
 def test_operators_sorry_sentence_uses_generic_list():
     from assistant.natural_language.apology import apologies
-    from assistant.ptk_shell.operators import _get_sorry_sentence
+    from assistant.shell.core.interface.user.prompt.toolkit.operators import _get_sorry_sentence
 
     for _ in range(10):
         assert _get_sorry_sentence() in apologies
@@ -83,7 +83,7 @@ def test_log_lm_error_prints_generic_apology_by_default():
     from assistant.natural_language.apology import intro_apologies, apologies
 
     shell, buf = _shell_with_capture()
-    from assistant.ptk_shell.shell import AssistantShell
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
     AssistantShell.log_lm_error(shell, Exception("boom"))
     out = buf.getvalue()
@@ -96,7 +96,7 @@ def test_log_lm_error_intro_flag_prints_intro_apology():
     from assistant.natural_language.apology import intro_apologies, apologies
 
     shell, buf = _shell_with_capture()
-    from assistant.ptk_shell.shell import AssistantShell
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
     AssistantShell.log_lm_error(shell, Exception("boom"), intro=True)
     out = buf.getvalue()
@@ -107,7 +107,7 @@ def test_generate_intro_failure_uses_intro_apologies():
     from assistant.natural_language.apology import intro_apologies
 
     shell, buf = _shell_with_capture()
-    from assistant.ptk_shell.shell import AssistantShell
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
     def get_intro(on_event=None):
         raise ConnectionError("no model server")

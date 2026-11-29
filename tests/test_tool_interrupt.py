@@ -142,7 +142,7 @@ class TestPendingToolBox:
     """The pending (running) box must show title, command, and live elapsed."""
 
     def test_renders_title_command_and_elapsed(self):
-        from assistant.ptk_shell.toolbox import PendingToolBox
+        from assistant.shell.core.interface.user.prompt.toolkit.toolbox import PendingToolBox
 
         console = Console(record=True, width=80)
         box = PendingToolBox("Shell", "yellow", "sleep 30")
@@ -154,7 +154,7 @@ class TestPendingToolBox:
         assert "1s" in text, f"elapsed footer missing: {text!r}"
 
     def test_renders_without_command(self):
-        from assistant.ptk_shell.toolbox import PendingToolBox
+        from assistant.shell.core.interface.user.prompt.toolkit.toolbox import PendingToolBox
 
         console = Console(record=True, width=80)
         console.print(PendingToolBox("Search", "cyan", ""))
@@ -165,7 +165,7 @@ class TestPendingToolBox:
     def test_elapsed_ticks_between_refreshes(self):
         """The clock is recomputed on each render, so successive Live
         refreshes show a strictly increasing elapsed time."""
-        from assistant.ptk_shell.toolbox import PendingToolBox
+        from assistant.shell.core.interface.user.prompt.toolkit.toolbox import PendingToolBox
 
         console = Console(record=True, width=80)
         box = PendingToolBox("Shell", "yellow", "sleep 5")
@@ -189,7 +189,7 @@ class TestPendingToolBox:
         ],
     )
     def test_format_elapsed(self, secs, expected):
-        from assistant.ptk_shell.toolbox import PendingToolBox
+        from assistant.shell.core.interface.user.prompt.toolkit.toolbox import PendingToolBox
 
         assert PendingToolBox._format_elapsed(secs) == expected
 

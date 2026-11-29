@@ -90,9 +90,9 @@ class TestTriggeredRoutingFraming:
         interp = [t for t in user_texts if "Assistant: System: Shell: Interpretation:" in t]
         assert len(interp) == 1
         body = interp[0]
-        assert "**You typed:**\nmake tests" in body
+        assert "**User typed:**\nmake tests" in body
         assert "**Trigger (shell error):**\nCommand returned non-zero exit code 2" in body
-        assert "Diagnose the failure and help the user fix it." in body
+        assert "Diagnose the failure and help the user fix it or ignore it and reply to their query directly." in body
         # interpreted == typed: no redundant interpretation line.
         assert "Shell interpreted as:" not in body
         # No legacy free-text shell context anywhere.
@@ -108,7 +108,7 @@ class TestTriggeredRoutingFraming:
         )
 
         body = [t for t in _user_texts(provider.calls[0]) if "Assistant: System: Shell: Interpretation:" in t][0]
-        assert "**You typed:**\n$CMD --flag" in body
+        assert "**User typed:**\n$CMD --flag" in body
         assert "**Shell interpreted as:**\nrealcmd --flag" in body
 
     def test_prose_routing_has_no_shell_context(self):

@@ -75,7 +75,7 @@ class TestRestoreSigintHandler:
         handler that intercepted subsequent Ctrl+C presses.
         """
         from assistant.agent import Orchestrator
-        import assistant.ptk_shell.shell as shell_mod
+        import assistant.shell.core.interface.user.prompt.toolkit.shell as shell_mod
 
         orch = Orchestrator.__new__(Orchestrator)  # skip __init__
 
@@ -108,7 +108,7 @@ class TestRestoreSigintHandler:
     def test_restore_handler_fallback_to_sig_dfl(self):
         """If the shell has no _force_sigint_handler, fall back to SIG_DFL."""
         from assistant.agent import Orchestrator
-        import assistant.ptk_shell.shell as shell_mod
+        import assistant.shell.core.interface.user.prompt.toolkit.shell as shell_mod
 
         orch = Orchestrator.__new__(Orchestrator)
 

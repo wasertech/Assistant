@@ -118,11 +118,11 @@ def shell_interpretation(user_input: str, interpreted: str, trigger: str) -> Dir
         interpreted: What the shell actually executed (omitted when identical).
         trigger: The shell error that routed this turn to the model.
     """
-    parts = [f"**You typed:**\n{user_input}"]
+    parts = [f"**User typed:**\n{user_input}"]
     if interpreted and interpreted != user_input:
         parts.append(f"**Shell interpreted as:**\n{interpreted}")
     parts.append(f"**Trigger (shell error):**\n{trigger}")
-    parts.append("Diagnose the failure and help the user fix it.")
+    parts.append("Diagnose the failure and help the user fix it or ignore it and reply to their query directly.")
     return Directive("Shell: Interpretation:", "```md\n" + "\n\n".join(parts) + "\n```")
 
 

@@ -12,8 +12,8 @@ from assistant.natural_language.xonsh import XONSH_HINT
 
 from xonsh.built_ins import XSH
 
-from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
-from assistant.ptk_shell.shell import _is_simple_subprocess
+from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, expand_envvars
+from assistant.shell.core.interface.user.prompt.toolkit.shell import _is_simple_subprocess
 from assistant.search_objects import (
     ConversationSearchResult,
     MemorySearchResult,
@@ -129,7 +129,21 @@ def _split_xonsh_statements(code):
     content are never taken as boundaries, so indentation is preserved and the
     whole block is grouped and executed as a unit.
     """
-    from xonsh.shell import deindent, transform_command
+    from xonsh.shell import transform_command
+    try:
+        from xonsh.shell import deindent
+    except ImportError:
+        # xonsh <=0.22 dropped ``xonsh.shell.deindent``; replicate its behavior
+        # (dedent + lstrip on a leading line-continuation) so multi-line blocks
+        # compile identically across versions.
+        from textwrap import dedent
+
+        def deindent(src):
+            src = dedent(src)
+            first_line = src.split("\n", 1)[0]
+            if first_line and first_line[0].isspace() and first_line.rstrip().endswith("\\"):
+                src = src.lstrip()
+            return src
 
     # Header lines that can only continue an already-open compound statement
     # (even though they are at column zero), so they must not split it.
@@ -249,7 +263,7 @@ XONSH_TOOL = {
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
             "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
             "- NEVER read binary files with `cat`/`head`/`tail`/`grep`. SQLite DBs (memory/traces, `~/.assistant/*.db`) are binary: `cat`-ing them dumps raw bytes and crashes. Use the dedicated tools — `memory_search`/`memory_add`, `read_file`, `cmd_search` — or a proper SQLite client (`sqlite3`) for schema/rows.\n"
-            "- DO NOT use heredoc syntax (`python - <<'EOF'`) — it does not work in xonsh. Use `with! Write(...)` (xontrib-macro) or `echo @(\"\"\"...\"\"\".strip())` for file writes and multiline strings.\n"
+            '- DO NOT use heredoc syntax (`python - <<\'EOF\'`) — it does not work in xonsh. Use `with! Write(...)` (xontrib-macro) or `echo @("""...""".strip())` for file writes and multiline strings.\n'
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
@@ -812,6 +826,7 @@ def _format_error(ctx, exc_info):
     ctx["__last_error__"] = err
     return err
 
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -841,13 +856,12 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     # ``clear`` must clear the real terminal (like the user typing ``clear``),
     # not have its escape sequence captured and ANSI-stripped by the exec loop.
     if _is_clear_command(code):
-        from assistant.builtin_cmds import TERMINAL_CLEAR
+        from assistant.shell.extra.command.util import TERMINAL_CLEAR
 
         out = sys.__stdout__ if sys.__stdout__ is not None else sys.stdout
         out.write(TERMINAL_CLEAR)
         out.flush()
         return {"content": "Screen cleared.", "is_error": False}
-
 
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
@@ -1046,7 +1060,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                             except Exception as builtin_err:
                                 err = _format_error(
                                     ctx,
-                                    (type(builtin_err), builtin_err, builtin_err.__traceback__),
+                                    (
+                                        type(builtin_err),
+                                        builtin_err,
+                                        builtin_err.__traceback__,
+                                    ),
                                 )
                                 return {
                                     "content": (
@@ -1074,7 +1092,8 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                             )
                         except Exception as block_err:
                             err = _format_error(
-                                ctx, (type(block_err), block_err, block_err.__traceback__)
+                                ctx,
+                                (type(block_err), block_err, block_err.__traceback__),
                             )
                             return {
                                 "content": (
@@ -1162,7 +1181,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # which adds quotes around each line of output.
             lines = combined.split("\n")
             combined = "\n".join(
-                line[1:-1] if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"') else line
+                (
+                    line[1:-1]
+                    if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"')
+                    else line
+                )
                 for line in lines
             )
             # Only unescape the escape sequences repr() produces. The unicode_escape
@@ -1275,7 +1298,12 @@ def execute_memory_search(args: dict) -> dict:
                 }
             ),
         )
-        return {"content": res_str, "is_error": False, "results": entries, "result_kind": "memory"}
+        return {
+            "content": res_str,
+            "is_error": False,
+            "results": entries,
+            "result_kind": "memory",
+        }
     except Exception as e:
         return {"content": f"Memory search error: {e}", "is_error": True}
 
@@ -1352,7 +1380,12 @@ def execute_search_conversation(args: dict) -> dict:
             {"query": query, "results": structured, "offset": offset}
         ),
     )
-    return {"content": "\n".join(lines), "is_error": False, "results": structured, "result_kind": "conversation"}
+    return {
+        "content": "\n".join(lines),
+        "is_error": False,
+        "results": structured,
+        "result_kind": "conversation",
+    }
 
 
 def execute_memory_delete(args: dict) -> dict:
@@ -1383,7 +1416,12 @@ def execute_cmd_search(args: dict) -> dict:
         entries = results.get("results", [])
         if not entries:
             return {"content": f"No commands found for '{query}'.", "is_error": False}
-        return {"content": render_entries(entries), "is_error": False, "results": entries, "result_kind": "cmd"}
+        return {
+            "content": render_entries(entries),
+            "is_error": False,
+            "results": entries,
+            "result_kind": "cmd",
+        }
     except Exception as e:
         return {"content": f"Command search error: {e}", "is_error": True}
 
@@ -1409,7 +1447,9 @@ def execute_web_search(args: dict) -> dict:
         url = f"{searxng_url}/search?{params}"
 
         req = urllib.request.Request(url, headers={"User-Agent": "Assistant/1.0"})
-        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("web_search")) as response:
+        with urllib.request.urlopen(
+            req, timeout=cfg.get_tool_timeout("web_search")
+        ) as response:
             data = json.loads(response.read().decode("utf-8"))
 
         results = data.get("results", [])[:num_results]
@@ -1465,7 +1505,9 @@ def execute_read_webpage(args: dict) -> dict:
                 "Accept-Language": "en-US,en;q=0.5",
             },
         )
-        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("read_webpage")) as response:
+        with urllib.request.urlopen(
+            req, timeout=cfg.get_tool_timeout("read_webpage")
+        ) as response:
             content_type = response.headers.get("Content-Type", "")
             charset = "utf-8"
             if "charset=" in content_type:
@@ -1736,7 +1778,7 @@ def execute_write_file(args: dict) -> dict:
 
 
 # TODO(ask): agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin;
-# renders via questionnary/ptk/Rich (see TODO(ask) in assistant/builtin_cmds.py); answer returned to the model as clean text.
+# renders via questionnary/ptk/Rich (see TODO(ask) in assistant.shell.core.builtin.util); answer returned to the model as clean text.
 # Central Registry
 TOOL_REGISTRY = {
     "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},

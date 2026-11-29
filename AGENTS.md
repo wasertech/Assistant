@@ -90,7 +90,7 @@ isort assistant/                      # profile = "black"
 | `assistant/config.py` | `DEFAULT_CONFIG`, `get_config()`, config accessors |
 | `assistant/display.py` | `DisplayConfig` — all `ASSISTANT_*` display settings |
 | `assistant/ptk_shell/shell.py` | `AssistantShell` — the interactive REPL, event consumption, idle reflection timer |
-| `assistant/builtin_cmds.py` | `assistant` and `clear` builtins, `traces` command |
+| `assistant/shell/core/builtin/util/` | `assistant` and `clear` builtins, `traces` command, `expand_envvars` |
 | `assistant/setup_wizard.py` | Interactive config wizard (primary discovery path for new options) |
 | `conftest.py` | Root pytest fixtures (leaked-Live teardown) |
 | `Makefile` | `test` / `tests` / `release` targets; venv-aware `PYTHON` |

@@ -1,7 +1,7 @@
 ### TODOs
 | Filename | line # | TODO |
 |:------|:------:|:------|
-| [assistant/tools.py](assistant/tools.py#L1738) | 1738 | @ask agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin; |
+| [assistant/tools.py](assistant/tools.py#L1780) | 1780 | @ask agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin; |
 | [assistant/main.py](assistant/main.py#L612) | 612 | @shell-type Assistant's interactive REPL only supports prompt_toolkit; implement readline/dumb/random backends later. |
 | [assistant/__init__.py](assistant/__init__.py#L49) | 49 | improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly) |
 | [assistant/__init__.py](assistant/__init__.py#L50) | 50 | @plan trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard) |
@@ -17,26 +17,30 @@
 | [assistant/__init__.py](assistant/__init__.py#L60) | 60 | @read_file append a system message at the end of the tool output: "This file has been loaded properly in the current shared environment. It is accessible as `__file_read__`. |
 | [assistant/__init__.py](assistant/__init__.py#L61) | 61 | @read_file Use `__file_read__?` in Xonsh for more information. Note: if you intend to keep it in memory heap, please assign it to a different variable name |
 | [assistant/__init__.py](assistant/__init__.py#L62) | 62 | @read_file or it will be overassigned when you read your next file." |
-| [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L600) | 600 | Implement LM response to version |
-| [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L1505) | 1505 | @mcp built-in mcp/acp server command to expose Assistant to other agents |
-| [assistant/builtin_cmds.py](assistant/builtin_cmds.py#L1506) | 1506 | @ask add `ask` builtin -> prompt_user() — question UI (questionnary/ptk/Rich) with question str, markdown context, single/multi-choice + free-text option (oh-my-pi style); |
-| [assistant/shell/core/interface/user/prompt/tool/__init__.py](assistant/shell/core/interface/user/prompt/tool/__init__.py#L1) | 1 | @kernel describe prompt tool |
-| [assistant/shell/core/interface/user/prompt/tool/kit.py](assistant/shell/core/interface/user/prompt/tool/kit.py#L3) | 3 | @kernel describe prompt toolkit user interface; ask locutors |
-| [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L1) | 1 | @ui Put machine interface for the shell here |
-| [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L2) | 2 | @ui Describe this module with triple quotes. Ask locutors. |
-| [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L3) | 3 | @ui Implement user interface |
+| [assistant/environment.py](assistant/environment.py#L2) | 2 | @env Describe the env outside the shell here |
+| [assistant/shell/core/interface/user/prompt/toolkit/__init__.py](assistant/shell/core/interface/user/prompt/toolkit/__init__.py#L5) | 5 | @kernel, ui describe prompt toolkit |
+| [assistant/shell/core/interface/user/prompt/toolkit/shell.py](assistant/shell/core/interface/user/prompt/toolkit/shell.py#L2245) | 2245 | @intro fix intro not showing sometimes + display reasoning_content |
+| [assistant/shell/core/interface/user/prompt/toolkit/shell.py](assistant/shell/core/interface/user/prompt/toolkit/shell.py#L2384) | 2384 | @say when TTS is unavailable, also display the user's utterance as if Assistant had said it directly (markdown response style, like a normal spoken answer) - the thought-style warning must stay reserved for the "you asked me to say something without giving me the tools" part; at minimum the text itself must always be visible even when it cannot be spoken. |
+| [assistant/shell/core/interface/user/prompt/toolkit/shell.py](assistant/shell/core/interface/user/prompt/toolkit/shell.py#L2878) | 2878 | @lm-error same spirit as the say fallback - also display the local traceback cleanly (typed, colorized) before the apology. |
+| [assistant/shell/core/interface/user/prompt/toolkit/shell.py](assistant/shell/core/interface/user/prompt/toolkit/shell.py#L3342) | 3342 | @fix shell.say() duplicates TTS logic (assistant/say/__init__.py TTS.say/_say_sync) instead of delegating to the Say project builtin (say.TTS.as_client._say, same path as the say CLI) - unify so shell.say(), the say builtin and the standalone say CLI all share one code path; also surface a clear error/fallback when is_tts=False instead of silently no-oping |
+| [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L17) | 17 | @ui Put machine interface for the shell here |
+| [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L18) | 18 | @ui Describe this module with triple quotes. Ask locutors. |
+| [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L19) | 19 | @ui Implement user interface |
+| [assistant/shell/core/interface/kernel/xonsh/__init__.py](assistant/shell/core/interface/kernel/xonsh/__init__.py#L1) | 1 | @kernel All Xonsh import should be done from here. |
 | [assistant/shell/core/interface/kernel/__init__.py](assistant/shell/core/interface/kernel/__init__.py#L1) | 1 | @kernel Put machine interface for the shell here |
 | [assistant/shell/core/interface/kernel/__init__.py](assistant/shell/core/interface/kernel/__init__.py#L2) | 2 | @kernel Describe this module with triple quotes. Ask locutors. |
 | [assistant/shell/core/interface/kernel/__init__.py](assistant/shell/core/interface/kernel/__init__.py#L3) | 3 | @kernel Implement kernel interface |
-| [assistant/shell/core/builtin/util/__init__.py](assistant/shell/core/builtin/util/__init__.py#L1) | 1 | mv builtins utils here |
+| [assistant/shell/core/builtin/util/__init__.py](assistant/shell/core/builtin/util/__init__.py#L527) | 527 | Implement LM response to version |
+| [assistant/shell/core/builtin/util/__init__.py](assistant/shell/core/builtin/util/__init__.py#L1248) | 1248 | @mcp built-in mcp/acp server command to expose Assistant to other agents |
+| [assistant/shell/core/builtin/util/__init__.py](assistant/shell/core/builtin/util/__init__.py#L1249) | 1249 | @ask add `ask` builtin -> prompt_user() — question UI (questionnary/ptk/Rich) with question str, markdown context, single/multi-choice + free-text option (oh-my-pi style); |
+| [assistant/shell/core/builtin/util/file/__init__.py](assistant/shell/core/builtin/util/file/__init__.py#L2) | 2 | @kernel Describe `file` builtin intent |
+| [assistant/shell/core/builtin/util/current/working/directory.py](assistant/shell/core/builtin/util/current/working/directory.py#L1) | 1 | @kernel Describe current working directory here. |
+| [assistant/shell/core/builtin/util/current/time.py](assistant/shell/core/builtin/util/current/time.py#L1) | 1 | @kernel describe current time here |
+| [assistant/shell/core/environment/integration/development/code/__init__.py](assistant/shell/core/environment/integration/development/code/__init__.py#L4) | 4 | @kernel whaterver integration needs here. |
 | [assistant/shell/core/environment/__init__.py](assistant/shell/core/environment/__init__.py#L1) | 1 | @kernel Put environemnt of the shell here |
 | [assistant/shell/core/environment/__init__.py](assistant/shell/core/environment/__init__.py#L2) | 2 | @kernel Describe this module with triple quotes. Ask locutors. |
 | [assistant/shell/core/environment/__init__.py](assistant/shell/core/environment/__init__.py#L3) | 3 | @kernel Implement shell environment |
 | [assistant/shell/core/environment/constant/__init__.py](assistant/shell/core/environment/constant/__init__.py#L1) | 1 | @kernel Describe environement constant here |
+| [assistant/shell/core/environment/constant/time.py](assistant/shell/core/environment/constant/time.py#L2) | 2 | @env Desribe time, past and present of the environemnt. |
 | [assistant/shell/core/environment/variable/__init__.py](assistant/shell/core/environment/variable/__init__.py#L1) | 1 | @kernel Describe env var here |
-| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L2245) | 2245 | @intro fix intro not showing sometimes + display reasoning_content |
-| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L2384) | 2384 | @say when TTS is unavailable, also display the user's utterance as if Assistant had said it directly (markdown response style, like a normal spoken answer) - the thought-style warning must stay reserved for the "you asked me to say something without giving me the tools" part; at minimum the text itself must always be visible even when it cannot be spoken. |
-| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L2878) | 2878 | @lm-error same spirit as the say fallback - also display the local traceback cleanly (typed, colorized) before the apology. |
-| [assistant/ptk_shell/shell.py](assistant/ptk_shell/shell.py#L3342) | 3342 | @fix shell.say() duplicates TTS logic (assistant/say/__init__.py TTS.say/_say_sync) instead of delegating to the Say project builtin (say.TTS.as_client._say, same path as the say CLI) - unify so shell.say(), the say builtin and the standalone say CLI all share one code path; also surface a clear error/fallback when is_tts=False instead of silently no-oping |
-| [xontrib/assistant.py](xontrib/assistant.py#L14) | 14 | @xontrib broken trying to describe aliasing Assistant in xeno-shells with Xonsh. See end of section in README.md#Create a Dedicated Terminal Profile. Replicate and test aliasing in both bash/zsh and xonsh since they are different. |
-| [xontrib/assistant.py](xontrib/assistant.py#L15) | 15 | @readme Add Xonsh syntax translation for every Bash example in the README. |
+| [assistant/shell/extra/command/util/say.py](assistant/shell/extra/command/util/say.py#L8) | 8 | @say alias `dit` to `say`, i.e dit bonjour |

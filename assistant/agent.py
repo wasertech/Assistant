@@ -18,6 +18,7 @@ from assistant.natural_language.kernel.directives import (
     AMENDABLE,
     COMPACTION_MARKER,
     CONTEXT_COMPACTED,
+    DIRECTIVE_PREFIX,
     REASONING_LOOP,
     RESPONSE_TRUNCATED,
     SAY_MISSING,
@@ -732,7 +733,7 @@ class Orchestrator:
             # Also write to the SIGINT pipe so select.select() wakes up
             # This ensures Ctrl+C works during TTS karaoke even when the
             # Orchestrator's handler fires instead of _force_sigint.
-            from assistant.ptk_shell import shell as _shell_mod
+            from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
             if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
                 try:
@@ -1151,7 +1152,7 @@ class Orchestrator:
         """
         import signal as _sig
 
-        from assistant.ptk_shell import shell as _shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
         _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
         if _force_handler is not None:
@@ -1762,7 +1763,7 @@ class Orchestrator:
                         sigint_pipe_r = -1
                         sigint_pipe_w = None
                         try:
-                            from assistant.ptk_shell import shell as _shell_mod
+                            from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
                             if (
                                 hasattr(_shell_mod, "_sigint_pipe_r")
@@ -1952,6 +1953,24 @@ class Orchestrator:
         m.pop("_compressed", None)
         m.pop("_tokens", None)
         return m
+    def _persistable_message(self, m):
+        """Whether a message belongs in the persisted trace.
+
+        The system prompt (role "system") and kernel directives (role "user"
+        carrying the "Assistant: System:" prefix) must NOT be written to the
+        persisted history: the system prompt is a constant, and directives are
+        injected mid-conversation only for the model (providers accept a single
+        leading system message, so they cannot be role "system" mid-stream).
+        They stay in the in-memory conversation but are stripped from trace
+        records so they never leak into replayed history.
+        """
+        if m.get("role") == "system":
+            return False
+        if m.get("role") == "user" and str(m.get("content", "")).startswith(
+            DIRECTIVE_PREFIX
+        ):
+            return False
+        return True
 
     def _record_step(self, agent, kwargs, run_messages, response_meta, tool_results):
         """Record one API-call step in the SQLite trace store.
@@ -1969,7 +1988,13 @@ class Orchestrator:
                 return
 
             # Trace fidelity: restore full tool outputs and drop private keys.
-            stored_messages = [self._clean_message_for_storage(m) for m in run_messages]
+            # Persisted history must not carry the system prompt or kernel
+            # directives — they live only in the in-memory conversation.
+            stored_messages = [
+                self._clean_message_for_storage(m)
+                for m in run_messages
+                if self._persistable_message(m)
+            ]
 
             user_msg = None
             for m in reversed(stored_messages):

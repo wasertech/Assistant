@@ -5,7 +5,7 @@
 chain to extract the server's message instead of the URL boilerplate.
 """
 
-from assistant.ptk_shell.shell import _lm_error_message
+from assistant.shell.core.interface.user.prompt.toolkit.shell import _lm_error_message
 
 
 class FakeResponse:

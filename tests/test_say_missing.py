@@ -44,7 +44,9 @@ class TestInjectSayMissing:
         orch = self._orch()
         msgs = []
         orch.inject_say_missing(msgs)
-        url = "https://gitlab.com/waser-technologies/technologies/say/blob/main/README.md"
+        url = (
+            "https://gitlab.com/waser-technologies/technologies/say/blob/main/README.md"
+        )
         assert url in msgs[0]["content"]
 
     def test_tokens_cached(self):
@@ -58,13 +60,15 @@ class TestLogSayMissing:
     """AssistantShell.log_say_missing renders the thought and injects."""
 
     def _shell(self, raise_exc=False):
-        from assistant.ptk_shell.shell import AssistantShell
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
         shell = object.__new__(AssistantShell)
         printed = []
         shell._console = SimpleNamespace(print=printed.append)
         injector = _Injector(raise_exc=raise_exc)
-        shell._kernel_interface = SimpleNamespace(agent_client=SimpleNamespace(inject_say_missing=injector.inject_say_missing))
+        shell._kernel_interface = SimpleNamespace(
+            agent_client=SimpleNamespace(inject_say_missing=injector.inject_say_missing)
+        )
         return shell, printed, injector
 
     def test_renders_thought_and_injects(self):
@@ -114,14 +118,14 @@ class TestSynthesizeSpeechRouting:
         return shell, calls
 
     def test_missing_module_warns_instead_of_saying(self, fake_shell):
-        from assistant.builtin_cmds import synthesize_speech
+        from assistant.shell.extra.command.util import synthesize_speech
 
         _shell, calls = fake_shell
         assert synthesize_speech(["hello", "world"]) == (0, None)
         assert calls == [("warn", "hello world")]
 
     def test_tts_available_says(self, fake_shell):
-        from assistant.builtin_cmds import synthesize_speech
+        from assistant.shell.extra.command.util import synthesize_speech
 
         shell, calls = fake_shell
         shell.kernel_interface = SimpleNamespace(is_tts=True)
@@ -129,7 +133,7 @@ class TestSynthesizeSpeechRouting:
         assert calls == [("say", "hello world")]
 
     def test_stop_path_untouched(self, fake_shell):
-        from assistant.builtin_cmds import synthesize_speech
+        from assistant.shell.extra.command.util import synthesize_speech
 
         _shell, calls = fake_shell
         assert synthesize_speech(["stop"]) == (0, None)

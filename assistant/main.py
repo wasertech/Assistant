@@ -16,7 +16,7 @@ import signal
 
 
 # Builtin command names that should be treated as commands, not files.
-# Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
+# Keep in sync with assistant.shell.core.builtin.util.BUILTIN_COMMANDS keys.
 _BUILTIN_NAMES = frozenset({
     "help", "config", "memory", "traces", "reset", "context",
     "assistant", "listen", "say", "clear", "which", "pwd", "echo", "interpret", "printenv", "shush",
@@ -28,7 +28,7 @@ _BUILTIN_NAMES = frozenset({
 # is not used in single-command mode.
 def _patch_execer_parse():
     """Patch Execer.parse to handle ?() and ?[] syntax."""
-    import assistant.ptk_shell.operators  # noqa: E402
+    import assistant.shell.core.interface.user.prompt.toolkit.operators  # noqa: E402
 
 
 def ignore_sigtstp():
@@ -460,7 +460,7 @@ def _install_assistant_shell(execer, ctx, no_intro):
     from xonsh.built_ins import XSH
 
     try:
-        from assistant.ptk_shell.shell import AssistantShell
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
     except ImportError as exc:
         print(
             f"Warning: the Assistant REPL requires prompt_toolkit ({exc}). "
@@ -720,7 +720,7 @@ def main_assistant(args):
         signal.signal(signal.SIGINT, _force_sigint)
 
         # Pass pipe FDs and force_sigint handler to shell module for use in TTS playback
-        from assistant.ptk_shell import shell as _shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
         _shell_mod._sigint_pipe_r = _sigint_pipe_r
         _shell_mod._sigint_pipe_w = _sigint_pipe_w
@@ -777,7 +777,7 @@ def main_assistant(args):
             _handled_builtin = False
             if _cmd_name in _BUILTIN_NAMES:
                 try:
-                    from assistant.builtin_cmds import BUILTIN_COMMANDS
+                    from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
 
                     _cmd_info = BUILTIN_COMMANDS.get(_cmd_name)
                     if _cmd_info and _cmd_info.get("fn"):
@@ -797,7 +797,7 @@ def main_assistant(args):
                     exit_code = 1
             if not _handled_builtin:
                 try:
-                    from assistant.ptk_shell.operators import _assistant_call, Message
+                    from assistant.shell.core.interface.user.prompt.toolkit.operators import _assistant_call, Message
 
                     shell.ctx["_assistant_call"] = _assistant_call
                     shell.ctx["Message"] = Message

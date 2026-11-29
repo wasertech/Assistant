@@ -20,7 +20,7 @@ class TestShellConsoleRedirectImmunity:
     execute_xonsh holds a global redirect_stdout for capture."""
 
     def _make_shell(self):
-        from assistant.ptk_shell.shell import AssistantShell
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
         return object.__new__(AssistantShell)
 
@@ -73,7 +73,7 @@ class TestToolFooterTimeout:
     only appear when the user customized the timeout for that tool."""
 
     def _make_shell(self):
-        from assistant.ptk_shell.shell import AssistantShell
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
         return object.__new__(AssistantShell)
 

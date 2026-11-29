@@ -1,0 +1,2 @@
+# `assistant package update python` should update python for the current session.
+# `assistant package update xonsh assistant` should use the pip from the current session to update assistant and xonsh.
