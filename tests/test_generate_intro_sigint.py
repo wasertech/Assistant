@@ -150,9 +150,10 @@ def test_generate_intro_preserves_text_on_tts_ctrlc(monkeypatch):
     assert console._live_stack == []
 
 
-def test_generate_intro_shows_reasoning_inline(monkeypatch):
-    """A thinking model's reasoning (thinking_stream) must be shown inline with
-    the intro (as a blockquote) while the intro streams."""
+def test_generate_intro_hides_reasoning_inline(monkeypatch):
+    """The intro is a warmup (layer 1): zero tools and no reflection, so a
+    thinking model's reasoning (thinking_stream) must NOT be shown inline with
+    the intro. Only the visible intro text is displayed."""
     shell, console = _shell_with_console(monkeypatch)
 
     def get_intro(on_event):
@@ -166,6 +167,5 @@ def test_generate_intro_shows_reasoning_inline(monkeypatch):
 
     intro_live = _intro_live_with_thread(created)
     markup = str(intro_live.renderable.markup)
-    assert "reasoning" in markup, "reasoning must be shown inline with the intro"
-    assert "Welcome!" in markup
-    assert markup.strip().startswith(">"), "reasoning should be a blockquote"
+    assert "reasoning" not in markup, "reasoning must not be shown with the intro"
+    assert "Welcome!" in markup, "visible intro text must be shown"
