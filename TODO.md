@@ -2,7 +2,6 @@
 | Filename | line # | TODO |
 |:------|:------:|:------|
 | [assistant/config.py](assistant/config.py#L87) | 87 | @invalid-config add a pretty, actionable error on config-load failure (parse errors, missing/invalid keys) instead of a bare print (invalid-config.md issue). |
-| [assistant/tools.py](assistant/tools.py#L830) | 830 | @yes special-case the `yes` command per the README rule (never overwrite Python/Xonsh keywords with built-in intents) so NL "yes" isn't executed as the repeating xonsh `yes` builtin (yes.md issue). |
 | [assistant/tools.py](assistant/tools.py#L831) | 831 | @optimize-xonsh-tool-code run optimize_code on the submitted code before execution in the xonsh tool (optimize-xonsh-tool-code.md issue). |
 | [assistant/tools.py](assistant/tools.py#L1782) | 1782 | @ask agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin; |
 | [assistant/agent.py](assistant/agent.py#L1402) | 1402 | @loop-detection extend thinking-loop detection to also fire on repeated tool calls and repeated responses, not only reasoning-only turns (loop-detection.md issue). |
@@ -26,7 +25,6 @@
 | [assistant/shell/core/interface/user/prompt/toolkit/bindings.py](assistant/shell/core/interface/user/prompt/toolkit/bindings.py#L529) | 529 | @ui Ctrl+P must always bring back the prompt (abort.md issue). |
 | [assistant/shell/core/interface/user/prompt/toolkit/bindings.py](assistant/shell/core/interface/user/prompt/toolkit/bindings.py#L575) | 575 | @ui Ctrl+P must always bring back the prompt (abort.md issue). |
 | [assistant/shell/core/interface/user/prompt/toolkit/__init__.py](assistant/shell/core/interface/user/prompt/toolkit/__init__.py#L5) | 5 | @kernel, ui describe prompt toolkit |
-| [assistant/shell/core/interface/user/prompt/toolkit/shell.py](assistant/shell/core/interface/user/prompt/toolkit/shell.py#L2250) | 2250 | @intro fix intro not showing sometimes + display reasoning_content |
 | [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L17) | 17 | @ui Put machine interface for the shell here |
 | [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L18) | 18 | @ui Describe this module with triple quotes. Ask locutors. |
 | [assistant/shell/core/interface/user/__init__.py](assistant/shell/core/interface/user/__init__.py#L19) | 19 | @ui Implement user interface |

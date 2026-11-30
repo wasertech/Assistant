@@ -851,6 +851,46 @@ cat tests/test_tools.py | head -n 1
             assert result["is_error"] is False, f"{code!r} raised: {result['content']!r}"
 
 
+    def test_execute_xonsh_yes_is_affirmation(self):
+        """REGRESSION: a bare whole-statement ``yes`` is a natural-language
+        affirmation, not the external coreutils command that repeats "yes"
+        forever. It must return an affirmation dict, not run the repeating
+        builtin.
+        """
+        result = execute_xonsh({"code": "yes"})
+        assert result["is_error"] is False
+        assert result["content"] == "Affirmative."
+
+    def test_execute_xonsh_yes_with_trailing_semicolon(self):
+        """A trailing semicolon (and surrounding whitespace) is still a bare yes."""
+        for code in ("yes;", "  yes  ", "yes;  "):
+            result = execute_xonsh({"code": code})
+            assert result["is_error"] is False, f"{code!r}: {result['content']!r}"
+            assert result["content"] == "Affirmative.", f"{code!r}: {result['content']!r}"
+
+    def test_execute_xonsh_yes_case_insensitive(self):
+        """The yes match is case-insensitive."""
+        for code in ("YES", "Yes", "yEs"):
+            result = execute_xonsh({"code": code})
+            assert result["is_error"] is False, f"{code!r}: {result['content']!r}"
+            assert result["content"] == "Affirmative.", f"{code!r}: {result['content']!r}"
+
+    def test_execute_xonsh_yes_in_larger_command_not_caught(self):
+        """A command that merely contains the word ``yes`` (``echo yes``,
+        ``yes | head``) must NOT be treated as an affirmation — it runs normally.
+        """
+        result = execute_xonsh({"code": "echo yes"})
+        assert result["is_error"] is False, result["content"]
+        assert result["content"] == "yes"
+
+    def test_execute_xonsh_yes_does_not_repeat(self):
+        """The yes output must be a single affirmation, never the repeating
+        coreutils stream (which would produce thousands of lines).
+        """
+        result = execute_xonsh({"code": "yes"})
+        assert result["content"].count("y") < 5, result["content"]
+
+
 class TestFormatError:
     """_format_error builds an AssistantShellSessionTraceback and stores it in ctx.
 

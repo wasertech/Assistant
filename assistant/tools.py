@@ -741,6 +741,18 @@ def _is_clear_command(code):
     """True if *code* is a whole-statement terminal-clear command."""
     return code.strip().rstrip(";").strip().lower() in _CLEAR_CMDS
 
+YES_MESSAGE = "Affirmative."
+
+
+def _is_yes_command(code: str) -> bool:
+    """True if *code* is a bare ``yes`` (whole-statement affirmation).
+
+    ``yes`` is the external coreutils command that repeats "yes" indefinitely.
+    A natural-language "yes" must not be run as that repeating builtin; it is
+    instead handled as an affirmation (see ``execute_xonsh``).
+    """
+    return bool(re.match(r"^\s*yes\s*;?\s*$", code, re.IGNORECASE))
+
 
 # Tool error results must not leak foreign exception chains. When the agent's
 # code runs while another exception is still active in the frame (e.g. xonsh
@@ -864,6 +876,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         out.write(TERMINAL_CLEAR)
         out.flush()
         return {"content": "Screen cleared.", "is_error": False}
+
+    # A bare whole-statement ``yes`` is a natural-language affirmation, not the
+    # external coreutils command that repeats "yes" forever. Per the README rule
+    # (never overwrite Python/Xonsh keywords with built-in intents), it must not
+    # be run as the repeating builtin — return an affirmation instead.
+    if _is_yes_command(code):
+        return {"content": YES_MESSAGE, "is_error": False}
 
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
