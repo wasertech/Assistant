@@ -2386,7 +2386,6 @@ class AssistantShell(PromptToolkitShell):
 
         self.console.print(Styled(Markdown(text), get_display_config().thinking_style))
 
-    # TODO(say): when TTS is unavailable, also display the user's utterance as if Assistant had said it directly (markdown response style, like a normal spoken answer) - the thought-style warning must stay reserved for the "you asked me to say something without giving me the tools" part; at minimum the text itself must always be visible even when it cannot be spoken.
     def log_say_missing(self, utterances, inject_directive=True):
         """Thought-style warning when the ``say`` module is missing (D).
         The user ran the ``say`` builtin but the external ``say`` (tts-say)
@@ -3400,7 +3399,6 @@ class AssistantShell(PromptToolkitShell):
         else:
             self.kernel_interface.say_interface.say(text)
 
-# TODO(broken-interupt): handle SIGINT/KeyboardInterrupt cleanly in generate_intro so Ctrl-C during the intro aborts without leaking a Live spinner (broken-interupt.md issue).
     def generate_intro(self):
         """Generate and display the assistant intro the same way as at startup.
 
@@ -3465,7 +3463,7 @@ class AssistantShell(PromptToolkitShell):
                 sys.stderr.flush()
             if intro_live[0] is not None:
                 intro_live[0].update(Text(""))
-                intro_live[0].stop()
+                _join_live(intro_live[0])
                 intro_live[0] = None
             self.console.print("\x1b[2J\x1b[H", end="")
             try:
@@ -3475,7 +3473,7 @@ class AssistantShell(PromptToolkitShell):
             return None
         except Exception as e:
             if intro_live[0] is not None:
-                intro_live[0].stop()
+                _join_live(intro_live[0])
                 intro_live[0] = None
             self.log_lm_error(e, intro=True)
             return None
@@ -3502,11 +3500,11 @@ class AssistantShell(PromptToolkitShell):
                 sys.stderr.flush()
         except (KeyboardInterrupt, SystemExit):
             if intro_live[0] is not None:
-                intro_live[0].stop()
+                _join_live(intro_live[0])
                 intro_live[0] = None
             intro_text = ""
         if intro_live[0] is not None:
-            intro_live[0].stop()
+            _join_live(intro_live[0])
             intro_live[0] = None
         if intro_text.strip():
             self.log_response(Markdown(intro_text.strip()))
