@@ -1,5 +1,5 @@
-from datetime import datetime as stamp
+from assistant.shell.core.environment.constant import time
 
-
-def now():
-    return stamp.now()
+if __name__ == '__main__':
+    print("Current Date & Time", end=": ")
+    print(time.now())
