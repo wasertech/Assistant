@@ -8,7 +8,8 @@ class TestAgentToolChoices:
         from assistant.setup_wizard import _agent_tool_choices
 
         assert set(_agent_tool_choices()) == {
-            "xonsh",
+            "execute",
+            "interpret",
             "cmd_search",
             "search_conversation",
             "memory_search",
