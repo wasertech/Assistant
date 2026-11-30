@@ -505,3 +505,35 @@ class TestToolDisplayName:
         assert orch._get_tool_display_name("memory_search", {}) == "memory_search"
         assert orch._get_tool_display_name("web_search", {}) == "web_search"
         assert orch._get_tool_display_name("memory_add", {}) == "memory_add"
+
+
+class TestNewPromptStripping:
+    """§5 "New Prompt" events must not leak their wrapper into traces.
+
+    The "New Prompt" event wraps raw user input in protocol text
+    ("User: Event: New Prompt:\n```txt\n...\n```"). The persisted trace must
+    store the raw input, never the wrapper (otherwise the directive leaks into
+    replayed history).
+    """
+
+    def test_clean_message_strips_new_prompt_wrapper(self):
+        from assistant.agent import Orchestrator
+        from assistant.natural_language.kernel.directives import (
+            is_new_prompt_event,
+        )
+
+        wrapped = "User: Event: New Prompt:\n```txt\nlist files\n```"
+        assert is_new_prompt_event(wrapped)
+        cleaned = Orchestrator._clean_message_for_storage(
+            {"role": "user", "content": wrapped, "_tokens": 3}
+        )
+        assert cleaned["content"] == "list files\n"
+        assert "_tokens" not in cleaned
+
+    def test_clean_message_leaves_plain_user_input(self):
+        from assistant.agent import Orchestrator
+
+        cleaned = Orchestrator._clean_message_for_storage(
+            {"role": "user", "content": "plain question"}
+        )
+        assert cleaned["content"] == "plain question"

@@ -416,3 +416,47 @@ class TestSQLiteDatabase:
         mem = SimpleJSONMemory(filepath=DEFAULT_MEMORY_PATH)
         results = mem.search(query="backup")
         assert "backup fact" in results["results"][0]["content"]
+
+
+class TestNewPromptStripping:
+    """§5 "New Prompt" events must not leak their wrapper into memory.
+
+    ``_extract_exchange`` strips the protocol wrapper so the raw user input is
+    stored in SQLite/TOML, and skips kernel directives (role "user" carrying
+    the "Assistant: System:" prefix) which are metadata, not conversation.
+    """
+
+    def test_extract_single_new_prompt_strips_wrapper(self):
+        from assistant.natural_language.kernel.directives import (
+            is_new_prompt_event,
+        )
+
+        wrapped = "User: Event: New Prompt:\n```txt\nlist files\n```"
+        assert is_new_prompt_event(wrapped)
+        one = SimpleJSONMemory._extract_exchange(
+            [{"role": "user", "content": wrapped}]
+        )
+        assert one == "list files\n"
+
+    def test_extract_multi_skips_directive_and_strips_wrapper(self):
+        from assistant.natural_language.kernel.directives import DIRECTIVE_PREFIX
+
+        wrapped = "User: Event: New Prompt:\n```txt\nlist files\n```"
+        msgs = [
+            {"role": "user", "content": f"{DIRECTIVE_PREFIX}compact now"},
+            {"role": "assistant", "content": "ok compacting"},
+            {"role": "user", "content": wrapped},
+        ]
+        exch = SimpleJSONMemory._extract_exchange(msgs)
+        assert f"{DIRECTIVE_PREFIX}compact now" not in exch
+        assert "ok compacting" in exch
+        assert "list files" in exch
+
+    def test_extract_multi_keeps_plain_user_input(self):
+        msgs = [
+            {"role": "user", "content": "what is git?"},
+            {"role": "assistant", "content": "a version control system"},
+        ]
+        exch = SimpleJSONMemory._extract_exchange(msgs)
+        assert "what is git?" in exch
+        assert "a version control system" in exch

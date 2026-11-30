@@ -5,6 +5,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from assistant import projectfile
+from assistant.natural_language.kernel.directives import (
+    DIRECTIVE_PREFIX,
+    extract_new_prompt_input,
+    is_new_prompt_event,
+)
 
 #: The default path for the legacy JSON memory file. The singleton checks
 #: whether its filepath equals this constant to decide between the SQLite
@@ -310,14 +315,27 @@ class SimpleJSONMemory:
     def _extract_exchange(messages: List[Dict[str, Any]]) -> str:
         if len(messages) == 1:
             content_msg = messages[0].get("content")
-            if content_msg:
-                return str(content_msg)
-            return ""
+            if not content_msg:
+                return ""
+            # §5 "New Prompt" framing wraps raw input in protocol text;
+            # store the raw input, never the wrapper.
+            if is_new_prompt_event(content_msg):
+                return extract_new_prompt_input(content_msg)
+            return str(content_msg)
         exchange_parts = []
         for msg in messages[-3:]:
             role = msg.get("role", "unknown")
             content_msg = msg.get("content")
-            if content_msg and role in ["user", "assistant"]:
+            if not content_msg:
+                continue
+            # Skip protocol directives (role "user" carrying the system
+            # directive prefix); they are metadata, not conversation.
+            if role == "user" and str(content_msg).startswith(DIRECTIVE_PREFIX):
+                continue
+            if role in ["user", "assistant"]:
+                # §5 "New Prompt" framing wraps raw input; store the raw input.
+                if role == "user" and is_new_prompt_event(content_msg):
+                    content_msg = extract_new_prompt_input(content_msg)
                 exchange_parts.append(f"{role}: {content_msg}")
         return "\n".join(exchange_parts) if exchange_parts else ""
 

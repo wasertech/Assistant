@@ -1,3 +1,5 @@
+from typing import Optional
+
 """System Directives for Assistant — the stable model-facing protocol.
 
 A *directive* is a message fragment that carries protocol meaning (an abort
@@ -13,6 +15,36 @@ hand-building the strings.
 """
 
 DIRECTIVE_PREFIX = "Assistant: System: "
+
+# ── §5 "New Prompt" framing (user input) ──────────────────────────────────────
+#
+# The agent loop frames the user's raw input as a "New Prompt" event so the
+# model distinguishes what was typed from system directives elsewhere in the
+# message stream. This is protocol framing: the fenced block holds the exact
+# user input. Persisted history (trace + memory) must carry that raw input,
+# never the wrapper — hence the extractor below.
+NEW_PROMPT_EVENT_PREFIX = "User: Event: New Prompt:\n```txt\n"
+NEW_PROMPT_EVENT_FENCE = "```"
+
+
+def is_new_prompt_event(content: str) -> bool:
+    """True when ``content`` is the §5 "New Prompt" framing of a user input."""
+    return isinstance(content, str) and content.startswith(NEW_PROMPT_EVENT_PREFIX)
+
+
+def extract_new_prompt_input(content: str) -> Optional[str]:
+    """Return the raw user input from a §5 "New Prompt" event, else ``None``.
+
+    Strips the ``User: Event: New Prompt:\n```txt\n``` prefix and the trailing
+    fence, leaving the exact user input so persisted history carries the query
+    rather than the protocol wrapper.
+    """
+    if not is_new_prompt_event(content):
+        return None
+    rest = content[len(NEW_PROMPT_EVENT_PREFIX):]
+    if rest.endswith(NEW_PROMPT_EVENT_FENCE):
+        rest = rest[: -len(NEW_PROMPT_EVENT_FENCE)]
+    return rest
 
 
 class Directive:

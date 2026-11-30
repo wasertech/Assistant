@@ -19,6 +19,8 @@ from assistant.natural_language.kernel.directives import (
     COMPACTION_MARKER,
     CONTEXT_COMPACTED,
     DIRECTIVE_PREFIX,
+    extract_new_prompt_input,
+    is_new_prompt_event,
     REASONING_LOOP,
     RESPONSE_TRUNCATED,
     SAY_MISSING,
@@ -1976,6 +1978,11 @@ class Orchestrator:
             m["reasoning"] = m.pop("_full_reasoning")
         m.pop("_compressed", None)
         m.pop("_tokens", None)
+        # §5 "New Prompt" framing wraps raw user input in protocol text.
+        # Persist history the raw input, never the wrapper (avoids leaking the
+        # "User: Event: New Prompt:" directive into trace + memory stores).
+        if m.get("role") == "user" and is_new_prompt_event(m.get("content", "")):
+            m["content"] = extract_new_prompt_input(m.get("content", ""))
         return m
     def _persistable_message(self, m):
         """Whether a message belongs in the persisted trace.
@@ -2056,7 +2063,9 @@ class Orchestrator:
                     "tool_calls": tool_calls,
                 },
                 tool_results=[
-                    self._clean_message_for_storage(tr) for tr in tool_results
+                    tr
+                    for tr in tool_results
+                    if self._persistable_message(tr)
                 ],
                 tokens=response_meta.get("usage"),
                 messages=stored_messages,

@@ -13,6 +13,8 @@ from assistant.natural_language.kernel.directives.interface import (
     CONTEXT_COMPACTED,
     DIRECTIVE_PREFIX,
     ERROR_TRACEBACK,
+    NEW_PROMPT_EVENT_FENCE,
+    NEW_PROMPT_EVENT_PREFIX,
     REASONING_LOOP,
     RESPONSE_TRUNCATED,
     SAY_MISSING,
@@ -21,6 +23,8 @@ from assistant.natural_language.kernel.directives.interface import (
     Directive,
     context_compacted,
     context_summary,
+    extract_new_prompt_input,
+    is_new_prompt_event,
     shell_interpretation,
 )
 
@@ -36,6 +40,10 @@ __all__ = [
     "COMPACTION_MARKER",
     "ERROR_TRACEBACK",
     "AMENDABLE",
+    "NEW_PROMPT_EVENT_PREFIX",
+    "NEW_PROMPT_EVENT_FENCE",
+    "extract_new_prompt_input",
+    "is_new_prompt_event",
     "context_compacted",
     "shell_interpretation",
     "context_summary",
