@@ -5,9 +5,14 @@ echo "This script runs Assistant"
 echo "as a development package (python module; pip -e .)"
 echo "from the virtual development environment."
 echo
+# TODO(dev-env-install): assert we are at the root of the project.
+# project_root = 
+# cd ${project_root}
 echo Path: $PWD
-echo Self: @($ARGS[0])
-echo Arguments: @($ARGS[1:])
+if len($ARGS) > 0:
+    echo Self: @($ARGS[0])
+if len($ARGS) > 1:
+    echo Arguments: @($ARGS[1:])
 echo
 # TODO: assert presnce of python, pip and 
 # TODO: check if .venv exists
@@ -17,8 +22,10 @@ source .assistant/scripts/activate.xsh
 echo
 echo -n "Checking Python: "
 which python
+# TODO(dev-env-install): assert a supported python version
 echo -n "Checking Xonsh: "
 which xonsh
+# TODO(dev-env-install): assert a support xonsh version
 echo -n "Checking Assistant: "
 which assistant
 echo
@@ -48,7 +55,10 @@ Tip: To exit the development shell:
 """
 print(pre_welcome_message)
 echo f"You are currently located in {$PWD}"
-echo "Running a full-blown new python sub-process..."
-assistant @($ARGS[1:])
-beep
+# echo "Running a full-blown new python sub-process..."
+# assistant @($ARGS[1:])
+echo "Loading Assistant as a xontrib in the current xonsh shell..."
+echo
+xontrib load assistant
+# beep
 # blank line at the eof is important for good luck

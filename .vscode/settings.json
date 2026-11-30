@@ -35,7 +35,7 @@
     "python-envs.workspaceSearchPaths": [],
     "python.analysis.includeVenvInWorkspaceSymbols": true,
     "python.envFile": "${workspaceFolder}/.venv",
-    "chat.agent.sandbox.enabled": "on",
+    "chat.agent.sandbox.enabled": "off",
     "chat.agent.sandbox.network.allowLocalNetwork": true,
     "chat.tools.compressOutput.enabled": true,
     "chat.tools.terminal.outputCompaction": true,
@@ -49,5 +49,6 @@
     },
     "python.testing.pytestArgs": [],
     "python.testing.unittestEnabled": false,
-    "python.testing.pytestEnabled": true
+    "python.testing.pytestEnabled": true,
+    "chat.agent.maxRequests": 100
 }

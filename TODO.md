@@ -1,7 +1,6 @@
 ### TODOs
 | Filename | line # | TODO |
 |:------|:------:|:------|
-| [assistant/config.py](assistant/config.py#L87) | 87 | @invalid-config add a pretty, actionable error on config-load failure (parse errors, missing/invalid keys) instead of a bare print (invalid-config.md issue). |
 | [assistant/tools.py](assistant/tools.py#L831) | 831 | @optimize-xonsh-tool-code run optimize_code on the submitted code before execution in the xonsh tool (optimize-xonsh-tool-code.md issue). |
 | [assistant/tools.py](assistant/tools.py#L1782) | 1782 | @ask agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin; |
 | [assistant/agent.py](assistant/agent.py#L1402) | 1402 | @loop-detection extend thinking-loop detection to also fire on repeated tool calls and repeated responses, not only reasoning-only turns (loop-detection.md issue). |
