@@ -1,0 +1,66 @@
+{
+  "name": "assistant-vscode",
+  "displayName": "Assistant",
+  "description": "Lance Assistant dans VS Code : terminal, nouvelle fenêtre, agent Copilot, bots CI et outils de projet",
+  "version": "0.1.0",
+  "publisher": "waser-technologies",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other", "Other"],
+  "activationEvents": [],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "assistant.openTerminalDev",
+        "title": "Assistant: Ouvrir (dev) dans le terminal intégré",
+        "description": "Démarre Assistant en mode dev dans un terminal intégré."
+      },
+      {
+        "command": "assistant.openTerminalStable",
+        "title": "Assistant: Ouvrir (stable) dans le terminal intégré",
+        "description": "Démarre Assistant en version stable dans un terminal intégré."
+      },
+      {
+        "command": "assistant.openNewWindow",
+        "title": "Assistant: Ouvrir dans une nouvelle fenêtre",
+        "description": "Ouvre le dossier de travail dans une nouvelle fenêtre VS Code."
+      },
+      {
+        "command": "assistant.openCopilotAgent",
+        "title": "Assistant: Discuter avec l'agent Copilot Assistant",
+        "description": "Ouvre le panneau Chat avec le prompt de l'agent Assistant."
+      },
+      {
+        "command": "assistant.startGithubBot",
+        "title": "Assistant: Démarrer le bot GitHub (@assistant)",
+        "description": "Lance le webhook receiver du bot GitHub dans un terminal."
+      },
+      {
+        "command": "assistant.startGitlabBot",
+        "title": "Assistant: Démarrer le bot GitLab (@assistant)",
+        "description": "Lance le webhook receiver du bot GitLab dans un terminal."
+      },
+      {
+        "command": "assistant.runTests",
+        "title": "Assistant: Lancer les tests (pytest)",
+        "description": "Exécute la suite de tests dans un terminal."
+      },
+      {
+        "command": "assistant.openConfig",
+        "title": "Assistant: Ouvrir la config (~/.assistant/config.toml)",
+        "description": "Ouvre le fichier de configuration Assistant."
+      },
+      {
+        "command": "assistant.openReadme",
+        "title": "Assistant: Ouvrir le README",
+        "description": "Ouvre le README du projet."
+      }
+    ]
+  },
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package --allow-missing-repository",
+    "install": "npm run package && code --install-extension assistant-vscode-0.1.0.vsix --force"
+  }
+}

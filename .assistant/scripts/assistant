@@ -9,9 +9,9 @@ echo
 # project_root = 
 # cd ${project_root}
 echo Path: $PWD
-if len($ARGS) > 0:
+if len($ARGS) > 0: 
     echo Self: @($ARGS[0])
-if len($ARGS) > 1:
+if len($ARGS) > 1: 
     echo Arguments: @($ARGS[1:])
 echo
 # TODO: assert presnce of python, pip and 
@@ -42,23 +42,22 @@ sleep 1
 echo
 echo "Preparing welcoming procedures..."
 echo
-source -e ./.assistant/scripts/welcome
-post_welcome_message = """A warmup introduction will now start
-and the prompt returned back to you.
-"""
-print(post_welcome_message)
-pre_welcome_message = """Starting introduction procedures now...
-
-Tip: To exit the development shell:
+pre_welcome_message = """Tip: To exit the development shell:
 - Ask Assistant to `exit`:
 - or hit `[CTRL]+[D]`.
-"""
+
+Starting introduction procedures now..."""
 print(pre_welcome_message)
+source -e ./.assistant/scripts/welcome
+post_welcome_message = """A warmup introduction will now start
+and the prompt returned back to you."""
+print(post_welcome_message)
+
 echo f"You are currently located in {$PWD}"
-# echo "Running a full-blown new python sub-process..."
-# assistant @($ARGS[1:])
-echo "Loading Assistant as a xontrib in the current xonsh shell..."
-echo
-xontrib load assistant
+echo "Running a full-blown new python sub-process..."
+assistant @($ARGS[1:])
+# echo "Loading Assistant as a xontrib in the current xonsh shell..."
+# echo
+# xontrib load assistant
 # beep
 # blank line at the eof is important for good luck

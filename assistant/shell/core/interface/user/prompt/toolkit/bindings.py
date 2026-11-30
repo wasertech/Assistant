@@ -526,17 +526,14 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             return XSH.shell
         return None
 
-    # TODO(ui): Ctrl+P must always bring back the prompt (abort.md issue).
-    # Currently only Ctrl+C is bound (interrupt_and_stop_tts). Add a
-    # Ctrl+P binding that: stops the spinner, restores the prompt, and
-    # replaces the '?' in prompt_end with '!' (see TODO(ui)). If the user
-    # started typing, keep their partial input. If a background task is
-    # running, `fg` must restore both its output and the spinner.
-    # During token streaming, keep the spinner visible and render:
-    #   left of spinner: agent name (capitalized) + ': ' + status event
-    #     description (programmatic step name when not streaming from the
-    #     LM, e.g. 'Compacting...')
-    #   right of spinner: stdout/stderr, thoughts, actions, responses
+    # TODO(ui): Ctrl+P now always brings back the prompt (abort.md issue):
+    # bring_back_prompt stops every live + the spinner via
+    # AssistantShell._stop_all_lives() and resets prompt_end back to '?'.
+    # The render layer itself is a single unified RichLive (stdout/stderr on
+    # top, {prompt}{spinner} in the footer) driven by a render state machine
+    # (see ui.md): typing shows the live footer, Enter clears the prompt and
+    # renders the user's message as markdown, and model-working shows the
+    # prompt with '!' before streaming tokens.
     @handle(Keys.ControlP, filter=insert_mode & ~has_selection)
     def bring_back_prompt(event):
         """Ctrl+P: abort current phase and restore the prompt (abort.md)."""
@@ -548,10 +545,13 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             shell._stop_all_lives()
         except Exception:
             pass
-        # Replace '?' prompt_end with '!' to signal an interrupted prompt
+        # Restore the normal prompt (prompt_end back to '?') so ctrl+p leaves
+        # the prompt waiting for input rather than stuck in an interrupted '!'
+        # state. The '!' is a transient working indicator set by the render
+        # state machine (see ui.md), not a persistent flag.
         try:
             from xonsh.built_ins import XSH as _XSH
-            _XSH.env.setdefault("PROMPT_FIELDS", {})["prompt_end"] = "!"
+            _XSH.env.setdefault("PROMPT_FIELDS", {})["prompt_end"] = "?"
         except Exception:
             pass
         # Drain TTS if any

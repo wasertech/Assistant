@@ -1,2 +1,6 @@
-#!/usr/bin/env bash
+#!/usr/bin/env xonsh
 # TODO(install): write a proper install script
+# cli to take args like venv provider and such params.
+# should help to create both stable env with uv 
+# and dev venv with the venv python module
+# example `scripts/install {env_provider} {env_path} {latest|stable|beta|origin|event|horizon|url:str}`
