@@ -3,7 +3,7 @@
 Covers two regressions:
 - a `transfer_to_*` call for a non-existent agent must NOT crash the turn
   (previously it raised ``ValueError`` and dropped the user back to the prompt);
-- SIGINT pipe FDs must only be forwarded to tools that declare them (only xonsh),
+- SIGINT pipe FDs must only be forwarded to tools that declare them (only execute),
   otherwise tools such as memory_add fail with ``TypeError``.
 """
 
@@ -66,7 +66,7 @@ def test_non_xonsh_tool_receives_no_sigint_pipes(monkeypatch):
 def test_xonsh_receives_sigint_pipes(monkeypatch):
     orch = _orchestrator()
     from assistant import tools as tools_mod
-    from assistant.ptk_shell import shell as shell_mod
+    from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
     monkeypatch.setattr(shell_mod, "_sigint_pipe_r", 7)
     monkeypatch.setattr(shell_mod, "_sigint_pipe_w", 8)
@@ -78,8 +78,8 @@ def test_xonsh_receives_sigint_pipes(monkeypatch):
         calls["w"] = sigint_pipe_w
         return {"content": "ran", "is_error": False}
 
-    monkeypatch.setitem(tools_mod.TOOL_REGISTRY["xonsh"], "fn", _spy)
-    orch._process_tool_calls([_FakeTC("xonsh", '{"code": "echo hi"}')], [])
+    monkeypatch.setitem(tools_mod.TOOL_REGISTRY["execute"], "fn", _spy)
+    orch._process_tool_calls([_FakeTC("execute", '{"code": "echo hi"}')], [])
     assert calls["r"] == 7
     assert calls["w"] == 8
 

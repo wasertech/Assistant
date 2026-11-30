@@ -65,7 +65,7 @@ def test_exact_threshold_triggers_nudge():
         orch._detect_thinking_loop("reasoning...", msgs)
     assert orch._consecutive_thinking_turns == 3
     assert orch._thinking_warned is True
-    assert {"role": "user", "content": "Please stop reasoning and answer directly."} in msgs
+    assert {"role": "user", "content": "Assistant: System: Reasoning: Loop:\nPlease stop reasoning and answer directly."} in msgs
 
 
 def test_one_below_threshold_no_nudge():
@@ -104,7 +104,7 @@ def test_nudge_message_exact():
     orch = _orch(thinking_loop_max_turns=1)
     msgs = []
     orch._detect_thinking_loop("reasoning...", msgs)
-    assert {"role": "user", "content": "Please stop reasoning and answer directly."} in msgs
+    assert {"role": "user", "content": "Assistant: System: Reasoning: Loop:\nPlease stop reasoning and answer directly."} in msgs
 
 
 def test_status_event():
@@ -126,3 +126,73 @@ def test_reset_on_no_think():
     orch._detect_thinking_loop("", msgs)
     assert orch._consecutive_thinking_turns == 0
     assert orch._thinking_warned is False
+
+
+def test_visible_resets_streak():
+    """A turn with visible text is useful work — counter stays 0 despite think_text."""
+    orch = _orch(thinking_loop_max_turns=3)
+    msgs = []
+    for _ in range(10):
+        # Model reasons AND answers in the same turn (normal behaviour).
+        orch._detect_thinking_loop("reasoning...", msgs, visible="the answer")
+    assert orch._consecutive_thinking_turns == 0
+    assert orch._thinking_warned is False
+    assert msgs == []
+
+
+def test_tool_calls_resets_streak():
+    """A turn with tool calls is useful work — counter stays 0 despite think_text."""
+    orch = _orch(thinking_loop_max_turns=3)
+    msgs = []
+    for _ in range(10):
+        # Model reasons AND calls a tool (normal behaviour).
+        orch._detect_thinking_loop(
+            "reasoning...", msgs, visible="", tool_calls=[{"name": "search"}]
+        )
+    assert orch._consecutive_thinking_turns == 0
+    assert orch._thinking_warned is False
+    assert msgs == []
+
+
+def test_visible_breaks_thinking_streak():
+    """A visible turn interrupts a prior reasoning streak, resetting the counter."""
+    orch = _orch(thinking_loop_max_turns=3)
+    msgs = []
+    # Two pure reasoning turns advance the streak...
+    for _ in range(2):
+        orch._detect_thinking_loop("reasoning...", msgs)
+    assert orch._consecutive_thinking_turns == 2
+    assert orch._thinking_warned is False
+    # ...then a turn with visible content resets it.
+    orch._detect_thinking_loop("reasoning...", msgs, visible="done")
+    assert orch._consecutive_thinking_turns == 0
+    assert orch._thinking_warned is False
+    assert msgs == []
+
+
+def test_tool_calls_breaks_thinking_streak():
+    """A tool-calling turn interrupts a prior reasoning streak, resetting the counter."""
+    orch = _orch(thinking_loop_max_turns=3)
+    msgs = []
+    for _ in range(2):
+        orch._detect_thinking_loop("reasoning...", msgs)
+    assert orch._consecutive_thinking_turns == 2
+    # A tool call resets the streak even with no visible text.
+    orch._detect_thinking_loop("reasoning...", msgs, tool_calls=[{"name": "search"}])
+    assert orch._consecutive_thinking_turns == 0
+    assert orch._thinking_warned is False
+    assert msgs == []
+
+
+def test_visible_then_resumes_streak():
+    """After a visible turn resets the streak, pure reasoning resumes counting."""
+    orch = _orch(thinking_loop_max_turns=3)
+    msgs = []
+    orch._detect_thinking_loop("reasoning...", msgs)
+    orch._detect_thinking_loop("reasoning...", msgs, visible="answer")  # reset
+    assert orch._consecutive_thinking_turns == 0
+    orch._detect_thinking_loop("reasoning...", msgs)
+    orch._detect_thinking_loop("reasoning...", msgs)
+    assert orch._consecutive_thinking_turns == 2
+    assert orch._thinking_warned is False
+    assert msgs == []

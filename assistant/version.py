@@ -3,7 +3,7 @@ from datetime import date
 
 # from prompt_toolkit import print_formatted_text
 # from xonsh import __version__ as __xonsh_version__
-# from assistant.ptk_shell.strformat_utils import get_ftext_banner
+# from assistant.shell.core.interface.user.prompt.toolkit.strformat_utils import get_ftext_banner
 # from assistant.as_client import nlp_intent_hello_version
 from assistant import __version__ as __assistant_version__
 

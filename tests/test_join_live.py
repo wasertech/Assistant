@@ -14,7 +14,7 @@ from rich.console import Console
 from rich.live import Live
 from rich.text import Text
 
-from assistant.ptk_shell.shell import _join_live, _StatusTicker
+from assistant.shell.core.interface.user.prompt.toolkit.shell import _join_live, _StatusTicker
 
 
 def _make_console():

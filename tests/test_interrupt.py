@@ -98,14 +98,14 @@ class TestSigintPipeSetup:
 
     def test_sigint_pipe_r_initialized(self):
         """_sigint_pipe_r must be initialized (even if -1 before main.py sets it)."""
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         assert hasattr(shell_mod, "_sigint_pipe_r")
         assert hasattr(shell_mod, "_sigint_pipe_w")
 
     def test_sigint_pipe_r_can_be_set_to_valid_fd(self):
         """When main.py sets the pipe FDs, they must be valid file descriptors."""
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         # Simulate what main.py does
         pipe_r, pipe_w = os.pipe()
@@ -121,7 +121,7 @@ class TestSigintPipeSetup:
 
     def test_sigint_pipe_r_is_negative_by_default(self):
         """Before main.py sets them, pipe FDs should be -1."""
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         # Reset to default
         shell_mod._sigint_pipe_r = -1
@@ -144,7 +144,7 @@ class TestTtsStopEventMechanism:
         import queue
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -163,7 +163,7 @@ class TestTtsStopEventMechanism:
         mock_ki.say_interface.engine = MagicMock()
         object.__setattr__(shell, "_kernel_interface", mock_ki)
         # Disable SIGINT pipe to prevent select from waking on real SIGINT
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -210,7 +210,7 @@ class TestTtsStopEventMechanism:
         shell.kernel_interface.say_interface.engine.tts = counting_tts
 
         # Disable SIGINT pipe so select doesn't wake on real SIGINT
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -249,12 +249,20 @@ class TestTtsStopEventMechanism:
         assert shell._tts_queue.empty() is True
 
     def test_stop_speaking_stops_playback_engine(self):
-        """stop_speaking() must call playback_engine.stop()."""
+        """stop_speaking() resets the playback engine in a background daemon
+        thread (PlaybackEngine.stop() joins the playback thread, up to 2s), so
+        wait for the call rather than asserting synchronously."""
         shell = self._make_mock_shell()
         mock_engine = MagicMock()
         shell.kernel_interface.say_interface.engine.playback_engine = mock_engine
 
         shell.stop_speaking()
+
+        # The reset runs on a daemon thread, so poll until stop() is called
+        # instead of asserting immediately (avoids a scheduling race).
+        deadline = time.monotonic() + 5
+        while mock_engine.stop.call_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
 
         mock_engine.stop.assert_called_once()
 
@@ -273,7 +281,7 @@ class TestKaraokeAbortLoop:
         _aborted.is_set() before processing each chunk."""
         import importlib
 
-        shell_module = importlib.import_module("assistant.ptk_shell.shell")
+        shell_module = importlib.import_module("assistant.shell.core.interface.user.prompt.toolkit.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
@@ -294,7 +302,7 @@ class TestKaraokeAbortLoop:
         check _aborted and break when it is set."""
         import importlib
 
-        shell_module = importlib.import_module("assistant.ptk_shell.shell")
+        shell_module = importlib.import_module("assistant.shell.core.interface.user.prompt.toolkit.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
@@ -313,7 +321,7 @@ class TestKaraokeAbortLoop:
         on the pipe to wake up on SIGINT."""
         import importlib
 
-        shell_module = importlib.import_module("assistant.ptk_shell.shell")
+        shell_module = importlib.import_module("assistant.shell.core.interface.user.prompt.toolkit.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
@@ -330,7 +338,7 @@ class TestKaraokeAbortLoop:
         use time.sleep with periodic _tts_stop_event checks."""
         import importlib
 
-        shell_module = importlib.import_module("assistant.ptk_shell.shell")
+        shell_module = importlib.import_module("assistant.shell.core.interface.user.prompt.toolkit.shell")
         importlib.reload(shell_module)
         AssistantShell = shell_module.AssistantShell
 
@@ -359,7 +367,7 @@ class TestRouteToNlpInterrupt:
         import queue
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -379,10 +387,9 @@ class TestRouteToNlpInterrupt:
         mock_ki.say_interface.engine = MagicMock()
         mock_ki.agent_client = MagicMock()
         mock_ki.agent_client.abort = MagicMock()
-        mock_ki.get_random_sorry_sentence = MagicMock(return_value="Sorry, error.")
         object.__setattr__(shell, "_kernel_interface", mock_ki)
         # Disable SIGINT pipe to prevent select from waking on real SIGINT
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_mod._sigint_pipe_r = -1
         shell_mod._sigint_pipe_w = -1
@@ -627,10 +634,10 @@ class TestSimulatedInterrupt:
         early without completing all chunks."""
         import importlib
         import queue
-        from assistant.ptk_shell import shell as shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as shell_mod
 
         shell_module = __import__(
-            "assistant.ptk_shell.shell", fromlist=["AssistantShell"]
+            "assistant.shell.core.interface.user.prompt.toolkit.shell", fromlist=["AssistantShell"]
         )
         if not isinstance(shell_module.AssistantShell, type):
             importlib.reload(shell_module)
@@ -726,7 +733,7 @@ class TestIntroInterrupt:
     def _read_shell_source(self):
         with open(
             os.path.join(
-                os.path.dirname(__file__), "..", "assistant", "ptk_shell", "shell.py"
+                os.path.dirname(__file__), "..", "assistant", "shell", "core", "interface", "user", "prompt", "toolkit", "shell.py"
             )
         ) as f:
             return f.read()

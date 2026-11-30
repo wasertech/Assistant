@@ -20,14 +20,14 @@ def _legacy_messages():
                 {
                     "id": "call_1",
                     "type": "function",
-                    "function": {"name": "xonsh", "arguments": '{"code": "date"}'},
+                    "function": {"name": "execute", "arguments": '{"code": "date"}'},
                 }
             ],
         },
         {
             "role": "tool",
             "tool_call_id": "call_1",
-            "name": "xonsh",
+            "name": "execute",
             "content": "18:23:18",
         },
         {"role": "assistant", "content": "Il est 18h23.", "reasoning": ""},
@@ -55,7 +55,7 @@ def _step(
         tool_results=[],
         tokens=tokens,
         messages=messages,
-        tools=[{"type": "function", "function": {"name": "xonsh", "parameters": {}}}],
+        tools=[{"type": "function", "function": {"name": "execute", "parameters": {}}}],
         response_meta=response_meta,
         edits=edits or [],
     )
@@ -69,16 +69,11 @@ class TestTracesCmd:
 
     def _shell(self):
         captured = []
-        from rich.markdown import Markdown
 
         class FakeShell:
-            def log_response(self, md):
-                # _log_md passes Markdown(content), so we capture the markup.
-                # If it's already a string, just use it.
-                if isinstance(md, Markdown):
-                    captured.append(md.markup)
-                else:
-                    captured.append(str(md))
+            def log_command_output(self, content):
+                # _log_output passes plain text; capture it as-is.
+                captured.append(str(content))
 
         shell = FakeShell()
         return shell, captured
@@ -107,7 +102,7 @@ class TestTracesCmd:
                     {
                         "id": "call_1",
                         "type": "function",
-                        "function": {"name": "xonsh", "arguments": '{"code": "ls"}'},
+                    "function": {"name": "execute", "arguments": '{"code": "ls"}'},
                     }
                 ],
             },
@@ -115,7 +110,7 @@ class TestTracesCmd:
                 {
                     "role": "tool",
                     "tool_call_id": "call_1",
-                    "name": "xonsh",
+                    "name": "execute",
                     "content": "file1 file2",
                 }
             ],
@@ -228,7 +223,7 @@ class TestTracesCmd:
         assert "Unknown subcommand" in "\n".join(captured)
 
     def test_regen_creates_new_step_with_edits(self, tmp_path, monkeypatch):
-        import assistant.nlp.providers as providers_mod
+        import assistant.natural_language.providers as providers_mod
         import assistant.traces.cmd as tcmd
 
         store = self._store(tmp_path)
@@ -348,7 +343,7 @@ class TestTracesCmd:
         assert original.step == 1
 
     def test_regen_command_renders_old_and_new(self, tmp_path, monkeypatch):
-        import assistant.nlp.providers as providers_mod
+        import assistant.natural_language.providers as providers_mod
         import assistant.traces.cmd as tcmd
 
         store = self._store(tmp_path)
@@ -400,14 +395,11 @@ class TestExportCmd:
 
     def _shell(self):
         captured = []
-        from rich.markdown import Markdown
 
         class FakeShell:
-            def log_response(self, md):
-                if isinstance(md, Markdown):
-                    captured.append(md.markup)
-                else:
-                    captured.append(str(md))
+            def log_command_output(self, content):
+                # _log_output passes plain text; capture it as-is.
+                captured.append(str(content))
 
         return FakeShell(), captured
 

@@ -1,40 +1,26 @@
-"""Regression tests for the 3-way shell / LLM distinction (history-junk fix).
+"""Tests for the System Directives prompt framing and interruption protocol.
 
-When a shell command fails and is routed to the LLM, the shell carries three
-distinct values that must stay separate end-to-end:
+Verifies that:
 
-  #1 what the user typed (as-is)      -> the LLM *user message*, kept clean
-  #2 what the shell interpreted       -> labeled *system* context only
-  #3 the trigger (the shell error)    -> labeled *system* context only
-
-Before this fix the shell baked ``#2 + #3`` into the user message as
-``"<command>\\n\\nXonsh: Error: <traceback>"``, so the LLM saw a synthetic
-compound instead of the real command, and that compound was mirrored back into
-xonsh history. These tests pin the corrected behavior at the chat() boundary:
-
-- a triggered routing keeps the user message as exactly what was typed (no
-  ``Xonsh: Error:``) and surfaces #2/#3 only as labeled system context;
-- a prose routing (no trigger) carries no shell-execution context at all.
-
-The companion guard (triggered routings skip the xonsh-history mirror) is
-covered in ``tests/test_traces_agent.py::TestRecordStep``.
+- a triggered (error-routed) turn frames the user input as a labelled
+  ``New Prompt`` block and appends a Markdown ``Interpretation`` message
+  showing what the shell understood;
+- an interpreted command different from the typed one is labelled as such;
+- a prose turn carries no shell-context framing at all;
+- after an interruption (KI / abort) the next turn injects a user-role
+  notification so the model continues instead of stalling, exactly once.
 """
 
+import sys
 import threading
 from types import SimpleNamespace
+
+sys.path.insert(0, ".")
 
 from assistant.agent import Orchestrator
 
 
-# ---------------------------------------------------------------------------
-# Harness (mirrors tests/test_reasoning_effort.py: bare Orchestrator + a
-# recording provider so chat() can be driven one turn without network).
-# ---------------------------------------------------------------------------
-
-
-class _RecordingProvider:
-    """Records the kwargs passed to build_chat_kwargs; returns them unchanged."""
-
+class _FakeProvider:
     def __init__(self):
         self.calls = []
 
@@ -45,26 +31,29 @@ class _RecordingProvider:
 
 class _FakeAgent:
     name = "orchestrator"
-    instructions = "sys"
-    model_name = "m"
+    role = "test"
+    model_name = "fake-model"
+    context_length = 64000
     max_tokens = 4096
+    instructions = ""
     tools = None
     think = False
     reasoning_effort = None
 
-    def __init__(self):
-        self.provider = _RecordingProvider()
+    def __init__(self, provider):
+        self.provider = provider
 
 
 def _orch():
-    """Bare Orchestrator whose chat() runs one turn and records build_chat_kwargs."""
+    provider = _FakeProvider()
+    agent = _FakeAgent(provider)
     orch = object.__new__(Orchestrator)
     orch._cfg = SimpleNamespace(memory_enabled=False, max_turns=1, temperature=0.1)
     orch._is_debug = lambda: False
     orch.on_event = None
     orch._emit = lambda event: None
     orch._abort_event = threading.Event()
-    orch.agents = {"orchestrator": _FakeAgent()}
+    orch.agents = {"orchestrator": agent}
     orch._active_agent = None
     orch._last_user_time = None
     orch._is_intro = False
@@ -73,51 +62,113 @@ def _orch():
     orch._manage_context = lambda *a, **k: None
     orch._record_step = lambda *a, **k: None
     orch._detect_thinking_loop = lambda *a, **k: None
-    orch._stream_response = lambda agent, kwargs, run_messages: ("visible", "", None, False, {})
-    return orch
+    orch._stream_response = (
+        lambda agent, kwargs, run_messages: ("visible", "", None, False, {})
+    )
+    return orch, provider
 
 
-def _role_text(call, role):
-    for m in call["messages"]:
-        if m.get("role") == role:
-            return m["content"]
-    return ""
+def _user_texts(call):
+    return [m["content"] for m in call["messages"] if m.get("role") == "user"]
 
 
-class TestShellContextInjection:
-    def test_triggered_routing_keeps_user_message_clean_and_labels_context(self):
-        orch = _orch()
+class TestTriggeredRoutingFraming:
+    def test_triggered_routing_frames_prompt_and_labels_context(self):
+        orch, provider = _orch()
         orch.chat(
             "make tests",
             trigger="Command returned non-zero exit code 2",
             interpreted="make tests",
         )
-        call = orch.agents["orchestrator"].provider.calls[0]
 
-        # #1: the user message is exactly what was typed — no error baked in.
-        assert _role_text(call, "user") == "make tests"
-        assert "Xonsh: Error:" not in _role_text(call, "user")
-
-        # #3: the trigger surfaces as labeled system context, not the user msg.
-        sys_text = _role_text(call, "system")
-        assert "Shell execution context" in sys_text
-        assert "Command returned non-zero exit code 2" in sys_text
-        assert "Diagnose the failure" in sys_text
+        user_texts = _user_texts(provider.calls[0])
+        # The raw input is framed as a New Prompt event block. It and the
+        # Interpretation directive are both user-role, so the merge step may fold
+        # them into one message — assert on substrings, not exact equality.
+        assert any("User: Event: New Prompt:\n```txt\nmake tests\n```" in t for t in user_texts)
+        # Exactly one labelled Interpretation message, in Markdown.
+        interp = [t for t in user_texts if "Assistant: System: Shell: Interpretation:" in t]
+        assert len(interp) == 1
+        body = interp[0]
+        assert "**User typed:**\nmake tests" in body
+        assert "**Trigger (shell error):**\nCommand returned non-zero exit code 2" in body
+        assert "Diagnose the failure and help the user fix it or ignore it and reply to their query directly." in body
+        # interpreted == typed: no redundant interpretation line.
+        assert "Shell interpreted as:" not in body
+        # No legacy free-text shell context anywhere.
+        system_texts = [m["content"] for m in provider.calls[0]["messages"] if m.get("role") == "system"]
+        assert not any("Shell execution context" in t for t in system_texts)
 
     def test_interpreted_differs_from_typed_and_is_labeled(self):
-        orch = _orch()
+        orch, provider = _orch()
         orch.chat(
             "$CMD --flag",
             trigger="Command not found",
             interpreted="realcmd --flag",
         )
-        call = orch.agents["orchestrator"].provider.calls[0]
-        sys_text = _role_text(call, "system")
-        assert "You typed: $CMD --flag" in sys_text
-        assert "Shell interpreted as: realcmd --flag" in sys_text
+
+        body = [t for t in _user_texts(provider.calls[0]) if "Assistant: System: Shell: Interpretation:" in t][0]
+        assert "**User typed:**\n$CMD --flag" in body
+        assert "**Shell interpreted as:**\nrealcmd --flag" in body
 
     def test_prose_routing_has_no_shell_context(self):
-        orch = _orch()
+        orch, provider = _orch()
         orch.chat("what is a pipe?")
-        call = orch.agents["orchestrator"].provider.calls[0]
-        assert "Shell execution context" not in _role_text(call, "system")
+
+        user_texts = _user_texts(provider.calls[0])
+        assert user_texts == ["User: Event: New Prompt:\n```txt\nwhat is a pipe?\n```"]
+        assert not any(t.startswith("Assistant: System:") for t in user_texts)
+
+
+class TestInterruptionNotification:
+    def test_notification_injected_before_new_prompt(self):
+        orch, provider = _orch()
+        ctx = [
+            {"role": "user", "content": "earlier prompt"},
+            {"role": "assistant", "content": "partial answer…"},
+        ]
+        orch._interrupted = True
+        orch.chat("continue please", context_messages=ctx)
+
+        user_texts = _user_texts(provider.calls[0])
+        # The abort notification and the new prompt are both user-role, so the merge
+        # step may fold them into one message — assert on substrings, not exact match.
+        assert "earlier prompt" in user_texts
+        assert any("Assistant: System: Shell: Abort:\nUser aborted the task." in t for t in user_texts)
+        assert any("User: Event: New Prompt:\n```txt\ncontinue please\n```" in t for t in user_texts)
+        # The flag is consumed by this turn.
+        assert orch._interrupted is False
+
+    def test_notification_mentions_compaction_when_it_happened(self):
+        orch, provider = _orch()
+        ctx = [
+            {"role": "user", "content": "earlier prompt"},
+            {"role": "assistant", "content": "partial answer…"},
+        ]
+        orch._interrupted = True
+        orch._compacted_since_interrupt = True
+        orch.chat("continue please", context_messages=ctx)
+
+        user_texts = _user_texts(provider.calls[0])
+        # The abort notification (with compaction) and the new prompt are both
+        # user-role, so they may be merged into one message — assert on substrings.
+        assert any("Assistant: System: Shell: Abort:\nUser aborted the task." in t for t in user_texts)
+        assert any("Context has been compacted" in t for t in user_texts)
+        assert orch._compacted_since_interrupt is False
+
+    def test_notification_not_duplicated(self):
+        orch, provider = _orch()
+        ctx = [
+            {"role": "user", "content": "earlier prompt"},
+            {"role": "assistant", "content": "partial answer…"},
+            {
+                "role": "user",
+                "content": "Assistant: System: Shell: Abort:\nUser aborted the task.",
+            },
+        ]
+        orch._interrupted = True
+        orch.chat("continue please", context_messages=ctx)
+
+        user_texts = _user_texts(provider.calls[0])
+        notifs = [t for t in user_texts if "Assistant: System: Shell: Abort:" in t]
+        assert len(notifs) == 1

@@ -10,9 +10,13 @@ from assistant import I18N
 
 try:
     from say.TTS import utils as tts_utils
-    from say.TTS.as_client import tts, tts_no_queue, split_sentences, playback_engine
-
-    # from num2words import num2words
+    from say.TTS.as_client import (
+        _say,
+        tts,
+        tts_no_queue,
+        split_sentences,
+        playback_engine,
+    )
 except (ModuleNotFoundError, ImportError) as e:
     # print(e)
     # print("For Assistant to speak, you need to install the say module.")
@@ -66,35 +70,17 @@ class TTS:
             print("\n".join(text))
             return
 
-        chunks = []
-        for t in text:
-            _t = split_sentences(t)
-            for _text in _t:
-                try:
-                    done_event = asyncio.run(
-                        tts(
-                            _text,
-                            language=("EN" if I18N.lower() == "en" else I18N.upper()),
-                            speaker=(
-                                "af_heart" if I18N.lower() == "en" else "ff_siwis"
-                            ),
-                            style_wav=f"{self.config['tts']['speaker_wav']}",
-                            save_output=False,
-                        )
-                    )
-                    chunks.append({"text": _text, "done_event": done_event})
-                except (ConnectionRefusedError, OSError):
-                    chunks.append({"text": _text, "done_event": None})
-                except Exception as tts_e:
-                    raise tts_e
-
-        for chunk in chunks:
-            if chunk.get("done_event") is not None:
-                try:
-                    chunk["done_event"].wait()
-                except KeyboardInterrupt:
-                    playback_engine.stop()
-                    break
+        asyncio.run(
+            _say(
+                text,
+                language=("EN" if I18N.lower() == "en" else I18N.upper()),
+                speaker=(
+                    "af_heart" if I18N.lower() == "en" else "ff_siwis"
+                ),
+                style_wav=f"{self.config['tts']['speaker_wav']}",
+                save_output=False,
+            )
+        )
 
     def _get_chunks(self, text: list[str] | str):
         """Generate TTS audio for all text without playing. Returns chunk list.

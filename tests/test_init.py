@@ -160,7 +160,7 @@ class TestDefaultConfig:
         orch = assistant.DEFAULT_CONFIG["agent"]["orchestrator"]
         assert "tools" in orch
         assert isinstance(orch["tools"], list)
-        assert "xonsh" in orch["tools"]
+        assert "execute" in orch["tools"]
 
     def test_default_orchestrator_has_memory_tools(self):
         """Test orchestrator agent re-enables memory tools by default."""
@@ -173,7 +173,7 @@ class TestDefaultConfig:
         sys_agent = assistant.DEFAULT_CONFIG["agent"]["system"]
         assert "tools" in sys_agent
         assert "handoffs" in sys_agent
-        assert "xonsh" in sys_agent["tools"]
+        assert "execute" in sys_agent["tools"]
 
     def test_default_config_path_is_string(self):
         """Test DEFAULT_CONFIG_PATH is a non-empty string."""

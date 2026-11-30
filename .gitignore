@@ -137,6 +137,7 @@ dmypy.json
 
 # VS Code
 .vscode/
+!.vscode/
 
 # Kilo Code
 .kilo/*-lock.json
@@ -144,6 +145,9 @@ dmypy.json
 
 # Hermes Agent
 .hermes/
+
+# Oh-My-Pi!
+.omp/
 
 # Local config
 config.toml
@@ -155,3 +159,15 @@ config.toml
 RELEASE.md
 PR.md
 ISSUE.md
+
+# .assistant/ local reference docs (only explicitly negated files are committable)
+.assistant/*.md
+.assistant/**/*.md
+!.assistant/README.md
+!.assistant/agents/Assistant.agent.md
+!.assistant/issues/README.md
+!.assistant/plans/README.md
+
+
+# Project-scope memory (local data, never commit)
+.Assistant.toml

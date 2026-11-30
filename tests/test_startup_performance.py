@@ -54,6 +54,7 @@ def test_startup_without_intro_under_1s():
             "mode": "interactive",
             "norc": False,
             "no_intro": True,  # Skip the ~2.5s warmup intro
+            "save_origin_env": False,
         },
     )()
 
@@ -86,7 +87,7 @@ def test_startup_without_intro_under_2s():
     """Regression test: allow more time in case of slow environment."""
     from assistant.main import start_services
 
-    args = type("Args", (), {"mode": "interactive", "norc": False, "no_intro": True})()
+    args = type("Args", (), {"mode": "interactive", "norc": False, "no_intro": True, "save_origin_env": False})()
 
     shell_kwargs = {
         "ctx": {},
@@ -111,7 +112,7 @@ def test_startup_without_intro_under_2s():
 
 def test_kernel_interface_lazy_property():
     """Test that kernel_interface is a lazy property."""
-    from assistant.ptk_shell.shell import AssistantShell
+    from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
     # Verify the property exists and is not callable as a method
     assert hasattr(AssistantShell, "kernel_interface")

@@ -412,9 +412,10 @@ class TestGatedMerge:
         )
         assert sorted(d["agent"]) == ["completer", "orchestrator", "system"]
         assert d["agent"]["orchestrator"]["tools"] == [
-            "xonsh",
+            "execute",
             "cmd_search",
             "search_conversation",
+            "interpret",
         ]
 
     def test_build_gated_defaults_features_enabled(self):
@@ -427,12 +428,13 @@ class TestGatedMerge:
         assert {"web", "memory"} <= set(d["agent"])
         tools = d["agent"]["orchestrator"]["tools"]
         for t in (
-            "xonsh",
+            "execute",
             "cmd_search",
             "web_search",
             "memory_search",
             "memory_add",
             "memory_delete",
+            "interpret",
         ):
             assert t in tools
 
@@ -513,19 +515,57 @@ class TestProviderResolution:
     """get_provider() must resolve the provider ids written by setup_wizard."""
 
     def test_llama_cpp_dot_py_resolves_to_llama_cpp_provider(self):
-        from assistant.nlp.providers import get_provider
-        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+        from assistant.natural_language.providers import get_provider
+        from assistant.natural_language.providers.llama_cpp import LlamaCppProvider
 
         assert isinstance(get_provider("llama.cpp"), LlamaCppProvider)
 
     def test_llama_cpp_alias_still_resolves(self):
-        from assistant.nlp.providers import get_provider
-        from assistant.nlp.providers.llama_cpp import LlamaCppProvider
+        from assistant.natural_language.providers import get_provider
+        from assistant.natural_language.providers.llama_cpp import LlamaCppProvider
 
         assert isinstance(get_provider("llama_cpp"), LlamaCppProvider)
 
     def test_unknown_provider_falls_back_to_ollama(self):
-        from assistant.nlp.providers import get_provider
-        from assistant.nlp.providers.ollama import OllamaProvider
+        from assistant.natural_language.providers import get_provider
+        from assistant.natural_language.providers.ollama import OllamaProvider
 
         assert isinstance(get_provider("bogus_provider"), OllamaProvider)
+
+
+class TestLoadErrorHandling:
+    """Config.load() must fail pretty and actionable, never silently swallow."""
+
+    def _write(self, path, content):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    def test_malformed_toml_reports_error_and_falls_back(self, tmp_path, capsys):
+        """A TOML syntax error yields a formatted stderr message and defaults."""
+        path = tmp_path / "bad.toml"
+        self._write(path, "[provider\n  ollama\n")
+        Config(path=str(path))
+        err = capsys.readouterr().err
+        assert "configuration load failed" in err
+        assert "not valid TOML" in err
+        assert "Fix the issue above" in err
+        cfg = Config(path=str(path))
+        assert cfg.raw == {}
+
+    def test_unknown_key_warns_and_keeps_raw(self, tmp_path, capsys):
+        """A top-level key absent from DEFAULT_CONFIG is surfaced, not hidden."""
+        path = tmp_path / "typo.toml"
+        self._write(path, 'modeel = "qwen"\nmodel = "x"\n')
+        cfg = Config(path=str(path))
+        err = capsys.readouterr().err
+        assert "unrecognized configuration keys" in err
+        assert "modeel" in err
+        assert "typo" in err
+        assert cfg.raw == {"modeel": "qwen", "model": "x"}
+
+    def test_valid_config_emits_no_error(self, tmp_path, capsys):
+        """A well-formed config produces no stderr noise."""
+        path = tmp_path / "ok.toml"
+        self._write(path, "[provider]\n  [provider.ollama]\n    endpoint = \"http://x\"\n")
+        Config(path=str(path))
+        assert capsys.readouterr().err == ""

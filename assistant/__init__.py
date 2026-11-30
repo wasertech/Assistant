@@ -5,7 +5,7 @@ import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
 warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")
 
-__version__ = "2.2.3b2"
+__version__ = "2.2.4b1"
 
 USERNAME = os.environ.get("USER", "root")
 HOME = os.environ.get("HOME", f"/home/{USERNAME}" if USERNAME != "root" else "/root")
@@ -26,7 +26,7 @@ SYSTEM_ROLE = """Your role is to act as a natural language interface between the
 The common Xonsh shell session is a shared Xonsh REPL when you and the user can type valid shell command and python code seamlessly in the same environment."""
 
 DEFAULT_MODELS_BY_PROVIDER = {
-    "ollama": ["qwen3.6:latest"],
+    "ollama": ["ornith-1.5-9b", "qwen3.6:latest"],
     "llama_cpp": ["qwen3.5:latest"],
     "lmstudio": ["qwen3.6-35b-a3bt"],
     "openrouter": ["openrouter/free"],
@@ -48,15 +48,18 @@ DEFAULT_CONFIG_PATH = os.path.expanduser("~/.assistant/config.toml")
 
 # TODO: improve prompts to improve conversation flow for agents. (act as one, understand xonsh repl properly)
 # TODO(plan): trace/memory chantier phases 0-7, see .hermes/plan/chantier-traces-memoire.md (traces cmd, export from xonsh memory, env index, compaction, per-role models in wizard)
-# TODO(vision): neo-meta-shell — document the concept in README (Philosophy section): shell -> meta-shell (xonsh) -> neo-meta-shell (Assistant: shell + natural language + shared live Python heap)
-# TODO(vision): explore fine-tuning a LM natively on Assistant session traces (human prompt -> command -> output -> reasoning), so shell/NL is one language, no tool-call translation layer
-# TODO(vision): design native guardrails for the neo-meta-shell paradigm (action scope, integrated audit, sandbox) — when conversation/execution blur, the human must stay the explicit arbiter
+# TODO(vision): design native guardrails for the System Directives for Assistant paradigm (action scope, integrated audit, sandbox) — when conversation/execution blur, the human must stay the explicit arbiter
 # TODO(vision): benchmark grafted LLM vs paradigm-native LM (latency/quality) to quantify the translation-layer cost
 # TODO(vision): online intent adaptation - small head updated per turn (SGD) predicting next user action (command/question/edit), trained on session traces; fast weights for intent without touching the LM
 # TODO(vision): test-time training - distill each session into a per-project LoRA adapter (base frozen, async at session end, versioned) so the LM accumulates the user's dialect; assistant/traces/ already provides the data, Ollama/llama.cpp support adapters
 # TODO(wisdom): built-in `wisdom` command with subcommands - `wisdom teach <intent> <action> <scope> [description]` stores a behavioral rule (positional args: intent=what user says, action=what assistant does, scope=. project / ~ global, description=optional human note); `wisdom list [--scope .|~]`; `wisdom forget <id>`; `wisdom edit <id>`; storage: global (~/.assistant/wisdom.toml) and project (.Assistant.toml [wisdom]); all teachings injected into system prompt at session start, optional per-turn FTS5 retrieval for targeted injection; level-0 conditioning (explicit, auditable, reversible) complementing the LoRA level-1 (implicit, deep)
 # TODO(wisdom): self-learning from corrections - detect correction signals in user replies ("non", "plutôt", "en fait", "utilise X pas Y"), extract the implied intent->action pair, propose it to the user for confirmation, then store as wisdom; this bridges level-0 (explicit teach) and level-1 (LoRA): implicit learning made explicit and auditable; one correction = permanent lesson
 # TODO(wisdom): agent integration - mention the `wisdom` built-in in the xonsh tool description (like memory/traces) so the agent knows it exists; expose dedicated structured tools (wisdom_list, wisdom_teach, wisdom_forget) in TOOL_REGISTRY mirroring memory_search/memory_add and search_conversation, for direct interaction with the wisdom store
+# TODO(lint): apply linting (flake8/black/isort per setup.cfg) across all code files so new violations are easy to spot; consider a pre-commit hook to assert styling guidelines
+# TODO(read_file): revive read_file as a wrapper around files in the environment — dump it into the live shared heap as `__file_read__` so models can natively interact with it
+# TODO(read_file): append a system message at the end of the tool output: "This file has been loaded properly in the current shared environment. It is accessible as `__file_read__`.
+# TODO(read_file): Use `__file_read__?` in Xonsh for more information. Note: if you intend to keep it in memory heap, please assign it to a different variable name
+# TODO(read_file): or it will be overassigned when you read your next file."
 DEFAULT_CONFIG = {
     "provider": {
         "ollama": {
@@ -75,6 +78,16 @@ DEFAULT_CONFIG = {
             "temperature": 0.1,
             "max_token": 1,
         },
+        "ornith": {
+            "id": "ornith-1.5-9b",
+            "name": "Ornith 1.5 (9B)",
+            "provider": "ollama",
+            "context_length": 256000,
+            "think": True,
+            "reasoning_effort": "medium",
+            "temperature": 0.7,
+            "max_token": 2048,
+        },
     },
     "agent": {
         "orchestrator": {
@@ -83,7 +96,7 @@ DEFAULT_CONFIG = {
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
             "tools": [
-                "xonsh",
+                "execute",
                 "web_search",
                 "memory_search",
                 "memory_add",
@@ -98,7 +111,7 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
-            "tools": ["xonsh", "cmd_search"],
+            "tools": ["execute", "cmd_search"],
             "handoffs": [],
         },
         "web": {
@@ -143,7 +156,7 @@ DEFAULT_CONFIG = {
         "max_command_output_length": 10000,
         "max_tool_output_lines": 50,
         "command_timeout": 180,
-        "tool_timeouts": {"xonsh": 180, "web_search": 15, "read_webpage": 20},
+    "tool_timeouts": {"execute": 180, "memory_search": 180, "memory_add": 180},
     },
     "memory": {
         "enabled": False,

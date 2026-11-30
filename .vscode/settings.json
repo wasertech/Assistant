@@ -1,0 +1,54 @@
+{
+    "chat.checkpoints.showFileChanges": true,
+    "chat.editorAssociations": {
+        "*.md": "vscode.markdown.preview.editor"
+    },
+    "chat.editing.explainChanges.enabled": true,
+    "chat.editor.codex.preferAgentHost": true,
+    "chat.editor.preferCopilotHarness": true,
+    "chat.editor.workingSet.enabled": true,
+    "chat.unifiedAgentsBar.enabled": true,
+    "chat.restoreLastPanelSession": true,
+    "chat.viewProgressBadge.enabled": true,
+    "chat.exitAfterDelegation": true,
+    "chat.agentSessionProjection.enabled": true,
+    "chat.tools.terminal.terminalProfile.linux": {
+        "path": "${workspaceFolder}/.venv/bin/xonsh",
+        "args": ["-DASSISTANT_IS_NATIVE_INTENT=true", "-DASSISTANT_IS_INTENT_FROM_IDE=true", "-DASSISTANT_INTENT_ORIGIN='Assistant: System: Shell: IDE: Code: Terminal: Agent'"]
+    },
+    "terminal.integrated.profiles.linux": {
+        "Assistant (dev)": {
+            "path": "${workspaceFolder}/.venv/bin/assistant",
+            "args": ["-n", "-DASSISTANT_IS_NATIVE_INTENT=true", "-DASSISTANT_IS_INTENT_FROM_IDE=true", "-DASSISTANT_INTENT_ORIGIN='Assistant: System: Shell: IDE: Code: Terminal: User'"]
+        },
+        "Assistant (stable)": {
+            "path": "${env:HOME}/.venvs/assistant/bin/assistant",
+            "args": ["-n", "-DASSISTANT_IS_NATIVE_INTENT=true", "-DASSISTANT_IS_INTENT_FROM_IDE=true", "-DASSISTANT_INTENT_ORIGIN='Assistant: System: Shell: IDE: Code: Terminal: User'"]
+        }
+    },
+    "terminal.integrated.defaultProfile.linux": "Assistant (dev)",
+    "terminal.integrated.env.linux": {
+        "ASSISTANT_IS_NATIVE_INTENT": "true",
+        "ASSISTANT_IS_INTENT_FROM_IDE": "true",
+        "ASSISTANT_INTENT_ORIGIN": "Assistant: System: Shell: IDE: Code: Terminal: User"
+    },
+    "python-envs.workspaceSearchPaths": [],
+    "python.analysis.includeVenvInWorkspaceSymbols": true,
+    "python.envFile": "${workspaceFolder}/.venv",
+    "chat.agent.sandbox.enabled": "off",
+    "chat.agent.sandbox.network.allowLocalNetwork": true,
+    "chat.tools.compressOutput.enabled": true,
+    "chat.tools.terminal.outputCompaction": true,
+    "chat.agentFilesLocations": {
+        ".assistant/agents": true,
+        "~/.assistant/agents": true
+    },
+    "chat.agentSkillsLocations": {
+        ".assistant/skills": true,
+        "~/.assistant/skills": true
+    },
+    "python.testing.pytestArgs": [],
+    "python.testing.unittestEnabled": false,
+    "python.testing.pytestEnabled": true,
+    "chat.agent.maxRequests": 100
+}

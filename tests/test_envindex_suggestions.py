@@ -21,6 +21,7 @@ Covers:
   the full suite; here we only re-check that the import surface is intact).
 """
 
+import os
 import time
 import types
 from types import SimpleNamespace
@@ -712,6 +713,104 @@ class TestEnvSummary:
         assert "Available helpers" not in summary
         assert "Relevant commands for this request" not in summary
 
+    def _fake_xsh_history_cwd(self, monkeypatch, entries):
+        """History fake with parallel inps/cwds arrays (xonsh 0.25 shape).
+
+        ``entries`` is a list of ``(cmd, cwd)`` tuples; ``cwd=None`` means the
+        entry recorded no working directory.
+        """
+        inps = [c for c, _ in entries]
+        cwds = [w for _, w in entries]
+
+        class FakeHistory:
+            def __init__(self):
+                self.inps = list(inps)
+                self.cwds = list(cwds)
+
+            def items(self):
+                return [{"inp": c} for c in inps]
+
+        class FakeXSH:
+            history = FakeHistory()
+
+        monkeypatch.setattr("xonsh.built_ins.XSH", FakeXSH(), raising=False)
+
+    def test_recent_commands_scoped_to_cwd(self, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        self._fake_xsh_history_cwd(
+            monkeypatch,
+            [
+                ("git status", "/other/proj"),
+                ("ls -la", "/proj/a"),
+                ("make test", "/other/proj"),
+                ("git status", "/proj/a"),
+                ("pytest -q", "/proj/a"),
+            ],
+        )
+
+        orch = object.__new__(Orchestrator)
+        cmds = orch._recent_commands(cwd="/proj/a", limit=10)
+
+        # Newest-first, deduped, /other/proj entries excluded.
+        assert cmds == ["pytest -q", "git status", "ls -la"]
+
+    def test_recent_commands_includes_entries_without_cwd(self, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        self._fake_xsh_history_cwd(
+            monkeypatch,
+            [
+                ("echo legacy", None),
+                ("make test", "/proj/a"),
+            ],
+        )
+
+        orch = object.__new__(Orchestrator)
+        cmds = orch._recent_commands(cwd="/proj/a", limit=10)
+
+        # No recorded cwd → no way to exclude; keep (graceful degradation).
+        assert cmds == ["make test", "echo legacy"]
+
+    def test_recent_commands_no_cwd_argument_returns_all(self, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        self._fake_xsh_history_cwd(
+            monkeypatch,
+            [
+                ("git status", "/proj/a"),
+                ("ls -la", "/other/proj"),
+            ],
+        )
+
+        orch = object.__new__(Orchestrator)
+        cmds = orch._recent_commands(limit=10)
+
+        assert cmds == ["ls -la", "git status"]
+
+    def test_env_summary_scopes_recent_commands_to_project(self, tmp_path, monkeypatch):
+        from assistant.agent import Orchestrator
+
+        real_cwd = os.getcwd()
+        self._fake_env_index(monkeypatch)
+        self._fake_xsh_history_cwd(
+            monkeypatch,
+            [
+                ("make test", real_cwd),
+                ("git status", "/elsewhere"),
+            ],
+        )
+
+        orch = object.__new__(Orchestrator)
+        summary, _dynamic = orch._get_env_summary(query="git")
+
+        blocks = summary.split("\n\n--- ")
+        recent = [b for b in blocks if b.startswith("Recent commands")]
+        assert recent, "recent commands block missing"
+        body = recent[0]
+        assert "make test" in body
+        assert "git status" not in body
+
 
 # ---------------------------------------------------------------------------
 # Completer guard: never the orchestrator model
@@ -720,7 +819,7 @@ class TestEnvSummary:
 
 class TestCompleterGuard:
     def test_init_never_raises(self, monkeypatch):
-        from assistant.ptk_shell import completer as cm
+        from assistant.shell.core.interface.user.prompt.toolkit import completer as cm
 
         # Path through with the default config: should just build fine.
         comp = cm.AssistantCompleter()
@@ -728,7 +827,7 @@ class TestCompleterGuard:
 
     def test_guard_falls_back_when_same_model(self, monkeypatch):
         from assistant.config import Config
-        from assistant.ptk_shell import completer as cm
+        from assistant.shell.core.interface.user.prompt.toolkit import completer as cm
 
         # Force an in-memory config where completer == orchestrator model id
         # and provide an alternate model to fall back to.
@@ -785,7 +884,7 @@ class TestCompleterGuard:
 
     def test_guard_noop_when_different_model(self, monkeypatch):
         from assistant.config import Config
-        from assistant.ptk_shell import completer as cm
+        from assistant.shell.core.interface.user.prompt.toolkit import completer as cm
 
         cfg = Config.__new__(Config)
         cfg.raw = {

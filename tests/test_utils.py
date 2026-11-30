@@ -126,7 +126,7 @@ class TestCountMessageTokens:
             "role": "assistant",
             "content": "let me check",
             "tool_calls": [
-                {"function": {"name": "xonsh", "arguments": '{"code": "ls"}'}},
+                {"function": {"name": "execute", "arguments": '{"code": "ls"}'}},
             ],
         }
         result = count_message_tokens(msg)

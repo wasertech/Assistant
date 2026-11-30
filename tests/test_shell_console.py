@@ -20,7 +20,7 @@ class TestShellConsoleRedirectImmunity:
     execute_xonsh holds a global redirect_stdout for capture."""
 
     def _make_shell(self):
-        from assistant.ptk_shell.shell import AssistantShell
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
         return object.__new__(AssistantShell)
 
@@ -73,7 +73,7 @@ class TestToolFooterTimeout:
     only appear when the user customized the timeout for that tool."""
 
     def _make_shell(self):
-        from assistant.ptk_shell.shell import AssistantShell
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
 
         return object.__new__(AssistantShell)
 
@@ -87,7 +87,7 @@ class TestToolFooterTimeout:
         monkeypatch.setattr(cfg_mod, "get_config", lambda *a, **k: self._fake_config(180))
 
         shell = self._make_shell()
-        shell.log_tool_output("ok", header={"tool_name": "xonsh", "command": "echo hi"}, wall=0.5)
+        shell.log_tool_output("ok", header={"tool_name": "execute", "command": "echo hi"}, wall=0.5)
 
         out = capsys.readouterr().out
         assert "Wall: 0.5s" in out
@@ -99,7 +99,7 @@ class TestToolFooterTimeout:
         monkeypatch.setattr(cfg_mod, "get_config", lambda *a, **k: self._fake_config(300))
 
         shell = self._make_shell()
-        shell.log_tool_output("ok", header={"tool_name": "xonsh", "command": "echo hi"}, wall=0.5)
+        shell.log_tool_output("ok", header={"tool_name": "execute", "command": "echo hi"}, wall=0.5)
 
         out = capsys.readouterr().out
         assert "Timeout: 300s" in out, "user-customized timeout must be shown in the footer"

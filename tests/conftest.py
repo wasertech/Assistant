@@ -10,7 +10,7 @@ if os.path.isdir(_say_src) and _say_src not in sys.path:
 
 # Import operators early to trigger class-level Execer.parse patching
 # before any .xsh files are compiled by pytest-xonsh.
-import assistant.ptk_shell.operators  # noqa: E402
+import assistant.shell.core.interface.user.prompt.toolkit.operators  # noqa: E402
 
 
 def _inject_assistant_symbols():
@@ -25,7 +25,7 @@ def _inject_assistant_symbols():
     try:
         from unittest.mock import MagicMock
 
-        from assistant.ptk_shell.operators import Message
+        from assistant.shell.core.interface.user.prompt.toolkit.operators import Message
 
         import xonsh.imphooks as xi
 
@@ -178,7 +178,7 @@ def sample_messages():
             "tool_calls": [
                 {
                     "function": {
-                        "name": "xonsh",
+                        "name": "execute",
                         "arguments": '{"code": "ls -la"}',
                     }
                 }

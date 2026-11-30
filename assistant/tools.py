@@ -7,12 +7,13 @@ import threading
 import time
 import urllib
 
-from assistant.nlp.xonsh import XONSH_HINT
+from assistant.natural_language.kernel.directives import ERROR_TRACEBACK
+from assistant.natural_language.xonsh import XONSH_HINT
 
 from xonsh.built_ins import XSH
 
-from assistant.builtin_cmds import BUILTIN_COMMANDS, expand_envvars
-from assistant.ptk_shell.shell import _is_simple_subprocess
+from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, expand_envvars, interpret
+from assistant.shell.core.interface.user.prompt.toolkit.shell import _is_simple_subprocess
 from assistant.search_objects import (
     ConversationSearchResult,
     MemorySearchResult,
@@ -128,7 +129,21 @@ def _split_xonsh_statements(code):
     content are never taken as boundaries, so indentation is preserved and the
     whole block is grouped and executed as a unit.
     """
-    from xonsh.shell import deindent, transform_command
+    from xonsh.shell import transform_command
+    try:
+        from xonsh.shell import deindent
+    except ImportError:
+        # xonsh <=0.22 dropped ``xonsh.shell.deindent``; replicate its behavior
+        # (dedent + lstrip on a leading line-continuation) so multi-line blocks
+        # compile identically across versions.
+        from textwrap import dedent
+
+        def deindent(src):
+            src = dedent(src)
+            first_line = src.split("\n", 1)[0]
+            if first_line and first_line[0].isspace() and first_line.rstrip().endswith("\\"):
+                src = src.lstrip()
+            return src
 
     # Header lines that can only continue an already-open compound statement
     # (even though they are at column zero), so they must not split it.
@@ -241,14 +256,14 @@ def _split_xonsh_statements(code):
 XONSH_TOOL = {
     "type": "function",
     "function": {
-        "name": "xonsh",
+        "name": "execute",
         "description": (
             "Execute Python code or shell commands in the shared xonsh REPL environment - a Python 3++ interpreter where you mix Python and terminal commands seamlessly.\n"
             "- State persists across calls: variables, imports, cwd survive between executions.\n"
             "- Run ONE command/statement at a time to get immediate feedback; iterate based on output.\n"
             "- Write plain shell syntax (ls -la, grep, cat file) - xonsh handles it natively, no subprocess module needed.\n"
             "- NEVER read binary files with `cat`/`head`/`tail`/`grep`. SQLite DBs (memory/traces, `~/.assistant/*.db`) are binary: `cat`-ing them dumps raw bytes and crashes. Use the dedicated tools — `memory_search`/`memory_add`, `read_file`, `cmd_search` — or a proper SQLite client (`sqlite3`) for schema/rows.\n"
-            "- DO NOT use heredoc syntax (`python - <<'EOF'`) — it does not work in xonsh. Use `with! Write(...)` (xontrib-macro) or `echo @(\"\"\"...\"\"\".strip())` for file writes and multiline strings.\n"
+            '- DO NOT use heredoc syntax (`python - <<\'EOF\'`) — it does not work in xonsh. Use `with! Write(...)` (xontrib-macro) or `echo @("""...""".strip())` for file writes and multiline strings.\n'
             "- For research tasks: use built-in help first (`help(topic)`, `obj?`/`obj??`, `$man page`, `$tldr cmd`) before searching the web.\n"
             "Full reference: https://xon.sh\n"
             "Parameters:\n"
@@ -265,6 +280,32 @@ XONSH_TOOL = {
                 "capture": {
                     "type": "boolean",
                     "description": "Whether to capture subprocess output. True by default for normal commands. Set to False only for interactive tools that need direct terminal access (e.g., vim, nvim, copilot).",
+                },
+            },
+            "required": ["code"],
+        },
+    },
+}
+
+INTERPRET_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "interpret",
+        "description": (
+            "Interpret how the xonsh REPL understood a Python expression or shell snippet and show the resulting value.\n"
+            "- Like typing an expression into the interactive shell: it evaluates the expression and displays the value with type-aware output.\n"
+            "- Use it to preview the value of an expression (e.g., `40 + 2`, a variable name, a list comprehension) with no side effects.\n"
+            "- Unlike `execute`, it does NOT run statements or commands — it only evaluates a single expression and shows its value.\n"
+            "- State persists across calls: variables set via `execute` are visible here.\n"
+            "Parameters:\n"
+            "- code: The Python expression or xonsh snippet to interpret. Keep it a single expression.\n"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "Python expression or xonsh snippet to interpret (e.g., '40 + 2', a variable name, '[1, 2, 3].index(2)').",
                 },
             },
             "required": ["code"],
@@ -726,7 +767,106 @@ def _is_clear_command(code):
     """True if *code* is a whole-statement terminal-clear command."""
     return code.strip().rstrip(";").strip().lower() in _CLEAR_CMDS
 
+YES_MESSAGE = "Affirmative."
 
+
+def _is_yes_command(code: str) -> bool:
+    """True if *code* is a bare ``yes`` (whole-statement affirmation).
+
+    ``yes`` is the external coreutils command that repeats "yes" indefinitely.
+    A natural-language "yes" must not be run as that repeating builtin; it is
+    instead handled as an affirmation (see ``execute_xonsh``).
+    """
+    return bool(re.match(r"^\s*yes\s*;?\s*$", code, re.IGNORECASE))
+
+
+# Tool error results must not leak foreign exception chains. When the agent's
+# code runs while another exception is still active in the frame (e.g. xonsh
+# fires on_command_not_found from inside its own ``except FileNotFoundError``
+# block when routing a command-not-found to the LLM), CPython links the two
+# via ``__context__`` and ``traceback.format_exception`` prints the foreign
+# error first — polluting the result with an error the model never caused.
+# The split is explained in-band by the ERROR_TRACEBACK directive (System
+# Directives for Assistant).
+
+
+class AssistantShellSessionTraceback:
+    """A tool error's traceback in two views: local and full chain.
+
+    Attributes:
+        local: The exception formatted with any foreign ``__context__``
+            detached — only the agent's own code error. This is what the tool
+            result shows.
+        full: The same exception with its full chain intact, including any
+            foreign context.
+    """
+
+    __slots__ = ("local", "full")
+
+    def __init__(self, local_tb: str, full_tb: str):
+        self.local = local_tb
+        self.full = full_tb
+
+    @property
+    def has_chain(self) -> bool:
+        """True when a foreign exception was linked to the local one."""
+        return self.full != self.local
+
+    def __str__(self) -> str:
+        if not self.has_chain:
+            return self.local
+        return f"{self.local}\n{ERROR_TRACEBACK.render()}"
+
+    def __repr__(self) -> str:
+        chain = " (with foreign exception chain)" if self.has_chain else ""
+        return f"<AssistantShellSessionTraceback{chain}>"
+
+
+def _split_traceback(exc_info):
+    """Split *exc_info* into a local and a full traceback string.
+
+    ``local_tb``: the exception formatted with implicit chaining
+    (``__context__``) detached — only the agent's own code error. Explicit
+    ``raise ... from`` chains (``__cause__``) are the code's own intent and
+    are kept.
+    ``full_tb``: the same exception with its full chain intact, including any
+    foreign context.
+
+    The exception object is restored before returning.
+    """
+    import traceback
+
+    etype, value, tb = exc_info
+    if value is None:
+        text = "".join(traceback.format_exception(*exc_info)).strip()
+        return text, text
+    saved_context = value.__context__
+    value.__context__ = None
+    try:
+        local_tb = "".join(traceback.format_exception(etype, value, tb)).strip()
+    finally:
+        value.__context__ = saved_context
+    full_tb = "".join(traceback.format_exception(etype, value, tb)).strip()
+    return local_tb, full_tb
+
+
+def _format_error(ctx, exc_info):
+    """Format *exc_info* for a tool error result.
+
+    Returns an :class:`AssistantShellSessionTraceback`: ``local`` is the
+    traceback with any foreign exception chain detached; ``full`` keeps the
+    chain intact. The instance is stored in the shared heap as
+    ``ctx["__last_error__"]``, so both the agent (via the xonsh tool) and the
+    user (in the REPL) can inspect it — e.g. ``print(__last_error__.full)``.
+    """
+    local_tb, full_tb = _split_traceback(exc_info)
+    err = AssistantShellSessionTraceback(local_tb, full_tb)
+    ctx["__last_error__"] = err
+    return err
+
+
+# TODO(yes): special-case the `yes` command per the README rule (never overwrite Python/Xonsh keywords with built-in intents) so NL "yes" isn't executed as the repeating xonsh `yes` builtin (yes.md issue).
+# TODO(optimize-xonsh-tool-code): run optimize_code on the submitted code before execution in the xonsh tool (optimize-xonsh-tool-code.md issue).
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -756,13 +896,19 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     # ``clear`` must clear the real terminal (like the user typing ``clear``),
     # not have its escape sequence captured and ANSI-stripped by the exec loop.
     if _is_clear_command(code):
-        from assistant.builtin_cmds import TERMINAL_CLEAR
+        from assistant.shell.extra.command.util import TERMINAL_CLEAR
 
         out = sys.__stdout__ if sys.__stdout__ is not None else sys.stdout
         out.write(TERMINAL_CLEAR)
         out.flush()
         return {"content": "Screen cleared.", "is_error": False}
 
+    # A bare whole-statement ``yes`` is a natural-language affirmation, not the
+    # external coreutils command that repeats "yes" forever. Per the README rule
+    # (never overwrite Python/Xonsh keywords with built-in intents), it must not
+    # be run as the repeating builtin — return an affirmation instead.
+    if _is_yes_command(code):
+        return {"content": YES_MESSAGE, "is_error": False}
 
     # Determine whether to capture subprocess output.
     # Default is True for non-interactive commands (cat, ls, grep, etc.).
@@ -959,19 +1105,18 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                             except SystemExit:
                                 raise
                             except Exception as builtin_err:
-                                import traceback
-
-                                tb = "".join(
-                                    traceback.format_exception(
+                                err = _format_error(
+                                    ctx,
+                                    (
                                         type(builtin_err),
                                         builtin_err,
                                         builtin_err.__traceback__,
-                                    )
-                                ).strip()
+                                    ),
+                                )
                                 return {
                                     "content": (
                                         f"Error running {cmd_name} at line "
-                                        f"{statement_start}:\n{tb}"
+                                        f"{statement_start}:\n{err}"
                                     ),
                                     "is_error": True,
                                 }
@@ -993,18 +1138,17 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                                 stripped, mode="exec", glbs=ctx, locs=ctx
                             )
                         except Exception as block_err:
-                            import traceback
-
-                            tb = "".join(
-                                traceback.format_exception(
-                                    type(block_err), block_err, block_err.__traceback__
-                                )
-                            ).strip()
-                            tb += (
-                                f"\nError compiling block at line "
-                                f"{statement_start}: {block_err}"
+                            err = _format_error(
+                                ctx,
+                                (type(block_err), block_err, block_err.__traceback__),
                             )
-                            return {"content": tb, "is_error": True}
+                            return {
+                                "content": (
+                                    f"Error compiling block at line "
+                                    f"{statement_start}: {block_err}\n{err}"
+                                ),
+                                "is_error": True,
+                            }
                         with redirect_stdout(stdout_capture), redirect_stderr(
                             stderr_capture
                         ), STDOUT_DISPATCHER.register(stdout_capture):
@@ -1056,16 +1200,14 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
 
             # Check for runtime exceptions
             if exc_info != (None, None, None):
-                import traceback
-
-                tb = "".join(traceback.format_exception(*exc_info)).strip()
-                if first_error_line:
-                    tb = f"Error at line {first_error_line}:\n{tb}"
+                err = _format_error(ctx, exc_info)
+                parts = []
                 if errors:
-                    combined = f"{errors}\n{tb}"
-                else:
-                    combined = tb
-                return {"content": combined, "is_error": True}
+                    parts.append(errors)
+                if first_error_line:
+                    parts.append(f"Error at line {first_error_line}:")
+                parts.append(str(err))
+                return {"content": "\n".join(parts), "is_error": True}
 
             combined = ""
             if errors:
@@ -1086,7 +1228,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             # which adds quotes around each line of output.
             lines = combined.split("\n")
             combined = "\n".join(
-                line[1:-1] if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"') else line
+                (
+                    line[1:-1]
+                    if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"')
+                    else line
+                )
                 for line in lines
             )
             # Only unescape the escape sequences repr() produces. The unicode_escape
@@ -1129,13 +1275,11 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
             raise
 
         except Exception as e:
-            import traceback
-
-            tb = traceback.format_exc()
+            err = _format_error(XSH.ctx, (type(e), e, e.__traceback__))
             errors = stderr_capture.getvalue()
             if errors:
-                return {"content": f"{str(e)}\n{errors}\n{tb}", "is_error": True}
-            return {"content": f"{str(e)}\n{tb}", "is_error": True}
+                return {"content": f"{str(e)}\n{errors}\n{err}", "is_error": True}
+            return {"content": f"{str(e)}\n{err}", "is_error": True}
 
         finally:
             # Restore old signal handler (only if we successfully set one)
@@ -1170,6 +1314,72 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}
 
 
+def interpret_tool(args: dict) -> dict:
+    """Interpret a Python expression / xonsh snippet via the `interpret` builtin.
+
+    Mirrors typing an expression into the interactive xonsh REPL: evaluates it
+    and returns the displayed value. Unlike ``execute_xonsh`` (which runs
+    statements/commands), this only evaluates a single expression — no side
+    effects. No SIGINT pipes: the agent passes them only to functions whose
+    signature declares them (see ``execute_xonsh``), so this takes ``args``
+    only.
+
+    Args:
+        args: Tool arguments. Expects ``{"code": <str>}``.
+
+    Returns:
+        {"content": <str>, "is_error": bool}.
+    """
+    code = args.get("code", "")
+    if not code or not str(code).strip():
+        return {"content": "", "is_error": False}
+
+    import builtins as _builtins
+
+    # Same guard as Orchestrator.__init__ and execute_xonsh: the xonsh session
+    # must be fully set up (builtins.__xonsh__, execer, env, commands_cache,
+    # aliases, events…) before the `interpret` builtin can compile/eval.
+    if not (
+        hasattr(_builtins, "__xonsh__") and hasattr(_builtins.__xonsh__, "execer")
+    ):
+        from xonsh.main import setup
+
+        setup()
+
+    from xonsh.built_ins import XSH
+    from xonsh.execer import Execer
+
+    # Defensive: a partially corrupted session (execer/env None, e.g. after
+    # test cleanup) is rebuilt via the canonical loader.
+    if getattr(XSH, "execer", None) is None or getattr(XSH, "env", None) is None:
+        XSH.load(execer=Execer())
+
+    if "__xonsh__" not in XSH.ctx:
+        XSH.ctx["__xonsh__"] = XSH
+    if not hasattr(XSH, "shell"):
+        XSH.shell = None
+
+    # `interpret` prints via `_print_colorized`, which falls back to plain
+    # `print()` when stdout is redirected (not a tty). Redirect into a buffer
+    # so we capture the clean, ANSI-free text instead of it leaking to the
+    # real terminal.
+    import _io
+    from contextlib import redirect_stdout
+
+    buf = _io.StringIO()
+    try:
+        # Pass the code as a single-token list: `interpret` tokenizes `args`.
+        # A bare string would be split on whitespace; a one-item list preserves
+        # the code verbatim.
+        with redirect_stdout(buf):
+            interpret([str(code)])
+            content = buf.getvalue()
+    except Exception as e:
+        return {"content": f"Interpretation error: {e}", "is_error": True}
+
+    return {"content": content.rstrip("\n"), "is_error": False}
+
+
 def execute_memory_search(args: dict) -> dict:
     query = args.get("query", "")
     scope = (
@@ -1201,7 +1411,12 @@ def execute_memory_search(args: dict) -> dict:
                 }
             ),
         )
-        return {"content": res_str, "is_error": False, "results": entries, "result_kind": "memory"}
+        return {
+            "content": res_str,
+            "is_error": False,
+            "results": entries,
+            "result_kind": "memory",
+        }
     except Exception as e:
         return {"content": f"Memory search error: {e}", "is_error": True}
 
@@ -1278,7 +1493,12 @@ def execute_search_conversation(args: dict) -> dict:
             {"query": query, "results": structured, "offset": offset}
         ),
     )
-    return {"content": "\n".join(lines), "is_error": False, "results": structured, "result_kind": "conversation"}
+    return {
+        "content": "\n".join(lines),
+        "is_error": False,
+        "results": structured,
+        "result_kind": "conversation",
+    }
 
 
 def execute_memory_delete(args: dict) -> dict:
@@ -1309,7 +1529,12 @@ def execute_cmd_search(args: dict) -> dict:
         entries = results.get("results", [])
         if not entries:
             return {"content": f"No commands found for '{query}'.", "is_error": False}
-        return {"content": render_entries(entries), "is_error": False, "results": entries, "result_kind": "cmd"}
+        return {
+            "content": render_entries(entries),
+            "is_error": False,
+            "results": entries,
+            "result_kind": "cmd",
+        }
     except Exception as e:
         return {"content": f"Command search error: {e}", "is_error": True}
 
@@ -1335,7 +1560,9 @@ def execute_web_search(args: dict) -> dict:
         url = f"{searxng_url}/search?{params}"
 
         req = urllib.request.Request(url, headers={"User-Agent": "Assistant/1.0"})
-        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("web_search")) as response:
+        with urllib.request.urlopen(
+            req, timeout=cfg.get_tool_timeout("web_search")
+        ) as response:
             data = json.loads(response.read().decode("utf-8"))
 
         results = data.get("results", [])[:num_results]
@@ -1391,7 +1618,9 @@ def execute_read_webpage(args: dict) -> dict:
                 "Accept-Language": "en-US,en;q=0.5",
             },
         )
-        with urllib.request.urlopen(req, timeout=cfg.get_tool_timeout("read_webpage")) as response:
+        with urllib.request.urlopen(
+            req, timeout=cfg.get_tool_timeout("read_webpage")
+        ) as response:
             content_type = response.headers.get("Content-Type", "")
             charset = "utf-8"
             if "charset=" in content_type:
@@ -1661,9 +1890,12 @@ def execute_write_file(args: dict) -> dict:
         return {"content": f"Error writing file: {e}", "is_error": True}
 
 
+# TODO(ask): agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin;
+# renders via questionnary/ptk/Rich (see TODO(ask) in assistant.shell.core.builtin.util); answer returned to the model as clean text.
 # Central Registry
 TOOL_REGISTRY = {
-    "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
+    "execute": {"spec": XONSH_TOOL, "fn": execute_xonsh},
+    "interpret": {"spec": INTERPRET_TOOL, "fn": interpret_tool},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
     "search_conversation": {

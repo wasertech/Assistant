@@ -24,15 +24,15 @@ def classify_execution(fn_name: Optional[str], had_tool_calls: bool) -> Executio
     """Classify a step's execution kind (Phase 1 heuristic).
 
     Mapping (Phase 1):
-    - tool name ``xonsh`` -> ``xonsh`` (no capture distinction yet)
+    - tool name ``execute`` -> ``xonsh`` (no capture distinction yet)
     - tool name ``transfer_to_*`` -> ``nlp``
     - any other tool -> ``tool``
     - turn without tool calls -> ``nlp``
 
     Gap (Phase 2): distinguishing ``xonsh`` from ``subproc`` via capture/flags
-    is deferred; every ``xonsh`` tool call is classified ``xonsh``.
+    is deferred; every ``execute`` tool call is classified ``xonsh``.
     """
-    if fn_name == "xonsh":
+    if fn_name == "execute":
         return Execution.XONSH
     if had_tool_calls:
         if fn_name and fn_name.startswith("transfer_to_"):

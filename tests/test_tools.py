@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from assistant.tools import (
+    INTERPRET_TOOL,
     CMD_SEARCH_TOOL,
     EDIT_FILE_TOOL,
     MEMORY_ADD_TOOL,
@@ -35,12 +36,12 @@ from assistant.tools import (
 class TestToolSpecs:
     """Tests for tool specification dictionaries."""
 
-    def test_xonsh_tool_spec_structure(self):
-        """Test XONSH_TOOL has correct structure."""
+    def test_execute_tool_spec_structure(self):
+        """Test the execute tool (XONSH_TOOL) has correct structure."""
         assert "type" in XONSH_TOOL
         assert XONSH_TOOL["type"] == "function"
         assert "function" in XONSH_TOOL
-        assert XONSH_TOOL["function"]["name"] == "xonsh"
+        assert XONSH_TOOL["function"]["name"] == "execute"
         assert "parameters" in XONSH_TOOL["function"]
         assert "code" in XONSH_TOOL["function"]["parameters"]["properties"]
         assert "code" in XONSH_TOOL["function"]["parameters"]["required"]
@@ -141,7 +142,8 @@ class TestToolRegistry:
         """Test that all tool specs are registered."""
 
         expected_tools = {
-            "xonsh",
+            "execute",
+            "interpret",
             "memory_search",
             "memory_add",
             "memory_delete",
@@ -167,7 +169,8 @@ class TestToolRegistry:
         from assistant import tools as tools_module
 
         spec_map = {
-            "xonsh": XONSH_TOOL,
+            "execute": XONSH_TOOL,
+            "interpret": INTERPRET_TOOL,
             "memory_search": MEMORY_SEARCH_TOOL,
             "memory_add": MEMORY_ADD_TOOL,
             "memory_delete": MEMORY_DELETE_TOOL,
@@ -849,6 +852,96 @@ cat tests/test_tools.py | head -n 1
         for code in ("echo exit", "print('exit')"):
             result = execute_xonsh({"code": code})
             assert result["is_error"] is False, f"{code!r} raised: {result['content']!r}"
+
+
+    def test_execute_xonsh_yes_is_affirmation(self):
+        """REGRESSION: a bare whole-statement ``yes`` is a natural-language
+        affirmation, not the external coreutils command that repeats "yes"
+        forever. It must return an affirmation dict, not run the repeating
+        builtin.
+        """
+        result = execute_xonsh({"code": "yes"})
+        assert result["is_error"] is False
+        assert result["content"] == "Affirmative."
+
+    def test_execute_xonsh_yes_with_trailing_semicolon(self):
+        """A trailing semicolon (and surrounding whitespace) is still a bare yes."""
+        for code in ("yes;", "  yes  ", "yes;  "):
+            result = execute_xonsh({"code": code})
+            assert result["is_error"] is False, f"{code!r}: {result['content']!r}"
+            assert result["content"] == "Affirmative.", f"{code!r}: {result['content']!r}"
+
+    def test_execute_xonsh_yes_case_insensitive(self):
+        """The yes match is case-insensitive."""
+        for code in ("YES", "Yes", "yEs"):
+            result = execute_xonsh({"code": code})
+            assert result["is_error"] is False, f"{code!r}: {result['content']!r}"
+            assert result["content"] == "Affirmative.", f"{code!r}: {result['content']!r}"
+
+    def test_execute_xonsh_yes_in_larger_command_not_caught(self):
+        """A command that merely contains the word ``yes`` (``echo yes``,
+        ``yes | head``) must NOT be treated as an affirmation — it runs normally.
+        """
+        result = execute_xonsh({"code": "echo yes"})
+        assert result["is_error"] is False, result["content"]
+        assert result["content"] == "yes"
+
+    def test_execute_xonsh_yes_does_not_repeat(self):
+        """The yes output must be a single affirmation, never the repeating
+        coreutils stream (which would produce thousands of lines).
+        """
+        result = execute_xonsh({"code": "yes"})
+        assert result["content"].count("y") < 5, result["content"]
+
+
+class TestFormatError:
+    """_format_error builds an AssistantShellSessionTraceback and stores it in ctx.
+
+    Regression for the 'Comment' traceback pollution: a tool error raised while a
+    foreign exception is still active in the frame (CPython __context__ linking)
+    must show only the local traceback, with the full chain kept in the shared heap.
+    """
+
+    @staticmethod
+    def _exc_info(with_foreign):
+        if with_foreign:
+            try:
+                raise ValueError("foreign error")
+            except ValueError:
+                try:
+                    raise KeyError("local error")
+                except KeyError as e:
+                    return (type(e), e, e.__traceback__)
+        try:
+            raise KeyError("local error")
+        except KeyError as e:
+            return (type(e), e, e.__traceback__)
+
+    def test_chained_error_splits_local_and_full(self):
+        from assistant.tools import _format_error
+
+        ctx = {}
+        err = _format_error(ctx, self._exc_info(with_foreign=True))
+        assert "KeyError: 'local error'" in err.local
+        assert "foreign error" not in err.local
+        assert "ValueError: foreign error" in err.full
+        assert "local error" in err.full
+        assert ctx["__last_error__"] is err
+        assert err.has_chain
+        s = str(err)
+        assert s.startswith(err.local)
+        assert "Assistant: System: Error: Traceback:" in s
+        assert "__last_error__.full" in s
+
+    def test_no_chain_str_is_local_alone(self):
+        from assistant.tools import _format_error
+
+        ctx = {}
+        err = _format_error(ctx, self._exc_info(with_foreign=False))
+        assert not err.has_chain
+        assert err.local == err.full
+        assert str(err) == err.local
+        assert "Assistant: System:" not in str(err)
 
 
 class TestExecuteReadFile:

@@ -105,12 +105,39 @@ class AgentClient:
         self.context = []
 
     def abort(self):
-        """Abort any ongoing request by resetting the orchestrator."""
-        if self._orchestrator and hasattr(self._orchestrator, "abort"):
-            self._orchestrator.abort()
-        # Force fresh orchestrator on next call
-        self._orchestrator = None
-        self.context = []
+        """Abort the current request without discarding the conversation.
+
+        The orchestrator's context is kept so the next turn can continue from
+        where the interrupted one left off (System Directives for Assistant); the orchestrator
+        marks the interruption itself and injects a system notification on the
+        following chat() call.
+        """
+        if self._orchestrator is not None:
+            try:
+                self._orchestrator.abort()
+            except Exception:
+                pass
+
+    def compact(self, mode="full", layer=None):
+        """Manually compact the conversation context (``context`` builtin).
+
+        ``layer`` forces every round except the newest to at least that density
+        layer; ``None`` runs a full compaction with the configured layers.
+        """
+        if self._orchestrator is None or not self.context:
+            return {"ok": False, "message": "Nothing to compact (no active conversation)"}
+        try:
+            return self._orchestrator.force_compact(self.context, layer=layer)
+        except Exception as e:
+            return {"ok": False, "message": f"Compaction failed: {e}"}
+
+    def inject_say_missing(self):
+        """Inject the ``Say: Missing`` directive when the ``say`` module is unavailable."""
+        if self.orchestrator:
+            try:
+                self.orchestrator.inject_say_missing(context_messages=self.context)
+            except Exception:
+                pass
 
     def clear_context(self):
         """Clear context and create a new session with compaction."""

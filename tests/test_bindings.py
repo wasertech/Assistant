@@ -77,7 +77,7 @@ class TestCarriageReturnPartialString:
 
         This exercises the real can_compile code path.
         """
-        from assistant.ptk_shell.bindings import can_compile
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import can_compile
 
         buffer, doc = self._make_real_buffer("echo hello")
         result = can_compile(buffer.document.text)
@@ -89,7 +89,7 @@ class TestCarriageReturnPartialString:
 
         This exercises the real can_compile code path for invalid syntax.
         """
-        from assistant.ptk_shell.bindings import can_compile
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import can_compile
 
         buffer, doc = self._make_real_buffer("T'es la?")
         result = can_compile(buffer.document.text)
@@ -102,18 +102,18 @@ class TestIsBlank:
     """Tests for the _is_blank helper — exercises real code."""
 
     def test_is_blank_empty_string(self):
-        from assistant.ptk_shell.bindings import _is_blank
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import _is_blank
 
         assert _is_blank("") is True
 
     def test_is_blank_whitespace_only(self):
-        from assistant.ptk_shell.bindings import _is_blank
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import _is_blank
 
         assert _is_blank("   ") is True
         assert _is_blank("\t") is True
 
     def test_is_blank_with_content(self):
-        from assistant.ptk_shell.bindings import _is_blank
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import _is_blank
 
         assert _is_blank("hello") is False
         assert _is_blank(" hello ") is False
@@ -124,7 +124,7 @@ class TestLoadAssistantEmacsBindings:
 
     def test_no_newline_handler_for_enter_string(self):
         """load_assistant_emacs_bindings should NOT contain _newline for 'enter'."""
-        from assistant.ptk_shell.bindings import load_assistant_emacs_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_emacs_bindings
         from prompt_toolkit.keys import Keys
 
         bindings = load_assistant_emacs_bindings()
@@ -138,7 +138,7 @@ class TestLoadAssistantEmacsBindings:
 
     def test_no_newline_handler_for_control_m(self):
         """load_assistant_emacs_bindings should NOT contain _newline for ControlM."""
-        from assistant.ptk_shell.bindings import load_assistant_emacs_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_emacs_bindings
         from prompt_toolkit.keys import Keys
 
         bindings = load_assistant_emacs_bindings()
@@ -152,7 +152,7 @@ class TestLoadAssistantEmacsBindings:
 
     def test_no_newline_handler_for_control_j(self):
         """load_assistant_emacs_bindings should NOT contain _newline for ControlJ."""
-        from assistant.ptk_shell.bindings import load_assistant_emacs_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_emacs_bindings
         from prompt_toolkit.keys import Keys
 
         bindings = load_assistant_emacs_bindings()
@@ -166,7 +166,7 @@ class TestLoadAssistantEmacsBindings:
 
     def test_shift_selection_bindings_preserved(self):
         """load_assistant_emacs_bindings should preserve shift-selection bindings."""
-        from assistant.ptk_shell.bindings import load_assistant_emacs_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_emacs_bindings
         from prompt_toolkit.keys import Keys
 
         bindings = load_assistant_emacs_bindings()
@@ -179,7 +179,7 @@ class TestLoadAssistantEmacsBindings:
 
     def test_shift_selection_yank_preserved(self):
         """load_assistant_emacs_bindings should preserve shift-selection yank."""
-        from assistant.ptk_shell.bindings import load_assistant_emacs_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_emacs_bindings
         from prompt_toolkit.keys import Keys
 
         bindings = load_assistant_emacs_bindings()
@@ -195,7 +195,7 @@ class TestLoadAssistantBindingsEnterHandlers:
 
     def test_multiline_carriage_return_registered(self):
         """load_assistant_bindings should register multiline_carriage_return."""
-        from assistant.ptk_shell.bindings import load_assistant_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_bindings
         from prompt_toolkit.keys import Keys
         from prompt_toolkit.shortcuts.prompt import PromptSession
 
@@ -210,7 +210,7 @@ class TestLoadAssistantBindingsEnterHandlers:
 
     def test_no_debug_enter_capture(self):
         """load_assistant_bindings should NOT register _debug_enter_capture (removed)."""
-        from assistant.ptk_shell.bindings import load_assistant_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_bindings
         from prompt_toolkit.keys import Keys
         from prompt_toolkit.shortcuts.prompt import PromptSession
 
@@ -225,7 +225,7 @@ class TestLoadAssistantBindingsEnterHandlers:
 
     def test_xonsh_carriage_return_not_included(self):
         """load_assistant_bindings should use assistant's multiline_carriage_return, not xonsh's."""
-        from assistant.ptk_shell.bindings import load_assistant_bindings
+        from assistant.shell.core.interface.user.prompt.toolkit.bindings import load_assistant_bindings
         from prompt_toolkit.keys import Keys
         from prompt_toolkit.shortcuts.prompt import PromptSession
 
@@ -237,7 +237,7 @@ class TestLoadAssistantBindingsEnterHandlers:
             handler_name = getattr(b.handler, "__name__", "")
             if handler_name == "multiline_carriage_return":
                 assert (
-                    b.handler.__module__ == "assistant.ptk_shell.bindings"
+                    b.handler.__module__ == "assistant.shell.core.interface.user.prompt.toolkit.bindings"
                 ), "multiline_carriage_return should be from assistant module"
 
 
@@ -246,7 +246,7 @@ class TestMissingCommandName:
     clean one-liner so prose never dumps a Popen traceback or looks executed."""
 
     def _import(self):
-        from assistant.ptk_shell.shell import _missing_command_name
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import _missing_command_name
 
         return _missing_command_name
 

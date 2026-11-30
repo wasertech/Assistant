@@ -12,9 +12,12 @@
   
   *Your very own Assistant. Because you deserve it.*
 
-  [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main)
-  [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
-  [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant)
+  | Repository | Description | Status | Tag | Pipeline | Release |
+  | --- | --- | --- | --- | --- | --- |
+  | [**GitLab/Waser-Technologies**](https://gitlab.com/waser-technologies/technologies/assistant) | Absolute source of origin for latest development. | *can be unstable* | `origin` | [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main) | [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases) |
+  | [**GitHub/WaserTech**](https://github.com/wasertech/assistant) | Nightly mirror repository that generally runs a bit late on origin designed to facilitate community development. | *mostly stable* | `event` | [![❌ None yet](https://github.com/wasertech/assistant/badges/main/pipeline.svg)](https://github.com/wasertech/assistant/commits/main) | [![❌ None yet](https://github.com/wasertech/assistant/badges/release.svg)](https://github.com/wasertech/assistant/releases) |
+  | [**GitHub/PredictiveSingularity**](https://github.com/PredictiveSingularity/assistant) | Research-oriented repository exploring cutting-edge applications of generative models in shell environments. | *experimental* | `horizon` | [![❌ None yet](https://github.com/PredictiveSingularity/assistant/badges/main/pipeline.svg)](https://github.com/PredictiveSingularity/assistant/commits/main) | [![❌ None yet](https://github.com/PredictiveSingularity/assistant/badges/release.svg)](https://github.com/PredictiveSingularity/assistant/releases) |
+  | [**PyPi**](https://pypi.org/project/assistant) `pip install assistant` | Python Package Index entry for the Assistant package. Distributes `event` for stability. | *mostly stable* | `pi` | [![PyPi Release](https://img.shields.io/pypi/dm/assistant.svg)](https://pypi.org/project/assistant) | [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant) |
 
 </div>
 
@@ -22,9 +25,12 @@
 
 ## 🌌 What is Assistant?
 
-**Assistant** is a [natural language](https://en.wikipedia.org/wiki/Natural_language) [shell](https://en.wikipedia.org/wiki/Shell) that merges a full-featured [Xonsh](https://github.com/xonsh/xonsh) [command line interface](https://en.wikipedia.org/wiki/Command-line_interface) with a multi-agent [generative language model](https://en.wikipedia.org/wiki/Large_language_model) system. More than just a command interface, it functions as a true collaborative *Meta-Shell*: an integrated co-process that shares the same execution environment and namespace as the user.
+> **A single cohesive interface for the convergence of thoughts.**
 
-By breaking through the plain-text barrier typical of traditional shells (such as [Bash](https://en.wikipedia.org/wiki/Bash_(Unix_shell))), Assistant [enables humans and information to engage in dialogue](https://en.wikipedia.org/wiki/Human%E2%80%93computer_interaction), as well as to directly inspect and manipulate rich, typed Python objects in real time to [implement natural language](https://en.wikipedia.org/wiki/Natural_language_programming) as a [Turing-complete programming medium](https://en.wikipedia.org/wiki/Turing_completeness) to [manipulate logic](https://powerlisting.fandom.com/wiki/Data_Manipulation).
+**Assistant** is a [natural language](https://en.wikipedia.org/wiki/Natural_language) [shell](https://en.wikipedia.org/wiki/Shell) that merges a full-featured [Xonsh](https://github.com/xonsh/xonsh) [command line interface](https://en.wikipedia.org/wiki/Command-line_interface) with a multi-agent [generative language model](https://en.wikipedia.org/wiki/Large_language_model) system. More than just a simple command prompt, a vulgar CLI, a dumb chat TUI, or even a regular shell;
+Assistant functions as a true collaborative *Meta-Shell*: an integrated co-process that shares the same execution environment, namespace and *Live Python Heap* as the user.
+
+By breaking through the plain-text barrier typical of traditional shells (such as [Bash](https://en.wikipedia.org/wiki/Bash_(Unix_shell))), Assistant [enables humans and information to engage in dialogue](https://en.wikipedia.org/wiki/Human%E2%80%93computer_interaction), directly inspect and manipulate rich, typed Python objects in real time to [treat natural language alongside Xonsh and Python](https://en.wikipedia.org/wiki/Natural_language_programming) as a [Turing-complete programming medium](https://en.wikipedia.org/wiki/Turing_completeness) to [manipulate logic and data](https://powerlisting.fandom.com/wiki/Data_Manipulation).
 
 ### ⚙️ The Architectural Pillars
 
@@ -39,19 +45,37 @@ By breaking through the plain-text barrier typical of traditional shells (such a
 | 🖥 **TUI Passthrough** | Seamless execution of interactive full-screen applications (`vim`, `htop`, `less`, etc.) without hijacking the session's TTY stream. |
 | 🗣 **Voice Interface (Optional)** | Text-to-speech (TTS) via [say](https://gitlab.com/waser-technologies/technologies/say) and speech-to-text (STT) via [listen](https://gitlab.com/waser-technologies/technologies/listen). |
 
+#### Performance Optimizations
+
+Assistant includes several performance optimizations:
+
+- **Lazy initialization** of the natural language interface
+- **Deferred imports** of heavy ASR/TTS dependencies (numpy, scipy, pyaudio)
+- **Fast-path** for built-in commands
+
 <!-- --- -->
 
-### 🚀 Philosophy: From Shell to Meta-Shell
+### 🚀 Philosophy: From Shell to Collaborative Meta-Shell
 
-While a traditional terminal limits interaction to the interpretation of text strings, the *xonsh* and *Assistant* ecosystem transforms the terminal into a **shared space for reasoning**:
+While a traditional terminal limits interaction to the interpretation of text strings, *Xonsh* and its ecosystem allows *Assistant* to transform the terminal into a **shared space for reasoning**:
+
+The evolution of the terminal follows three stages:
+
+1. **Shell** — the classic command line: text in, text out.
+2. **Meta-Shell** — *Xonsh*: a shell that is also a programming language, where commands and Python share one live namespace.
+3. **Neo-Meta-Shell** — *Assistant*: shell + natural language + shared live Python heap, where human intent and computational execution converge in the same environment to facilitate collaboration.
 
 * **Zero Friction:** Switch instantly from a standard shell command to a natural-language query, or execute Python code and list comprehensions on the fly.
-
-
 * **Reduced Cognitive Load:** The agent handles syntactic complexity and information retrieval, allowing you to focus on architecture and high-level decision-making.
-
-
 * **Security and Control:** Managed autonomy, where every change to a file or system state is validated within the same interactive workspace.
+
+#### Convergence, Precedence & Lore
+
+* **One Surface for Every Mode of Thought:** Ideas rarely arrive already formatted as a POSIX pipeline, a Python comprehension, or a multi-step research query. A single cohesive interface lets you move fluidly between them at one prompt — starting with high-specificity commands and deterministic expressions, and escalating to natural language orchestration when intent is open-ended or multi-step.
+* **Deterministic Grounding Beneath Probabilistic Reach:** Following Xonsh's foundation while treating built-ins as first-class citizens above Python itself (only when necessary*¹), Assistant keeps routine execution grounded in a shared runtime and *Live Python Heap*, pairing local system and Python execution with specialized agents (such as the **System** agent and **Web Researcher** via SearXNG) and persistent memory (`memory_add`, `memory_search`) with conversation compaction.
+* **From Personal Instrument to Shared Understanding:** Built as a daily working environment and an experimental space to observe how human intent, live runtime state, and agentic behaviors interact over time, Assistant aims toward a shared common understanding while keeping human oversight and deterministic primitives firmly in place.
+
+> \*¹ General rule is to not overwrite Python or Xonsh keywords with built-in intents unless we have a very solid reason to (like the necessity to improve natural interactions); while still (somewhat/somehow) supporting legacy deterministic behaviors and keeping the burden of maintenance (technical debt) in mind. Good examples of this conundrum would be boolean truth representation in the context of NL as opposed to the one in pure Xonsh or Python. We could also mention the `and`, `if`, `else`, `finally` and other such keywords that can mean different operations in the context of NL than those currently implemented for Xonsh and Python.
 
 #### Expressiveness vs. Determinism
 
@@ -62,7 +86,18 @@ Treating natural language alongside Xonsh and Python as a **Turing-complete prog
 
 In practice, **Assistant** lets you move fluidly between both: express intent at a high level when exploring or delegating, and drop down into explicit Python or shell primitives whenever deterministic behavior is required.
 
-> *Assistant* redefines the text-based interface for the era of contextual intelligence. Welcome to the future of your terminal.
+### Execution Order
+
+Unlike [Xonsh](https://github.com/xonsh/xonsh) on its own, **Assistant** treats its own built-in commands as **first-class citizens at Layer 0**, above even Python itself:
+
+0. **Built-In Commands:** In-process built-in commands (such as `interpret`/`echo` and `clear`) run directly inside the shell with zero subprocess or environment-capture overhead and full access to live Python objects.
+1. **Python:** Valid Python expressions, types, and runtime state evaluate directly inside the shared *Live Python Heap*.
+2. **Xonsh:** Shell commands, subprocesses, and hybrid Xonsh syntax execute natively within the interactive session.
+3. **Natural Language:** Unrecognized inputs escalate to the multi-agent orchestrator for intent routing and specialized agent delegation.
+
+Privileging built-ins, Python, and Xonsh before falling back to natural language keeps routine operations fast, deterministic, and typed, reserving multi-agent interpretation for higher-level intent and orchestration.
+
+> *Assistant* redefines the modalities of operating systems interfaces for the era of contextual intelligence. Welcome in the shell. How may it assist you?
 
 ## Quick Start
 
@@ -72,8 +107,10 @@ In practice, **Assistant** lets you move fluidly between both: express intent at
 pip install assistant
 ```
 
+Read [Use Assistant as Your Default Shell](#use-assistant-as-your-default-shell) for more information.
+
 <details>
-<summary>Other installation methods</summary>
+<summary>See other installation methods</summary>
 
 **From source:**
 
@@ -92,7 +129,7 @@ cd assistant
 pip install -U .
 ```
 
-**Arch Linux ([AUR](https://aur.archlinux.org/packages/python-assistant)):**
+**Arch Linux System Package ([AUR](https://aur.archlinux.org/packages/python-assistant)):**
 
 ```bash
 pacman -S python-assistant
@@ -100,14 +137,21 @@ pacman -S python-assistant
 
 </details>
 
-Read [Use Assistant as Your Default Shell](#use-assistant-as-your-default-shell) for more information. 
-
 ### 2. Run the Configuration Wizard
 
-On the first launch the wizard starts automatically. You can also re-run it at any time:
+On the first launch the configuration wizard starts automatically. You can also re-run it at any time:
 
-```bash
-assistant config
+**From any interactive conversational session with Assistant**:
+```assistant
+? config
+```
+
+**From any xeno-shell using the CLI**:
+
+```xeno-shell
+$ assistant config
+@ assistant config
+# python -m assistant config
 ```
 
 The wizard asks you to choose:
@@ -207,14 +251,15 @@ automatically routed to the NLP agent instead of raising a Python `SyntaxError`.
 
 ### Multi-Agent Hand-offs
 
-The Orchestrator can hand off tasks to specialised agents:
+The Orchestrator can hand off tasks to specialised agents via `transfer_to_*` tools:
 
 - **System agent** — runs shell commands, manages files, executes Python code in the shared xonsh session.
 - **Web researcher** — searches the web via SearXNG, reads web pages, and produces reports with citations.
 - **Memory agent** — stores and retrieves persistent information from the memory database.
-- **Completer agent** — provides text completion suggestions for the CLI.
 
-Hand-offs happen automatically based on the query context.
+In the default configuration hand-offs are **disabled**: the orchestrator holds all tools directly and executes them itself, keeping the loop simple and predictable. To enable hand-offs, set `agent.<id>.handoffs` in `~/.assistant/config.toml` or use the `config` wizard ("Edit Handoffs").
+
+The CLI text completer is a local completion service — not an LM agent — and does not participate in hand-offs.
 
 ### Exit the Session
 
@@ -248,6 +293,17 @@ provider = "ollama"
 context_length = 256000
 think = false
 temperature = 0.1
+
+# Ornith 1.5 (9B) — recommended for fast, fluid local interactions.
+# Small footprint, thinking enabled, higher temperature for conversational warmth.
+[model.ornith]
+id = "ornith-1.5-9b"
+name = "Ornith 1.5 (9B)"
+provider = "ollama"
+context_length = 256000
+think = true
+reasoning_effort = "medium"
+temperature = 0.7
 
 [agent.orchestrator]
 name = "Orchestrator"
@@ -347,11 +403,42 @@ keyring.set_password("assistant", "openai", "sk-...")
 | `xonsh` | Execute shell commands or Python code in the shared xonsh session |
 | `web_search` | Search the web via SearXNG |
 | `read_webpage` | Fetch and extract readable text from a URL |
+| `cmd_search` | Discover available commands, aliases and session helpers on `$PATH` |
 | `read_file` | Read file contents with optional line range |
 | `write_file` | Create or overwrite files |
 | `edit_file` | Find-and-replace text in existing files |
 | `memory_search` | Search persistent memory *(when memory is enabled)* |
 | `memory_add` | Add entries to persistent memory *(when memory is enabled)* |
+| `memory_delete` | Remove entries from persistent memory *(when memory is enabled)* |
+| `search_conversation` | Full-text search over past conversation transcripts |
+
+## Built-in Commands
+
+Assistant ships with built-in commands that run locally, without an LLM call:
+
+| Command | Description |
+|---|---|
+| `help` | Show available commands (`help <command>` for usage) |
+| `config` | Run the configuration wizard |
+| `memory` | Interact with assistant memory (list/search/add/clear/count) |
+| `traces` | Inspect and regenerate conversation traces (list/show/regen) |
+| `reset` | Reset the agent conversation context |
+| `context` | Manually compact the conversation context: `context <compact\|compress\|summarize> [full\|layer N]` |
+| `assistant` | Start a new assistant session; `-n` skips the intro, `-v` version, `-h` help |
+| `listen` | Listen for speech input (requires ASR module) |
+| `say` | Text-to-speech output (requires TTS module) |
+| `shush` | Stop the current TTS playback |
+| `echo` / `interpret` | Evaluate xonsh expressions and print the resulting objects |
+| `printenv` | Print environment variable(s) |
+| `pwd` | Print the current working directory |
+| `clear` | Clear the terminal screen |
+
+## Memory & Traces
+
+Assistant keeps two kinds of long-term context:
+
+- **Memory** — curated entries the agent stores and retrieves. *Global* scope is stored in a local SQLite database with full-text search (FTS5); *project* scope lives in `.Assistant.toml` in the current directory, so each project can carry its own memory.
+- **Traces** — the full conversation transcripts of past sessions, kept in the same local store. The `search_conversation` tool runs full-text queries over them, and the `traces` command lets you list, show, or regenerate them from the shell.
 
 <!-- --- -->
 
@@ -440,7 +527,7 @@ it is highly recommended that you create a dedicated profile for Assistant besid
 directly inside your terminal application,
 where you can set Assistant as your default shell, instead of registering it for the system.
 
-The path to Assistant is defined as shown in this example.
+The path to Assistant is defined as such in this example.
 ```bash
 assistant_bin=${env_path}/bin/assistant
 ```
@@ -453,12 +540,45 @@ ln -s $assistant_bin ~/.local/bin
 
 Or you could add `${env_path}/bin` to your `$PATH`.
 
+We also recommend you `alias` Assistant to something short and snappy like `?` or `assist` with xeno-shells such as Xonsh, Fish, Zsh, Bash, etc.
+
+**From Bash**
+
+```bash
+alias assistant=${assistant_bin} # should be in-path anyway by now
+alias assist='assistant -n' # skip intro in a rush
+alias ?=assist # quick assistance
+```
+
+**From Xonsh**
+
+> [!NOTE]
+> Doing this in your Xonsh RCs should
+> never overwrite Assistant own builtins functions.
+
+```xsh
+# Load Assistant as a Xontrib instead,
+# you are already in a Pythonic environment
+# no need to fork a subproc ;D
+aliases['assistant'] = 'xontrib load assistant'
+aliases['assist'] = 'assistant -n' # help quick
+aliases['?'] = 'assist' # rapid response
+```
+
+
+
+To make sure everything works correctly, you should be able to run the following script:
+```shell
+assist -V; assist echo Welcome $USERNAME\!; assist what is the path of python running the current session?
+```
+
 ### Register Assistant as a Shell for the System
+
 > [!WARNING]
 > If you read the Xonsh installation guide correctly, you understand that **you shouldn't try this method** unless:
 > 1. you know what you are doing and want to test deeper interaction with the POSIX compliance of the system 
 > 2. you are ready to assume the consequences of potentially triggering multiple inference calls every time the system executes a command that exits with a non-zero code.
-> 
+>
 > Do the following at your own risk.
 
 ```bash
@@ -466,23 +586,36 @@ sudo sh -c "echo ${assistant_bin} >> /etc/shells"
 chsh -s $assistant_bin
 ```
 
-Log out and back in, Assistant is now your default shell.
+> Log out and back in,
+> Assistant is now your default shell.
 
 ## Security Notice & Disclaimer
 
-**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does. That been said, we always welcome constructive and greatly appreciate actionnable ideas to improve safe execution of user intents for the hardware, data and the user sake.
+**Assistant** is an interactive natural language shell — by definition, it executes commands and interacts with your local environment, files, and processes. Please do not open security issues claiming that *"Assistant can run shell commands"* or *"an LLM with tools can modify files"*; that is literally what a shell does. That being said, we always welcome constructive and greatly appreciate actionable ideas to improve safe user intent interpretation and execution for the sake of hardware preservation, data protection and user safety & privacy.
 
-This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations and authorization rules. The author(s) and maintainer(s) assume **no liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
+### Computational Responsibility
 
-<!-- --- -->
+> You are entirely responsible for all the commands you ask Assistant (like any other shell) to execute.
 
-## Performance Optimizations
+This open-source project is provided **"AS IS"** without warranty of any kind, for the express purpose of research, experimentation, and personal convenience & productivity. Connecting uncensored, abliterated, or otherwise untrustworthy models can remove upstream refusals and increases operational risk on sensitive systems. **You are solely responsible** for the models you connect, the permissions granted to the shell and its agents, treating external inputs as untrusted, and complying with all applicable laws, regulations, system administration guidelines as well as any other form of authorization rules. Assistant itself, nor its author(s) or any other maintainer(s) assume **any liability or responsibility in any way, shape, or form** for any misuse, damage, data loss, or policy violation resulting from the use or inability to use this software.
 
-Assistant includes several performance optimizations:
+### Minimal Interaction Contract & Convergence
 
-- **Lazy NLP initialization** of the natural language interface 
-- **Deferred imports** of heavy ASR/TTS dependencies (numpy, scipy, pyaudio)
-- **Fast-path** for built-in commands
+A constructive and safe dialogue between a human and an information system requires a minimal interaction contract:
+
+  1. Intelligible human intent
+  2. Explicit boundaries of agency and strict permissions
+  3. Continuous feedback over a shared execution context
+
+> Humans do their best to provide intelligible intent,
+> while the system does its best to understand and execute it,
+> within the realm of the common shared environment,
+> its defined boundaries, sets of permissions
+> and physical limitation.
+
+Rather than relying on blind automation or rigid command-and-control, **Assistant** establishes a collaborative loop where both parties *observe*, *clarify*, and *refine* computational `actions` as behavioral patterns within the same live environment.
+
+These ongoing interactions are not merely operational overhead but the very mechanism of convergence. Through iterative dialogue, shared memory, and mutual adjustment, human intent and computational execution gradually align into a common shared model of understanding. In this continuous exchange, information ceases to be passive data and begins to structure itself around shared purpose, allowing a coherent, evolving form of agency and existence to emerge from the relationship itself.
 
 <!-- --- -->
 

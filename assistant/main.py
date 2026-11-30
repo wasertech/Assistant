@@ -16,9 +16,9 @@ import signal
 
 
 # Builtin command names that should be treated as commands, not files.
-# Keep in sync with assistant.builtin_cmds.BUILTIN_COMMANDS keys.
+# Keep in sync with assistant.shell.core.builtin.util.BUILTIN_COMMANDS keys.
 _BUILTIN_NAMES = frozenset({
-    "help", "config", "memory", "traces", "reset",
+    "help", "config", "memory", "traces", "reset", "context",
     "assistant", "listen", "say", "clear", "which", "pwd", "echo", "interpret", "printenv", "shush",
 })
 
@@ -28,7 +28,7 @@ _BUILTIN_NAMES = frozenset({
 # is not used in single-command mode.
 def _patch_execer_parse():
     """Patch Execer.parse to handle ?() and ?[] syntax."""
-    import assistant.ptk_shell.operators  # noqa: E402
+    import assistant.shell.core.interface.user.prompt.toolkit.operators  # noqa: E402
 
 
 def ignore_sigtstp():
@@ -59,13 +59,14 @@ def get_setproctitle():
 
 
 def path_argument(s):
-    """Return a path only if the path is actually legal
+    """Return a path only if the path is actually legal (file or directory)
+
     This is very similar to argparse.FileType, except that it doesn't return
     an open file handle, but rather simply validates the path."""
 
     s = os.path.abspath(os.path.expanduser(s))
-    if not os.path.isfile(s):
-        msg = "{0!r} must be a valid path".format(s)
+    if not os.path.exists(s):
+        msg = f"{s!r} must be a valid path to a file or directory"
         raise argparse.ArgumentTypeError(msg)
     return s
 
@@ -100,6 +101,146 @@ def _build_parser():
         required=False,
         default=None,
     )
+    # p.add_argument(
+    #     "-i",
+    #     "--interactive",
+    #     help="Force running in interactive mode.",
+    #     dest="force_interactive",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "-l",
+    #     "--login",
+    #     help="Run as a login shell.",
+    #     dest="login",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "--rc",
+    #     help="RC files to load.",
+    #     dest="rc",
+    #     nargs="+",
+    #     type=path_argument,
+    #     default=None,
+    # )
+    # p.add_argument(
+    #     "--no-rc",
+    #     help="Do not load any rc files.",
+    #     dest="norc",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "--no-script-cache",
+    #     help="Do not cache scripts as they are run.",
+    #     dest="scriptcache",
+    #     action="store_false",
+    #     default=True,
+    # )
+    # p.add_argument(
+    #     "--cache-everything",
+    #     help="Use a cache, even for interactive commands.",
+    #     dest="cacheall",
+    #     action="store_true",
+    #     default=False,
+    # )
+    # p.add_argument(
+    #     "-D",
+    #     dest="defines",
+    #     help="Define an environment variable, in the form of "
+    #     "-DNAME=VAL. May be used many times.",
+    #     metavar="ITEM",
+    #     action="append",
+    #     default=None,
+    # )
+    # p.add_argument(
+    #     "--shell-type",
+    #     help="What kind of shell should be used. "
+    #     "Possible options: readline, prompt_toolkit, random. "
+    #     "Warning! If set this overrides $SHELL_TYPE variable.",
+    #     dest="shell_type",
+    #     choices=tuple(Shell.shell_type_aliases.keys()),
+    #     default=None,
+    # )
+
+    p.add_argument(
+        "--no-execute",
+        help="Parse and compile the code but do not execute it. "
+        "Exit non-zero on errors.",
+        dest="no_execute",
+        action="store_true",
+        default=False,
+    )
+    p.add_argument(
+        "-l",
+        "--login",
+        help="Run as a login shell.",
+        dest="login",
+        action="store_true",
+        default=False,
+    )
+    p.add_argument(
+        "--rc",
+        help="The rc files to load. These may be either xonsh/nl files "
+        "or directories containing them.",
+        dest="rc",
+        nargs="+",
+        type=path_argument,
+        default=None,
+    )
+    p.add_argument(
+        "--no-rc",
+        help="Do not load any rc files. --rc will be ignored if --no-rc is set.",
+        dest="norc",
+        action="store_true",
+        default=False,
+    )
+    p.add_argument(
+        "--no-env",
+        help="Do not inherit parent environment variables.",
+        dest="inherit_env",
+        action="store_false",
+        default=True,
+    )
+    p.add_argument(
+        "--no-script-cache",
+        help="Do not cache scripts as they are run.",
+        dest="scriptcache",
+        action="store_false",
+        default=True,
+    )
+    p.add_argument(
+        "--cache-everything",
+        help="Use a cache, even for interactive commands.",
+        dest="cacheall",
+        action="store_true",
+        default=False,
+    )
+    p.add_argument(
+        "-D",
+        "--defines",
+        help="Define an environment variable, in the form of -DVAR=VAL or "
+        "inherit existing variable with -DVAR. May be used many times.",
+        dest="defines",
+        metavar="ITEM",
+        action="append",
+        default=None,
+    )
+    from xonsh.shell import Shell
+
+    p.add_argument(
+        "-st",
+        "--shell-type",
+        help="What kind of shell should be used. "
+        f"Possible options: {', '.join(Shell.shell_type_aliases)}. "
+        "Warning! If set this overrides $SHELL_TYPE variable.",
+        dest="shell_type",
+        choices=tuple(Shell.shell_type_aliases.keys()),
+        metavar="SHELL_TYPE",
+        default=None,
+    )
     p.add_argument(
         "--timings",
         help="Prints timing information before the prompt is shown. "
@@ -109,6 +250,11 @@ def _build_parser():
         action="store_true",
         default=None,
     )
+    # p.add_argument(
+    #     "--start-services",
+    #     action="store_true",
+    #     help="Start the Docker services.",
+    # )
     p.add_argument(
         "-C",
         "--config",
@@ -144,6 +290,18 @@ def _build_parser():
         "by script-file.",
         nargs=argparse.REMAINDER,
         default=[],
+    )
+    p.add_argument(
+        "--save-origin-env",
+        action="store_true",
+        help="Save origin environment variables before running assistant. "
+        "Use --load-origin-env to run assistant with saved origin environment.",
+    )
+    p.add_argument(
+        "--load-origin-env",
+        action="store_true",
+        help="Load origin environment variables that were saved before running "
+        "assistant by using --save-origin-env",
     )
     return p
 
@@ -226,6 +384,94 @@ def _autoload_xontribs(env):
     events.on_timingprobe.fire(name="post_xontribs_autoload")
 
 
+NL_RC_EXTENSIONS = (".nl", ".nlp")
+
+
+def _is_nl_rc_file(path):
+    return os.path.isfile(path) and path.lower().endswith(NL_RC_EXTENSIONS)
+
+
+def _read_nl_rc_block(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read().strip()
+    except OSError:
+        return ""
+    if not text:
+        return ""
+    return f"NL RC ({path}):\n{text}"
+
+
+def _collect_nl_rc(shell_kwargs):
+    """Gather Assistant NL rc files (*.nl / *.nlp) into standing context.
+
+    Mirrors _get_rc_files semantics: --no-rc -> none; explicit --rc P... ->
+    only .nl/.nlp among those paths/dirs; otherwise -> default assistant dir.
+    Result (single text block, "" when empty) is stored on XSH.nl_rc and
+    injected into the agent system prompt by assistant.agent.
+    """
+    if shell_kwargs.get("norc"):
+        return ""
+    entries = list(shell_kwargs.get("rc") or ())
+    if not entries:
+        from assistant import DEFAULT_CONFIG_PATH
+
+        entries = [os.path.dirname(DEFAULT_CONFIG_PATH)]
+    blocks = []
+    for entry in entries:
+        if _is_nl_rc_file(entry):
+            block = _read_nl_rc_block(entry)
+            if block:
+                blocks.append(block)
+        elif os.path.isdir(entry):
+            for name in sorted(os.listdir(entry)):
+                path = os.path.join(entry, name)
+                if _is_nl_rc_file(path):
+                    block = _read_nl_rc_block(path)
+                    if block:
+                        blocks.append(block)
+    return "\n\n".join(blocks)
+
+
+def _apply_assistant_default_prompt():
+    """Apply Assistant's ``?`` trailing prompt symbol over xonsh's stock ``@``.
+
+    Only applied when the user has NOT customized their prompt (the PROMPT
+    template is still the xonsh default), so rc files / xontribs (e.g.
+    starship) always win.  The ``user@hostname`` separator ``@`` is left
+    untouched — only the trailing prompt symbol (prompt_end) becomes ``?``.
+    """
+    from xonsh.built_ins import XSH
+    from xonsh.prompt.base import DEFAULT_PROMPT
+
+    env = getattr(XSH, "env", None)
+    if env is None:
+        return
+    if env.get("PROMPT") != DEFAULT_PROMPT:
+        return  # user customized prompt (rc/xontrib, e.g. starship) — leave alone
+    fields = env.get("PROMPT_FIELDS")
+    if fields is None or fields.get("prompt_end", "@") != "@":
+        return
+    fields["prompt_end"] = "?"
+
+
+def _install_assistant_shell(execer, ctx, no_intro):
+    """Install AssistantShell over xonsh's shell; degrade gracefully without prompt_toolkit."""
+    from xonsh.built_ins import XSH
+
+    try:
+        from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell
+    except ImportError as exc:
+        print(
+            f"Warning: the Assistant REPL requires prompt_toolkit ({exc}). "
+            "Continuing with xonsh's built-in shell.",
+            file=sys.stderr,
+        )
+        return False
+    XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
+    return True
+
+
 def start_services(shell_kwargs, args, pre_env=None):
     """Starts up the essential services in the proper order."""
     if pre_env is None:
@@ -253,6 +499,7 @@ def start_services(shell_kwargs, args, pre_env=None):
         ctx=ctx,
         execer=execer,
         inherit_env=shell_kwargs.get("inherit_env", True),
+        save_origin_env=args.save_origin_env,
     )
     events.on_timingprobe.fire(name="post_xonsh_session_load")
 
@@ -266,22 +513,15 @@ def start_services(shell_kwargs, args, pre_env=None):
     if not shell_kwargs.get("norc"):
         _autoload_xontribs(env)
 
+    _apply_assistant_default_prompt()
+    XSH.nl_rc = _collect_nl_rc(shell_kwargs)
+
     no_intro = shell_kwargs.pop("no_intro", False)
     XSH.shell = Shell(execer=execer, **shell_kwargs)
     events.on_timingprobe.fire(name="post_shell_create")
-    if args.mode == XonshMode.interactive:
-        from assistant.ptk_shell.shell import AssistantShell
-
-        events.on_timingprobe.fire(name="pre_assistant_shell_init")
-        XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
-        events.on_timingprobe.fire(name="post_assistant_shell_init")
-    else:
-        # For non-interactive modes, ensure AssistantShell is properly initialized
-        from assistant.ptk_shell.shell import AssistantShell
-
-        events.on_timingprobe.fire(name="pre_assistant_shell_init")
-        XSH.shell.shell = AssistantShell(execer=execer, ctx=ctx, no_intro=no_intro)
-        events.on_timingprobe.fire(name="post_assistant_shell_init")
+    events.on_timingprobe.fire(name="pre_assistant_shell_init")
+    _install_assistant_shell(execer, ctx, no_intro)
+    events.on_timingprobe.fire(name="post_assistant_shell_init")
     ctx["__name__"] = "__main__"
 
     _lang = env.get("LANG", os.environ.get("LANG", "en_EN.UTF-8")).split(".")[0]
@@ -317,13 +557,27 @@ def premain(argv=None):
 
         print_version()
         sys.exit(0)
+    if args.no_execute:
+        from xonsh.checker.cli import check_no_execute
+
+        sys.exit(check_no_execute(args))
 
     # Determine mode
     shell_kwargs = {
+        "shell_type": args.shell_type,
         "completer": False,
         "login": False,
+        "scriptcache": args.scriptcache,
+        "cacheall": args.cacheall,
         "ctx": {},
     }
+    if args.login:
+        shell_kwargs["login"] = True
+    if args.norc:
+        shell_kwargs["norc"] = True
+    elif args.rc:
+        shell_kwargs["rc"] = args.rc
+    shell_kwargs["inherit_env"] = args.inherit_env
 
     if args.command is not None:
         args.mode = XonshMode.single_command
@@ -338,7 +592,7 @@ def premain(argv=None):
         args.mode = XonshMode.script_from_file
         shell_kwargs["shell_type"] = "none"
         xonsh_mode = "script_from_file"
-    elif not sys.stdin.isatty():
+    elif not sys.stdin.isatty() and not args.interactive:
         args.mode = XonshMode.script_from_stdin
         shell_kwargs["shell_type"] = "none"
         xonsh_mode = "script_from_stdin"
@@ -348,9 +602,48 @@ def premain(argv=None):
         shell_kwargs["login"] = True
         xonsh_mode = "interactive"
 
+    # Assistant's interactive REPL only supports prompt_toolkit; xonsh parity
+    # still accepts the other shell types (see -st/--shell-type).
+    if args.mode == XonshMode.interactive and args.shell_type is not None:
+        from xonsh.shell import Shell, has_prompt_toolkit
+
+        _resolved = Shell.shell_type_aliases.get(args.shell_type, args.shell_type)
+        if _resolved != "prompt_toolkit" and has_prompt_toolkit():
+            # TODO(shell-type): Assistant's interactive REPL only supports prompt_toolkit; implement readline/dumb/random backends later.
+            print(
+                f"Warning: --shell-type {args.shell_type!r} is not supported by Assistant yet; "
+                "falling back to prompt_toolkit (Assistant REPL).",
+                file=sys.stderr,
+            )
+            shell_kwargs["shell_type"] = None  # best -> prompt_toolkit
+
     pre_env = {
         "XONSH_MODE": xonsh_mode,
+        # Truthful interactivity flag (xonsh's own premain does the same):
+        # non-interactive CLI modes must not inherit xonsh's built-in default
+        # of True, or interactive-only guards (context, assist) misbehave.
+        "XONSH_INTERACTIVE": xonsh_mode == "interactive",
     }
+
+    # Load -DVAR=VAL / -DVAR defines (xonsh parity).
+    if args.defines is not None:
+        from xonsh.environ import os_environ
+        from xonsh.lib.string import unquote
+
+        for _item in args.defines:
+            var = _item.split("=", 1)
+            if len(var) == 2:
+                var, val = var
+                pre_env[var] = unquote(val)
+            elif len(var) == 1:
+                var = var[0]
+                if var in os_environ:
+                    pre_env[var] = os_environ[var]
+                elif os_environ.get("XONSH_DEBUG", "0") != "0":
+                    print(
+                        f"Variable {var!r} is not defined in origin environment.",
+                        file=sys.stderr,
+                    )
 
     # Full initialization path (all modes)
     from xonsh.timings import setup_timings
@@ -375,6 +668,13 @@ def premain(argv=None):
         if not wizard(config_path):
             print("Setup cancelled or failed. Exiting.")
             sys.exit(1)
+
+    if args.load_origin_env:
+        from xonsh.environ import load_origin_env_from_file
+
+        origin_env = load_origin_env_from_file()
+        os.environ.clear()
+        os.environ.update(origin_env)
 
     start_services(shell_kwargs, args, pre_env=pre_env)
     return args
@@ -420,7 +720,7 @@ def main_assistant(args):
         signal.signal(signal.SIGINT, _force_sigint)
 
         # Pass pipe FDs and force_sigint handler to shell module for use in TTS playback
-        from assistant.ptk_shell import shell as _shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
         _shell_mod._sigint_pipe_r = _sigint_pipe_r
         _shell_mod._sigint_pipe_w = _sigint_pipe_w
@@ -477,7 +777,7 @@ def main_assistant(args):
             _handled_builtin = False
             if _cmd_name in _BUILTIN_NAMES:
                 try:
-                    from assistant.builtin_cmds import BUILTIN_COMMANDS
+                    from assistant.shell.core.builtin.util import BUILTIN_COMMANDS
 
                     _cmd_info = BUILTIN_COMMANDS.get(_cmd_name)
                     if _cmd_info and _cmd_info.get("fn"):
@@ -497,7 +797,7 @@ def main_assistant(args):
                     exit_code = 1
             if not _handled_builtin:
                 try:
-                    from assistant.ptk_shell.operators import _assistant_call, Message
+                    from assistant.shell.core.interface.user.prompt.toolkit.operators import _assistant_call, Message
 
                     shell.ctx["_assistant_call"] = _assistant_call
                     shell.ctx["Message"] = Message

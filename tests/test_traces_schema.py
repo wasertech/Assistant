@@ -69,8 +69,8 @@ class TestSchema:
     def test_classify_execution_matrix(self):
         from assistant.traces.schema import Execution, classify_execution
 
-        assert classify_execution("xonsh", True) == Execution.XONSH
-        assert classify_execution("xonsh", False) == Execution.XONSH
+        assert classify_execution("execute", True) == Execution.XONSH
+        assert classify_execution("execute", False) == Execution.XONSH
         assert classify_execution("web_search", True) == Execution.TOOL
         assert classify_execution("transfer_to_system", True) == Execution.NLP
         assert classify_execution(None, False) == Execution.NLP

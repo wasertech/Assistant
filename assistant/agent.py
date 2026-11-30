@@ -13,9 +13,22 @@ from typing import Any, Callable, Dict, List, Optional
 
 from assistant.config import DEFAULT_CONFIG_PATH, get_config
 from assistant.memory import memory
-from assistant.nlp.interface import get_random_thinking_sentence
-from assistant.nlp.providers import get_provider
-from assistant.nlp.xonsh import XONSH_INTRO
+from assistant.natural_language.interface import get_random_thinking_sentence
+from assistant.natural_language.kernel.directives import (
+    AMENDABLE,
+    COMPACTION_MARKER,
+    CONTEXT_COMPACTED,
+    DIRECTIVE_PREFIX,
+    REASONING_LOOP,
+    RESPONSE_TRUNCATED,
+    SAY_MISSING,
+    SHELL_ABORT,
+    context_compacted,
+    context_summary,
+    shell_interpretation,
+)
+from assistant.natural_language.providers import get_provider
+from assistant.natural_language.xonsh import XONSH_INTRO
 from assistant.tools import TOOL_REGISTRY
 from assistant.traces.store import store as trace_store
 from assistant.utils import count_message_tokens, count_messages_tokens
@@ -24,14 +37,18 @@ from assistant.utils import count_message_tokens, count_messages_tokens
 # object landed in the session (see _process_tool_calls).
 CONVERSATION_SEARCH_HINT = (
     "\n\nResults assigned to __conversation__ in the session environment. "
-    "You can interact with them using the xonsh tool. Use `__conversation__?` "
+    "You can interact with them using the execute tool. Use `__conversation__?` "
     "to get more information about them."
 )
 MEMORY_SEARCH_HINT = (
     "\n\nResults assigned to __memory__ in the session environment. "
-    "You can interact with them using the xonsh tool. Use `__memory__?` "
+    "You can interact with them using the execute tool. Use `__memory__?` "
     "to get more information about them."
 )
+
+# Bounded number of times a truncated response (finish_reason == "length") may be
+# relaunched with a Response: Truncated directive within a single chat() call.
+MAX_TRUNCATION_RETRIES = 2
 
 
 def _abort_actor() -> str:
@@ -57,6 +74,46 @@ def _abort_actor() -> str:
 class AgentHandoff(Exception):
     def __init__(self, target_agent: str):
         self.target_agent = target_agent
+
+
+def _nl_rc_context():
+    """Standing context from Assistant NL rc files (.nl/.nlp), if any."""
+    try:
+        from xonsh.built_ins import XSH
+
+        nl_rc = getattr(XSH, "nl_rc", "") or ""
+    except Exception:
+        return ""
+    if not nl_rc:
+        return ""
+    return f"\n\nStanding user context (from Assistant NL rc files):\n{nl_rc}"
+
+
+def _merge_consecutive_same_role(messages):
+    """Merge consecutive messages that share a role into a single message.
+
+    Some inference engines reject requests where two or more messages with the
+    same role (assistant or user) appear consecutively — e.g. llama.cpp returns
+    HTTP 400 "Cannot have 2 or more assistant messages at the end of the list".
+    Consecutive same-role messages are joined into one, their content combined
+    with ``"\\n".join(...)``.
+
+    Returns a new list; the input is not mutated.
+    """
+    if not messages:
+        return []
+    merged = [dict(messages[0])]
+    for msg in messages[1:]:
+        prev = merged[-1]
+        if msg.get("role") == prev.get("role"):
+            prev_content = prev.get("content") or ""
+            msg_content = msg.get("content") or ""
+            parts = [c for c in (prev_content, msg_content) if c]
+            if parts:
+                prev["content"] = "\n".join(parts)
+        else:
+            merged.append(dict(msg))
+    return merged
 
 
 class Agent:
@@ -175,7 +232,7 @@ class Orchestrator:
         self._msg_count = 0  # Total messages exchanged
 
         # Density-layer compaction (Phase 5): rolling summary + dedicated LLM.
-        self._rolling_summary = ""  # Couche 3 rolling summary (system block)
+        self._rolling_summary = ""  # Couche 3 rolling summary (user-role directive)
         self._summ_client = None  # Lazily built dedicated summarization client
         self._summ_provider = None
         self._summ_model_id = None  # Resolved dedicated model id
@@ -188,6 +245,15 @@ class Orchestrator:
         # Thinking-loop detection (Phase 8): consecutive thinking turns + one-shot nudge flag.
         self._consecutive_thinking_turns = 0
         self._thinking_warned = False
+
+        # System-protocol notifications (System Directives for Assistant): mark an interrupted
+        # turn so the next chat() injects the "User aborted the task" notification,
+        # and track whether a compaction happened since the interruption (adds the
+        # "Context has been compacted" line). _pending_notif_msg is the live
+        # notification dict (amended in place when a compaction follows).
+        self._interrupted = False
+        self._compacted_since_interrupt = False
+        self._pending_notif_msg = None
 
         self._ensure_config()
 
@@ -344,8 +410,6 @@ class Orchestrator:
 
         return (content.strip(), "")
 
-    # TODO(history): session history by cwd (recent commands for the current
-    # project, not the whole session) (plan Phase 6)
     def _get_dynamic_env(self):
         """Coarsened dynamic info for KV-cache stability."""
         cwd = os.getcwd()
@@ -388,7 +452,7 @@ class Orchestrator:
 
         blocks = [static] if static else []
         # Dynamic blocks (recomputed every call).
-        blocks.extend(self._dynamic_env_blocks(query))
+        blocks.extend(self._dynamic_env_blocks(query, cwd))
 
         final_summary = "\n\n".join(b for b in blocks if b)
         if len(final_summary) > 3000:
@@ -472,7 +536,7 @@ class Orchestrator:
             pass
         return "\n".join(var_texts) if var_texts else ""
 
-    def _dynamic_env_blocks(self, query: str) -> list:
+    def _dynamic_env_blocks(self, query: str, cwd=None) -> list:
         """Recomputed-per-call blocks: relevant commands, recent commands,
         previous conversations."""
         cfg = getattr(self, "_cfg", None)
@@ -519,10 +583,11 @@ class Orchestrator:
             except Exception:
                 pass
 
-        # Recent shell commands from XSH.history (guarded, deduped).
-        recent = self._recent_commands(limit=10)
+        # Recent shell commands from XSH.history (guarded, deduped), scoped to
+        # this project's cwd when the backend records per-entry cwds.
+        recent = self._recent_commands(cwd=cwd, limit=10)
         if recent:
-            blocks.append("--- Recent commands ---\n" + "\n".join(recent))
+            blocks.append("--- Recent commands (this project) ---\n" + "\n".join(recent))
 
         # Previous conversations for trace-awareness (Phase 1).
         if getattr(cfg, "traces_enabled", True):
@@ -542,9 +607,15 @@ class Orchestrator:
 
         return blocks
 
-    def _recent_commands(self, limit: int = 10) -> list:
-        """Best-effort recent shell commands from XSH.history, deduped and
-        truncated. Never raises: history must not break the chat loop."""
+    def _recent_commands(self, cwd=None, limit: int = 10) -> list:
+        """Best-effort recent shell commands from XSH.history, scoped to the
+        given project directory when history entries carry a cwd (xonsh saves
+        one per entry by default), deduped and truncated. Entries without a
+        recorded cwd are always included — there is no way to tell which
+        project they came from. Never raises: history must not break the chat
+        loop."""
+        inps = None
+        cwds = None
         try:
             try:
                 from xonsh.built_ins import XSH
@@ -555,25 +626,46 @@ class Orchestrator:
             history = getattr(XSH, "history", None)
             if history is None:
                 return []
-            items = history.items()
-            entries = list(items) if hasattr(items, "__iter__") else []
+            inps = getattr(history, "inps", None)
+            cwds = getattr(history, "cwds", None)
+            if inps is None and cwds is None:
+                # Backend without parallel arrays (e.g. dummy): fall back to
+                # items(), which carries no cwd information (no filtering).
+                entries = list(history.items())
+                inps = [
+                    e.get("inp") if isinstance(e, dict) else getattr(e, "cmd", None)
+                    for e in entries
+                ]
         except Exception:
             return []
+        try:
+            n = len(inps)
+        except Exception:
+            return []
+        target = os.path.normpath(cwd) if cwd else None
         commands: list = []
-        # history.items() is oldest->newest; we walk newest->oldest for recency
-        # and stop once the dedup'd list is full (bounded scan window).
-        recent_window = entries[-200:] if len(entries) > 200 else entries
-        for entry in reversed(recent_window):
-            if not isinstance(entry, dict):
+        # inps is oldest->newest; walk newest->oldest for recency and stop once
+        # the dedup'd list is full (bounded scan window of the last 200).
+        for i in range(n - 1, max(0, n - 200) - 1, -1):
+            try:
+                inp = inps[i]
+            except Exception:
                 continue
-            inp = entry.get("inp")
             if not isinstance(inp, str):
                 continue
             inp = inp.strip()
             if not inp:
                 continue
-            if inp not in commands:
-                commands.append(inp)
+            if target is not None and cwds is not None:
+                try:
+                    entry_cwd = cwds[i]
+                except Exception:
+                    continue
+                if entry_cwd and os.path.normpath(entry_cwd) != target:
+                    continue
+            if inp in commands:
+                continue
+            commands.append(inp)
             if len(commands) >= limit:
                 break
         return [c if len(c) <= 100 else c[:97] + "..." for c in commands]
@@ -641,7 +733,7 @@ class Orchestrator:
             # Also write to the SIGINT pipe so select.select() wakes up
             # This ensures Ctrl+C works during TTS karaoke even when the
             # Orchestrator's handler fires instead of _force_sigint.
-            from assistant.ptk_shell import shell as _shell_mod
+            from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
             if hasattr(_shell_mod, "_sigint_pipe_w") and _shell_mod._sigint_pipe_w >= 0:
                 try:
@@ -703,21 +795,40 @@ class Orchestrator:
                 sys.stderr.write(
                     f"[DEBUG] Memory search took {time.perf_counter() - _m_t0:.4f}s\n"
                 )
-        # Shell-failure context (#2 interpreted + #3 trigger): when a shell command
-        # failed and was routed here, explain WHY this call is happening as labeled
-        # system context — separate from the user's typed input (#1, the user message).
-        shell_ctx_str = ""
-        if trigger:
-            shell_ctx_str = "\nShell execution context (why you are being called):\n"
-            if interpreted and interpreted != user_input:
-                shell_ctx_str += f"- You typed: {user_input}\n"
-                shell_ctx_str += f"- Shell interpreted as: {interpreted}\n"
-            shell_ctx_str += f"- Trigger (shell error): {trigger}\n"
-            shell_ctx_str += "Diagnose the failure and help the user fix it."
+        # System-protocol interruption notification (System Directives for Assistant): if the
+        # previous turn was interrupted mid-generation, tell the model so it
+        # continues instead of stalling. Injected before this turn's user message
+        # so the context order is [...old..., NOTIF, new prompt]. Idempotent: skip
+        # when the last message is already such a notification. A pending
+        # notification only lives for the turn right after the interruption; any
+        # later compaction injects a fresh Shell: Abort directive instead.
+        self._pending_notif_msg = None
+        if getattr(self, "_interrupted", False):
+            _last_ctx = context_messages[-1] if context_messages else None
+            _last_content = _last_ctx.get("content", "") if isinstance(_last_ctx, dict) else ""
+            if not (
+                _last_content.startswith(SHELL_ABORT.prefix)
+                or _last_content.startswith(CONTEXT_COMPACTED.prefix)
+            ):
+                notif_lines = [SHELL_ABORT.render()]
+                if getattr(self, "_compacted_since_interrupt", False):
+                    notif_lines.append(COMPACTION_MARKER)
+                notif_msg = {"role": "user", "content": "\n".join(notif_lines)}
+                notif_msg["_tokens"] = count_message_tokens(notif_msg)
+                context_messages.append(notif_msg)
+                self._pending_notif_msg = notif_msg
+            self._interrupted = False
+            self._compacted_since_interrupt = False
 
         self._emit({"type": "status", "text": "Tokenizing..."})
         _u_t0 = time.perf_counter()
-        user_msg = {"role": "user", "content": user_input}
+        # System-protocol framing: label the user's input as a
+        # New Prompt event so the model distinguishes what was typed from system
+        # directives elsewhere in the message stream.
+        user_msg = {
+            "role": "user",
+            "content": f"User: Event: New Prompt:\n```txt\n{user_input}\n```",
+        }
         user_msg["_tokens"] = count_message_tokens(user_msg)
         self._last_user_time = time.time()
         context_messages.append(user_msg)
@@ -726,6 +837,18 @@ class Orchestrator:
                 f"[DEBUG] User msg added & tokens counted in {time.perf_counter() - _u_t0:.4f}s\n"
             )
 
+        # Shell-failure routing (#2 interpreted + #3 trigger): surface WHY this call
+        # is happening as a labeled user-role system message, right after the New
+        # Prompt event. Role `user` for provider compatibility; the "Assistant:
+        # System:" prefix marks it as a directive (System Directives for Assistant).
+        if trigger:
+            interp_msg = {
+                "role": "user",
+                "content": shell_interpretation(user_input, interpreted, trigger).render(),
+            }
+            interp_msg["_tokens"] = count_message_tokens(interp_msg)
+            context_messages.append(interp_msg)
+
         active_agent_id = "orchestrator"
         total_turns = 0
         max_turns = self._cfg.max_turns or 50
@@ -733,6 +856,8 @@ class Orchestrator:
         # Reset thinking-loop detection state for this chat() call.
         self._consecutive_thinking_turns = 0
         self._thinking_warned = False
+        # Truncation relaunches used by this chat() call (bounded, see MAX_TRUNCATION_RETRIES).
+        truncation_retries = 0
 
         # Sync the static sys prompt once per session if possible
         # Cache for system prompt tokens to avoid re-calculating identical blocks
@@ -760,7 +885,7 @@ class Orchestrator:
                 )
 
             # Construct system prompt (instructions + env + memory)
-            sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary
+            sys_prompt = agent.instructions + f"\n{XONSH_INTRO}\n" + env_summary + _nl_rc_context()
 
             # Add conversation context (time since last user msg, total exchanges)
             if self._last_user_time is not None:
@@ -782,8 +907,6 @@ class Orchestrator:
 
             if memory_str:
                 sys_prompt += memory_str
-            if shell_ctx_str:
-                sys_prompt += shell_ctx_str
 
             sys_msg = {"role": "system", "content": sys_prompt}
             _s_t0 = time.perf_counter()
@@ -834,6 +957,10 @@ class Orchestrator:
             for msg in run_messages:
                 clean_msg = {k: v for k, v in msg.items() if not k.startswith("_")}
                 api_messages.append(clean_msg)
+            # Some inference engines reject consecutive same-role messages at the
+            # end of the list (llama.cpp HTTP 400 "Cannot have 2 or more assistant
+            # messages at the end of the list"). Merge them into one message.
+            api_messages = _merge_consecutive_same_role(api_messages)
 
             # Call API with streaming
             try:
@@ -890,6 +1017,11 @@ class Orchestrator:
                 # Restore the shell's SIGINT handler before propagating so it
                 # never outlives this turn (prevents stale-handler re-invocation).
                 self._restore_sigint_handler()
+                # System-protocol (System Directives for Assistant): mark the turn as interrupted
+                # so the next chat() injects "User aborted the task", and clear the
+                # abort event so it doesn't instantly kill the next turn.
+                self._abort_event.clear()
+                self._interrupted = True
                 raise
             except Exception as e:
                 if _is_debug:
@@ -900,6 +1032,9 @@ class Orchestrator:
                             "[DEBUG] Abort exception caught, returning empty response\n"
                         )
                     self._abort_event.clear()
+                    # System-protocol (System Directives for Assistant): mark the turn as
+                    # interrupted so the next chat() injects the notification.
+                    self._interrupted = True
                     # Return empty response instead of raising
                     ctx = context_messages or []
                     return ctx + [{"role": "assistant", "content": ""}]
@@ -907,7 +1042,7 @@ class Orchestrator:
 
             # Thinking-loop detection (Phase 8): nudge the model after N consecutive
             # thinking turns so it stops reasoning and answers directly.
-            self._detect_thinking_loop(think_text, context_messages)
+            self._detect_thinking_loop(think_text, context_messages, visible, tool_calls)
 
             assistant_msg = {"role": "assistant", "content": visible}
             # Count tokens after adding reasoning - reasoning is preserved for trace
@@ -946,6 +1081,33 @@ class Orchestrator:
                     active_agent_id = handoff_target
                     total_turns += 1
                     continue
+                total_turns += 1
+                continue
+
+            # Truncated response (finish_reason == "length", or a metadata-omitting
+            # server that returned empty content with partial reasoning): keep the
+            # partial turn for continuity, nudge the model to finish (Response: Truncated directive)
+            # and let the loop continue. Bounded so a genuinely long answer can't burn
+            # all remaining turns.
+            if (
+                truncation_retries < MAX_TRUNCATION_RETRIES
+                and self._is_truncated_response(response_meta, visible, think_text)
+            ):
+                truncation_retries += 1
+                context_messages.append(assistant_msg)
+                self._record_step(agent, kwargs, trace_messages, response_meta, [])
+                context_messages.append(
+                    {
+                        "role": "user",
+                        "content": RESPONSE_TRUNCATED.render(),
+                    }
+                )
+                self._emit(
+                    {
+                        "type": "status",
+                        "text": "⚠️ response truncated — asking model to finish",
+                    }
+                )
                 total_turns += 1
                 continue
 
@@ -990,7 +1152,7 @@ class Orchestrator:
         """
         import signal as _sig
 
-        from assistant.ptk_shell import shell as _shell_mod
+        from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
         _force_handler = getattr(_shell_mod, "_force_sigint_handler", None)
         if _force_handler is not None:
@@ -1092,7 +1254,10 @@ class Orchestrator:
             if reasoning:
                 think_text += reasoning
                 self._emit({"type": "thinking_stream", "text": reasoning})
-                continue
+                # Do NOT `continue` here: a delta may carry reasoning_content
+                # alongside content and/or tool_calls. Fall through so the
+                # visible text and tool calls in the SAME delta are processed
+                # too; dropping them leaks tool calls into the visible stream.
 
             # 2. Content (with potential <think> tags)
             content = getattr(delta, "content", None)
@@ -1234,7 +1399,10 @@ class Orchestrator:
 
         return visible, think_text, tool_calls, is_streamed, response_meta
 
-    def _detect_thinking_loop(self, think_text, context_messages):
+# TODO(loop-detection): extend thinking-loop detection to also fire on repeated tool calls and repeated responses, not only reasoning-only turns (loop-detection.md issue).
+    def _detect_thinking_loop(
+        self, think_text, context_messages, visible="", tool_calls=None
+    ):
         """Detect a thinking loop and nudge the model to answer directly.
 
         After ``thinking_loop_max_turns`` consecutive turns where the model
@@ -1246,7 +1414,19 @@ class Orchestrator:
         Args:
             think_text: The reasoning text from this turn (empty if none).
             context_messages: The mutable message list to append the nudge to.
+            visible: Visible (non-reasoning) text produced this turn. Any
+                non-empty value counts as useful work and resets the streak.
+            tool_calls: Tool calls produced this turn. A non-empty list counts
+                as useful work and resets the streak.
         """
+        # A turn that produced visible content or tool calls did useful work;
+        # reset the streak (matches the docstring: any turn with visible
+        # content or tool calls resets the counter). Only pure reasoning turns
+        # — no visible text and no tool calls — advance the streak.
+        if visible or tool_calls:
+            self._consecutive_thinking_turns = 0
+            self._thinking_warned = False
+            return
         if think_text:
             self._consecutive_thinking_turns += 1
             loop_max = self._cfg.thinking_loop_max_turns
@@ -1260,7 +1440,7 @@ class Orchestrator:
                 context_messages.append(
                     {
                         "role": "user",
-                        "content": "Please stop reasoning and answer directly.",
+                        "content": REASONING_LOOP.render(),
                     }
                 )
                 self._emit(
@@ -1272,6 +1452,44 @@ class Orchestrator:
         else:
             self._consecutive_thinking_turns = 0
             self._thinking_warned = False
+
+    def _is_truncated_response(self, response_meta, visible, think_text):
+        """Detect a response cut off by the token limit before it finished.
+
+        Primary signal: ``finish_reason == "length"``. Fallback for local servers
+        (e.g. llama.cpp) that omit finish metadata entirely: nothing visible was
+        produced but reasoning was streamed — the model ran out of tokens
+        mid-thought. A normal short answer always has visible content, so it
+        never matches.
+
+        Args:
+            response_meta: The trace metadata dict from ``_stream_response``.
+            visible: The visible (non-reasoning) text from this turn.
+            think_text: The reasoning text from this turn (empty if none).
+        """
+        finish_reason = (response_meta or {}).get("finish_reason")
+        if finish_reason == "length":
+            return True
+        if finish_reason in (None, "") and not visible and think_text:
+            return True
+        return False
+
+    def inject_say_missing(self, context_messages):
+        """Inject a ``Say: Missing`` system directive (System Directives for Assistant).
+
+        Called when the user runs the ``say`` builtin but the external ``say``
+        (tts-say) module is unavailable. Teaches the model to help with
+        installation from the project README on the next turn.
+
+        Args:
+            context_messages: The mutable message list to append the directive to.
+        """
+        msg = {
+            "role": "user",
+            "content": SAY_MISSING.render(),
+        }
+        msg["_tokens"] = count_message_tokens(msg)
+        context_messages.append(msg)
 
     def _get_summ_agent(self):
         """Resolve the LLM used by density-layer compaction (couches 1-3).
@@ -1319,6 +1537,7 @@ class Orchestrator:
             self._summ_provider,
         )
 
+# TODO(poluted_history): do not inject directive messages into the history DB inside _manage_context (poluted_history.md issue).
     def _manage_context(self, run_messages, context_messages, agent):
         # Defensive: ensure config values are valid
         threshold = float(self._cfg.compaction_threshold or 0.8)
@@ -1358,6 +1577,39 @@ class Orchestrator:
             run_messages.clear()
             run_messages.extend(system_msgs)
             run_messages.extend([m for m in context_messages if m["role"] != "system"])
+            # System-protocol compaction notification (System Directives for Assistant): tell
+            # the model the context was compacted and that the user is still
+            # waiting. Role `user` for provider compatibility; the "Assistant:
+            # System:" prefix marks it as a directive. Compaction defensively
+            # copies kept messages, so detect/amend by content rather than
+            # object identity: amend the most recent existing directive if one
+            # is present, otherwise inject a fresh one. Runs before the hard
+            # safety net below so its tokens are counted in the budget check.
+            after_tokens = count_messages_tokens(run_messages)
+            freed = max(0, current_tokens - after_tokens)
+            pct_before = round(current_tokens / effective_limit * 100) if effective_limit else 0
+            pct_after = round(after_tokens / effective_limit * 100) if effective_limit else 0
+            _marker = f"\n{COMPACTION_MARKER}"
+            _directive_prefixes = tuple(d.prefix for d in AMENDABLE)
+            pending = getattr(self, "_pending_notif_msg", None)
+            if isinstance(pending, dict) and _marker not in pending.get("content", ""):
+                pending["content"] += _marker
+            _amend_target = None
+            for _m in context_messages:
+                _c = _m.get("content", "") if isinstance(_m, dict) else ""
+                if _c.startswith(_directive_prefixes):
+                    _amend_target = _m
+            if _amend_target is not None and _marker not in _amend_target["content"]:
+                _amend_target["content"] += _marker
+            elif _amend_target is None:
+                notif_msg = {
+                    "role": "user",
+                    "content": context_compacted(effective_limit, pct_before, pct_after, freed).render(),
+                }
+                notif_msg["_tokens"] = count_message_tokens(notif_msg)
+                context_messages.append(notif_msg)
+                run_messages.append(notif_msg)
+            self._pending_notif_msg = None
             # Hard safety net: if compaction still left us over the limit,
             # drop oldest non-system messages until we fit.
             while count_messages_tokens(run_messages) > context_limit:
@@ -1368,22 +1620,84 @@ class Orchestrator:
                     break
                 oldest_idx = non_system[0]
                 run_messages.pop(oldest_idx)
-        # Couche 3 rolling summary: injected as a trailing system block (the
-        # lead system prompt is never mutated, keeping the KV-cache warm). It
-        # lives outside the compaction branch so a summary produced earlier is
-        # re-injected on every subsequent turn that does not trigger compaction.
+        # Couche 3 rolling summary: injected as a user-role directive right
+        # after the lead system prompt — providers accept at most one system
+        # message (first), so the summary must not be a trailing system block.
+        # The "Assistant: System:" prefix marks it as a directive (System Directives
+        # for Assistant); its distinct "Summary:" header keeps the amend scan from
+        # treating it as a compaction notification. It lives outside the
+        # compaction branch so a summary produced earlier is re-injected on
+        # every subsequent turn that does not trigger compaction (updated in
+        # place if already present, keeping its stable position KV-cache friendly).
         if self._rolling_summary:
-            summary_block = {
-                "role": "system",
-                "content": "--- Conversation summary (older turns) ---\n"
-                + self._rolling_summary,
-            }
+            _summary_directive = context_summary(self._rolling_summary)
+            summary_block = None
+            for m in run_messages:
+                c = m.get("content", "") if isinstance(m, dict) else ""
+                if c.startswith(_summary_directive.prefix):
+                    m["content"] = _summary_directive.render()
+                    summary_block = m
+                    break
+            if summary_block is None:
+                summary_block = {
+                    "role": "user",
+                    "content": _summary_directive.render(),
+                }
+                insert_at = next(
+                    (i for i, m in enumerate(run_messages) if m.get("role") != "system"),
+                    len(run_messages),
+                )
+                run_messages.insert(insert_at, summary_block)
             summary_block["_tokens"] = count_message_tokens(summary_block)
-            run_messages.append(summary_block)
         # Re-token-count after compaction + summary injection.
         for m in run_messages:
             if "_tokens" not in m:
                 m["_tokens"] = count_message_tokens(m)
+
+    def force_compact(self, context_messages, layer=None):
+        """Manually compact the conversation context (``context`` builtin).
+
+        Runs the density-layer compaction on demand. ``layer`` forces every
+        round except the newest to at least that density layer; ``None`` uses
+        the configured layers (full compaction). Returns a small report dict
+        with token counts before/after.
+        """
+        agent = self._active_agent or self.agents.get("orchestrator")
+        if agent is None:
+            return {"ok": False, "message": "No active agent to compact against"}
+        # Mirror _manage_context budget computation exactly.
+        threshold = float(self._cfg.compaction_threshold or 0.8)
+        effective_limit = int(agent.context_length or 64000)
+        output_reserve = max(4096, int(agent.max_tokens or 4096))
+        context_limit = min(int(effective_limit * threshold), effective_limit - output_reserve)
+        window_first = int(self._cfg.sliding_window_first or 2)
+        window_last = int(self._cfg.sliding_window_last or 8)
+
+        before = count_messages_tokens(context_messages)
+        self._compact_context(
+            context_messages,
+            context_limit,
+            window_first,
+            window_last,
+            force_layer=layer,
+            force=True,
+        )
+        # Manual compaction (the ``context`` builtin) emits no subsequent
+        # ``response_done``; a dedicated ``compaction_done`` event lets the
+        # shell stop the Rich Live spinner that the final "Context compacted"
+        # status event started, with no re-log/re-speak side effects.
+        self._emit({"type": "compaction_done"})
+        after = count_messages_tokens(context_messages)
+        if getattr(self, "_interrupted", False):
+            self._compacted_since_interrupt = True
+        return {
+            "ok": True,
+            "before_tokens": before,
+            "after_tokens": after,
+            "tokens_freed": max(0, before - after),
+            "pct_before": round(before / effective_limit * 100) if effective_limit else 0,
+            "pct_after": round(after / effective_limit * 100) if effective_limit else 0,
+        }
 
     def _process_tool_calls(self, tool_calls, context_messages):
         handoff_target = None
@@ -1463,7 +1777,7 @@ class Orchestrator:
                     _pending_box_open = True
 
                     fn = TOOL_REGISTRY[fn_name]["fn"]
-                    # Only tools that declare them (xonsh) receive the SIGINT
+                    # Only tools that declare them (execute) receive the SIGINT
                     # pipe FDs; passing them blindly breaks every other tool
                     # with a TypeError.
                     extra_kwargs = {}
@@ -1473,7 +1787,7 @@ class Orchestrator:
                         sigint_pipe_r = -1
                         sigint_pipe_w = None
                         try:
-                            from assistant.ptk_shell import shell as _shell_mod
+                            from assistant.shell.core.interface.user.prompt.toolkit import shell as _shell_mod
 
                             if (
                                 hasattr(_shell_mod, "_sigint_pipe_r")
@@ -1536,14 +1850,14 @@ class Orchestrator:
 
                         display_output = compress_tool_output(
                             content,
-                            command=cmd_display if fn_name == "xonsh" else fn_name,
+                            command=cmd_display if fn_name == "execute" else fn_name,
                             limit=bound,
                         )
                         compressed = True
 
                 # Search tools inject a structured result object into the
                 # session (__conversation__ / __memory__); surface that to the
-                # model so it can refine/display them via the xonsh tool. The
+                # surface that to the model so it can refine/display them via the execute tool. The
                 # hint rides both the display output and (when compressed) the
                 # restored full output.
                 result_kind = res.get("result_kind")
@@ -1602,7 +1916,7 @@ class Orchestrator:
         already provides. Falls back to the bare tool name when no argument
         is meaningful.
         """
-        if name == "xonsh":
+        if name == "execute":
             return args.get("code", "")
         if name == "web_search":
             return args.get("query", "") or name
@@ -1663,6 +1977,24 @@ class Orchestrator:
         m.pop("_compressed", None)
         m.pop("_tokens", None)
         return m
+    def _persistable_message(self, m):
+        """Whether a message belongs in the persisted trace.
+
+        The system prompt (role "system") and kernel directives (role "user"
+        carrying the "Assistant: System:" prefix) must NOT be written to the
+        persisted history: the system prompt is a constant, and directives are
+        injected mid-conversation only for the model (providers accept a single
+        leading system message, so they cannot be role "system" mid-stream).
+        They stay in the in-memory conversation but are stripped from trace
+        records so they never leak into replayed history.
+        """
+        if m.get("role") == "system":
+            return False
+        if m.get("role") == "user" and str(m.get("content", "")).startswith(
+            DIRECTIVE_PREFIX
+        ):
+            return False
+        return True
 
     def _record_step(self, agent, kwargs, run_messages, response_meta, tool_results):
         """Record one API-call step in the SQLite trace store.
@@ -1680,7 +2012,13 @@ class Orchestrator:
                 return
 
             # Trace fidelity: restore full tool outputs and drop private keys.
-            stored_messages = [self._clean_message_for_storage(m) for m in run_messages]
+            # Persisted history must not carry the system prompt or kernel
+            # directives — they live only in the in-memory conversation.
+            stored_messages = [
+                self._clean_message_for_storage(m)
+                for m in run_messages
+                if self._persistable_message(m)
+            ]
 
             user_msg = None
             for m in reversed(stored_messages):
@@ -1749,15 +2087,21 @@ class Orchestrator:
         context_limit: int,
         window_first: int,
         window_last: int,
+        force_layer: Optional[int] = None,
+        force: bool = False,
     ) -> dict:
         """Compress context by density layers (0=full, 1=compressed, 2=skeleton, 3=rolling).
 
         Phase 5: recent rounds stay at full precision, middle rounds get
         thinking/tool compression, older rounds collapse to skeletons, and the
         oldest rounds feed a rolling LLM summary (stored on
-        ``self._rolling_summary`` and injected as a trailing system block by
+        ``self._rolling_summary`` and injected as a user-role directive by
         ``_manage_context``). Only ``context_messages`` is shaped here; the
         trace snapshot in ``chat`` is never mutated.
+
+        Manual compaction (the ``context`` builtin): ``force_layer`` raises
+        every round except the newest to at least that density layer, and
+        ``force`` bypasses the size gate so even small contexts are compacted.
         """
         # Defensive: ensure window params are valid integers (compat fallback)
         try:
@@ -1774,7 +2118,7 @@ class Orchestrator:
             window_sum = window_first + window_last
         except TypeError:
             window_sum = 10
-        if total_messages <= window_sum:
+        if not force and total_messages <= window_sum:
             return {"dropped": 0, "message": "Not enough messages to compact"}
 
         # 1. Keep the first system message as the anchor; the compressible work
@@ -1847,6 +2191,16 @@ class Orchestrator:
             if 0 <= i < k:
                 layer_of[i] = 2
 
+        # Manual compaction (``context`` builtin): force every round except the
+        # newest to at least the requested density layer (newest stays full).
+        if force_layer is not None:
+            try:
+                forced = int(force_layer)
+            except (TypeError, ValueError):
+                forced = 0
+            for i in range(k - 1):
+                layer_of[i] = max(layer_of[i], forced)
+
         use_summ = bool(getattr(self._cfg, "use_summarization", True))
         summ_client, summ_model, _ = self._get_summ_agent()
         # Validate the tool-output budget once here, so _compact_layer1_round can
@@ -1913,7 +2267,7 @@ class Orchestrator:
                 flattened = [m for seg in oldest for m in seg]
                 out_segments.append(self._naive_window_segment(flattened))
                 dropped_total += layer3_msg_count
-            elif prologue_tokens > context_limit:
+            elif prologue_tokens > context_limit or force:
                 new_summary = None
                 degradation_status = {
                     "type": "status",
@@ -2015,7 +2369,7 @@ class Orchestrator:
             f"{middle_content[:200] if middle_content else 'general conversation'}]"
         )
         new_context = (
-            first_part + [{"role": "system", "content": summarize_msg}] + last_part
+            first_part + [{"role": "user", "content": summarize_msg}] + last_part
         )
         context_messages.clear()
         context_messages.extend(new_context)
@@ -2087,7 +2441,12 @@ class Orchestrator:
         return out
 
     def _naive_window_segment(self, msgs: list) -> list:
-        """Collapse a batch of messages into one system 'topics' message."""
+        """Collapse a batch of messages into one user-role 'topics' message.
+
+        Role ``user`` (not ``system``): providers accept at most one system
+        message, first; the "Compacted ... Topics covered" text is already
+        self-describing for the model.
+        """
         middle_content = ""
         for msg in msgs:
             role = msg.get("role", "unknown")
@@ -2098,7 +2457,7 @@ class Orchestrator:
             f"[Compacted {len(msgs)} previous message(s). Topics covered: "
             f"{middle_content[:200] if middle_content else 'general conversation'}]"
         )
-        return [{"role": "system", "content": summarize_msg}]
+        return [{"role": "user", "content": summarize_msg}]
 
 
 def query_agent(user_input: str, user_id: str) -> str:
