@@ -852,7 +852,7 @@ class TestToolCallStreamVisibility:
     def test_tool_call_stream_shows_primary_arg_not_raw_json(self):
         """INTEGRATION TEST: while the tool-call arguments stream, the panel
         must show only the tool's primary argument value (the first required
-        schema param — ``code`` for xonsh), not the raw JSON. This keeps the
+        schema param — ``code`` for execute), not the raw JSON. This keeps the
         transition to the final static panel seamless (the value already
         displayed is exactly what the tool will run)."""
         shell = self._make_test_shell()
@@ -869,7 +869,7 @@ class TestToolCallStreamVisibility:
         shell._handle_nlp_event(
             {
                 "type": "tool_call_stream",
-                "name": "xonsh",
+                "name": "execute",
                 "arguments": '{"code": "git a',
             },
             think_ctx,
@@ -897,7 +897,7 @@ class TestToolCallStreamVisibility:
         )
 
         # Primary keys are auto-read from TOOL_REGISTRY.
-        assert _get_primary_tool_key("xonsh") == "code"
+        assert _get_primary_tool_key("execute") == "code"
         assert _get_primary_tool_key("web_search") == "query"
         assert _get_primary_tool_key("read_webpage") == "url"
         assert _get_primary_tool_key("read_file") == "path"
@@ -905,8 +905,8 @@ class TestToolCallStreamVisibility:
         assert _get_primary_tool_key("edit_file") == "path"
 
         # Streaming (partial JSON): the value grows, no raw JSON.
-        assert _extract_primary_value("xonsh", '{"code": "git a') == "git a"
-        assert _extract_primary_value("xonsh", '{"code": "git add"}') == "git add"
+        assert _extract_primary_value("execute", '{"code": "git a') == "git a"
+        assert _extract_primary_value("execute", '{"code": "git add"}') == "git add"
         assert (
             _extract_primary_value("web_search", '{"query": "python asyncio")')
             == "python asyncio"
@@ -915,10 +915,10 @@ class TestToolCallStreamVisibility:
         # real newlines (same value the completed-JSON path would produce), so
         # the live panel matches the finished panel during the transition.
         assert (
-            _extract_primary_value("xonsh", '{"code": "echo a\\nb"}') == "echo a\nb"
+            _extract_primary_value("execute", '{"code": "echo a\\nb"}') == "echo a\nb"
         ), "JSON \\n escape must decode to a real newline while streaming"
         assert (
-            _extract_primary_value("xonsh", '{"code": "echo a\\nb') == "echo a\nb"
+            _extract_primary_value("execute", '{"code": "echo a\\nb') == "echo a\nb"
         ), "partial stream must also decode \\n so it grows cleanly"
         # Non-string primary (integer rowid) works once the value closes.
         assert _extract_primary_value("memory_delete", '{"rowid": 4}') == "4"

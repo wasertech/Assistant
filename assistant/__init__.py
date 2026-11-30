@@ -96,7 +96,7 @@ DEFAULT_CONFIG = {
             "description": "Main orchestrator; Handles general conversations and delegates tasks.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
             "tools": [
-                "xonsh",
+                "execute",
                 "web_search",
                 "memory_search",
                 "memory_add",
@@ -111,7 +111,7 @@ DEFAULT_CONFIG = {
             "model": "qwen",
             "description": "System shell; Use to interact with the local OS, such as running terminal commands (ls, pwd), managing files, or executing Python code using a common Xonsh REPL with the user.",
             "instructions": f"{SYSTEM_PERSONA}\n\n{SYSTEM_ROLE}",
-            "tools": ["xonsh", "cmd_search"],
+            "tools": ["execute", "cmd_search"],
             "handoffs": [],
         },
         "web": {
@@ -156,7 +156,7 @@ DEFAULT_CONFIG = {
         "max_command_output_length": 10000,
         "max_tool_output_lines": 50,
         "command_timeout": 180,
-        "tool_timeouts": {"xonsh": 180, "web_search": 15, "read_webpage": 20},
+    "tool_timeouts": {"execute": 180, "memory_search": 180, "memory_add": 180},
     },
     "memory": {
         "enabled": False,

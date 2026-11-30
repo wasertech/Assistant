@@ -20,14 +20,14 @@ def _legacy_messages():
                 {
                     "id": "call_1",
                     "type": "function",
-                    "function": {"name": "xonsh", "arguments": '{"code": "date"}'},
+                    "function": {"name": "execute", "arguments": '{"code": "date"}'},
                 }
             ],
         },
         {
             "role": "tool",
             "tool_call_id": "call_1",
-            "name": "xonsh",
+            "name": "execute",
             "content": "18:23:18",
         },
         {"role": "assistant", "content": "Il est 18h23.", "reasoning": ""},
@@ -55,7 +55,7 @@ def _step(
         tool_results=[],
         tokens=tokens,
         messages=messages,
-        tools=[{"type": "function", "function": {"name": "xonsh", "parameters": {}}}],
+        tools=[{"type": "function", "function": {"name": "execute", "parameters": {}}}],
         response_meta=response_meta,
         edits=edits or [],
     )
@@ -102,7 +102,7 @@ class TestTracesCmd:
                     {
                         "id": "call_1",
                         "type": "function",
-                        "function": {"name": "xonsh", "arguments": '{"code": "ls"}'},
+                    "function": {"name": "execute", "arguments": '{"code": "ls"}'},
                     }
                 ],
             },
@@ -110,7 +110,7 @@ class TestTracesCmd:
                 {
                     "role": "tool",
                     "tool_call_id": "call_1",
-                    "name": "xonsh",
+                    "name": "execute",
                     "content": "file1 file2",
                 }
             ],

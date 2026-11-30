@@ -412,9 +412,10 @@ class TestGatedMerge:
         )
         assert sorted(d["agent"]) == ["completer", "orchestrator", "system"]
         assert d["agent"]["orchestrator"]["tools"] == [
-            "xonsh",
+            "execute",
             "cmd_search",
             "search_conversation",
+            "interpret",
         ]
 
     def test_build_gated_defaults_features_enabled(self):
@@ -427,12 +428,13 @@ class TestGatedMerge:
         assert {"web", "memory"} <= set(d["agent"])
         tools = d["agent"]["orchestrator"]["tools"]
         for t in (
-            "xonsh",
+            "execute",
             "cmd_search",
             "web_search",
             "memory_search",
             "memory_add",
             "memory_delete",
+            "interpret",
         ):
             assert t in tools
 

@@ -12,7 +12,7 @@ from assistant.natural_language.xonsh import XONSH_HINT
 
 from xonsh.built_ins import XSH
 
-from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, expand_envvars
+from assistant.shell.core.builtin.util import BUILTIN_COMMANDS, expand_envvars, interpret
 from assistant.shell.core.interface.user.prompt.toolkit.shell import _is_simple_subprocess
 from assistant.search_objects import (
     ConversationSearchResult,
@@ -256,7 +256,7 @@ def _split_xonsh_statements(code):
 XONSH_TOOL = {
     "type": "function",
     "function": {
-        "name": "xonsh",
+        "name": "execute",
         "description": (
             "Execute Python code or shell commands in the shared xonsh REPL environment - a Python 3++ interpreter where you mix Python and terminal commands seamlessly.\n"
             "- State persists across calls: variables, imports, cwd survive between executions.\n"
@@ -280,6 +280,32 @@ XONSH_TOOL = {
                 "capture": {
                     "type": "boolean",
                     "description": "Whether to capture subprocess output. True by default for normal commands. Set to False only for interactive tools that need direct terminal access (e.g., vim, nvim, copilot).",
+                },
+            },
+            "required": ["code"],
+        },
+    },
+}
+
+INTERPRET_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "interpret",
+        "description": (
+            "Interpret how the xonsh REPL understood a Python expression or shell snippet and show the resulting value.\n"
+            "- Like typing an expression into the interactive shell: it evaluates the expression and displays the value with type-aware output.\n"
+            "- Use it to preview the value of an expression (e.g., `40 + 2`, a variable name, a list comprehension) with no side effects.\n"
+            "- Unlike `execute`, it does NOT run statements or commands — it only evaluates a single expression and shows its value.\n"
+            "- State persists across calls: variables set via `execute` are visible here.\n"
+            "Parameters:\n"
+            "- code: The Python expression or xonsh snippet to interpret. Keep it a single expression.\n"
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "Python expression or xonsh snippet to interpret (e.g., '40 + 2', a variable name, '[1, 2, 3].index(2)').",
                 },
             },
             "required": ["code"],
@@ -1288,6 +1314,72 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         return {"content": f"Xonsh execution error: {e}", "is_error": True}
 
 
+def interpret_tool(args: dict) -> dict:
+    """Interpret a Python expression / xonsh snippet via the `interpret` builtin.
+
+    Mirrors typing an expression into the interactive xonsh REPL: evaluates it
+    and returns the displayed value. Unlike ``execute_xonsh`` (which runs
+    statements/commands), this only evaluates a single expression — no side
+    effects. No SIGINT pipes: the agent passes them only to functions whose
+    signature declares them (see ``execute_xonsh``), so this takes ``args``
+    only.
+
+    Args:
+        args: Tool arguments. Expects ``{"code": <str>}``.
+
+    Returns:
+        {"content": <str>, "is_error": bool}.
+    """
+    code = args.get("code", "")
+    if not code or not str(code).strip():
+        return {"content": "", "is_error": False}
+
+    import builtins as _builtins
+
+    # Same guard as Orchestrator.__init__ and execute_xonsh: the xonsh session
+    # must be fully set up (builtins.__xonsh__, execer, env, commands_cache,
+    # aliases, events…) before the `interpret` builtin can compile/eval.
+    if not (
+        hasattr(_builtins, "__xonsh__") and hasattr(_builtins.__xonsh__, "execer")
+    ):
+        from xonsh.main import setup
+
+        setup()
+
+    from xonsh.built_ins import XSH
+    from xonsh.execer import Execer
+
+    # Defensive: a partially corrupted session (execer/env None, e.g. after
+    # test cleanup) is rebuilt via the canonical loader.
+    if getattr(XSH, "execer", None) is None or getattr(XSH, "env", None) is None:
+        XSH.load(execer=Execer())
+
+    if "__xonsh__" not in XSH.ctx:
+        XSH.ctx["__xonsh__"] = XSH
+    if not hasattr(XSH, "shell"):
+        XSH.shell = None
+
+    # `interpret` prints via `_print_colorized`, which falls back to plain
+    # `print()` when stdout is redirected (not a tty). Redirect into a buffer
+    # so we capture the clean, ANSI-free text instead of it leaking to the
+    # real terminal.
+    import _io
+    from contextlib import redirect_stdout
+
+    buf = _io.StringIO()
+    try:
+        # Pass the code as a single-token list: `interpret` tokenizes `args`.
+        # A bare string would be split on whitespace; a one-item list preserves
+        # the code verbatim.
+        with redirect_stdout(buf):
+            interpret([str(code)])
+            content = buf.getvalue()
+    except Exception as e:
+        return {"content": f"Interpretation error: {e}", "is_error": True}
+
+    return {"content": content.rstrip("\n"), "is_error": False}
+
+
 def execute_memory_search(args: dict) -> dict:
     query = args.get("query", "")
     scope = (
@@ -1802,7 +1894,8 @@ def execute_write_file(args: dict) -> dict:
 # renders via questionnary/ptk/Rich (see TODO(ask) in assistant.shell.core.builtin.util); answer returned to the model as clean text.
 # Central Registry
 TOOL_REGISTRY = {
-    "xonsh": {"spec": XONSH_TOOL, "fn": execute_xonsh},
+    "execute": {"spec": XONSH_TOOL, "fn": execute_xonsh},
+    "interpret": {"spec": INTERPRET_TOOL, "fn": interpret_tool},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
     "search_conversation": {

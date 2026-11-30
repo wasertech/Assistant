@@ -37,12 +37,12 @@ from assistant.utils import count_message_tokens, count_messages_tokens
 # object landed in the session (see _process_tool_calls).
 CONVERSATION_SEARCH_HINT = (
     "\n\nResults assigned to __conversation__ in the session environment. "
-    "You can interact with them using the xonsh tool. Use `__conversation__?` "
+    "You can interact with them using the execute tool. Use `__conversation__?` "
     "to get more information about them."
 )
 MEMORY_SEARCH_HINT = (
     "\n\nResults assigned to __memory__ in the session environment. "
-    "You can interact with them using the xonsh tool. Use `__memory__?` "
+    "You can interact with them using the execute tool. Use `__memory__?` "
     "to get more information about them."
 )
 
@@ -1777,7 +1777,7 @@ class Orchestrator:
                     _pending_box_open = True
 
                     fn = TOOL_REGISTRY[fn_name]["fn"]
-                    # Only tools that declare them (xonsh) receive the SIGINT
+                    # Only tools that declare them (execute) receive the SIGINT
                     # pipe FDs; passing them blindly breaks every other tool
                     # with a TypeError.
                     extra_kwargs = {}
@@ -1850,14 +1850,14 @@ class Orchestrator:
 
                         display_output = compress_tool_output(
                             content,
-                            command=cmd_display if fn_name == "xonsh" else fn_name,
+                            command=cmd_display if fn_name == "execute" else fn_name,
                             limit=bound,
                         )
                         compressed = True
 
                 # Search tools inject a structured result object into the
                 # session (__conversation__ / __memory__); surface that to the
-                # model so it can refine/display them via the xonsh tool. The
+                # surface that to the model so it can refine/display them via the execute tool. The
                 # hint rides both the display output and (when compressed) the
                 # restored full output.
                 result_kind = res.get("result_kind")
@@ -1916,7 +1916,7 @@ class Orchestrator:
         already provides. Falls back to the bare tool name when no argument
         is meaningful.
         """
-        if name == "xonsh":
+        if name == "execute":
             return args.get("code", "")
         if name == "web_search":
             return args.get("query", "") or name

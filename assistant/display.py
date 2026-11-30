@@ -19,7 +19,7 @@ class DisplayConfig:
     """Display settings resolved from ``ASSISTANT_*`` environment variables.
 
     Attributes:
-        shell_color: Border/title color for shell (xonsh) tool boxes.
+        shell_color: Border/title color for the execute tool boxes.
         web_color: Border/title color for web search boxes.
         memory_color: Border/title color for memory tool boxes.
         handoff_color: Border/title color for agent handoff boxes.
@@ -52,14 +52,16 @@ class DisplayConfig:
         """Resolve the display color for a tool name.
 
         Args:
-            tool_name: The tool name (e.g. "xonsh", "web_search", "memory_add").
+            tool_name: The tool name (e.g. "execute", "web_search", "memory_add").
 
         Returns:
             The Rich color string for this tool type.
         """
         if tool_name is None:
             return self.shell_color
-        if tool_name == "xonsh":
+        if tool_name == "execute":
+            return self.shell_color
+        if tool_name == "interpret":
             return self.shell_color
         if tool_name == "web_search":
             return self.web_color
@@ -73,15 +75,17 @@ class DisplayConfig:
         """Resolve the display title for a tool name.
 
         Args:
-            tool_name: The tool name (e.g. "xonsh", "web_search", "memory_add").
+            tool_name: The tool name (e.g. "execute", "web_search", "memory_add").
 
         Returns:
             The plain-text title for this tool type.
         """
         if tool_name is None:
             return "Command"
-        if tool_name == "xonsh":
-            return "Shell"
+        if tool_name == "execute":
+            return "Execution"
+        if tool_name == "interpret":
+            return "Interpretation"
         if tool_name == "web_search":
             return "Web Search"
         if tool_name in ("memory_search", "memory_add", "memory_delete"):

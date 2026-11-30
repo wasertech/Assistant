@@ -25,7 +25,7 @@ def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
 
     Agents and tools that depend on a disabled feature (``memory``, ``web_search``)
     are dropped so the runtime only carries what the user actually enabled. The
-    ``orchestrator`` keeps its base tools (``xonsh``, ``cmd_search``) plus the
+    ``orchestrator`` keeps its base tools (``execute``, ``cmd_search``) plus the
     tools of every enabled feature.
     """
     user_raw = user_raw or {}
@@ -35,7 +35,7 @@ def build_gated_defaults(user_raw: Optional[dict] = None) -> dict:
     defaults = copy.deepcopy(DEFAULT_CONFIG)
     agents = defaults["agent"]
 
-    orch_tools = ["xonsh", "cmd_search", "search_conversation"]
+    orch_tools = ["execute", "cmd_search", "search_conversation", "interpret"]
     if web_on:
         orch_tools.append("web_search")
     else:

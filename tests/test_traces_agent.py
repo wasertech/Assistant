@@ -275,7 +275,7 @@ class TestRecordStep:
                 {
                     "id": "call_1",
                     "type": "function",
-                    "function": {"name": "xonsh", "arguments": '{"code": "ls"}'},
+                    "function": {"name": "execute", "arguments": '{"code": "ls"}'},
                 }
             ],
         }
@@ -283,7 +283,7 @@ class TestRecordStep:
             {
                 "role": "tool",
                 "tool_call_id": "call_1",
-                "name": "xonsh",
+                "name": "execute",
                 "content": "file1",
             }
         ]
@@ -293,7 +293,7 @@ class TestRecordStep:
         store = TraceStore(db_path=str(tmp_path / "assistant.db"))
         step = store.get_step(orch._conversation_id, 1)
         assert step.execution == "xonsh"
-        assert step.assistant["tool_calls"][0]["function"]["name"] == "xonsh"
+        assert step.assistant["tool_calls"][0]["function"]["name"] == "execute"
         assert step.tool_results == tool_results
         assert step.tokens == {
             "prompt_tokens": 5,
@@ -492,7 +492,7 @@ class TestToolDisplayName:
     def test_xonsh_returns_raw_code(self):
         orch = self._orchestrator()
         assert (
-            orch._get_tool_display_name("xonsh", {"code": "git status\nls"})
+            orch._get_tool_display_name("execute", {"code": "git status\nls"})
             == "git status\nls"
         )
 

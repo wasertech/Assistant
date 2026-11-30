@@ -43,7 +43,7 @@ def test_delta_tool_call_keeps_server_index():
 def test_mock_tool_call_defaults_index_from_data():
     tc = MockToolCall({"index": 2, "function": {"name": "cmd_search"}})
     assert tc.index == 2
-    nearest = MockToolCall({"function": {"name": "xonsh"}})
+    nearest = MockToolCall({"function": {"name": "execute"}})
     assert nearest.index == 0
 
 

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from assistant.tools import (
+    INTERPRET_TOOL,
     CMD_SEARCH_TOOL,
     EDIT_FILE_TOOL,
     MEMORY_ADD_TOOL,
@@ -35,12 +36,12 @@ from assistant.tools import (
 class TestToolSpecs:
     """Tests for tool specification dictionaries."""
 
-    def test_xonsh_tool_spec_structure(self):
-        """Test XONSH_TOOL has correct structure."""
+    def test_execute_tool_spec_structure(self):
+        """Test the execute tool (XONSH_TOOL) has correct structure."""
         assert "type" in XONSH_TOOL
         assert XONSH_TOOL["type"] == "function"
         assert "function" in XONSH_TOOL
-        assert XONSH_TOOL["function"]["name"] == "xonsh"
+        assert XONSH_TOOL["function"]["name"] == "execute"
         assert "parameters" in XONSH_TOOL["function"]
         assert "code" in XONSH_TOOL["function"]["parameters"]["properties"]
         assert "code" in XONSH_TOOL["function"]["parameters"]["required"]
@@ -141,7 +142,8 @@ class TestToolRegistry:
         """Test that all tool specs are registered."""
 
         expected_tools = {
-            "xonsh",
+            "execute",
+            "interpret",
             "memory_search",
             "memory_add",
             "memory_delete",
@@ -167,7 +169,8 @@ class TestToolRegistry:
         from assistant import tools as tools_module
 
         spec_map = {
-            "xonsh": XONSH_TOOL,
+            "execute": XONSH_TOOL,
+            "interpret": INTERPRET_TOOL,
             "memory_search": MEMORY_SEARCH_TOOL,
             "memory_add": MEMORY_ADD_TOOL,
             "memory_delete": MEMORY_DELETE_TOOL,

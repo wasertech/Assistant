@@ -118,9 +118,9 @@ class TestGetToolColor:
         dc = DisplayConfig()
         assert dc.get_tool_color(None) == "yellow"
 
-    def test_xonsh_returns_shell_color(self):
+    def test_execute_returns_shell_color(self):
         dc = DisplayConfig()
-        assert dc.get_tool_color("xonsh") == "yellow"
+        assert dc.get_tool_color("execute") == "yellow"
 
     def test_web_search_returns_web_color(self):
         dc = DisplayConfig()
@@ -154,9 +154,9 @@ class TestGetToolTitle:
         dc = DisplayConfig()
         assert dc.get_tool_title(None) == "Command"
 
-    def test_xonsh_returns_shell(self):
+    def test_execute_returns_execution(self):
         dc = DisplayConfig()
-        assert dc.get_tool_title("xonsh") == "Shell"
+        assert dc.get_tool_title("execute") == "Execution"
 
     def test_web_search_returns_web_search(self):
         dc = DisplayConfig()

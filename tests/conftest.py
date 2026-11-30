@@ -178,7 +178,7 @@ def sample_messages():
             "tool_calls": [
                 {
                     "function": {
-                        "name": "xonsh",
+                        "name": "execute",
                         "arguments": '{"code": "ls -la"}',
                     }
                 }

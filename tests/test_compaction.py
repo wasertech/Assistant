@@ -64,7 +64,7 @@ def _assistant_round(intent, conclusion, reasoning="", tool_outputs=None):
             {
                 "role": "tool",
                 "tool_call_id": f"call-{i}",
-                "name": "xonsh",
+                "name": "execute",
                 "content": t,
             }
         )
