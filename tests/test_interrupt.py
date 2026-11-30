@@ -249,12 +249,20 @@ class TestTtsStopEventMechanism:
         assert shell._tts_queue.empty() is True
 
     def test_stop_speaking_stops_playback_engine(self):
-        """stop_speaking() must call playback_engine.stop()."""
+        """stop_speaking() resets the playback engine in a background daemon
+        thread (PlaybackEngine.stop() joins the playback thread, up to 2s), so
+        wait for the call rather than asserting synchronously."""
         shell = self._make_mock_shell()
         mock_engine = MagicMock()
         shell.kernel_interface.say_interface.engine.playback_engine = mock_engine
 
         shell.stop_speaking()
+
+        # The reset runs on a daemon thread, so poll until stop() is called
+        # instead of asserting immediately (avoids a scheduling race).
+        deadline = time.monotonic() + 5
+        while mock_engine.stop.call_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
 
         mock_engine.stop.assert_called_once()
 
