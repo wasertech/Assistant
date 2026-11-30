@@ -529,3 +529,41 @@ class TestProviderResolution:
         from assistant.natural_language.providers.ollama import OllamaProvider
 
         assert isinstance(get_provider("bogus_provider"), OllamaProvider)
+
+
+class TestLoadErrorHandling:
+    """Config.load() must fail pretty and actionable, never silently swallow."""
+
+    def _write(self, path, content):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    def test_malformed_toml_reports_error_and_falls_back(self, tmp_path, capsys):
+        """A TOML syntax error yields a formatted stderr message and defaults."""
+        path = tmp_path / "bad.toml"
+        self._write(path, "[provider\n  ollama\n")
+        Config(path=str(path))
+        err = capsys.readouterr().err
+        assert "configuration load failed" in err
+        assert "not valid TOML" in err
+        assert "Fix the issue above" in err
+        cfg = Config(path=str(path))
+        assert cfg.raw == {}
+
+    def test_unknown_key_warns_and_keeps_raw(self, tmp_path, capsys):
+        """A top-level key absent from DEFAULT_CONFIG is surfaced, not hidden."""
+        path = tmp_path / "typo.toml"
+        self._write(path, 'modeel = "qwen"\nmodel = "x"\n')
+        cfg = Config(path=str(path))
+        err = capsys.readouterr().err
+        assert "unrecognized configuration keys" in err
+        assert "modeel" in err
+        assert "typo" in err
+        assert cfg.raw == {"modeel": "qwen", "model": "x"}
+
+    def test_valid_config_emits_no_error(self, tmp_path, capsys):
+        """A well-formed config produces no stderr noise."""
+        path = tmp_path / "ok.toml"
+        self._write(path, "[provider]\n  [provider.ollama]\n    endpoint = \"http://x\"\n")
+        Config(path=str(path))
+        assert capsys.readouterr().err == ""

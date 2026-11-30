@@ -1,5 +1,6 @@
 import copy
 import os
+import sys
 
 # For reading TOML in Python 3.11+
 import tomllib
@@ -84,13 +85,56 @@ class Config:
             try:
                 with open(self.path, "rb") as f:
                     self.raw = tomllib.load(f)
-# TODO(invalid-config): add a pretty, actionable error on config-load failure (parse errors, missing/invalid keys) instead of a bare print (invalid-config.md issue).
-            except Exception as e:
-                print(f"Error loading config from {self.path}: {e}")
+            except tomllib.TOMLDecodeError as e:
+                self._fail("malformed config", f"{self.path} is not valid TOML: {e}")
                 self.raw = {}
+            except OSError as e:
+                self._fail("unreadable config", f"could not read {self.path}: {e}")
+                self.raw = {}
+            else:
+                self._warn_unknown_keys()
         else:
             self.raw = {}
         self.merged = deep_merge(build_gated_defaults(self.raw), self.raw)
+
+    def _fail(self, title: str, detail: str) -> None:
+        """Emit a formatted, actionable config-load error to stderr.
+
+        The file is discarded and defaults are used, so startup never aborts on
+        a bad config — but the reason is clear and tells the user what to do.
+        """
+        rule = "=" * 52
+        message = (
+            f"\nAssistant: configuration load failed \u2014 {title}\n"
+            f"{rule}\n"
+            f"{detail}\n"
+            f"{rule}\n"
+            f"Fix the issue above, then restart Assistant.\n"
+            f"Defaults are used until the file is corrected.\n"
+        )
+        print(message, file=sys.stderr)
+
+    def _warn_unknown_keys(self) -> None:
+        """Warn about top-level keys absent from DEFAULT_CONFIG (likely typos).
+
+        Unknown keys are harmless (nothing reads them) but usually signal a
+        typo such as ``modeel`` for ``model``; surface them instead of hiding
+        the mistake silently behind a default.
+        """
+        unknown = [k for k in self.raw if k not in DEFAULT_CONFIG]
+        if not unknown:
+            return
+        rule = "=" * 52
+        lines = [
+            f"\nAssistant: unrecognized configuration keys in {self.path}",
+            rule,
+            "These keys are not valid Assistant configuration keys:",
+            *[f"  - {key}" for key in unknown],
+            rule,
+            "Check for typos (e.g. 'modeel' -> 'model') or remove them,",
+            "then restart Assistant.",
+        ]
+        print("\n".join(lines), file=sys.stderr)
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
