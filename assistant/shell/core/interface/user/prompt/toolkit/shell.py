@@ -306,6 +306,78 @@ def _get_rich_markdown():
 
     return RichMarkdown
 
+class UnifiedRenderState:
+    """Mutable state backing a single :class:`UnifiedRenderable`.
+
+    Tracks the two areas of the one Rich Live:
+
+    - ``top``: accumulated output (user message, thinking, tool calls, response)
+    - ``footer``: the PTK prompt (+ optional spinner / status line)
+
+    The prompt is re-rendered here because PromptToolkitShell hides its native
+    prompt while a Rich Live is active; keeping it in the footer makes it visible
+    throughout an entire turn instead of only between turns.
+    """
+
+    # State-machine states.
+    IDLE = "idle"          # waiting for input: prompt + cursor in footer
+    ENTERING = "entering"  # user pressed enter: show their message at top
+    WORKING = "working"    # agent active: prompt with '!' + spinner in footer
+    INTRO = "intro"        # intro message shown at top, prompt in footer
+
+    def __init__(self, console):
+        self.console = console
+        self.state = self.IDLE
+        self.top = []          # list of Rich renderables (accumulated output)
+        self.prompt_tokens = []  # (style, str) tuples for the footer prompt
+        self.prompt_end = "?"  # trailing symbol: '?' idle, '!' working
+        self.spinner_active = False  # render the spinner in the footer
+        self.spinner_status = ""       # spinner status text (agent name + event)
+        self.user_message = ""         # user's typed message (rendered at top)
+
+
+class UnifiedRenderable:
+    """Single Rich renderable for the interactive assistant session.
+
+    Renders two areas wrapped by ONE Rich Live:
+
+    - top: accumulated output (user message, thinking, tool calls, response)
+    - footer: the PTK prompt + spinner/cursor
+
+    PromptToolkitShell hides its native prompt while a Live is active, so the
+    prompt is re-rendered here in the footer to stay visible throughout a turn.
+    """
+
+    def __init__(self, state: UnifiedRenderState):
+        self.state = state
+
+    def __rich_console__(self, console, options):
+        from rich.console import Group
+        from rich.text import Text
+
+        # --- top area: accumulated output ---
+        top_children = list(self.state.top)
+
+        # --- footer area: spinner (if active) + prompt, one line ---
+        footer_children = []
+        if self.state.spinner_active:
+            footer_children.append(_StatusTicker(self.state.spinner_status))
+        if self.state.prompt_tokens:
+            # Render the PTK prompt tokens. prompt_toolkit ``FormattedText`` has no
+            # ``__rich_console__``, so rebuild a plain ``Text`` from the token text;
+            # per-token color preservation from the xonsh style is a follow-up.
+            plain = "".join(text for _, text in self.state.prompt_tokens)
+            footer_children.append(Text(plain + self.state.prompt_end))
+        else:
+            footer_children.append(Text(f"{self._default_prompt()}{self.state.prompt_end} "))
+
+        footer = Group(*footer_children)
+        yield Group(*top_children, footer)
+
+    def _default_prompt(self):
+        """Fallback prompt used when no PTK prompt tokens are available."""
+        return "❯ "
+
 def _lm_error_message(error):
     """Build a clean, human-readable message from an LM provider error.
 
@@ -693,6 +765,11 @@ class AssistantShell(PromptToolkitShell):
         self._idle_timer = None
         self._idle_timeout = 180  # 3 minutes
         self._last_conversation = []
+        # Queued input during execution (THREAD B).
+        self._input_reader_stop = threading.Event()
+        self._input_reader_active = threading.Event()
+        self._input_reader_thread = None
+        self._pending_input_queue = queue.Queue()
 
     @property
     def kernel_interface(self):
@@ -1783,6 +1860,25 @@ class AssistantShell(PromptToolkitShell):
                         self.console.print()
             live_ctx["pending_tool"] = None
 
+    def _stop_all_lives(self):
+        """Force-stop every active render context: all Rich Lives on the
+        console live stack and the shared ModernHalo spinner (``ki.spinner``).
+
+        The ctrl+p binding (``bring_back_prompt``) calls this to fully tear down
+        the render layer before re-rendering the prompt. Without it the spinner
+        (and any mid-execution Live) keeps running, so it stays painted on the
+        screen behind the prompt. Mirrors the local ``_stop_all`` in
+        ``_route_to_nlp`` but is shell-scoped so ctrl+p can stop *any* live,
+        including the intro Live and the top-level spinner.
+        """
+        _dispose_stale_lives(self.console)
+        ki = getattr(self, "kernel_interface", None)
+        if ki is not None and hasattr(ki, "spinner"):
+            try:
+                ki.spinner.stop()
+            except Exception:
+                pass
+
     def _route_to_nlp(self, raw_line, hist=None, error=None, interpreted=None):
         """Route input to the NLP agent. Used when xonsh can't parse the input."""
         # 3.1: Cancel any pending idle timer — new interaction resets the clock
@@ -2253,39 +2349,124 @@ class AssistantShell(PromptToolkitShell):
         if intro:
             self.say(intro)
         auto_suggest = AutoSuggestFromHistory()
-        while XSH.exit is None:
-            try:
-                line = self.singleline(auto_suggest=auto_suggest)
-                if not line:
-                    self.emptyline()
-                else:
-                    raw_line = line
-                    line = self.precmd(line)
-                    if self._try_builtin(raw_line):
-                        if XSH.history is not None and XSH.history.last_cmd_rtn is None:
-                            XSH.history.last_cmd_rtn = 0
+        # Background reader collects input typed while the shell is busy so it
+        # runs immediately after the current command/NL finishes.
+        self._start_input_reader()
+        try:
+            while XSH.exit is None:
+                try:
+                    # Process any input queued during the previous execution
+                    # before showing the prompt, so queued items run in order.
+                    if not self._pending_input_queue.empty():
+                        self._drain_input_queue(auto_suggest)
                         continue
-                    self.default(line, raw_line)
-            except (KeyboardInterrupt, SystemExit) as e:
-                self.reset_buffer()
-                if isinstance(e, KeyboardInterrupt):
-                    if XSH.env.get("XONSH_HISTORY_SIGINT_FLUSH", True):
-                        """
-                        Development tools like PyCharm send SIGINT before SIGKILL.
-                        This is the last chance to save history in this case.
-                        """
-                        if XSH.env.get("XONSH_DEBUG", False):
-                            print("Flushing history after SIGINT.", file=sys.stderr)
-                        XSH.history.flush()
-                if isinstance(e, SystemExit):
-                    get_app().reset()  # Reset TTY mouse and keys handlers.
-                    self.restore_tty_sanity()  # Reset TTY SIGINT handlers.
-                    raise
-            except EOFError:
-                if XSH.env.get("IGNOREEOF"):
-                    print('Use "exit" to leave the shell.', file=sys.stderr)
-                else:
+                    # The reader must not touch stdin while the prompt is shown
+                    # (raw mode): gate it off with the active flag.
+                    self._input_reader_active.clear()
+                    line = self.singleline(auto_suggest=auto_suggest)
+                    if not line:
+                        self.emptyline()
+                    else:
+                        raw_line = line
+                        line = self.precmd(line)
+                        if self._try_builtin(raw_line):
+                            if XSH.history is not None and XSH.history.last_cmd_rtn is None:
+                                XSH.history.last_cmd_rtn = 0
+                            continue
+                        # Execution phase: allow queued input to be read.
+                        self._input_reader_active.set()
+                        self.default(line, raw_line)
+                        self._drain_input_queue(auto_suggest)
+                except (KeyboardInterrupt, SystemExit) as e:
+                    self._input_reader_active.clear()
+                    self.reset_buffer()
+                    if isinstance(e, KeyboardInterrupt):
+                        if XSH.env.get("XONSH_HISTORY_SIGINT_FLUSH", True):
+                            """
+                            Development tools like PyCharm send SIGINT before SIGKILL.
+                            This is the last chance to save history in this case.
+                            """
+                            if XSH.env.get("XONSH_DEBUG", False):
+                                print("Flushing history after SIGINT.", file=sys.stderr)
+                            XSH.history.flush()
+                    if isinstance(e, SystemExit):
+                        get_app().reset()  # Reset TTY mouse and keys handlers.
+                        self.restore_tty_sanity()  # Reset TTY SIGINT handlers.
+                        raise
+                except EOFError:
+                    if XSH.env.get("IGNOREEOF"):
+                        print('Use "exit" to leave the shell.', file=sys.stderr)
+                    else:
+                        break
+        finally:
+            self._stop_input_reader()
+
+    # ------------------------------------------------------------------
+    # Queued input during execution (THREAD B)
+    #
+    # While the shell is busy executing a command or an LLM turn, input typed
+    # at the terminal is collected by a small daemon reader thread and queued.
+    # The reader never touches stdin while the prompt is shown (prompt_toolkit
+    # raw mode), so an "active" flag gates it. After each command/NL finishes,
+    # the queued input is drained and executed in order.
+    # ------------------------------------------------------------------
+    def _start_input_reader(self):
+        """Start the daemon thread that reads queued input during execution."""
+        self._input_reader_stop = threading.Event()
+        self._input_reader_active = threading.Event()
+        self._input_reader_thread = threading.Thread(
+            target=self._input_reader_loop,
+            name="assistant-input-reader",
+            daemon=True,
+        )
+        self._input_reader_thread.start()
+
+    def _stop_input_reader(self):
+        """Stop the daemon reader thread (non-blocking; daemon, never joined)."""
+        self._input_reader_stop.set()
+
+    def _input_reader_loop(self):
+        """Read stdin while inactive, queue non-empty lines until told to stop."""
+        while not self._input_reader_stop.is_set():
+            if not self._input_reader_active.is_set():
+                # Prompt is shown: do not read stdin (prompt_toolkit raw mode).
+                self._input_reader_active.wait(timeout=0.2)
+                continue
+            rlist, _, _ = select.select([sys.stdin], [], [], 0.2)
+            if rlist:
+                try:
+                    text = sys.stdin.readline().rstrip("\n")
+                except (EOFError, ValueError, OSError):
+                    self._input_reader_stop.set()
                     break
+                if text and text.strip():
+                    try:
+                        self._pending_input_queue.put_nowait(text)
+                    except queue.Full:
+                        pass
+
+    def _drain_input_queue(self, auto_suggest):
+        """Execute every queued line in order, mirroring cmdloop dispatch."""
+        while True:
+            try:
+                raw_line = self._pending_input_queue.get_nowait()
+            except queue.Empty:
+                break
+            line = raw_line.strip()
+            if not line:
+                self.emptyline()
+                continue
+            line = self.precmd(line)
+            if self._try_builtin(raw_line):
+                continue
+            print(raw_line)
+            self._input_reader_active.set()
+            try:
+                self.default(line, raw_line)
+            except Exception:  # pylint: disable=broad-except
+                print_exception()
+            finally:
+                self._input_reader_active.clear()
 
     def _get_term_width(self):
         """Get terminal width, with a sensible fallback."""
