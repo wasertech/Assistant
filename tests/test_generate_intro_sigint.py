@@ -129,3 +129,43 @@ def test_generate_intro_no_tts_normal_path_joins_intro_live(monkeypatch):
     thread.join(timeout=1)
     assert not thread.is_alive()
     assert console._live_stack == []
+
+def test_generate_intro_preserves_text_on_tts_ctrlc(monkeypatch):
+    """When TTS is interrupted (Ctrl+C) mid-speech, the intro that was already
+    streamed must be preserved and logged, not dropped."""
+    shell, console = _shell_with_console(monkeypatch)
+
+    def get_intro(on_event):
+        on_event({"type": "response_stream", "text": "Welcome!"})
+
+    _configure_ki(shell, get_intro, is_tts=True)
+    created = _capture_lives(monkeypatch)
+
+    def _raise_ki(text, live=None):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(shell, "say", _raise_ki)
+
+    assert shell.generate_intro() == "Welcome!", "intro text must survive TTS interruption"
+    assert console._live_stack == []
+
+
+def test_generate_intro_shows_reasoning_inline(monkeypatch):
+    """A thinking model's reasoning (thinking_stream) must be shown inline with
+    the intro (as a blockquote) while the intro streams."""
+    shell, console = _shell_with_console(monkeypatch)
+
+    def get_intro(on_event):
+        on_event({"type": "thinking_stream", "text": "reasoning"})
+        on_event({"type": "response_stream", "text": "Welcome!"})
+
+    _configure_ki(shell, get_intro, is_tts=False)
+    created = _capture_lives(monkeypatch)
+
+    assert shell.generate_intro() == "Welcome!"
+
+    intro_live = _intro_live_with_thread(created)
+    markup = str(intro_live.renderable.markup)
+    assert "reasoning" in markup, "reasoning must be shown inline with the intro"
+    assert "Welcome!" in markup
+    assert markup.strip().startswith(">"), "reasoning should be a blockquote"

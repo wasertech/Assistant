@@ -2473,9 +2473,9 @@ class AssistantShell(PromptToolkitShell):
         if wall is not None:
             meta.append(f"Wall: {wall}s")
         try:
-            timeout = get_config().get_tool_timeout(tool_name or "xonsh")
+            timeout = get_config().get_tool_timeout(tool_name or "execute")
             default_timeout = DEFAULT_CONFIG["execution"]["tool_timeouts"].get(
-                tool_name or "xonsh", DEFAULT_CONFIG["execution"]["command_timeout"]
+                tool_name or "execute", DEFAULT_CONFIG["execution"]["command_timeout"]
             )
         except Exception:
             timeout, default_timeout = None, None
@@ -3417,6 +3417,18 @@ class AssistantShell(PromptToolkitShell):
 
         ki = self.kernel_interface
         intro_chunks = []
+        intro_think_chunks = []
+
+        def _build_intro_display(visible_text):
+            # Combine the model's reasoning (thinking_content) with the visible
+            # intro text so a thinking model shows its reasoning inline while the
+            # intro streams. The reasoning is shown (as a blockquote) but never
+            # spoken — TTS speaks only the visible text.
+            thinking = "".join(intro_think_chunks).strip()
+            if thinking:
+                quoted = "\n".join(f"> {line}" for line in thinking.splitlines())
+                return f"\n\n{quoted}\n\n{visible_text}"
+            return visible_text
         intro_live = [None]
         first_token = [True]
 
@@ -3444,17 +3456,27 @@ class AssistantShell(PromptToolkitShell):
                     chunk = event.get("text", "")
                     if chunk:
                         intro_chunks.append(chunk)
-                        if intro_live[0] is None:
-                            _console = getattr(self, "console", None) or Console()
-                            intro_live[0] = Live(
-                                Markdown("".join(intro_chunks)),
-                                console=_console,
-                                refresh_per_second=4,
-                                transient=True,
-                            )
-                            intro_live[0].start()
-                        else:
-                            intro_live[0].update(Markdown("".join(intro_chunks)))
+                elif etype == "thinking_stream":
+                    chunk = event.get("text", "")
+                    if chunk:
+                        intro_think_chunks.append(chunk)
+
+                # Build the visible display from both the reasoning and the
+                # visible text so a thinking model shows its reasoning inline
+                # while the intro streams (TTS still speaks only the visible
+                # text).
+                display_text = _build_intro_display("".join(intro_chunks))
+                if intro_live[0] is None:
+                    _console = getattr(self, "console", None) or Console()
+                    intro_live[0] = Live(
+                        Markdown(display_text),
+                        console=_console,
+                        refresh_per_second=4,
+                        transient=True,
+                    )
+                    intro_live[0].start()
+                else:
+                    intro_live[0].update(Markdown(display_text))
 
             ki.get_intro(on_event=_on_event_full)
         except KeyboardInterrupt:
@@ -3502,12 +3524,13 @@ class AssistantShell(PromptToolkitShell):
             if intro_live[0] is not None:
                 _join_live(intro_live[0])
                 intro_live[0] = None
-            intro_text = ""
+            # Preserve the intro text on TTS interruption (KeyboardInterrupt):
+            # the intro was already streamed, so keep it instead of dropping it.
         if intro_live[0] is not None:
             _join_live(intro_live[0])
             intro_live[0] = None
         if intro_text.strip():
-            self.log_response(Markdown(intro_text.strip()))
+            self.log_response(Markdown(_build_intro_display(intro_text).strip()))
             return intro_text.strip()
         return None
 
