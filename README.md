@@ -16,6 +16,53 @@
   [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases)
   [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant)
 
+<table>
+    <thead>
+      <tr>
+        <th>Repository</th>
+        <th>Description</th>
+        <th>Flavor</th>
+        <th>Tags</th>
+      </tr>
+      <tr>
+        <td>
+          <a href="https://gitlab.com/waser-technologies/technologies/assistant">Gitlab (Waser Technologies)</a>
+        </td>
+        <td>
+        <span>Absolute source of origin for latest development.</span>
+
+        <i>(can be unstable)</i>
+        </td>
+        <td><code>origin</code></td>
+        <td><a href="https://gitlab.com/waser-technologies/technologies/assistant/-/releases">releases</a></td>
+      </tr>
+      <tr>
+        <td>
+          <a href="https://github.com/wasertech/assistant">GitHub (wasertech)</a>
+        </td>
+        <td>
+        <span>A nightly mirror repository that generally runs a bit late on origin designed to facilitate community development.</span>
+
+        <i>(mostly stable)</i>
+        </td>
+        <td><code>event</code></td>
+        <td><a href="https://github.com/wasertech/assistant/releases">releases</a></td>
+      </tr>
+      <tr>
+        <td>
+          <a href="https://github.com/PredictiveSingularity/assistant">GitHub (PredictiveSingularity)</a>
+        </td>
+        <td>
+        <span>A research-oriented repository exploring cutting-edge applications of generative AI in shell environments.</span>
+
+        <i>(experimental)</i>
+        </td>
+        <td><code>horizon</code></td>
+        <td><a href="https://github.com/PredictiveSingularity/assistant/releases">releases</a></td>
+      </tr>
+    </thead>
+  </table>
+
 </div>
 
 <!-- --- -->
