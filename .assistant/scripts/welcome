@@ -1,6 +1,7 @@
 #!./.venv/bin/assistant
+import os
 
-user = str($USERNAME if $USERNAME else 'user').capitalize()
+user = str(os.environ.get('USERNAME', 'user')).capitalize()
 cwd = str($PWD)
 say f"Welcome {user}!\n"
 say "I am Assistant and this is my project!\n"
