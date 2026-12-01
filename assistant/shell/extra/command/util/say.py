@@ -37,7 +37,7 @@ stop: stop speaking
             _log_output(shell, "stop")
             return 0
         else:
-            text = " ".join(args)
+            text = " ".join(args).rstrip()
             if not (hasattr(shell, "kernel_interface") and shell.kernel_interface.is_tts):
                 shell.log_say_missing(text)
                 return 0

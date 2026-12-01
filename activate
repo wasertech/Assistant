@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+echo "From the void..."
+
+if ! command -v xonsh >/dev/null 2>&1; then
+    echo "Error: xonsh is not installed" >&2
+	echo "Back to the void."
+    exit 1
+fi
+
+xonsh ./scripts/assistant

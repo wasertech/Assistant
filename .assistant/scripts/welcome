@@ -1,8 +1,10 @@
 #!./.venv/bin/assistant
 
 user = str($USERNAME if $USERNAME else 'user').capitalize()
-
+cwd = str($PWD)
 say f"Welcome {user}!\n"
 say "I am Assistant and this is my project!\n"
 say "My very own source code resides in this directory.\n"
+say f"We are currently in the development environment located in {"/".join(cwd.replace($HOME, '~/...' if len(cwd) > 2 else "~/").split('/\\')[-2:])}.\n"
 say "Feel free to ask me anything!\n"
+say "Ask me to `exit` or hit `[CTRL]+[D]` to exit this development environment shell.\n"

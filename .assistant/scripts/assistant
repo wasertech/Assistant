@@ -1,63 +1,64 @@
 #!./.venv/usr/bin/xonsh
-echo "Assistant: Running from external xeno-shell cli"
-echo
-echo "This script runs Assistant"
-echo "as a development package (python module; pip -e .)"
-echo "from the virtual development environment."
-echo
+echo "Emerges a veritable friend..."
+# echo
+# echo "This script runs Assistant"
+# echo "as a development package (python module; pip -e .)"
+# echo "from the virtual development environment."
+# echo
 # TODO(dev-env-install): assert we are at the root of the project.
 # project_root = 
 # cd ${project_root}
-echo Path: $PWD
-if len($ARGS) > 0: 
-    echo Self: @($ARGS[0])
-if len($ARGS) > 1: 
-    echo Arguments: @($ARGS[1:])
-echo
+# echo Path: $PWD
+# if len($ARGS) > 0: 
+#     echo Self: @($ARGS[0])
+# if len($ARGS) > 1: 
+#     echo Arguments: @($ARGS[1:])
+# echo
 # TODO: assert presnce of python, pip and 
 # TODO: check if .venv exists
 # TODO: create
-echo "Activating virtual development environment..."
+# echo "Activating virtual development environment..."
 source .assistant/scripts/activate.xsh
 echo
-echo -n "Checking Python: "
-which python
+# echo -n "Checking Python: "
+# which python
 # TODO(dev-env-install): assert a supported python version
-echo -n "Checking Xonsh: "
-which xonsh
+# echo -n "Checking Xonsh: "
+# which xonsh
 # TODO(dev-env-install): assert a support xonsh version
-echo -n "Checking Assistant: "
-which assistant
-echo
-echo -n "Version: "
-assistant --version
-echo
-echo -n "Tip: If those are wrong, you can hit "
-echo -n "[CTRL]+[C]"
-echo -n " now to abort this script"
-echo " before entering the shell."
-echo
-echo "Waiting for a sec..."
-sleep 1
-echo
-echo "Preparing welcoming procedures..."
-echo
-pre_welcome_message = """Tip: To exit the development shell:
-- Ask Assistant to `exit`:
-- or hit `[CTRL]+[D]`.
+# echo -n "Checking Assistant: "
+# which assistant
+# echo
+# echo -n "Version: "
+# assistant --version
+# echo
+# echo -n "Tip: If those are wrong, you can hit "
+# echo -n "[CTRL]+[C]"
+# echo -n " now to abort this script"
+# echo " before entering the shell."
+# echo
+# echo "Waiting for a sec..."
+# sleep 1
+# echo
+# echo "Preparing welcoming procedures..."
+# echo
+# pre_welcome_message = """Tip: To exit the development shell:
+# - Ask Assistant to `exit`:
+# - or hit `[CTRL]+[D]`.
 
-Starting introduction procedures now..."""
-print(pre_welcome_message)
+# Starting introduction procedures now..."""
+# print(pre_welcome_message)
 source -e ./.assistant/scripts/welcome
-post_welcome_message = """A warmup introduction will now start
-and the prompt returned back to you."""
-print(post_welcome_message)
+# post_welcome_message = """A warmup introduction will now start
+# and the prompt returned back to you."""
+# print(post_welcome_message)
 
-echo f"You are currently located in {$PWD}"
-echo "Running a full-blown new python sub-process..."
+# echo f"You are currently located in {$PWD}"
+# echo "Running a full-blown new python sub-process..."
 assistant @($ARGS[1:])
 # echo "Loading Assistant as a xontrib in the current xonsh shell..."
 # echo
 # xontrib load assistant
 # beep
+assistant say "Goodbye! I hope you enjoyed this session."
 # blank line at the eof is important for good luck
