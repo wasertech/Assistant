@@ -338,6 +338,21 @@ class TestAssistantBuiltin:
         assistant_shell.generate_intro.assert_called_once()
         assistant_shell.kernel_interface.get_intro.assert_not_called()
 
+    def test_interactive_intro_ctrlc_does_not_quit(self, assistant_shell):
+        """A KeyboardInterrupt raised by generate_intro() (e.g. from the
+        finally-block spinner cleanup) must NOT escape the call site: the
+        interactive session still starts rather than quitting the shell."""
+        from xonsh.built_ins import XSH
+
+        from assistant.shell.core.builtin.util import assist
+
+        XSH.env["XONSH_INTERACTIVE"] = True
+        assistant_shell.generate_intro.side_effect = KeyboardInterrupt()
+
+        # Returns 0 normally — the KI is swallowed at the call site.
+        assert assist([]) == 0
+        assistant_shell.generate_intro.assert_called_once()
+
     def test_interactive_survives_clear_failure(self, assistant_shell):
         from xonsh.built_ins import XSH
 

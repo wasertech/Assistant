@@ -283,11 +283,13 @@ def add_provider(cfg) -> None:
 
     if store_keyring and api_key:
         try:
-            import keyring
+            from assistant.shell.core.interface.user.prompt.secret import (
+                store_secret,
+            )
 
-            keyring.set_password("assistant", provider_type, api_key)
-            api_key = f"keyring:{provider_type}"
-            console.print("[dim]API key stored in keyring[/dim]")
+            if store_secret(provider_type, api_key):
+                api_key = f"keyring:{provider_type}"
+                console.print("[dim]API key stored in keyring[/dim]")
         except Exception:
             pass
 
@@ -1228,11 +1230,20 @@ def run_initial_setup() -> bool:
 
     if store_in_keyring and api_key and api_key not in ("ollama", "EMPTY", ""):
         try:
-            import keyring
+            from assistant.shell.core.interface.user.prompt.secret import (
+                store_secret,
+            )
 
-            keyring.set_password("assistant", provider_type, api_key)
-            api_key = f"keyring:{provider_type}"
-            console.print("[dim]API key stored securely in system keyring[/dim]")
+            if store_secret(provider_type, api_key):
+                api_key = f"keyring:{provider_type}"
+                console.print(
+                    "[dim]API key stored securely in system keyring[/dim]"
+                )
+            else:
+                console.print(
+                    "[dim]Could not store in keyring: no keyring backend. "
+                    "Using plain text.[/dim]"
+                )
         except Exception as e:
             console.print(
                 f"[dim]Could not store in keyring: {e}. Using plain text.[/dim]"

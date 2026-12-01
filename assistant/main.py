@@ -762,7 +762,10 @@ def main_assistant(args):
             shell_obj = shell.shell
 
             if not args.no_intro:
-                shell_obj.generate_intro()
+                try:
+                    shell_obj.generate_intro()
+                except KeyboardInterrupt:
+                    pass
             if shell_obj.is_debug:
                 sys.stderr.write("[DEBUG] About to call cmdloop()\n")
                 sys.stderr.flush()

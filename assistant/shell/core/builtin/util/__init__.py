@@ -628,7 +628,10 @@ Usage: assistant [SUBCOMMAND]
             shell.kernel_interface.agent_client.clear_context()
         except Exception:
             pass
-        shell.generate_intro()
+        try:
+            shell.generate_intro()
+        except KeyboardInterrupt:
+            pass
     else:
         chunks = []
 
@@ -1304,6 +1307,76 @@ def context_fn(args, stdin=None):
 # TODO(mcp): built-in mcp/acp server command to expose Assistant to other agents
 # TODO(ask): add `ask` builtin -> prompt_user() — question UI (questionnary/ptk/Rich) with question str, markdown context, single/multi-choice + free-text option (oh-my-pi style);
 # shared exec paths with the `prompt_user` agent tool (assistant/tools.py) so the model can question the user and get an answer; last option lets the user type their own reply.
+def ask_fn(args, stdin=None):
+    """Ask the user a question and display their answer.
+
+    Interactive question UI built on the shared ``prompt_user`` exec path used by
+    the ``prompt_user`` agent tool, so the builtin and the tool behave identically.
+    Supports a markdown context block, single/multi choice, and free-text replies.
+    """
+    from assistant.shell.core.interface.user.prompt.prompt import prompt_user
+
+    shell = XSH.shell.shell
+
+    # Parse args: question (first positional) + optional flags.
+    question = None
+    context = None
+    choices = None
+    multi = False
+    positional = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ("--choices", "-c"):
+            i += 1
+            if i < len(args):
+                choices = [c.strip() for c in args[i].split(",") if c.strip()]
+        elif arg == "--context":
+            i += 1
+            if i < len(args):
+                context = args[i]
+        elif arg in ("--multi", "-m"):
+            multi = True
+        elif arg in ("-h", "--help"):
+            _log_output(shell, ask_fn.__doc__)
+            return 0
+        elif arg.startswith("-"):
+            pass  # ignore unknown flags
+        else:
+            positional.append(arg)
+        i += 1
+
+    if not positional:
+        _log_output(
+            shell,
+            'Usage: ask "<question>" [--choices a,b,c] [--context <markdown>] [--multi]',
+        )
+        return 1
+
+    question = " ".join(positional)
+
+    if not XSH.env.get("XONSH_INTERACTIVE"):
+        _log_output(shell, "ask requires an interactive terminal.")
+        return 1
+
+    try:
+        result = prompt_user(
+            question=question,
+            context=context,
+            choices=choices,
+            multi=multi,
+        )
+    except Exception as e:
+        _log_output(shell, f"Could not ask the user: {e}")
+        return 1
+
+    if result.get("cancelled"):
+        _log_output(shell, "The user did not answer (cancelled).")
+    else:
+        _log_output(shell, f"Answer: {result.get('answer', '')}")
+    return 0
+
+
 BUILTIN_COMMANDS = {
     "help": {
         "fn": show_help,
@@ -1381,5 +1454,10 @@ BUILTIN_COMMANDS = {
         "fn": clear_screen,
         "description": "Clear the terminal screen",
         "usage": CLEAR_HELP,
+    },
+    "ask": {
+        "fn": ask_fn,
+        "description": "Ask the user a question and display their answer",
+        "usage": 'Usage: ask "<question>" [--choices a,b,c] [--context <markdown>] [--multi]',
     },
 }

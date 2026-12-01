@@ -2344,10 +2344,8 @@ class AssistantShell(PromptToolkitShell):
         return src, code
 
     # TODO(intro): fix intro not showing sometimes + display reasoning_content
-    def cmdloop(self, intro=None):
+    def cmdloop(self):
         """Enters a loop that reads and execute input from user."""
-        if intro:
-            self.say(intro)
         auto_suggest = AutoSuggestFromHistory()
         # Background reader collects input typed while the shell is busy so it
         # runs immediately after the current command/NL finishes.

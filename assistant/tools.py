@@ -397,6 +397,93 @@ MEMORY_ADD_TOOL = {
     },
 }
 
+PROMPT_USER_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "prompt_user",
+        "description": (
+            "Ask the user a question and return their answer. Use when the "
+            "model needs information only the user knows, needs the user to "
+            "confirm a decision, or needs to choose between options. Blocks "
+            "until the user answers."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {
+                    "type": "string",
+                    "description": "The question to ask the user.",
+                },
+                "context": {
+                    "type": "string",
+                    "description": "Optional markdown context shown alongside the question.",
+                },
+                "choices": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional answer choices. When given, the user picks one (or types their own).",
+                },
+                "multi": {
+                    "type": "boolean",
+                    "description": "Allow multiple choices instead of a single one.",
+                },
+            },
+            "required": ["question"],
+            "additionalProperties": False,
+        },
+    },
+}
+STORE_SECRET_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "store_secret",
+        "description": (
+            "Store a secret in the OS keyring (encrypted by the OS, never written "
+            "to disk/config/logs). Use this to populate credentials the assistant "
+            "needs later, such as the sudo/doas password (store it under key "
+            "'sudo' or 'doas')."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "The keyring key/name to store under (e.g. 'sudo').",
+                },
+                "secret": {
+                    "type": "string",
+                    "description": "The secret value to store.",
+                },
+            },
+            "required": ["key", "secret"],
+        },
+    },
+}
+
+RUN_PRIVILEGED_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "run_privileged",
+        "description": (
+            "Run a shell command with elevated privileges (sudo or doas). The "
+            "password is read from the OS keyring and piped to the helper's stdin "
+            "(-S for sudo, -P for doas) so it never appears on the command line. "
+            "Requires a stored password (store one via 'store_secret' under key "
+            "'sudo' or 'doas')."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "The command to run with privileges (e.g. 'apt update').",
+                },
+            },
+            "required": ["command"],
+        },
+    },
+}
+
 MEMORY_DELETE_TOOL = {
     "type": "function",
     "function": {
@@ -1635,6 +1722,98 @@ def execute_memory_add(args: dict) -> dict:
     except Exception as e:
         return {"content": f"Memory add error: {e}", "is_error": True}
 
+def execute_prompt_user(args: dict) -> dict:
+    """Ask the user a question and return their answer to the model."""
+    from assistant.shell.core.interface.user.prompt.prompt import prompt_user
+
+    question = args.get("question", "").strip()
+    if not question:
+        return {"content": "prompt_user requires a non-empty 'question'.", "is_error": True}
+
+    try:
+        result = prompt_user(
+            question=question,
+            context=args.get("context"),
+            choices=args.get("choices"),
+            multi=bool(args.get("multi", False)),
+        )
+    except Exception as e:  # pragma: no cover - interactive failure
+        return {"content": f"Could not ask the user: {e}", "is_error": True}
+
+    if result.get("cancelled"):
+        return {"content": "The user did not answer (cancelled).", "is_error": False}
+    return {"content": result.get("answer", ""), "is_error": False}
+
+
+def execute_store_secret(args: dict) -> dict:
+    """Store a secret in the OS keyring (encrypted by the OS)."""
+    from assistant.shell.core.interface.user.prompt.secret import store_secret
+
+    key = args.get("key", "").strip()
+    secret = args.get("secret", "")
+    if not key:
+        return {"content": "store_secret requires a 'key'.", "is_error": True}
+
+    if store_secret(key, secret):
+        return {"content": f"Secret '{key}' stored in the keyring.", "is_error": False}
+    return {
+        "content": "Could not store secret: no keyring backend is available.",
+        "is_error": True,
+    }
+
+
+def execute_run_privileged(args: dict) -> dict:
+    """Run a command with elevated privileges (sudo/doas) using a keyring password.
+
+    The sudo/doas password is read from the OS keyring and piped to the helper's
+    stdin (-S for sudo, -P for doas) so it never appears on the command line or
+    in process arguments.
+    """
+    import shutil
+
+    from assistant.shell.core.interface.user.prompt.secret import (
+        get_secret,
+        run_with_secret,
+    )
+
+    command = args.get("command", "").strip()
+    if not command:
+        return {"content": "run_privileged requires a 'command'.", "is_error": True}
+
+    # Prefer sudo, fall back to doas based on what is installed. Each entry is
+    # (program, stdin flag, keyring key for the stored password).
+    candidates = []
+    if shutil.which("sudo"):
+        candidates.append(("sudo", "-S", "sudo"))
+    if shutil.which("doas"):
+        candidates.append(("doas", "-P", "doas"))
+    if not candidates:
+        return {
+            "content": "Neither sudo nor doas is available on this system.",
+            "is_error": True,
+        }
+
+    for program, stdin_flag, pw_key in candidates:
+        password = get_secret(pw_key)
+        if not password:
+            continue
+        result = run_with_secret([program, *command.split()], password, stdin_flag=stdin_flag)
+        output = result.stdout or ""
+        if result.stderr:
+            output = f"{output}\n{result.stderr}".rstrip()
+        return {
+            "content": output,
+            "is_error": result.returncode != 0,
+        }
+
+    return {
+        "content": (
+            f"No {', '.join(p for _, _, p in candidates)} password found in the "
+            f"keyring. Store one first via 'store_secret' (key 'sudo' or 'doas')."
+        ),
+        "is_error": False,
+    }
+
 
 def execute_search_conversation(args: dict) -> dict:
     """Search past conversation transcripts for relevant prior exchanges."""
@@ -2096,6 +2275,9 @@ TOOL_REGISTRY = {
     "interpret": {"spec": INTERPRET_TOOL, "fn": interpret_tool},
     "memory_search": {"spec": MEMORY_SEARCH_TOOL, "fn": execute_memory_search},
     "memory_add": {"spec": MEMORY_ADD_TOOL, "fn": execute_memory_add},
+    "prompt_user": {"spec": PROMPT_USER_TOOL, "fn": execute_prompt_user},
+    "store_secret": {"spec": STORE_SECRET_TOOL, "fn": execute_store_secret},
+    "run_privileged": {"spec": RUN_PRIVILEGED_TOOL, "fn": execute_run_privileged},
     "search_conversation": {
         "spec": SEARCH_CONVERSATION_TOOL,
         "fn": execute_search_conversation,

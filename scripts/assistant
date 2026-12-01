@@ -1,4 +1,5 @@
 #!./.venv/bin/xonsh
 echo "Into the shell..."
 xonsh ./.assistant/scripts/assistant @($ARGS[1:])
+echo "Out of the shell..."
 # eof

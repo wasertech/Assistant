@@ -60,5 +60,5 @@ assistant @($ARGS[1:])
 # echo
 # xontrib load assistant
 # beep
-assistant say "Goodbye! I hope you enjoyed this session."
+assistant say "Goodbye!" "I hope you enjoyed this session."
 # blank line at the eof is important for good luck

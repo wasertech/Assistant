@@ -27,7 +27,7 @@ Key architectural patterns:
 - **Event-driven UI** — `Orchestrator` never renders; it emits `event_dict`s and the shell consumes them. Keep this boundary: agent code emits, shell code displays.
 - **Memory backends** — `SimpleJSONMemory` (`assistant/memory.py`) routes *global* scope to SQLite (`assistant/traces/store.py`, FTS5 + bm25) and *project* scope to TOML. Search supports `offset`/`max_chars`.
 - **Config access** — always `get_config()` from `assistant/config.py` (deep-merges user TOML over `DEFAULT_CONFIG`); never read the TOML file directly.
-
+- **Module placement** — before creating a new module, decide where it best belongs in the existing structure (`assistant/`, `xontrib/`, ...) and follow established conventions; if the right location is unclear, ask the user rather than guessing.
 - **Models & agents** — `DEFAULT_CONFIG["model"]` maps agent name → model id; `DEFAULT_MODELS_BY_PROVIDER` lists fallback ids per provider (first entry is the default). The wizard (`setup_wizard.py`) reads these as autocomplete choices, so adding an id to the list makes it selectable. `DEFAULT_CONFIG["agent"]` maps agent id → `{name, model, description, instructions, tools}`.
 - **Recommended local model** — **Ornith 1.5 (9B)** (`ornith-1.5-9b`, provider `ollama`, `think: true`, `reasoning_effort: "medium"`, `temperature: 0.7`). Small footprint, thinking enabled, conversational temperature. Recommended for fast, fluid local interactions; faster than the large Qwen/DeepSeek models while staying ~9B. Listed first in `DEFAULT_MODELS_BY_PROVIDER["ollama"]` and in the README config example.
 - **Debug gating** — `_is_debug()` checks `DEBUG=true` env var; in the shell use `self.is_debug`. Debug logs MUST be gated this way.
@@ -75,6 +75,8 @@ isort assistant/                      # profile = "black"
 - **Display colors**: Rich ≥14.3.3 rejects plain `gray`/`grey` — use `dim`. All UI colors/styles go through `DisplayConfig` (`assistant/display.py`, `ASSISTANT_*` env vars); never hardcode Rich colors in new rendering code.
 - **xonsh captured results**: `&&` chains evaluate captured output as a bool — empty-stdout commands are falsy and short-circuit. Use the `_CapturedResult` wrapper (bool = `returncode == 0`) in `assistant/tools.py`.
 - **Rich Live cleanup**: always stop Live instances and join refresh threads (`_join_live` in `shell.py`); leaked `_RefreshThread`s outlive test scopes and produce zombie spinners.
+
+ - **Module placement**: before creating a new module, decide the best existing location for it in the code (a dedicated subpackage or an existing one that owns the concern) — NEVER drop a bare module directly under the top-level `assistant/` package (e.g. `assistant/foo.py`) unless no subpackage fits. If unsure where it belongs, ask the user. Placing a module under `assistant/` also forces a `setup.py` `packaged_modules` entry, so prefer an existing subpackage.
 - **User's commented-out code**: NEVER delete or modify user-authored commented-out code without explicit approval. When adding live functionality alongside it (e.g. a live CLI arg next to a commented-out one), keep the comment verbatim and offer cleanup at the end of the task, only if approved.
 
 ## Language & Publication Docs

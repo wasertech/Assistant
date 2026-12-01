@@ -31,6 +31,8 @@ required_packages = [
 packaged_modules = [
     "assistant",
     "assistant.shell.core.interface.user.prompt.toolkit",
+    "assistant.shell.core.interface.user",
+    "assistant.shell.core.interface.user.prompt",
     "assistant.shell.core.builtin.util",
     "assistant.say",
     "assistant.listen",
