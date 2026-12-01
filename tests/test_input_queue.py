@@ -6,6 +6,7 @@ fake ``self`` that exposes only the attributes and stubs they touch, so the test
 cover the actual implementation rather than a copy.
 """
 
+import os
 import io
 import queue
 import sys
@@ -63,6 +64,20 @@ def stop_reader():
     yield _stop
 
 
+
+def _once_read(data):
+    """Return an os.read stand-in returning *data* once, then empty bytes.
+
+    The reader loop polls continuously; returning empty bytes after the first
+    call lets it spin harmlessly until the test stops it.
+    """
+    state = {"n": 0}
+
+    def _read(fd, size):
+        state["n"] += 1
+        return data if state["n"] == 1 else b""
+
+    return _read
 def test_reader_starts_as_daemon(stop_reader):
     fake = FakeShell()
     AssistantShell._start_input_reader(fake)
@@ -78,11 +93,10 @@ def test_reader_reads_only_when_active(monkeypatch, stop_reader):
     AssistantShell._start_input_reader(fake)
     # Active defaults to cleared: the reader must not touch stdin.
 
-    class FlaggedStdin:
-        def readline(self):
-            raise AssertionError("reader must not read stdin while inactive")
+    def _no_read(fd, size):
+        raise AssertionError("reader must not read stdin while inactive")
 
-    monkeypatch.setattr(sys, "stdin", FlaggedStdin())
+    monkeypatch.setattr(os, "read", _no_read)
     time.sleep(0.5)  # several loop iterations
     assert fake._pending_input_queue.empty()
     stop_reader(fake)
@@ -92,7 +106,7 @@ def test_reader_queues_active_input(monkeypatch, stop_reader):
     fake = FakeShell()
     AssistantShell._start_input_reader(fake)
     fake._input_reader_active.set()
-    monkeypatch.setattr(sys, "stdin", io.StringIO("queued command\n"))
+    monkeypatch.setattr(os, "read", _once_read(b"queued command\n"))
     # select must report stdin readable for the duration of the test.
     monkeypatch.setattr(
         shell_mod.select, "select", lambda r, w, e, t: (r, [], [])
@@ -107,7 +121,7 @@ def test_reader_ignores_blank_lines(monkeypatch, stop_reader):
     fake = FakeShell()
     AssistantShell._start_input_reader(fake)
     fake._input_reader_active.set()
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n   \nreal line\n"))
+    monkeypatch.setattr(os, "read", _once_read(b"\n   \nreal line\n"))
     monkeypatch.setattr(
         shell_mod.select, "select", lambda r, w, e, t: (r, [], [])
     )
@@ -118,6 +132,29 @@ def test_reader_ignores_blank_lines(monkeypatch, stop_reader):
     finally:
         stop_reader(fake)
 
+
+def test_reader_reassembles_partial_lines(monkeypatch, stop_reader):
+    # A line typed in several reads (no newline until the last) is buffered,
+    # not queued, until its terminating newline arrives.
+    fake = FakeShell()
+    AssistantShell._start_input_reader(fake)
+    fake._input_reader_active.set()
+    monkeypatch.setattr(
+        shell_mod.select, "select", lambda r, w, e, t: (r, [], [])
+    )
+    chunks = iter([b"par", b"tial ", b"command\n"])
+
+    def _read(fd, size):
+        try:
+            return next(chunks)
+        except StopIteration:
+            return b""
+
+    monkeypatch.setattr(os, "read", _read)
+    try:
+        assert fake._pending_input_queue.get(timeout=2) == "partial command"
+    finally:
+        stop_reader(fake)
 
 def test_drain_dispatches_in_order():
     fake = FakeShell()

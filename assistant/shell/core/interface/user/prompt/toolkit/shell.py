@@ -2414,6 +2414,10 @@ class AssistantShell(PromptToolkitShell):
         """Start the daemon thread that reads queued input during execution."""
         self._input_reader_stop = threading.Event()
         self._input_reader_active = threading.Event()
+        # Bytes of an unterminated line left over from a previous read so a
+        # partial line typed during execution is completed on the next Enter
+        # instead of being lost or blocking the reader.
+        self._input_reader_buffer = b""
         self._input_reader_thread = threading.Thread(
             target=self._input_reader_loop,
             name="assistant-input-reader",
@@ -2435,15 +2439,30 @@ class AssistantShell(PromptToolkitShell):
             rlist, _, _ = select.select([sys.stdin], [], [], 0.2)
             if rlist:
                 try:
-                    text = sys.stdin.readline().rstrip("\n")
+                    # os.read returns immediately with whatever is buffered, so a
+                    # partial line (no newline) typed during execution never blocks
+                    # the reader; sys.stdin.readline() above could hang on it.
+                    chunk = os.read(0, 4096)
                 except (EOFError, ValueError, OSError):
                     self._input_reader_stop.set()
                     break
-                if text and text.strip():
-                    try:
-                        self._pending_input_queue.put_nowait(text)
-                    except queue.Full:
-                        pass
+                else:
+                    # Reassemble with any buffered partial line, then split on
+                    # newlines so only complete lines are queued.
+                    chunk = self._input_reader_buffer + chunk
+                    self._input_reader_buffer = b""
+                    lines = chunk.split(b"\n")
+                    # Last segment has no trailing newline → keep it buffered.
+                    self._input_reader_buffer = lines.pop()
+                    for line in lines:
+                        if not line.strip():
+                            continue
+                        try:
+                            self._pending_input_queue.put_nowait(
+                                line.decode("utf-8", "replace")
+                            )
+                        except (queue.Full, UnicodeDecodeError):
+                            pass
 
     def _drain_input_queue(self, auto_suggest):
         """Execute every queued line in order, mirroring cmdloop dispatch."""
