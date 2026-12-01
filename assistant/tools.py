@@ -1,3 +1,4 @@
+import ast
 import os
 import re
 import signal
@@ -866,7 +867,187 @@ def _format_error(ctx, exc_info):
 
 
 # TODO(yes): special-case the `yes` command per the README rule (never overwrite Python/Xonsh keywords with built-in intents) so NL "yes" isn't executed as the repeating xonsh `yes` builtin (yes.md issue).
-# TODO(optimize-xonsh-tool-code): run optimize_code on the submitted code before execution in the xonsh tool (optimize-xonsh-tool-code.md issue).
+
+def _iter_source_order(tree):
+    """Yield statements in source/execution order (module-level first).
+
+    ``ast.walk`` yields nodes breadth-first, which scrambles import order and
+    breaks duplicate-import detection. This walks ``body``/``orelse``/
+    ``finalbody`` depth-first so imports are visited the order they appear.
+    """
+
+    def _walk(nodes):
+        for node in nodes:
+            yield node
+            for attr in ("body", "orelse", "finalbody"):
+                sub = getattr(node, attr, None)
+                if sub:
+                    yield from _walk(sub)
+
+    yield from _walk(tree.body)
+
+
+def _collect_store_names(tree):
+    """Names bound by assignment anywhere in *tree* (conservative guard).
+
+    Used to avoid removing an import that *restores* a name the block rebound
+    (e.g. ``y = 5`` then ``from os import y``). Over-counting is safe: it only
+    makes us *keep* an import, never wrongly remove one.
+    """
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+    return names
+
+
+def _import_binding_names(node):
+    """Names an import statement binds in the executing namespace."""
+    if isinstance(node, ast.Import):
+        return [a.asname or a.name.split(".")[0] for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [a.asname or a.name for a in node.names]
+    return []
+
+
+def _import_source(node):
+    """Compact source reconstruction of an import node (for the "shame" note)."""
+    if isinstance(node, ast.Import):
+        return " ".join(
+            f"import {a.name} as {a.asname}" if a.asname else f"import {a.name}"
+            for a in node.names
+        )
+    if isinstance(node, ast.ImportFrom):
+        mod = node.module or ""
+        parts = [
+            f"{a.name} as {a.asname}" if a.asname else a.name for a in node.names
+        ]
+        return f"from {mod} import {', '.join(parts)}"
+    return ""
+
+
+def _splice_import_removals(code, removed_spans):
+    """Remove redundant import statements from *code* by character offset.
+
+    *removed_spans* is a list of ``(lo, start_col, hi, end_col)`` tuples (1-based
+    line numbers, 0-based columns). Single-line imports are spliced out precisely
+    so code that shares their line (e.g. ``import sys; sys.exit(5)``) is
+    preserved; multi-line imports fall back to removing the whole line range.
+    """
+    lines = code.splitlines()
+    per_line: dict[int, list[tuple[int, float]]] = {}
+    for lo, start_col, hi, end_col in removed_spans:
+        if lo == hi:
+            per_line.setdefault(lo, []).append((start_col, end_col))
+        else:
+            for idx in range(lo, hi + 1):
+                per_line.setdefault(idx, []).append((0, float("inf")))
+
+    kept: list[str] = []
+    for idx, line in enumerate(lines, start=1):
+        intervals = per_line.get(idx)
+        if not intervals:
+            kept.append(line)
+            continue
+
+        # A full-line removal (multi-line import) drops the line outright.
+        if any(col == float("inf") for _, col in intervals):
+            continue
+
+        intervals.sort()
+        parts: list[str] = []
+        prev = 0
+        for start_col, end_col in intervals:
+            if start_col > prev:
+                parts.append(line[prev:start_col])
+            prev = max(prev, end_col)
+        if prev < len(line):
+            parts.append(line[prev:])
+        # Drop the separators left behind by the removed statement
+        # (``import os; print(os)`` -> ``; print(os)`` -> ``print(os)``).
+        spliced = "".join(parts).strip().strip(";").strip()
+        if spliced:
+            kept.append(spliced)
+
+    optimized = "\n".join(kept)
+    optimized = re.sub(r"\n{3,}", "\n\n", optimized).strip()
+    return optimized
+
+
+def optimize_code(code, ctx=None):
+    """Remove redundant imports from submitted model code.
+
+    Two no-op import patterns are detected and removed:
+
+    1. **Duplicate imports** within the same submitted block (e.g. ``import os``
+       written twice) — the later occurrence is a no-op.
+    2. **Already-imported imports** — a target name already bound in the session
+       context (``ctx``): the "``cd`` into the cwd you're already in" no-op.
+
+    Returns ``(optimized_code, warnings)``. ``warnings`` is one human-readable
+    string per removed import; callers surface them as negative feedback
+    ("shame") so the model learns to skip redundant imports.
+
+    Never raises: code that fails to parse (e.g. a shell command such as
+    ``git commit -m "..."``) is returned unchanged with no warnings.
+    """
+    if not code:
+        return code, []
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code, []
+
+    ctx_names = set(ctx.keys()) if ctx else set()
+    assigned_names = _collect_store_names(tree)
+    seen_import_names: set[str] = set()
+    removed_spans: list[tuple[int, int, int, int]] = []
+    warnings: list[str] = []
+
+    for node in _iter_source_order(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        if getattr(node, "end_lineno", None) is None:
+            continue  # can't locate source; leave it untouched
+
+        binding_names = _import_binding_names(node)
+        if not binding_names:
+            continue
+
+        # Never remove an import that *restores* a name the block rebound.
+        if any(name in assigned_names for name in binding_names):
+            seen_import_names.update(binding_names)
+            continue
+
+        all_redundant = True
+        reasons: list[str] = []
+        for name in binding_names:
+            if name in seen_import_names:
+                reasons.append("duplicate in block")
+            elif name in ctx_names:
+                reasons.append("already imported in session")
+            else:
+                all_redundant = False
+                break
+
+        if not all_redundant or not reasons:
+            seen_import_names.update(binding_names)
+            continue
+
+        lo = node.lineno
+        hi = getattr(node, "end_lineno", lo)
+        removed_spans.append((lo, node.col_offset, hi, node.end_col_offset))
+        warnings.append(f"{_import_source(node)} ({'; '.join(reasons)})")
+        seen_import_names.update(binding_names)
+
+    if not removed_spans:
+        return code, []
+
+    optimized = _splice_import_removals(code, removed_spans)
+    return optimized, warnings
+
+
 def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
     """Execute xonsh code in the current process.
 
@@ -968,6 +1149,13 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
         # redundant re-assignments. Keep the live context (verified 2026-08-09:
         # `ma_var = 'hello_persist'` + `print(ma_var)` in two calls → OK).
         ctx = XSH.ctx
+        # Drop redundant imports from the submitted code *before* execution so the
+        # model isn't rewarded for no-op imports (the "cd into the cwd you're
+        # already in" no-op). Runs against the live context (XSH.ctx) so imports of
+        # already-imported modules are detected. The returned warnings are surfaced
+        # below as negative feedback ("shame") so the model learns to skip them.
+        optimized_code, _removed_imports = optimize_code(code, ctx)
+        code = optimized_code
 
         if capture:
             # Monkey-patch subproc_captured_hiddenobject to capture output.
@@ -1268,6 +1456,16 @@ def execute_xonsh(args: dict, sigint_pipe_r=-1, sigint_pipe_w=None) -> dict:
                 else:
                     combined = raw_output
 
+            # Surface optimize_code's removed-import feedback ("shame") so the
+            # model learns to skip redundant imports. This rides on the tool
+            # result content, the only channel back to the model.
+            if _removed_imports:
+                _shame = (
+                    "[note] Redundant import(s) removed — already present in "
+                    "this session. Avoid re-importing a module that's already "
+                    "imported; it's a no-op."
+                )
+                combined = f"{_shame}\n\n{combined}" if combined else _shame
             return {"content": combined, "is_error": False}
 
         except KeyboardInterrupt as e:

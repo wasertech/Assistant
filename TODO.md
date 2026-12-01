@@ -1,7 +1,6 @@
 ### TODOs
 | Filename | line # | TODO |
 |:------|:------:|:------|
-| [assistant/tools.py](assistant/tools.py#L831) | 831 | @optimize-xonsh-tool-code run optimize_code on the submitted code before execution in the xonsh tool (optimize-xonsh-tool-code.md issue). |
 | [assistant/tools.py](assistant/tools.py#L1782) | 1782 | @ask agent tool `prompt_user` — structured questioning for the model (single/multi-choice + free-text fallback, markdown context), same exec paths as the `ask` builtin; |
 | [assistant/agent.py](assistant/agent.py#L1402) | 1402 | @loop-detection extend thinking-loop detection to also fire on repeated tool calls and repeated responses, not only reasoning-only turns (loop-detection.md issue). |
 | [assistant/agent.py](assistant/agent.py#L1540) | 1540 | @poluted_history do not inject directive messages into the history DB inside _manage_context (poluted_history.md issue). |
