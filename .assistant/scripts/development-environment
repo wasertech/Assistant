@@ -1,1 +1,13 @@
-#!/usr/bin/bash
+#!/usr/bin/env xonsh
+
+import shutil
+
+for tool in ("python", "pip"):
+    if shutil.which(tool) is None:
+        raise SystemExit(f"{tool} is not installed or not in PATH")
+
+# TODO: check if venv python module is installed, if not install it
+
+if not p'./.venv'.exists():
+    echo "Creating the virtual development environment..."
+    $[python -m venv ./.venv]

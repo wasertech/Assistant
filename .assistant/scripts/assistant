@@ -1,4 +1,4 @@
-#!./.venv/usr/bin/xonsh
+#!./.venv/bin/xonsh
 echo "Emerges a veritable friend..."
 # echo
 # echo "This script runs Assistant"
@@ -18,8 +18,11 @@ echo "Emerges a veritable friend..."
 # TODO: check if .venv exists
 # TODO: create
 # echo "Activating virtual development environment..."
+source -e .assistant/scripts/development-environment
+source -e .assistant/scripts/install
 source .assistant/scripts/activate.xsh
 echo
+echo "Into a shared common development environment..."
 # echo -n "Checking Python: "
 # which python
 # TODO(dev-env-install): assert a supported python version
@@ -55,10 +58,39 @@ source -e ./.assistant/scripts/welcome
 
 # echo f"You are currently located in {$PWD}"
 # echo "Running a full-blown new python sub-process..."
-assistant @($ARGS[1:])
-# echo "Loading Assistant as a xontrib in the current xonsh shell..."
+# Route args: -h/--help and -c/--command go to the console-script (single
+# query / help, no REPL, so no Ctrl+C issue); everything else enters the
+# interactive xontrib loop (which aborts on Ctrl+C instead of exiting).
+args = $ARGS[1:]
+
+# Interactive path: load Assistant as a xontrib, then enter the loop.
+# The intro is generated ONLY in non-xontrib (CLI) mode; xontrib mode never
+# shows it (see the removed intro block in xontrib/assistant.py _load_xontrib_).
+# This also means Ctrl+C during startup reveals the prompt instead of exiting.
 # echo
-# xontrib load assistant
+# echo Args: @(args or None)
+# echo
+# echo -n "Assistant: "
+# which assistant # should use .venv/bin/assistant
+
+# ${...}['ASSISTANT_XONTRIB_ARGUMENTS'] = args or None
+
+# xontrib load assistant # should not trigger intro in xontrib if args contains -n or otherwise outside of interactive mode
+# echo
+# echo -n "Assistant: "
+# which assistant # should use builtin intent
+
+# exit 0 # stop here for now
+
+# if any(a in ("-h", "--help") for a in args):
+#     assistant -h
+#     exit
+# if "-c" in args or "--command" in args:
+#     assistant @($ARGS[1:])
+#     exit
+# assistant @(args) # no need here the xontrib should handle args
+
+assistant @(args) # .venv/bin/assistant
 # beep
 assistant say "Goodbye!" "I hope you enjoyed this session."
 # blank line at the eof is important for good luck

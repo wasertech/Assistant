@@ -1,0 +1,7 @@
+#!/usr/bin/env assistant
+if p'./RELEASE.md'.exists():
+	echo "Removing old release file..."
+	rm ./RELEASE.md
+
+echo "Writing RELEASE.md; Please wait..."
+Write a RELEASE.md file that describes all changes between the previous and the current version of the projet. Use the git tree release tags to help you.

@@ -1,6 +1,13 @@
 #!/usr/bin/env xonsh
-# TODO(install): write a proper install script
+# TODO(install): write a proper install script (interactive wizard and cli)
 # cli to take args like venv provider and such params.
 # should help to create both stable env with uv 
 # and dev venv with the venv python module
 # example `scripts/install {env_provider} {env_path} {latest|stable|beta|origin|event|horizon|url:str}`
+if $(pip show assistant) is None:
+    echo "Installing Assistant as a development package..."
+    $[pip install -e .]
+    echo "Installing extra development dependencies..."
+    $[pip install build twine]
+    echo "Installing testing dependencies..."
+    $[pip install -r requirements_test.txt]

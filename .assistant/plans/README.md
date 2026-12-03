@@ -8,7 +8,7 @@ Only this file (`plans/README.md`) is tracked in git. Every other `*.md` under `
 
 ## Plan handling
 
-While active, a plan is a working item on the stack, tackled according to user preferences. Once obsolete, it should be trashed.
+While active, a plan is a working item on the stack, tackled according to user preferences. Once obsolete, it should be achived in `./.assistant/plans/archives/`. If no more related TODOs remain abd the plan is considered completed, is achived and was created a long time ago, it can transhed (using trash-cli or similar not direct rm from disk) with user consent.
 
 ## Plans
 
