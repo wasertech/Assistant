@@ -115,3 +115,5 @@ isort assistant/                      # profile = "black"
 - **Live cleanup**: the root `conftest.py` autouse fixture stops leaked `rich.live.Live` threads; if you add Live usage in tests, stop it explicitly.
 - **Integration over mocks where cheap**: `tests/test_tts_streaming.py` exercises real code paths (e.g. `_strip_markdown`) without mocks — prefer this for pure logic.
 - **External modules mocked**: `listen`/`say` imports are mocked in tests so the suite runs without the voice repos installed.
+- **Never print debug statements** if `$DEBUG` is not set to `True`.
+- **Always use the user config in _~/.assistant/config.toml_ to select a model**, if you need a model to test assistant. Don't choose yourself a random provider and model. Use either configured agents' model `orchestrator` (if present) or `assistant`. Those should be set by the user themself for such purposes. If config is missing, explain to the user and ask them to run `assistant config` and set at least one agent with a model.

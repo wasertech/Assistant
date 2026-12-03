@@ -12,12 +12,12 @@
   
   *Your very own Assistant. Because you deserve it.*
 
-  | Repository | Description | Status | Tag | Pipeline | Release |
+  | Repository | Description | Status | Name | Pipeline | Release |
   | --- | --- | --- | --- | --- | --- |
   | [**GitLab/Waser-Technologies**](https://gitlab.com/waser-technologies/technologies/assistant) | Absolute source of origin for latest development. | *can be unstable* | `origin` | [![pipeline status](https://gitlab.com/waser-technologies/technologies/assistant/badges/main/pipeline.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/commits/main) | [![Latest Release](https://gitlab.com/waser-technologies/technologies/assistant/-/badges/release.svg)](https://gitlab.com/waser-technologies/technologies/assistant/-/releases) |
   | [**GitHub/WaserTech**](https://github.com/wasertech/assistant) | Nightly mirror repository that generally runs a bit late on origin designed to facilitate community development. | *mostly stable* | `event` | [![❌ None yet](https://github.com/wasertech/assistant/badges/main/pipeline.svg)](https://github.com/wasertech/assistant/commits/main) | [![❌ None yet](https://github.com/wasertech/assistant/badges/release.svg)](https://github.com/wasertech/assistant/releases) |
   | [**GitHub/PredictiveSingularity**](https://github.com/PredictiveSingularity/assistant) | Research-oriented repository exploring cutting-edge applications of generative models in shell environments. | *experimental* | `horizon` | [![❌ None yet](https://github.com/PredictiveSingularity/assistant/badges/main/pipeline.svg)](https://github.com/PredictiveSingularity/assistant/commits/main) | [![❌ None yet](https://github.com/PredictiveSingularity/assistant/badges/release.svg)](https://github.com/PredictiveSingularity/assistant/releases) |
-  | [**PyPi**](https://pypi.org/project/assistant) `pip install assistant` | Python Package Index entry for the Assistant package. Distributes `event` for stability. | *mostly stable* | `pi` | [![PyPi Release](https://img.shields.io/pypi/dm/assistant.svg)](https://pypi.org/project/assistant) | [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant) |
+  | [**PyPi**](https://pypi.org/project/assistant) (`pip install assistant`) | Python Package Index entry for the Assistant package. Distributes `event` for stability. | *mostly stable* | `pi` | [![PyPi Release](https://img.shields.io/pypi/dm/assistant.svg)](https://pypi.org/project/assistant) | [![PyPi Status](https://img.shields.io/pypi/v/assistant.svg)](https://pypi.org/project/assistant) |
 
 </div>
 
@@ -150,7 +150,7 @@ On the first launch the configuration wizard starts automatically. You can also 
 
 ```xeno-shell
 $ assistant config
-@ assistant config
+@ xontrib load assistant; config
 # python -m assistant config
 ```
 
@@ -230,6 +230,14 @@ waser@host ~
 Saturn has 146 confirmed moons as of 2024.
 ```
 
+### The Intro (model warmup)
+
+When you start an interactive session, Assistant generates a short self-introduction that doubles as a **model warmup**, so your first real question is fast. It is **non-blocking**: the prompt is available immediately and you can start typing right away — the intro is generated (and spoken, if TTS is configured) concurrently in the background.
+
+- A status spinner appears **on the prompt line** while it warms up (not in a bottom toolbar or footer). The moment you type, it steps aside so you can keep going.
+- Press **Ctrl+C** to abort the intro or **Ctrl+P** to reveal the plain prompt immediately; the warmup keeps running in the background.
+- Skip it entirely with ` -n` / `--no-intro`, or start a fresh session at any time with the `assistant` builtin (`assistant -n` for a quick reset without the intro).
+
 ### Mix Shell and Natural Language
 
 You can run any valid shell command or Python expression, and when Assistant
@@ -260,6 +268,14 @@ The Orchestrator can hand off tasks to specialised agents via `transfer_to_*` to
 In the default configuration hand-offs are **disabled**: the orchestrator holds all tools directly and executes them itself, keeping the loop simple and predictable. To enable hand-offs, set `agent.<id>.handoffs` in `~/.assistant/config.toml` or use the `config` wizard ("Edit Handoffs").
 
 The CLI text completer is a local completion service — not an LM agent — and does not participate in hand-offs.
+
+### Job Control
+
+Assistant responses can run for a while. If you want to do something else while one is in progress, suspend it and let it keep running — like job control in a shell:
+
+- **Ctrl+Z** — suspend an in-progress response so the prompt returns immediately. It keeps running in its worker thread (paused at a step boundary, not aborted or restarted).
+- **`bg`** — send a suspended response to the background; it keeps generating quietly with its output buffered instead of rendered.
+- **`fg`** — bring a suspended/backgrounded response back to the foreground and resume live rendering.
 
 ### Exit the Session
 
@@ -425,6 +441,8 @@ Assistant ships with built-in commands that run locally, without an LLM call:
 | `reset` | Reset the agent conversation context |
 | `context` | Manually compact the conversation context: `context <compact\|compress\|summarize> [full\|layer N]` |
 | `assistant` | Start a new assistant session; `-n` skips the intro, `-v` version, `-h` help |
+| `bg` | Background an in-progress response (keeps generating; resume with `fg`) |
+| `fg` | Foreground a suspended/backgrounded response (resume live rendering) |
 | `listen` | Listen for speech input (requires ASR module) |
 | `say` | Text-to-speech output (requires TTS module) |
 | `shush` | Stop the current TTS playback |
@@ -468,6 +486,7 @@ Install [`listen`](https://gitlab.com/waser-technologies/technologies/listen) an
 | **`[Ctrl]+[Q]`** | Toggle STT on/off (enable or disable speech-to-text) |
 | **`[Ctrl]+[Space]`** | Trigger one-shot speech recognition (listen for a sentence) |
 | **`[Ctrl]+[C]`** | Stop TTS playback immediately |
+| **`[Ctrl]+[Z]`** | Suspend an in-progress response so the prompt returns (`fg` resumes, `bg` backgrounds) |
 
 > **Note:** These shortcuts require a terminal that supports the Kitty keyboard protocol or xterm `modifyOtherKeys` mode (enabled automatically by Assistant).
 
