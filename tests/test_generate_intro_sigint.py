@@ -41,7 +41,7 @@ def _configure_ki(shell, get_intro, is_tts=False):
 def _get_intro_stream_then_raise(exc):
     """get_intro that fires one stream (which starts the intro Live) then raises."""
 
-    def get_intro(on_event):
+    def get_intro(on_event, abort_event=None):
         on_event({"type": "response_stream", "text": "intro chunk"})
         raise exc
 
@@ -115,7 +115,7 @@ def test_generate_intro_no_tts_normal_path_joins_intro_live(monkeypatch):
     Live; the post-say cleanup must still join it (no leak on the happy path)."""
     shell, console = _shell_with_console(monkeypatch)
 
-    def get_intro(on_event):
+    def get_intro(on_event, abort_event=None):
         on_event({"type": "response_stream", "text": "intro chunk"})
 
     _configure_ki(shell, get_intro, is_tts=False)
@@ -135,7 +135,7 @@ def test_generate_intro_preserves_text_on_tts_ctrlc(monkeypatch):
     streamed must be preserved and logged, not dropped."""
     shell, console = _shell_with_console(monkeypatch)
 
-    def get_intro(on_event):
+    def get_intro(on_event, abort_event=None):
         on_event({"type": "response_stream", "text": "Welcome!"})
 
     _configure_ki(shell, get_intro, is_tts=True)
@@ -156,7 +156,7 @@ def test_generate_intro_hides_reasoning_inline(monkeypatch):
     the intro. Only the visible intro text is displayed."""
     shell, console = _shell_with_console(monkeypatch)
 
-    def get_intro(on_event):
+    def get_intro(on_event, abort_event=None):
         on_event({"type": "thinking_stream", "text": "reasoning"})
         on_event({"type": "response_stream", "text": "Welcome!"})
 

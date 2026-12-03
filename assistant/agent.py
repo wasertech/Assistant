@@ -209,6 +209,12 @@ def _usage_to_dict(usage):
 
 class Orchestrator:
     def __init__(self, on_event: Callable[[dict], None] = None, is_intro=False):
+        # Probe disabled to spare disk I/O in the daily shell — re-enable for debugging:
+        # try:
+        #     with open("/tmp/orch_probe.log", "a") as _pf:
+        #         _pf.write(f"[ORCH-INIT] is_intro={is_intro}\n")
+        # except Exception:
+        #     pass
         if not (
             hasattr(builtins, "__xonsh__") and hasattr(builtins.__xonsh__, "execer")
         ):
@@ -228,6 +234,10 @@ class Orchestrator:
         import threading
 
         self._abort_event = threading.Event()
+        # Cooperative suspend/resume (job control for LM responses): pausing the
+        # loop at a step boundary without aborting, so `bg`/`fg` can move it.
+        self._suspend_event = threading.Event()
+        self._resume_event = threading.Event()
 
         # Conversation context tracking
         self._last_user_time = None  # Time of last user message
@@ -290,6 +300,48 @@ class Orchestrator:
                 sys.stderr.write("[DEBUG] Abort detected, stopping stream\n")
             return True
         return False
+
+    def suspend(self):
+        """Request a cooperative pause at the next step boundary.
+
+        Unlike ``abort()`` this does NOT cancel the request or close clients; it
+        just asks the running loop to stop at the next safe point (after the
+        current turn's response/tool calls complete) and wait. ``bg``/``fg``
+        then move the generation. See ``_wait_if_suspended``.
+        """
+        self._suspend_event.set()
+        if self._is_debug():
+            sys.stderr.write("[DEBUG] Suspend requested\n")
+
+    def resume(self):
+        """Release a pending cooperative pause so the loop can continue."""
+        self._resume_event.set()
+        if self._is_debug():
+            sys.stderr.write("[DEBUG] Resume signal sent\n")
+
+    def _wait_if_suspended(self):
+        """Block at a step boundary until a pending suspend is released.
+
+        Waits in short slices so an abort can still take priority while paused.
+        Clears the suspend/resume flags when released. Returns True if the loop
+        should stop (abort won), False to continue.
+        """
+        if getattr(self, "_suspend_event", None) is None or not self._suspend_event.is_set():
+            return False
+        if self._is_debug():
+            sys.stderr.write("[DEBUG] Pausing at step boundary, waiting for resume\n")
+        while self._suspend_event.is_set():
+            if self._abort_event.is_set():
+                break
+            # Short slice so abort is honored promptly while paused.
+            if self._resume_event.wait(timeout=0.2):
+                break
+        # Always clear both flags (whether resume or abort released the wait)
+        # so a stale suspend can never leak into the next chat() call.
+        self._suspend_event.clear()
+        self._resume_event.clear()
+        # Abort wins: caller breaks out of the loop; otherwise continue.
+        return self._abort_event.is_set()
 
     def _ensure_config(self, force=False):
         """Reload config and agents only if config file changed."""
@@ -867,6 +919,15 @@ class Orchestrator:
             # Check for abort at start of each turn
             if self._abort_event.is_set():
                 self._abort_event.clear()
+                context_messages.append(
+                    {"role": "assistant", "content": "Aborted by user."}
+                )
+                break
+
+            # Cooperative pause (job control): if a suspend was requested, block at
+            # this step boundary until resumed. The current turn's work is already
+            # complete, so nothing is lost or restarted — `bg`/`fg` then move it.
+            if self._wait_if_suspended():
                 context_messages.append(
                     {"role": "assistant", "content": "Aborted by user."}
                 )

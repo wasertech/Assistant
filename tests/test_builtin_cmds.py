@@ -335,23 +335,21 @@ class TestAssistantBuiltin:
         XSH.env["XONSH_INTERACTIVE"] = True
         assert assist([]) == 0
         assistant_shell.kernel_interface.agent_client.clear_context.assert_called_once()
-        assistant_shell.generate_intro.assert_called_once()
+        assistant_shell.start_warmup_bg.assert_called_once()
         assistant_shell.kernel_interface.get_intro.assert_not_called()
 
-    def test_interactive_intro_ctrlc_does_not_quit(self, assistant_shell):
-        """A KeyboardInterrupt raised by generate_intro() (e.g. from the
-        finally-block spinner cleanup) must NOT escape the call site: the
-        interactive session still starts rather than quitting the shell."""
+    def test_interactive_intro_offloaded_to_bg_thread(self, assistant_shell):
+        """The interactive intro runs offloaded to a background thread
+        (start_warmup_bg), so a KeyboardInterrupt raised during warmup lives
+        in that thread and cannot escape into the main session loop to quit
+        the shell."""
         from xonsh.built_ins import XSH
 
         from assistant.shell.core.builtin.util import assist
 
         XSH.env["XONSH_INTERACTIVE"] = True
-        assistant_shell.generate_intro.side_effect = KeyboardInterrupt()
-
-        # Returns 0 normally — the KI is swallowed at the call site.
         assert assist([]) == 0
-        assistant_shell.generate_intro.assert_called_once()
+        assistant_shell.start_warmup_bg.assert_called_once()
 
     def test_interactive_survives_clear_failure(self, assistant_shell):
         from xonsh.built_ins import XSH
@@ -363,7 +361,7 @@ class TestAssistantBuiltin:
             RuntimeError("boom")
         )
         assert assist([]) == 0
-        assistant_shell.generate_intro.assert_called_once()
+        assistant_shell.start_warmup_bg.assert_called_once()
 
     def test_tool_call_starts_new_session_without_intro(
         self, assistant_shell, monkeypatch, capsys
@@ -516,30 +514,28 @@ class TestAssistantBuiltin:
         assistant_shell._route_to_nlp.assert_not_called()
 
     def test_nonexistent_query_routes_to_nlp(self, assistant_shell):
-        """``assistant <query>`` where the path is not a file: route through NLP."""
+        """``assistant <query>`` where the path is not a file: route through
+        the xonsh stack (builtin → python → xonsh → LM), not a bare NLP call."""
         from assistant.shell.core.builtin.util import assist
-        from xonsh.built_ins import XSH
 
         assert assist(["not_a_script"]) == 0
-        assistant_shell._route_to_nlp.assert_called_once_with(
-            "not_a_script", XSH.history
-        )
+        assistant_shell.default.assert_called_once_with("not_a_script")
 
     def test_subcommand_sent_to_assistant(self, assistant_shell):
         from assistant.shell.core.builtin.util import assist
 
         assert assist(["do", "thing"]) == 0
-        # Routed through the normal NLP path (spinner + streamed panel), not a bare blocking call.
-        assistant_shell._route_to_nlp.assert_called_once()
-        assert assistant_shell._route_to_nlp.call_args[0][0] == "do thing"
+        # Routed through the xonsh stack (builtin → python → xonsh → LM),
+        # same path as typing the command directly — not a bare blocking call.
+        assistant_shell.default.assert_called_once_with("do thing")
         assistant_shell.kernel_interface.assistant.assert_not_called()
         assistant_shell.generate_intro.assert_not_called()
 
     def test_subcommand_error_is_caught(self, assistant_shell):
-        """A failing NLP route must be logged, not crash the builtin."""
+        """A failing xonsh run must be logged, not crash the builtin."""
         from assistant.shell.core.builtin.util import assist
 
-        assistant_shell._route_to_nlp.side_effect = RuntimeError("boom")
+        assistant_shell.default.side_effect = RuntimeError("boom")
         assert assist(["do", "thing"]) == 0
         assistant_shell.kernel_interface.spinner.stop.assert_called()
         assistant_shell.log_error.assert_called_once()

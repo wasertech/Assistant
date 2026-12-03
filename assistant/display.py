@@ -42,6 +42,9 @@ class DisplayConfig:
         self.error_color: str = _env("ASSISTANT_ERROR_COLOR", "red")
         self.ok_color: str = _env("ASSISTANT_OK_COLOR", "green")
 
+        # Conversational colors (user input vs assistant response).
+        self.user_color: str = _env("ASSISTANT_USER_COLOR", "blue")
+        self.assistant_color: str = _env("ASSISTANT_ASSISTANT_COLOR", "cyan")
         # Text styles (Rich style strings).
         self.query_style: str = _env("ASSISTANT_QUERY_STYLE", "italic green")
         self.response_style: str = _env("ASSISTANT_RESPONSE_STYLE", "italic dim")
@@ -104,6 +107,8 @@ class DisplayConfig:
             "ASSISTANT_HANDOFF_COLOR": self.handoff_color,
             "ASSISTANT_ERROR_COLOR": self.error_color,
             "ASSISTANT_OK_COLOR": self.ok_color,
+            "ASSISTANT_USER_COLOR": self.user_color,
+            "ASSISTANT_ASSISTANT_COLOR": self.assistant_color,
             "ASSISTANT_QUERY_STYLE": self.query_style,
             "ASSISTANT_RESPONSE_STYLE": self.response_style,
             "ASSISTANT_THINKING_STYLE": self.thinking_style,

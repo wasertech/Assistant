@@ -1,19 +1,29 @@
-"""Assistant: System: Shell: Interface: User
+"""Assistant: Shell: Interface: User
 
-The user interface for the shell to interact with the system inside Assistant.
+Interface machine du shell : pont entre le kernel xonsh (REPL partagé) et le
+REPL prompt_toolkit.
 
-Unified user interface guidles
+Rôle
+----
+- Exposer l'interaction utilisateur <-> assistant (saisie, affichage, spinner).
+- Traduire les intentions shell en événements consommés par l'orchestrateur.
+- Gérer le cycle de vie du prompt (affichage, capture, exécution, rendu).
 
-Show the prompt imediatly at launch.
-? (prompt_end) means waiting for user input.
-! is used to denote work in progress.
-Active spinner means working.
-The spinner is the cursor so:
-1. everthing on the left of (or before) the spinner/cursor is considered (stdout, stderr, reasoning, response).
-2. everything on the right (or after) is considered a status update (either last current streamed line - 10 tokens or so to be changed in config/envvar)
+Organisation
+------------
+- ``prompt/toolkit/shell.py``        -> ``AssistantShell`` (le REPL)
+- ``prompt/toolkit/completer.py``    -> complétion
+- ``prompt/toolkit/dialogs.py``      -> boîtes de dialogue
+- ``prompt/toolkit/floats.py``       -> panneaux flottants (toolbox, panels)
+- ``prompt/toolkit/layout.py``       -> mise en page
+- ``prompt/toolkit/styles.py``       -> styles Rich/ptk
+- ``prompt/toolkit/toolbox.py``      -> boîte à outils
+- ``prompt/toolkit/windows.py``      -> fenêtres
+- ``prompt/toolkit/bindings.py``     -> raccourcis clavier
 
+Limites
+-------
+- Ne PAS implémenter de logique d'infération ici : l'interface **émet** des
+  événements, le kernel/agent **consomme** les réponses.
+- Voir ``assistant/shell/core/interface/kernel/xonsh/`` pour le côté kernel.
 """
-
-# TODO(ui): Put machine interface for the shell here
-# TODO(ui): Describe this module with triple quotes. Ask locutors.
-# TODO(ui): Implement user interface

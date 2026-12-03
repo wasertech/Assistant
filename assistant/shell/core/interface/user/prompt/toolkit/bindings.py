@@ -536,10 +536,21 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
     # prompt with '!' before streaming tokens.
     @handle(Keys.ControlP, filter=insert_mode & ~has_selection)
     def bring_back_prompt(event):
-        """Ctrl+P: abort current phase and restore the prompt (abort.md)."""
+        """Ctrl+P: stop the spinner and reveal the prompt WITHOUT aborting the in-flight request.
+
+        The LLM call keeps running in its background thread; this only tears
+        down the transient render (spinner/live) and restores the idle prompt
+        marker so the user can read/type while the request continues.
+        """
         shell = _get_assistant_shell()
         if shell is None:
             raise KeyboardInterrupt
+        # Hide the live warmup spinner/intro block so Ctrl+P reveals the plain
+        # prompt while the background warmup thread keeps running.
+        try:
+            shell.reveal_prompt()
+        except Exception:
+            pass
         # Stop any active spinner/live context
         try:
             shell._stop_all_lives()
@@ -570,7 +581,6 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
             pass
         shell.is_speaking = False
         shell.console.print()
-        raise KeyboardInterrupt
 
     @handle(Keys.ControlC, filter=~has_selection)
     def interrupt_and_stop_tts(event):
@@ -583,6 +593,20 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         shell = _get_assistant_shell()
         if shell is None:
             raise KeyboardInterrupt
+        # During warmup, reveal the plain prompt (hide the live spinner/intro
+        # block) so Ctrl+C aborts cleanly without leaving the spinner on screen.
+        try:
+            shell.reveal_prompt()
+        except Exception:
+            pass
+        # Abort any in-flight warmup request. The warmup runs its own
+        # Orchestrator (not agent_client), so cancel it via its abort event.
+        try:
+            _wa = getattr(shell, "_warmup_abort", None)
+            if _wa is not None:
+                _wa.set()
+        except Exception:
+            pass
         if hasattr(shell, "_tts_stop_event") and shell._tts_stop_event:
             shell._tts_stop_event.set()
         # Abort any ongoing listening operation - this breaks out of the
@@ -888,7 +912,7 @@ def load_assistant_bindings(ptk_bindings: KeyBindingsBase) -> KeyBindingsBase:
         if _status == "ok":
             query = _data
             if query:
-                shell.log_query(query)
+                shell.log_user_input(query)
                 try:
                     shell._route_to_nlp(query, XSH.history)
                 except KeyboardInterrupt:

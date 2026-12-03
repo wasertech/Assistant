@@ -152,7 +152,7 @@ uvicorn listen.Wav2Vec.as_service:app --port 5063
 
         query = result["query"]
         if query:
-            shell.log_query(f"{query}")
+            shell.log_user_input(query)
             try:
                 shell._route_to_nlp(query, XSH.history)
             except Exception as e:

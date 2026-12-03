@@ -146,6 +146,11 @@ class ChatCompletions:
         return self
 
     def create(self, **kwargs) -> Any:
+        try:
+            with open("/tmp/modelcall_probe.log", "a") as _pf:
+                _pf.write(f"[MODEL-CALL] model={kwargs.get('model')} stream={kwargs.get('stream')} n={kwargs.get('n')}\n")
+        except Exception:
+            pass
         # A per-request ``timeout`` is a transport-level override (like the OpenAI
         # SDK's ``create(timeout=...)``), NOT a body field. Pop it before the JSON
         # payload is built so it never leaks into the request body where servers

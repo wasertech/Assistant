@@ -221,6 +221,8 @@ class TestAsDict:
             "ASSISTANT_HANDOFF_COLOR",
             "ASSISTANT_ERROR_COLOR",
             "ASSISTANT_OK_COLOR",
+            "ASSISTANT_USER_COLOR",
+            "ASSISTANT_ASSISTANT_COLOR",
             "ASSISTANT_QUERY_STYLE",
             "ASSISTANT_RESPONSE_STYLE",
             "ASSISTANT_THINKING_STYLE",
@@ -233,4 +235,6 @@ class TestAsDict:
         d = dc.as_dict()
         assert d["ASSISTANT_SHELL_COLOR"] == dc.shell_color
         assert d["ASSISTANT_WEB_COLOR"] == dc.web_color
+        assert d["ASSISTANT_USER_COLOR"] == dc.user_color
+        assert d["ASSISTANT_ASSISTANT_COLOR"] == dc.assistant_color
         assert d["ASSISTANT_QUERY_STYLE"] == dc.query_style

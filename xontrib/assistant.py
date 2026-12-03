@@ -129,7 +129,7 @@ try:
                 from assistant.shell.core.interface.user.prompt.toolkit.shell import AssistantShell as _ASCheck
 
                 if isinstance(inner, _ASCheck):
-                    print("Assistant xontrib is already loaded.")
+                    print("Assistant is already loaded.")
                     return
             except (ImportError, TypeError):
                 pass
@@ -276,14 +276,13 @@ try:
             _debug("Setting environment variables...")
             env = xsh.env
             env["XONSH_INTERACTIVE"] = True
-            env["XONSH_SUBPROC_CMD_RAISE_ERROR"] = False
-            env["XONSH_APPEND_NEWLINE"] = False
+            # env["XONSH_SUBPROC_CMD_RAISE_ERROR"] = False
+            # env["XONSH_APPEND_NEWLINE"] = False
             env["XONSH_SHOW_COMPLETIONS"] = True
             env["XONSH_AUTOPAIR"] = False
-            env["COMPLETIONS_CONFIRM"] = False
+            # env["COMPLETIONS_CONFIRM"] = False
             env["COMPLETION_IN_THREAD"] = True
             env["UPDATE_COMPLETIONS_ON_KEYPRESS"] = True
-            env["XONSH_INTERACTIVE"] = True
 
             # Set I18N / L10N locale (like main.py)
             _lang = env.get("LANG", _os.environ.get("LANG", "en_EN.UTF-8")).split(".")[0]
@@ -315,12 +314,14 @@ try:
 
             shell_obj = new_shell
 
-            # Check if config exists and run setup wizard if not (like main.py)
+            # Check if config exists and run setup wizard if not (like main.py).
+            # Only in an interactive session — never when running a command or script.
             try:
                 from assistant.config import get_config
 
                 cfg = get_config()
-                if not cfg.exists():
+                _mode = xsh.env.get("XONSH_MODE", "")
+                if _mode == "interactive" and not cfg.exists():
                     from assistant.main import get_setup_wizard
 
                     print("Assistant configuration not found. Running setup wizard...")
@@ -331,85 +332,11 @@ try:
             except Exception as e:
                 _debug(f"Config check/setup failed: {e}")
 
-            intro_text = None
-            from rich.console import Console
-            from rich.live import Live as RichLive
-
-            _intro_live = [None]
-            _intro_chunks = []
-            _first_token = [True]
-
-            def _on_event(event):
-                etype = event.get("type", "")
-                if etype == "status":
-                    _stext = f"{event['text']} (Press [CTRL] + [C] to skip warmup)"
-                    if _stext != shell_obj.kernel_interface.spinner.text:
-                        shell_obj.kernel_interface.spinner.text = _stext
-                elif etype == "response_stream" and _first_token[0]:
-                    _first_token[0] = False
-                    if _intro_live[0] is not None:
-                        _intro_live[0].stop()
-                    shell_obj.kernel_interface.spinner.stop()
-
-            def _on_event_full(event):
-                etype = event.get("type", "")
-                _on_event(event)
-                if etype == "response_stream":
-                    chunk = event.get("text", "")
-                    if chunk:
-                        _intro_chunks.append(chunk)
-                        if _intro_live[0] is None:
-                            _console = getattr(shell_obj, "console", None) or Console()
-                            _intro_live[0] = RichLive(
-                                Markdown("".join(_intro_chunks)),
-                                console=_console,
-                                refresh_per_second=4,
-                                transient=True,
-                            )
-                            _intro_live[0].start()
-                        else:
-                            _intro_live[0].update(
-                                Markdown("".join(_intro_chunks))
-                            )
-
-            shell_obj.kernel_interface.spinner.text = (
-                "Model is warming up... (Press [CTRL] + [C] to skip)"
-            )
-            shell_obj.kernel_interface.spinner.start()
-
-            try:
-                intro = shell_obj.kernel_interface.get_intro(on_event=_on_event_full)
-            except KeyboardInterrupt:
-                try:
-                    shell_obj.kernel_interface.agent_client.abort()
-                except Exception:
-                    pass
-                intro = None
-            except Exception as e:
-                if _intro_live[0] is not None:
-                    _intro_live[0].stop()
-                    _intro_live[0] = None
-                shell_obj.log_lm_error(e, intro=True)
-                intro = None
-            finally:
-                shell_obj.kernel_interface.spinner.text = (
-                    shell_obj.kernel_interface.get_random_thinking_sentence()
-                )
-                shell_obj.kernel_interface.spinner.stop()
-
-            # Speak intro text with TTS karaoke if available
-            if intro and _intro_chunks:
-                intro_text = "".join(_intro_chunks)
-                if _intro_live[0] is not None:
-                    _intro_live[0].stop()
-                    _intro_live[0] = None
-                if intro_text.strip():
-                    shell_obj.log_response(Markdown(intro_text.strip()))
-                # TTS in background to avoid blocking the prompt
-                try:
-                    shell_obj._say_bg(intro_text)
-                except Exception:
-                    pass
+            # Start the warmup intro in the background so the prompt shows
+            # immediately (interactive/first) while the intro generates as a
+            # live spinner. Mirrors main.py's startup warmup; idempotent so it
+            # won't restart if a warmup thread is already running.
+            shell_obj.start_warmup_bg()
 
             # Register on_postcommand handler to route subprocess failures to LLM
             _routed_commands = set()

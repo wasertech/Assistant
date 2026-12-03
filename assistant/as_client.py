@@ -118,6 +118,24 @@ class AgentClient:
             except Exception:
                 pass
 
+    def suspend(self):
+        """Suspend the in-progress response (Ctrl+Z). The orchestrator pauses at
+        the next safe boundary and the shell returns to the prompt. ``resume()``
+        continues the *same* generation — it is not a restart."""
+        if self._orchestrator is not None:
+            try:
+                self._orchestrator.suspend()
+            except Exception:
+                pass
+
+    def resume(self):
+        """Resume a suspended response (``bg``/``fg`` builtins)."""
+        if self._orchestrator is not None:
+            try:
+                self._orchestrator.resume()
+            except Exception:
+                pass
+
     def compact(self, mode="full", layer=None):
         """Manually compact the conversation context (``context`` builtin).
 

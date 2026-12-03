@@ -114,14 +114,11 @@ class TestXontribLoad:
             )
 
     def test_load_sets_environment_variables(self):
-        """_load_xontrib_ sets expected environment variables."""
+        """_load_xontrib_ sets the env vars it owns (completions, autopair, title)."""
         inner = MagicMock(ctx={"__name__": "__main__"})
         wrapper = MagicMock(shell=inner)
         mock_env = {
-            "XONSH_SUBPROC_CMD_RAISE_ERROR": True,
-            "XONSH_APPEND_NEWLINE": True,
             "XONSH_AUTOPAIR": True,
-            "COMPLETIONS_CONFIRM": True,
             "TITLE": "{user}@{hostname}: {cwd}",
         }
         mock_xsh = _make_mock_xsh(shell=wrapper, env=mock_env)
@@ -130,11 +127,8 @@ class TestXontribLoad:
             MockShell.return_value = MagicMock()
             mod._load_xontrib_(mock_xsh)
 
-        assert mock_env["XONSH_SUBPROC_CMD_RAISE_ERROR"] is False
-        assert mock_env["XONSH_APPEND_NEWLINE"] is False
         assert mock_env["XONSH_SHOW_COMPLETIONS"] is True
         assert mock_env["XONSH_AUTOPAIR"] is False
-        assert mock_env["COMPLETIONS_CONFIRM"] is False
         assert "Assistant" in mock_env["TITLE"]
 
     def test_load_registers_aliases(self):

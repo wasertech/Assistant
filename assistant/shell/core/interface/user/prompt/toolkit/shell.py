@@ -750,6 +750,19 @@ class AssistantShell(PromptToolkitShell):
         self._tts_thread = None
         self._tts_queue = queue.Queue()
         self._tts_worker_started = False
+        # Warmup intro: runs in a background thread so the prompt is shown
+        # immediately; the intro text is generated and spoken concurrently.
+        self._warmup_thread = None
+        self._warmup_anim_thread = None
+        self._warmup_stop = threading.Event()
+        self._warmup_active = False
+        self._warmup_hidden = False
+        self._warmup_frame = 0
+        self._warmup_msg_idx = 0
+        self._warmup_last_active = time.time()
+        self._warmup_base_tokens = None
+        self._warmup_prompt_backup = None
+        self._warmup_status = ""
 
         # Lazy init: defer AssistantInterface creation to avoid ~4s warmup on startup
         object.__setattr__(self, "_kernel_interface", None)
@@ -791,6 +804,12 @@ class AssistantShell(PromptToolkitShell):
         self._last_conversation = conversation
 
         def _on_timeout():
+            # P4 (experimental): break the idle silence with a changing phrase.
+            try:
+                self._display_boredom()
+            except Exception as e:
+                if self.is_debug:
+                    print(f"[DEBUG] Boredom display error: {e}", file=sys.stderr)
             try:
                 from assistant.memory import memory
 
@@ -818,6 +837,18 @@ class AssistantShell(PromptToolkitShell):
         if timer is not None:
             timer.cancel()
             self._idle_timer = None
+
+    def _display_boredom(self):
+        """Display a boredom/prep phrase after a period of inactivity (P4, experimental).
+
+        The phrase changes on each idle period to stay interesting. Pure display —
+        the phrase list lives in ``assistant/natural_language/boredom.py``.
+        """
+        from rich.text import Text
+
+        from assistant.natural_language.boredom import get_random_boredom
+
+        self.console.print(Text(get_random_boredom(), style="dim italic"))
 
     @property
     def is_asr(self):
@@ -1880,7 +1911,14 @@ class AssistantShell(PromptToolkitShell):
                 pass
 
     def _route_to_nlp(self, raw_line, hist=None, error=None, interpreted=None):
-        """Route input to the NLP agent. Used when xonsh can't parse the input."""
+        """Route input to the NLP agent. Used when xonsh can't parse the input.
+
+        P3 job control: the response runs in a daemon worker thread; events are
+        pushed to a queue and rendered on the MAIN thread by ``_nl_consume``.
+        Ctrl+Z suspends (prompt returns, worker keeps generating), ``bg``
+        backgrounds, ``fg`` resumes — all via the shared ``self._nl_response``
+        handle.
+        """
         # 3.1: Cancel any pending idle timer — new interaction resets the clock
         self._cancel_idle_timer()
         if self.is_debug:
@@ -1890,144 +1928,189 @@ class AssistantShell(PromptToolkitShell):
             )
         if not raw_line or not raw_line.strip():
             return ""
-        # Accumulators for streaming output
+        # Accumulators for streaming output (owned by this generation; shared with
+        # _nl_consume/_nl_finalize via the handle below).
         live_ctx = {"live": None, "chunks": []}
         think_ctx = {
             "live": None,
             "chunks": [],
             "current_phase": None,  # 'thinking' | 'response' | 'tool_output' | None
         }
-        resp_ctx = {
-            "chunks": [],
-            "full_response": "",
-            "response_logged": False,
-        }
+        resp_ctx = {"chunks": [], "full_response": "", "response_logged": False}
         spinner_ctx = {"live": None}
 
-        def _stop_all():
-            """Stop all live contexts."""
-            if spinner_ctx.get("live") is not None:
-                _join_live(spinner_ctx["live"])
-                spinner_ctx["live"] = None
-            if think_ctx.get("live") is not None:
-                _join_live(think_ctx["live"])
-                think_ctx["live"] = None
-            if live_ctx.get("live") is not None:
-                _join_live(live_ctx["live"])
-                live_ctx["live"] = None
+        import queue as _queue
 
-        # _ensure_live, _finalize_thinking, _finalize_response are now defined in _handle_nlp_event.
+        q = _queue.Queue()
+        handle = {
+            "queue": q,
+            "mode": "running",  # running | suspended | bg
+            "thread": None,
+            "done": False,  # True once the worker finished (sentinel consumed)
+            "response": "",
+            "buffer": [],
+            "ctxs": (think_ctx, resp_ctx, live_ctx, spinner_ctx),
+            "raw_line": raw_line,
+            "hist": hist,
+            "error": error,
+            "interpreted": interpreted,
+        }
+        self._nl_response = handle
 
-        def _start_spinner(text="Recalling memories..."):
-            from rich.live import Live as RichLive
+        def _worker():
+            try:
+                # The query is EXACTLY what the user typed (#1). The shell error
+                # (#3 trigger) and the interpreted form (#2) are passed separately.
+                response = self.kernel_interface.assistant(
+                    raw_line.strip(),
+                    on_event=lambda e: q.put(e),
+                    trigger=error,
+                    interpreted=interpreted,
+                )
+                handle["response"] = response or ""
+            except KeyboardInterrupt as e:
+                handle["exception"] = e  # Ctrl+C abort: propagate to the main thread
+            except Exception as e:  # noqa: BLE001 — worker must not crash silently
+                q.put({"type": "exception", "text": str(e)})
+            finally:
+                q.put(None)  # sentinel: worker done
 
-            _stop_all()
-            spinner = _StatusTicker(text)
-            spinner_ctx["live"] = RichLive(
-                spinner, refresh_per_second=2, transient=True, console=self.console
-            )
-            _dispose_stale_lives(self.console)
-            spinner_ctx["live"].start()
+        thread = threading.Thread(target=_worker, daemon=True)
+        handle["thread"] = thread
+        thread.start()
 
-        def _on_event(event):
-            # Handle the event FIRST, then emit the debug line. The debug write
-            # goes to stderr only AFTER the handler runs so it never lands while a
-            # transient Live (e.g. the pending tool box) is still active: a direct
-            # stderr write at that moment desyncs the terminal cursor, and Rich's
-            # restore_cursor() then under-erases on stop(), leaving a leftover top
-            # border on interrupt (a doubled "Shell" panel).
-            self._handle_nlp_event(
-                event,
-                think_ctx,
-                resp_ctx,
-                live_ctx,
-                spinner_ctx,
-            )
+        self._nl_start_spinner(spinner_ctx, "Recalling memories...")
+
+        # Main-thread consume loop: render events until done or suspended.
+        try:
+            return self._nl_consume(handle) or ""
+        except KeyboardInterrupt:
+            # Ctrl+C (SIGINT) raises KeyboardInterrupt in the MAIN thread only — it
+            # never reaches the daemon worker, so the worker's own
+            # ``except KeyboardInterrupt`` never fires and the LLM keeps generating.
+            # Abort it here, tear down render/TTS, then re-raise for cmdloop.
+            self._nl_abort_on_interrupt(handle)
+            raise
+
+    def _nl_abort_on_interrupt(self, handle):
+        """Tear down an in-flight NLP request on Ctrl+C (main thread).
+
+        SIGINT only raises KeyboardInterrupt in the main thread, so the daemon
+        worker's ``except KeyboardInterrupt`` never fires; the LLM must be aborted
+        explicitly here. Stops render lives, aborts the agent, and stops TTS.
+        """
+        try:
+            self._stop_all_lives()
+        except Exception:  # noqa: BLE001 — best-effort teardown
+            pass
+        try:
+            self.kernel_interface.agent_client.abort()
+        except Exception:  # noqa: BLE001 — best-effort abort
+            pass
+        stop = getattr(self, "_tts_stop_event", None)
+        if stop is not None:
+            stop.set()
+        tq = getattr(self, "_tts_queue", None)
+        if tq is not None:
+            while True:
+                try:
+                    tq.get_nowait()
+                except Exception:  # noqa: BLE001 — drain until empty
+                    break
+
+    def _nl_start_spinner(self, spinner_ctx, text="Recalling memories..."):
+        """Start the 'Recalling memories...' spinner (main thread)."""
+        from rich.live import Live as RichLive
+
+        if spinner_ctx.get("live") is not None:
+            _join_live(spinner_ctx["live"])
+            spinner_ctx["live"] = None
+        spinner = _StatusTicker(text)
+        spinner_ctx["live"] = RichLive(
+            spinner, refresh_per_second=2, transient=True, console=self.console
+        )
+        _dispose_stale_lives(self.console)
+        spinner_ctx["live"].start()
+
+    def _nl_consume(self, handle):
+        """Main-thread consume loop: render queued NLP events until done or suspended.
+
+        Re-enterable by ``fg`` (resumes from the same queue). In ``bg`` mode,
+        events are buffered instead of rendered. Returns the final response when
+        the worker is done.
+        """
+        import queue as _queue
+
+        while True:
+            if handle["mode"] == "suspended":
+                return handle.get("response", "")
+            try:
+                event = handle["queue"].get(timeout=0.1)
+            except _queue.Empty:
+                continue
+            if event is None:  # worker done → finalize on the main thread (safe for Rich Lives)
+                handle["done"] = True
+                self._nl_finalize(handle)
+                self._nl_propagate_interrupt(handle)  # re-raises KeyboardInterrupt (Ctrl+C)
+                return handle.get("response", "")
+            if handle["mode"] == "bg":
+                self._nl_buffer_event(handle, event)
+                continue
+            # foreground: render via the existing per-event handler
+            etype = event.get("type")
+            if etype == "response_done":
+                handle["ctxs"][1]["handled"] = True
+            self._handle_nlp_event(event, *handle["ctxs"])
             if self.is_debug:
                 print(
-                    f"[DEBUG _on_event] type={event.get('type', '')}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
+                    f"[DEBUG _nl_consume] type={etype}, text={repr(event.get('text', event.get('chunk', '')))[:80]}",
                     file=sys.stderr,
                 )
 
-        _start_spinner("Recalling memories...")
+    def _nl_propagate_interrupt(self, handle):
+        """Re-raise a KeyboardInterrupt that aborted the worker thread (Ctrl+C).
 
-        # Track if the response was already handled by streaming events
-        resp_ctx["handled"] = False
-        response = ""
-
-        def _on_event_wrapper(event):
-            if event.get("type") == "response_done":
-                resp_ctx["handled"] = True
-            _on_event(event)
-
+        Restores the synchronous abort contract: stop TTS, drain its queue,
+        abort the agent, then let the KeyboardInterrupt propagate to cmdloop.
+        """
+        exc = handle.get("exception")
+        if not isinstance(exc, KeyboardInterrupt):
+            return
         try:
-            # The query is EXACTLY what the user typed (#1). The shell error
-            # (#3 trigger) and the interpreted form (#2) are passed separately so
-            # the LLM sees "what was typed" vs. "why it's being called" as distinct
-            # facts — never conflated into one string. This keeps the traced step's
-            # user_msg clean (no synthetic error baked into the user input).
-            query = raw_line.strip()
-
-            # Execution loop
-            response = self.kernel_interface.assistant(
-                query,
-                on_event=_on_event_wrapper,
-                trigger=error,
-                interpreted=interpreted,
-            )
-
-            # Finalize the block with the rule if it was started
-            if resp_ctx.get("header_printed"):
-                self._print_rule("cyan")
-        except (KeyboardInterrupt, SystemExit):
-            self._tts_stop_event.set()
-            # Drain the TTS queue so worker thread has nothing to process.
-            # The TTS worker thread is daemon — no need to join; it exits on
-            # its own when the queue is empty and the loop condition fails.
-            while not self._tts_queue.empty():
+            self.kernel_interface.agent_client.abort()
+        except Exception:  # noqa: BLE001 — abort is best-effort on Ctrl+C
+            pass
+        stop = getattr(self, "_tts_stop_event", None)
+        if stop is not None:
+            stop.set()
+        tq = getattr(self, "_tts_queue", None)
+        if tq is not None:
+            while True:
                 try:
-                    self._tts_queue.get_nowait()
-                    self._tts_queue.task_done()
-                except Exception:
+                    tq.get_nowait()
+                except Exception:  # noqa: BLE001 — drain until empty
                     break
+        raise exc
 
-            # Reset playback engine in a background thread so it doesn't block
-            # the interrupt path.
-            def _reset_playback_bg():
-                try:
-                    if (
-                        hasattr(self, "kernel_interface")
-                        and self.kernel_interface
-                        and hasattr(self.kernel_interface, "say_interface")
-                        and hasattr(self.kernel_interface.say_interface, "engine")
-                        and hasattr(
-                            self.kernel_interface.say_interface.engine,
-                            "playback_engine",
-                        )
-                    ):
-                        self.kernel_interface.say_interface.engine.playback_engine.stop()
-                        self.kernel_interface.say_interface.engine.playback_engine.restart()
-                except Exception:
-                    pass
+    def _nl_buffer_event(self, handle, event):
+        """Buffer a backgrounded event (text only) for later ``fg`` display."""
+        etype = event.get("type")
+        text = event.get("text", "") or event.get("chunk", "")
+        if etype in ("response_stream", "thinking_stream", "tool_output", "status") and text:
+            handle["buffer"].append(text)
 
-            threading.Thread(target=_reset_playback_bg, daemon=True).start()
-            _stop_all()
-            # Abort any ongoing API request
-            try:
-                self.kernel_interface.agent_client.abort()
-            except Exception:
-                pass
-            raise
-        except Exception as e:
-            _stop_all()
-            self.log_lm_error(e)
-        finally:
-            _stop_all()
-
-        # After the API call returns, the full response is available in `response`.
-        # Check if there's unsaid text that wasn't spoken during streaming
-        # (because response_done fired before all chunks arrived).
-        # Only queue if response_done didn't already handle it.
+    def _nl_finalize(self, handle):
+        """Finalize an NL response on the main thread: stop lives, TTS unsaid, history, idle timer."""
+        think_ctx, resp_ctx, live_ctx, spinner_ctx = handle["ctxs"]
+        # Stop all live contexts (main thread — safe for Rich Lives).
+        for ctx in (spinner_ctx, think_ctx, live_ctx):
+            if ctx.get("live") is not None:
+                _join_live(ctx["live"])
+                ctx["live"] = None
+        response = handle.get("response", "")
+        raw_line = handle.get("raw_line")
+        hist = handle.get("hist")
+        # After the API call returns, queue any unsaid text not spoken during streaming.
         if (
             not self._tts_stop_event.is_set()
             and response
@@ -2036,7 +2119,7 @@ class AssistantShell(PromptToolkitShell):
             spoken_clean = resp_ctx.get("spoken_clean", "")
             response_clean = _strip_markdown(response)
             unsaid_clean = (
-                response_clean[len(spoken_clean) :] if spoken_clean else response_clean
+                response_clean[len(spoken_clean):] if spoken_clean else response_clean
             )
             if unsaid_clean and unsaid_clean.strip() and len(unsaid_clean.strip()) >= 2:
                 self._tts_stop_event.clear()
@@ -2044,12 +2127,10 @@ class AssistantShell(PromptToolkitShell):
                     self._tts_queue.put(unsaid_clean.strip())
                 except Exception:
                     pass
-
-        # History update
+        # History update.
         if hist is not None:
             hist.last_cmd_rtn = 0
-
-        # 3.1: Start idle timer for end-of-conversation reflection
+        # 3.1: Start idle timer for end-of-conversation reflection.
         if hist is not None:
             conversation = [
                 {"role": "user", "content": raw_line},
@@ -2057,7 +2138,20 @@ class AssistantShell(PromptToolkitShell):
             ]
             self._start_idle_timer(conversation)
 
-        return response or ""
+    def _handle_sigtstp(self, signum, frame):
+        """Ctrl+Z: suspend an in-progress NL response so the prompt returns.
+
+        The response keeps generating in its worker thread; ``fg`` resumes live
+        rendering and ``bg`` keeps it quiet. Only acts when a response is active.
+        """
+        handle = getattr(self, "_nl_response", None)
+        if (
+            handle
+            and handle.get("thread")
+            and handle["thread"].is_alive()
+            and not handle.get("done")
+        ):
+            handle["mode"] = "suspended"
 
     def _try_builtin(self, line):
         """Try to dispatch a built-in command. Returns True if handled."""
@@ -2302,7 +2396,26 @@ class AssistantShell(PromptToolkitShell):
             # Disable modifyOtherKeys to avoid affecting child processes.
             output.write_raw("\x1b[>4;0m")
             output.flush()
-        events.on_post_prompt.fire()
+        if line:
+            self.log_user_input(self._banner_for(line))
+        return line
+
+    def _banner_for(self, line):
+        """Banner text to display for a submitted line.
+
+        A bare session-start command (``assistant`` / ``assist`` with no args)
+        shows the intro prompt (``Assistant?``) rather than the raw command —
+        that is what is actually sent to generate the intro. Any other input
+        is shown verbatim.
+        """
+        try:
+            from assistant.natural_language.interface import INTRO_PROMPT
+        except Exception:
+            return line if isinstance(line, str) else str(line)
+        if not isinstance(line, str):
+            return str(line)
+        if line.strip() in ("assistant", "assist"):
+            return INTRO_PROMPT
         return line
 
     def _push(self, line):
@@ -2350,6 +2463,14 @@ class AssistantShell(PromptToolkitShell):
         # Background reader collects input typed while the shell is busy so it
         # runs immediately after the current command/NL finishes.
         self._start_input_reader()
+        # Ctrl+Z (SIGTSTP) suspends an in-progress NL response so the prompt
+        # returns; ``fg``/``bg`` manage it. Install on the main thread only.
+        import signal as _signal
+
+        try:
+            _signal.signal(_signal.SIGTSTP, self._handle_sigtstp)
+        except (ValueError, OSError):  # not on the main thread / unsupported platform
+            pass
         try:
             while XSH.exit is None:
                 try:
@@ -2541,15 +2662,51 @@ class AssistantShell(PromptToolkitShell):
         self.console.print(Text(query, style=dc.query_style))
         self._print_rule("green")
 
-    def log_response(self, response):
-        if not response:
-            return
-        self._print_separator("Assistant", "cyan")
+    def _erase_prompt_and_buffer(self):
+        """Best-effort: erase the live prompt line before a final render block.
 
-        if isinstance(response, str):
-            response = _get_rich_markdown()(response)
-        self.console.print(response)
-        self._print_rule("cyan")
+        ``log_response`` prints while ``singleline``'s prompt may still be active
+        (the user can type during a stream). Erasing the current line first lets
+        the block draw cleanly; the next singleline cycle redraws the prompt and
+        buffer. Non-fatal: any failure still lets the response render.
+        """
+        try:
+            out = self.prompter.app.output
+            out.write_raw("\x1b[2K")  # erase current (live prompt) line; keep scrollback
+            out.flush()
+        except Exception:
+            pass
+
+    def log_response(self, response, color="green"):
+        """Render a model response block (top separator + text + closing rule)."""
+        self._erase_prompt_and_buffer()
+        self._print_separator("Assistant", color)
+        if response:
+            if isinstance(response, str):
+                response = _get_rich_markdown()(response)
+            self.console.print(response)
+        else:
+            self.console.print("")
+        self._print_rule(color)
+
+    def log_user_input(self, text, username=None):
+        """Display the user's typed/uttered input rendered as Markdown (never a
+        raw ``>`` prefix), labelled with the user's name and coloured with
+        ``ASSISTANT_USER_COLOR`` so it reads as distinct from an assistant
+        response (:meth:`log_response`, ``ASSISTANT_ASSISTANT_COLOR``).
+        """
+        if not text:
+            return
+        if not username:
+            username = os.environ.get("USERNAME", "user").capitalize()
+        from assistant.display import get_display_config
+
+        color = get_display_config().user_color
+        self._print_separator(username, color)
+        from rich.styled import Styled
+
+        self.console.print(Styled(_get_rich_markdown()(text), style=color))
+        self._print_rule(color)
 
     def log_command_output(self, content):
         """Emit builtin command output for the current context.
@@ -3184,7 +3341,7 @@ class AssistantShell(PromptToolkitShell):
                 if self.asr_stop_event.is_set():
                     break
                 if query:
-                    self.log_query(query)
+                    self.log_user_input(query)
                     try:
                         self._route_to_nlp(query, XSH.history)
                     except Exception as e:
@@ -3597,12 +3754,196 @@ class AssistantShell(PromptToolkitShell):
         else:
             self.kernel_interface.say_interface.say(text)
 
-    def generate_intro(self):
+    # -- Non-blocking warmup intro (prompt-line spinner) -------------------
+    # The warm-up renders a status spinner ON THE PROMPT LINE (never a bottom
+    # toolbar/footer). It is buffer-aware: while the input buffer is empty the
+    # prompt shows "{prompt}!  <spinner> <status>"; the moment the user types,
+    # the spinner stops and the plain prompt + their input is shown so they can
+    # keep typing while the warmup keeps running in the background. An idle
+    # empty prompt auto-hides after ASSISTANT_INTRO_IDLE_HIDE seconds and
+    # re-appears on any keypress or Ctrl+P (reveal_prompt).
+
+    _WARMUP_SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+    def prompt_tokens(self):
+        """Prompt tokens with a buffer-aware warmup spinner on the prompt line.
+
+        Falls through to the standard xonsh prompt when no warmup is active.
+        During a warmup: empty buffer -> spinner + status; non-empty buffer ->
+        plain prompt (the user's input stays visible); idle-hidden -> bare
+        cursor so the empty prompt disappears seamlessly.
+        """
+        if not getattr(self, "_warmup_active", False):
+            return super().prompt_tokens()
+        base = getattr(self, "_warmup_base_tokens", None)
+        if base is None:
+            base = list(super().prompt_tokens())
+            while base and not base[-1][1].strip():
+                base.pop()
+            if base:
+                style, text = base[-1]
+                base[-1] = (style, text.rstrip())
+            self._warmup_base_tokens = base
+        if self._warmup_buffer_empty():
+            if getattr(self, "_warmup_hidden", False):
+                return []  # idle-hidden: bare cursor, seamless
+            ch = self._WARMUP_SPINNER[self._warmup_frame % len(self._WARMUP_SPINNER)]
+            return base + [("class:assistant-warmup", " %s %s" % (ch, self._warmup_status_msg()))]
+        return base
+
+    def _warmup_buffer_empty(self):
+        """True when the PTK input buffer holds no user text."""
+        try:
+            buf = getattr(self.prompter, "default_buffer", None)
+            if buf is not None:
+                return not (buf.text or "").strip()
+        except Exception:
+            pass
+        return True
+
+    def _warmup_status_msg(self):
+        """Rotating readiness status shown beside the warmup spinner."""
+        try:
+            from assistant.natural_language.readiness import intro_readiness as msgs
+            msgs = [m for m in (msgs or []) if m]
+        except Exception:
+            msgs = []
+        if not msgs:
+            return "Warming up..."
+        return msgs[self._warmup_msg_idx % len(msgs)]
+
+    def _warmup_anim_loop(self):
+        """Drive the spinner animation + idle auto-hide while a warmup runs."""
+        try:
+            idle_hide = float(os.environ.get("ASSISTANT_INTRO_IDLE_HIDE", "10") or 10)
+        except (TypeError, ValueError):
+            idle_hide = 10.0
+        while not self._warmup_stop.is_set():
+            try:
+                now = time.time()
+                if self._warmup_buffer_empty():
+                    if not self._warmup_hidden and (now - self._warmup_last_active) > idle_hide:
+                        self._warmup_hidden = True
+                else:
+                    self._warmup_hidden = False
+                    self._warmup_last_active = now
+                self._warmup_frame += 1
+                if self._warmup_frame % 20 == 0:
+                    self._warmup_msg_idx += 1
+                app = getattr(self.prompter, "app", None)
+                loop = getattr(app, "loop", None) if app is not None else None
+                if loop is not None:
+                    loop.call_soon_threadsafe(app.invalidate)
+            except Exception:
+                pass
+            time.sleep(0.1)
+
+    def start_warmup_bg(self):
+        """Start the non-blocking warmup intro (prompt-line spinner, buffer-aware).
+
+        Spawns a SIGINT watcher thread that sets ``_warmup_abort`` on Ctrl+C and a
+        worker thread running :meth:`generate_intro`. The prompt is shown
+        immediately; the intro streams in the background.
+        """
+        t = getattr(self, "_warmup_thread", None)
+        if t is not None and t.is_alive():
+            return
+        self._warmup_active = True
+        self._warmup_abort = threading.Event()
+        self._warmup_done = threading.Event()
+        self._warmup_hidden = False
+        self._warmup_frame = 0
+        self._warmup_msg_idx = 0
+        self._warmup_last_active = time.time()
+        self._warmup_base_tokens = None
+        self._warmup_stop.clear()
+        backup = {
+            "UPDATE_PROMPT_ON_KEYPRESS": XSH.env.get("UPDATE_PROMPT_ON_KEYPRESS"),
+            "PROMPT_REFRESH_INTERVAL": XSH.env.get("PROMPT_REFRESH_INTERVAL"),
+            "prompt_end": XSH.env.get("PROMPT_FIELDS", {}).get("prompt_end"),
+        }
+        self._warmup_prompt_backup = backup
+        XSH.env["UPDATE_PROMPT_ON_KEYPRESS"] = True
+        XSH.env["PROMPT_REFRESH_INTERVAL"] = 0.1
+        try:
+            XSH.env.setdefault("PROMPT_FIELDS", {})["prompt_end"] = "!"
+        except Exception:
+            pass
+        anim = threading.Thread(target=self._warmup_anim_loop, name="assistant-warmup-anim", daemon=True)
+        self._warmup_anim_thread = anim
+        anim.start()
+        watcher = threading.Thread(target=self._warmup_sigint_watcher, name="assistant-warmup-sigint", daemon=True)
+        self._warmup_watcher = watcher
+        watcher.start()
+        self._warmup_thread = threading.Thread(
+            target=self._warmup_worker,
+            name="assistant-warmup",
+            daemon=True,
+        )
+        self._warmup_thread.start()
+
+    def _warmup_sigint_watcher(self):
+        """Poll the SIGINT pipe and set ``_warmup_abort`` on Ctrl+C.
+
+        Runs only during the generation phase (stopped by ``_warmup_done`` before
+        TTS) so it never races TTS's own Ctrl+C handling on the shared pipe.
+        """
+        while not self._warmup_done.is_set():
+            if _sigint_pipe_r >= 0:
+                try:
+                    r, _, _ = select.select([_sigint_pipe_r], [], [], 0.05)
+                except (OSError, ValueError):
+                    break
+                if r:
+                    try:
+                        os.read(_sigint_pipe_r, 1)
+                    except OSError:
+                        pass
+                    self._warmup_abort.set()
+            else:
+                time.sleep(0.05)
+
+    def reveal_prompt(self):
+        """Ctrl+P: re-show the prompt (unhide) while the warmup keeps running."""
+        self._warmup_hidden = False
+        self._warmup_last_active = time.time()
+
+    def _warmup_worker(self):
+        """Run :meth:`generate_intro` and clean up warmup state when it finishes.
+
+        Restores the prompt environment, stops the animation loop, and clears the
+        stop events so a subsequent warmup starts fresh.
+        """
+        try:
+            self.generate_intro(self._warmup_abort)
+        except Exception:
+            pass
+        finally:
+            self._warmup_active = False
+            self._warmup_stop.set()
+            anim = getattr(self, "_warmup_anim_thread", None)
+            if anim is not None and anim.is_alive():
+                anim.join(timeout=2.0)
+            backup = getattr(self, "_warmup_prompt_backup", {}) or {}
+            try:
+                XSH.env["UPDATE_PROMPT_ON_KEYPRESS"] = backup.get("UPDATE_PROMPT_ON_KEYPRESS", False)
+                XSH.env["PROMPT_REFRESH_INTERVAL"] = backup.get("PROMPT_REFRESH_INTERVAL", 0.0)
+                pe = backup.get("prompt_end")
+                if pe is not None:
+                    XSH.env.setdefault("PROMPT_FIELDS", {})["prompt_end"] = pe
+            except Exception:
+                pass
+
+    def generate_intro(self, abort_event=None):
         """Generate and display the assistant intro the same way as at startup.
 
         Shows the "warming up" spinner, streams the intro with a transient Live
         panel, then speaks it (TTS karaoke) and logs it. Used both at startup
         and when the user starts a new session interactively (``assistant``).
+
+        ``abort_event`` (optional): a ``threading.Event`` that, once set (e.g. by
+        the SIGINT watcher on Ctrl+C), stops generation early; the partial intro
+        is then NOT spoken and ``None`` is returned.
 
         Returns the intro text on success, or ``None`` if aborted or failed.
         """
@@ -3658,7 +3999,7 @@ class AssistantShell(PromptToolkitShell):
                 else:
                     intro_live[0].update(Markdown(display_text))
 
-            ki.get_intro(on_event=_on_event_full)
+            ki.get_intro(on_event=_on_event_full, abort_event=abort_event)
         except KeyboardInterrupt:
             if self.is_debug:
                 sys.stderr.write("[DEBUG] Intro aborted by Ctrl+C\n")
@@ -3682,6 +4023,19 @@ class AssistantShell(PromptToolkitShell):
         finally:
             ki.spinner.text = get_random_thinking_sentence()
             ki.spinner.stop()
+
+        # Generation phase complete: stop the SIGINT watcher (if any) so it does
+        # not race TTS's own Ctrl+C handling on the shared SIGINT pipe.
+        _warmup_done = getattr(self, "_warmup_done", None)
+        if _warmup_done is not None:
+            _warmup_done.set()
+
+        # Aborted via the watcher (bg-thread path): do NOT speak the partial intro.
+        if abort_event is not None and abort_event.is_set():
+            if intro_live[0] is not None:
+                _join_live(intro_live[0])
+                intro_live[0] = None
+            return None
         events.on_timingprobe.fire(name="post_intro")
 
         if not intro_chunks:
@@ -3692,20 +4046,22 @@ class AssistantShell(PromptToolkitShell):
                 f"[DEBUG] Intro text len={len(intro_text)}, chunks={len(intro_chunks)}\n"
             )
             sys.stderr.flush()
+        if self.is_debug:
+            sys.stderr.write("[DEBUG] Calling say() for intro\n")
+            sys.stderr.flush()
         try:
-            if self.is_debug:
-                sys.stderr.write("[DEBUG] Calling say() for intro\n")
-                sys.stderr.flush()
             self.say(intro_text, live=intro_live[0])
-            if self.is_debug:
-                sys.stderr.write("[DEBUG] say() returned\n")
-                sys.stderr.flush()
         except (KeyboardInterrupt, SystemExit):
+            # TTS interruption — preserve the streamed intro text.
             if intro_live[0] is not None:
                 _join_live(intro_live[0])
                 intro_live[0] = None
-            # Preserve the intro text on TTS interruption (KeyboardInterrupt):
-            # the intro was already streamed, so keep it instead of dropping it.
+        except Exception as e:
+            if intro_live[0] is not None:
+                _join_live(intro_live[0])
+                intro_live[0] = None
+            self.log_lm_error(e, intro=True)
+            return None
         if intro_live[0] is not None:
             _join_live(intro_live[0])
             intro_live[0] = None

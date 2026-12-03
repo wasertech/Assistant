@@ -762,10 +762,9 @@ def main_assistant(args):
             shell_obj = shell.shell
 
             if not args.no_intro:
-                try:
-                    shell_obj.generate_intro()
-                except KeyboardInterrupt:
-                    pass
+                # Non-blocking: show the prompt immediately; generate + speak
+                # the intro concurrently in a background thread.
+                shell_obj.start_warmup_bg()
             if shell_obj.is_debug:
                 sys.stderr.write("[DEBUG] About to call cmdloop()\n")
                 sys.stderr.flush()
@@ -796,7 +795,8 @@ def main_assistant(args):
                             exit_code = _result
                         _handled_builtin = True
                 except Exception as e:
-                    sys.stderr.write(f"[DEBUG] Builtin '{_cmd_name}' failed: {e}\n")
+                    if XSH.env.get("XONSH_DEBUG", False):
+                        sys.stderr.write(f"[DEBUG] Builtin '{_cmd_name}' failed: {e}\n")
                     exit_code = 1
             if not _handled_builtin:
                 try:
@@ -824,7 +824,8 @@ def main_assistant(args):
                         try:
                             shell._route_to_nlp(user_input, history)
                         except Exception as e:
-                            sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
+                            if XSH.env.get("XONSH_DEBUG", False):
+                                sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
                             exit_code = 1
                     else:
                         exit_code = 1
@@ -867,7 +868,8 @@ def main_assistant(args):
                         try:
                             shell._route_to_nlp(user_input, history)
                         except Exception as e:
-                            sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
+                            if XSH.env.get("XONSH_DEBUG", False):
+                                sys.stderr.write(f"[DEBUG] _route_to_nlp failed: {e}\n")
                             exit_code = 1
                     else:
                         exit_code = 1

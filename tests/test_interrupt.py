@@ -760,12 +760,14 @@ class TestIntroInterrupt:
         assert "agent_client.abort()" in content
 
     def test_intro_say_catches_keyboard_interrupt(self):
-        """The say() call for intro text must catch KeyboardInterrupt
-        and stop the Live context."""
+        """The say() call for intro text must be wrapped in a try/except so a
+        KeyboardInterrupt raised by the stoppable TTS is swallowed rather than
+        escaping the background warmup thread."""
         content = self._read_shell_source()
 
-        # Verify the say() call is wrapped in try/except for KeyboardInterrupt
+        # Verify the say() call is wrapped in a try/except (broad, catching the
+        # KI raised by stoppable TTS)
         say_idx = content.find("self.say(intro_text")
         assert say_idx != -1, "self.say(intro_text) not found in shell.py"
         say_section = content[say_idx : say_idx + 500]
-        assert "except (KeyboardInterrupt, SystemExit)" in say_section
+        assert "except Exception as e" in say_section

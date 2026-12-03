@@ -1,6 +1,11 @@
 # from xonsh.main import setup
-import os
 import warnings
+try:
+    with open("/tmp/import_probe.log", "a") as _pf:
+        _pf.write("SOURCE-ASSISTANT-IMPORT: " + __file__ + "\n")
+except Exception:
+    pass
+import os
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="webrtcvad")
 warnings.filterwarnings("ignore", category=UserWarning, module="webrtcvad")

@@ -545,6 +545,7 @@ def assist(args, stdin=None):
     only); ``-v``/``-V``/``--version`` show the version; ``-h`` shows this help. Any
     other argument is sent to the assistant as a query.
     """
+
     shell = XSH.shell.shell
 
     if args is None:
@@ -599,11 +600,14 @@ Usage: assistant [SUBCOMMAND]
         if os.path.isfile(script_path):
             return _run_script(script_path, args[1:], shell)
 
-        # A real query: route it through the normal NLP path so the user gets
-        # the spinner + streamed panel, exactly like typing the query directly
-        # (same pattern as the ``listen`` builtin and the CLI's ``assistant <query>``).
+        # A real query: run it through the xonsh stack (builtin → python →
+        # xonsh), then route to the LM only on failure. This mirrors the
+        # interactive shell's own `default()` path so `assistant <cmd>`
+        # behaves identically to typing the command directly — builtin
+        # intents, scripts, and Python run for real, and anything xonsh
+        # can't handle falls through to the LM.
         try:
-            shell._route_to_nlp(" ".join(args), XSH.history)
+            shell.default(" ".join(args))
         except Exception as e:
             shell.kernel_interface.spinner.stop()
             shell.log_error(e)
@@ -628,10 +632,10 @@ Usage: assistant [SUBCOMMAND]
             shell.kernel_interface.agent_client.clear_context()
         except Exception:
             pass
-        try:
-            shell.generate_intro()
-        except KeyboardInterrupt:
-            pass
+        # Non-blocking: the prompt is already showing (the user typed
+        # `assistant`); generate + speak the intro concurrently in a
+        # background thread.
+        shell.start_warmup_bg()
     else:
         chunks = []
 
@@ -1377,6 +1381,42 @@ def ask_fn(args, stdin=None):
     return 0
 
 
+def bg_fn(args, stdin=None):
+    """Background an in-progress response (it keeps generating; use ``fg`` to resume viewing)."""
+    shell = XSH.shell.shell
+    handle = getattr(shell, "_nl_response", None)
+    if not handle or not handle.get("thread"):
+        _log_output(shell, "No in-progress response to background.")
+        return 1
+    if handle.get("done"):
+        _log_output(shell, handle.get("response") or "(Response already completed.)")
+        return 0
+    handle["mode"] = "bg"
+    _log_output(shell, "Backgrounded — it keeps generating. Use `fg` to resume viewing.")
+    return 0
+
+
+def fg_fn(args, stdin=None):
+    """Foreground a suspended/backgrounded response (resume live rendering)."""
+    shell = XSH.shell.shell
+    handle = getattr(shell, "_nl_response", None)
+    if not handle or not handle.get("thread"):
+        _log_output(shell, "No backgrounded response to foreground.")
+        return 1
+    if handle.get("done"):
+        _log_output(shell, handle.get("response") or "(Response already completed.)")
+        return 0
+    # Flush text captured while backgrounded.
+    buffer = handle.get("buffer") or []
+    for text in buffer:
+        _log_output(shell, text)
+    handle["buffer"] = []
+    handle["mode"] = "fg"
+    # Re-enter the consume loop on this (main/prompt) thread until done or suspended again.
+    shell._nl_consume(handle)
+    return 0
+
+
 BUILTIN_COMMANDS = {
     "help": {
         "fn": show_help,
@@ -1459,5 +1499,15 @@ BUILTIN_COMMANDS = {
         "fn": ask_fn,
         "description": "Ask the user a question and display their answer",
         "usage": 'Usage: ask "<question>" [--choices a,b,c] [--context <markdown>] [--multi]',
+    },
+    "bg": {
+        "fn": bg_fn,
+        "description": "Background an in-progress response (keeps generating; resume with fg)",
+        "usage": "Usage: bg",
+    },
+    "fg": {
+        "fn": fg_fn,
+        "description": "Foreground a suspended/backgrounded response (resume live rendering)",
+        "usage": "Usage: fg",
     },
 }

@@ -23,6 +23,11 @@ is_listen_interface = False
 SayInterface = None
 is_say_interface = False
 
+# The prompt sent to the model to generate a session intro ("Assistant?").
+# Single source of truth; shell.py shows this in the intro banner instead of
+# the raw "assistant" command.
+INTRO_PROMPT = "Assistant?"
+
 
 class ModernHalo(Halo):
     _running_lock = None
@@ -231,15 +236,21 @@ class AssistantInterface:
                 print(msg.spoken)
             return msg
 
-    def get_intro(self, prompt_into="Assistant?", on_event=None):
+    def get_intro(self, prompt_into=INTRO_PROMPT, on_event=None, abort_event=None):
         """
         Returns the introduction prompt for the assistant using intro mode.
         Intro mode skips memory search, reasoning, and tool calls for a fast warmup.
+
+        ``abort_event`` (optional): a threading.Event that, once set, cancels the
+        in-flight intro request (e.g. Ctrl+C). It is wired to the Orchestrator's
+        abort event so the streaming loop closes the client and stops generation.
         """
         try:
             from assistant.agent import Orchestrator
 
             orch = Orchestrator(on_event=on_event, is_intro=True)
+            if abort_event is not None:
+                orch._abort_event = abort_event
             return orch.chat(
                 user_input=prompt_into,
                 user_id=os.environ.get("USER", "anonymous"),
