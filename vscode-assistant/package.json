@@ -7,55 +7,45 @@
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["Other", "Other"],
+  "categories": ["Other", "Programming Languages"],
   "activationEvents": [],
   "main": "./extension.js",
   "contributes": {
     "commands": [
       {
         "command": "assistant.openTerminalDev",
-        "title": "Assistant: Ouvrir (dev) dans le terminal intégré",
-        "description": "Démarre Assistant en mode dev dans un terminal intégré."
+        "title": "Assistant: Open (dev) shell session in integrated terminal",
+        "description": "Starts Assistant in dev mode in an integrated terminal."
       },
       {
-        "command": "assistant.openTerminalStable",
-        "title": "Assistant: Ouvrir (stable) dans le terminal intégré",
-        "description": "Démarre Assistant en version stable dans un terminal intégré."
+        "command": "assistant.openTerminal",
+        "title": "Assistant: Open (stable) shell session in integrated terminal",
+        "description": "Starts Assistant in stable mode in an integrated terminal."
       },
       {
         "command": "assistant.openNewWindow",
-        "title": "Assistant: Ouvrir dans une nouvelle fenêtre",
-        "description": "Ouvre le dossier de travail dans une nouvelle fenêtre VS Code."
+        "title": "Assistant: Open in a new window",
+        "description": "Opens the workspace folder in a new VS Code window."
       },
       {
         "command": "assistant.openCopilotAgent",
-        "title": "Assistant: Discuter avec l'agent Copilot Assistant",
-        "description": "Ouvre le panneau Chat avec le prompt de l'agent Assistant."
-      },
-      {
-        "command": "assistant.startGithubBot",
-        "title": "Assistant: Démarrer le bot GitHub (@assistant)",
-        "description": "Lance le webhook receiver du bot GitHub dans un terminal."
-      },
-      {
-        "command": "assistant.startGitlabBot",
-        "title": "Assistant: Démarrer le bot GitLab (@assistant)",
-        "description": "Lance le webhook receiver du bot GitLab dans un terminal."
+        "title": "Assistant: Chat with the Copilot Assistant agent",
+        "description": "Opens a new VS Code window with the Copilot Assistant agent running."
       },
       {
         "command": "assistant.runTests",
-        "title": "Assistant: Lancer les tests (pytest)",
-        "description": "Exécute la suite de tests dans un terminal."
+        "title": "Assistant: Run test suite (pytest)",
+        "description": "Executes Assistant's test suite using pytest in a terminal."
       },
       {
         "command": "assistant.openConfig",
-        "title": "Assistant: Ouvrir la config (~/.assistant/config.toml)",
-        "description": "Ouvre le fichier de configuration Assistant."
+        "title": "Assistant: Open configuration (~/.assistant/config.toml) inside code editor",
+        "description": "Opens the Assistant configuration file in the code editor."
       },
       {
         "command": "assistant.openReadme",
-        "title": "Assistant: Ouvrir le README",
-        "description": "Ouvre le README du projet."
+        "title": "Assistant: Open README inside code editor",
+        "description": "Opens the README file in the code editor."
       }
     ]
   },
